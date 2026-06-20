@@ -34,14 +34,14 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-edge">
+    <div className="max-h-[calc(100vh-7.5rem)] overflow-auto rounded-lg border border-edge">
       <table className="w-full border-collapse text-sm">
-        <thead className="bg-panel text-xs uppercase tracking-wide text-muted">
+        <thead className="sticky top-0 z-20 bg-panel text-xs uppercase tracking-wide text-muted">
           <tr>
             {COLS.map((c) => (
               <th
                 key={c}
-                className="whitespace-nowrap border-b border-edge px-2 py-2 text-left font-medium"
+                className="whitespace-nowrap px-2 py-2 text-left font-medium shadow-[inset_0_-1px_0_#e6e6e8]"
               >
                 {c}
               </th>
