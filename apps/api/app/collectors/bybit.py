@@ -51,17 +51,20 @@ class BybitAdapter(BasePerpAdapter):
             )
         return markets
 
-    async def fetch_snapshots(self, markets: list[NormalizedMarket]) -> list[NormalizedSnapshot]:
-        symbols = {m.symbol for m in markets}
+    async def fetch_snapshots(
+        self, markets: list[NormalizedMarket], orderbook_top_n: int = 0
+    ) -> list[NormalizedSnapshot]:
+        # --- Bulk call: price/funding/OI/volume for ALL pairs in one request ---
         tickers: dict[str, dict] = {}
         try:
             result = await self._get("/v5/market/tickers", {"category": "linear"})
             for t in result.get("list", []):
                 tickers[t["symbol"]] = t
         except Exception as exc:  # noqa: BLE001
-            tickers = {"__error__": {"err": str(exc)}}
+            raise RuntimeError(f"tickers: {exc}") from exc
 
-        async def build(m: NormalizedMarket) -> NormalizedSnapshot:
+        snaps: dict[str, NormalizedSnapshot] = {}
+        for m in markets:
             snap = NormalizedSnapshot(venue_slug=self.venue_slug, symbol=m.symbol)
             t = tickers.get(m.symbol, {})
             snap.last_price = safe_float(t.get("lastPrice"))
@@ -81,35 +84,33 @@ class BybitAdapter(BasePerpAdapter):
                 snap.open_interest_usd = oi_usd
             elif snap.open_interest is not None and snap.mark_price is not None:
                 snap.open_interest_usd = snap.open_interest * snap.mark_price
+            snaps[m.symbol] = snap
 
-            try:
-                ob = await self._get(
-                    "/v5/market/orderbook", {"category": "linear", "symbol": m.symbol, "limit": 50}
-                )
-                bids = [(float(px), float(qty)) for px, qty in ob.get("b", [])]
-                asks = [(float(px), float(qty)) for px, qty in ob.get("a", [])]
-                if bids and asks:
-                    snap.best_bid, snap.bid_size = bids[0]
-                    snap.best_ask, snap.ask_size = asks[0]
-                    mid = (snap.best_bid + snap.best_ask) / 2
-                    snap.depth_10bps_bid = compute_depth(bids, mid, 10)
-                    snap.depth_10bps_ask = compute_depth(asks, mid, 10)
-                    snap.depth_50bps_bid = compute_depth(bids, mid, 50)
-                    snap.depth_50bps_ask = compute_depth(asks, mid, 50)
-            except Exception as exc:  # noqa: BLE001
-                snap.errors.append(f"depth: {exc}")
+        # --- Per-symbol order books for the top-N most liquid pairs ---
+        ranked = sorted(markets, key=lambda m: snaps[m.symbol].volume_24h or 0, reverse=True)
+        heavy = ranked if orderbook_top_n <= 0 else ranked[:orderbook_top_n]
+        sem = asyncio.Semaphore(10)
 
-            return snap
-
-        sem = asyncio.Semaphore(8)
-
-        async def guarded(m: NormalizedMarket) -> NormalizedSnapshot:
+        async def enrich(m: NormalizedMarket) -> None:
+            snap = snaps[m.symbol]
             async with sem:
                 try:
-                    return await build(m)
+                    ob = await self._get(
+                        "/v5/market/orderbook",
+                        {"category": "linear", "symbol": m.symbol, "limit": 50},
+                    )
+                    bids = [(float(px), float(qty)) for px, qty in ob.get("b", [])]
+                    asks = [(float(px), float(qty)) for px, qty in ob.get("a", [])]
+                    if bids and asks:
+                        snap.best_bid, snap.bid_size = bids[0]
+                        snap.best_ask, snap.ask_size = asks[0]
+                        mid = (snap.best_bid + snap.best_ask) / 2
+                        snap.depth_10bps_bid = compute_depth(bids, mid, 10)
+                        snap.depth_10bps_ask = compute_depth(asks, mid, 10)
+                        snap.depth_50bps_bid = compute_depth(bids, mid, 50)
+                        snap.depth_50bps_ask = compute_depth(asks, mid, 50)
                 except Exception as exc:  # noqa: BLE001
-                    s = NormalizedSnapshot(venue_slug=self.venue_slug, symbol=m.symbol)
-                    s.errors.append(str(exc))
-                    return s
+                    snap.errors.append(f"depth: {exc}")
 
-        return await asyncio.gather(*(guarded(m) for m in markets if m.symbol in symbols))
+        await asyncio.gather(*(enrich(m) for m in heavy))
+        return list(snaps.values())

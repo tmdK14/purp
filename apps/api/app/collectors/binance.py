@@ -52,23 +52,26 @@ class BinanceAdapter(BasePerpAdapter):
             )
         return markets
 
-    async def fetch_snapshots(self, markets: list[NormalizedMarket]) -> list[NormalizedSnapshot]:
-        symbols = {m.symbol for m in markets}
-
+    async def fetch_snapshots(
+        self, markets: list[NormalizedMarket], orderbook_top_n: int = 0
+    ) -> list[NormalizedSnapshot]:
+        # --- Bulk calls: price/volume/change + mark/index/funding for ALL pairs ---
         tickers: dict[str, dict] = {}
         premium: dict[str, dict] = {}
         try:
             for t in await self._get("/fapi/v1/ticker/24hr"):
                 tickers[t["symbol"]] = t
         except Exception as exc:  # noqa: BLE001
-            tickers = {"__error__": str(exc)}  # type: ignore[dict-item]
+            raise RuntimeError(f"ticker/24hr: {exc}") from exc
         try:
             for p in await self._get("/fapi/v1/premiumIndex"):
                 premium[p["symbol"]] = p
         except Exception as exc:  # noqa: BLE001
-            premium = {"__error__": str(exc)}  # type: ignore[dict-item]
+            premium = {}
 
-        async def build(m: NormalizedMarket) -> NormalizedSnapshot:
+        # Build a base snapshot for every market from the bulk data.
+        snaps: dict[str, NormalizedSnapshot] = {}
+        for m in markets:
             snap = NormalizedSnapshot(venue_slug=self.venue_slug, symbol=m.symbol)
             t = tickers.get(m.symbol, {})
             p = premium.get(m.symbol, {})
@@ -79,44 +82,37 @@ class BinanceAdapter(BasePerpAdapter):
             snap.index_price = safe_float(p.get("indexPrice"))
             snap.funding_rate = safe_float(p.get("lastFundingRate"))
             snap.funding_interval_hours = 8.0
+            snaps[m.symbol] = snap
 
-            # Open interest (per-symbol endpoint).
-            try:
-                oi = await self._get("/fapi/v1/openInterest", {"symbol": m.symbol})
-                snap.open_interest = safe_float(oi.get("openInterest"))
-                if snap.open_interest is not None and snap.mark_price is not None:
-                    snap.open_interest_usd = snap.open_interest * snap.mark_price
-            except Exception as exc:  # noqa: BLE001
-                snap.errors.append(f"oi: {exc}")
+        # --- Heavy per-symbol calls (open interest + order book) for top-N ---
+        ranked = sorted(markets, key=lambda m: snaps[m.symbol].volume_24h or 0, reverse=True)
+        heavy = ranked if orderbook_top_n <= 0 else ranked[:orderbook_top_n]
+        sem = asyncio.Semaphore(10)
 
-            # Order book depth.
-            try:
-                ob = await self._get("/fapi/v1/depth", {"symbol": m.symbol, "limit": 50})
-                bids = [(float(px), float(qty)) for px, qty in ob.get("bids", [])]
-                asks = [(float(px), float(qty)) for px, qty in ob.get("asks", [])]
-                if bids and asks:
-                    snap.best_bid, snap.bid_size = bids[0]
-                    snap.best_ask, snap.ask_size = asks[0]
-                    mid = (snap.best_bid + snap.best_ask) / 2
-                    snap.depth_10bps_bid = compute_depth(bids, mid, 10)
-                    snap.depth_10bps_ask = compute_depth(asks, mid, 10)
-                    snap.depth_50bps_bid = compute_depth(bids, mid, 50)
-                    snap.depth_50bps_ask = compute_depth(asks, mid, 50)
-            except Exception as exc:  # noqa: BLE001
-                snap.errors.append(f"depth: {exc}")
-
-            return snap
-
-        # Bounded concurrency to respect rate limits.
-        sem = asyncio.Semaphore(8)
-
-        async def guarded(m: NormalizedMarket) -> NormalizedSnapshot:
+        async def enrich(m: NormalizedMarket) -> None:
+            snap = snaps[m.symbol]
             async with sem:
                 try:
-                    return await build(m)
+                    oi = await self._get("/fapi/v1/openInterest", {"symbol": m.symbol})
+                    snap.open_interest = safe_float(oi.get("openInterest"))
+                    if snap.open_interest is not None and snap.mark_price is not None:
+                        snap.open_interest_usd = snap.open_interest * snap.mark_price
                 except Exception as exc:  # noqa: BLE001
-                    s = NormalizedSnapshot(venue_slug=self.venue_slug, symbol=m.symbol)
-                    s.errors.append(str(exc))
-                    return s
+                    snap.errors.append(f"oi: {exc}")
+                try:
+                    ob = await self._get("/fapi/v1/depth", {"symbol": m.symbol, "limit": 50})
+                    bids = [(float(px), float(qty)) for px, qty in ob.get("bids", [])]
+                    asks = [(float(px), float(qty)) for px, qty in ob.get("asks", [])]
+                    if bids and asks:
+                        snap.best_bid, snap.bid_size = bids[0]
+                        snap.best_ask, snap.ask_size = asks[0]
+                        mid = (snap.best_bid + snap.best_ask) / 2
+                        snap.depth_10bps_bid = compute_depth(bids, mid, 10)
+                        snap.depth_10bps_ask = compute_depth(asks, mid, 10)
+                        snap.depth_50bps_bid = compute_depth(bids, mid, 50)
+                        snap.depth_50bps_ask = compute_depth(asks, mid, 50)
+                except Exception as exc:  # noqa: BLE001
+                    snap.errors.append(f"depth: {exc}")
 
-        return await asyncio.gather(*(guarded(m) for m in markets if m.symbol in symbols))
+        await asyncio.gather(*(enrich(m) for m in heavy))
+        return list(snaps.values())

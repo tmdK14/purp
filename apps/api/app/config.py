@@ -18,8 +18,13 @@ class Settings(BaseSettings):
     # Comma-separated list of enabled connector slugs.
     enabled_venues: str = "binance,bybit"
 
-    # Cap markets collected per venue to keep MVP collection fast and within rate limits.
-    max_markets_per_venue: int = 40
+    # Max markets listed per venue. 0 = unlimited (collect EVERY perp pair).
+    max_markets_per_venue: int = 0
+
+    # Order books (+ Binance per-symbol open interest) are fetched only for the
+    # top-N most liquid pairs per venue, to stay within exchange rate limits while
+    # still listing every pair. 0 = fetch for all (slow / rate-limit risk).
+    orderbook_top_n: int = 250
 
     # HTTP client settings for collectors.
     http_timeout_seconds: float = 30.0

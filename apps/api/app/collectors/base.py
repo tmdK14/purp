@@ -78,11 +78,14 @@ class BasePerpAdapter:
     async def fetch_markets(self) -> list[NormalizedMarket]:  # pragma: no cover - interface
         raise NotImplementedError
 
-    async def fetch_snapshots(self, markets: list[NormalizedMarket]) -> list[NormalizedSnapshot]:
+    async def fetch_snapshots(
+        self, markets: list[NormalizedMarket], orderbook_top_n: int = 0
+    ) -> list[NormalizedSnapshot]:
         """Collect a normalized snapshot for each market.
 
-        Adapters should fetch venue-wide tickers/OI/funding in bulk where the API
-        allows it, then fetch per-symbol order books. Must degrade gracefully:
+        Adapters fetch venue-wide tickers/OI/funding in bulk (one or two calls for
+        ALL pairs), then fetch per-symbol order books only for the top
+        `orderbook_top_n` pairs by 24h volume (0 = all). Must degrade gracefully:
         a failure on one field/symbol must not abort the whole collection.
         """
         raise NotImplementedError

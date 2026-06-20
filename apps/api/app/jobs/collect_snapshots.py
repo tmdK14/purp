@@ -110,14 +110,15 @@ async def collect_once() -> dict:
                 nmarkets = FB.fallback_markets(adapter.venue_slug)
                 used_fallback = True
 
-            # Cap per venue for MVP speed / rate limits.
-            nmarkets = nmarkets[: settings.max_markets_per_venue]
+            # Optional cap per venue (0 = list every pair).
+            if settings.max_markets_per_venue and settings.max_markets_per_venue > 0:
+                nmarkets = nmarkets[: settings.max_markets_per_venue]
 
             try:
                 if used_fallback:
                     snaps = FB.fallback_snapshots(adapter.venue_slug)
                 else:
-                    snaps = await adapter.fetch_snapshots(nmarkets)
+                    snaps = await adapter.fetch_snapshots(nmarkets, settings.orderbook_top_n)
                     live = [s for s in snaps if not s.errors or s.errors != ["FALLBACK_MOCK_DATA"]]
                     if not any(s.mark_price for s in live):
                         raise RuntimeError("no live prices")
