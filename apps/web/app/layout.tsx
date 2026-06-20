@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 Screener
               </Link>
               <a
-                href="http://localhost:8000/docs"
+                href="https://purp-api-production.up.railway.app/docs"
                 target="_blank"
                 rel="noreferrer"
                 className="hover:text-ink"
