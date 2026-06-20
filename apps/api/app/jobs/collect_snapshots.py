@@ -73,6 +73,31 @@ def _prev_snapshot(session: Session, market_id: int) -> MarketSnapshot | None:
     ).first()
 
 
+def _build_proxy_url() -> str | None:
+    """Assemble the collector proxy URL from settings.
+
+    If proxy_username/password are set, they are URL-encoded and injected into the
+    http_proxy host, so special characters (e.g. '=' in Decodo passwords) are safe.
+    """
+    base = settings.http_proxy.strip()
+    if not base:
+        return None
+    if settings.proxy_username:
+        from urllib.parse import quote, urlsplit, urlunsplit
+
+        if "://" not in base:
+            base = "http://" + base
+        parts = urlsplit(base)
+        user = quote(settings.proxy_username, safe="")
+        pwd = quote(settings.proxy_password, safe="")
+        host = parts.hostname or ""
+        netloc = f"{user}:{pwd}@{host}"
+        if parts.port:
+            netloc += f":{parts.port}"
+        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    return base
+
+
 def _recent_prices(session: Session, market_id: int, limit: int = 30) -> list[float]:
     rows = session.exec(
         select(MarketSnapshot.mark_price)
@@ -95,8 +120,9 @@ async def collect_once() -> dict:
     staged: list[tuple] = []
 
     client_kwargs: dict = {"timeout": settings.http_timeout_seconds}
-    if settings.http_proxy:
-        client_kwargs["proxy"] = settings.http_proxy
+    proxy = _build_proxy_url()
+    if proxy:
+        client_kwargs["proxy"] = proxy
     async with httpx.AsyncClient(**client_kwargs) as client:
         adapters = get_adapters(settings.venue_list, client)
         if not adapters:

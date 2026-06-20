@@ -30,9 +30,17 @@ class Settings(BaseSettings):
     http_timeout_seconds: float = 30.0
 
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
-    # datacenter IPs; set this to an exchange-reachable proxy when hosting on a
-    # blocked cloud IP. Example: http://user:pass@host:port. Empty = direct.
+    # datacenter IPs; set this to an exchange-reachable (residential) proxy when
+    # hosting on a blocked cloud IP. Empty = direct.
+    #
+    # Two ways to supply credentials:
+    #   1. Full URL in http_proxy, e.g. http://user:pass@host:port
+    #   2. http_proxy as scheme://host:port PLUS proxy_username / proxy_password
+    #      (preferred — credentials are URL-encoded for you, so special characters
+    #       like '=' in the password are safe).
     http_proxy: str = ""
+    proxy_username: str = ""
+    proxy_password: str = ""
 
     # Allow the frontend dev server.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
