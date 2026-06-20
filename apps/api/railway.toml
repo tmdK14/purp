@@ -1,11 +1,14 @@
 # Railway config for the purp.win FastAPI backend.
-# Railway picks this up when the service's Root Directory is set to apps/api.
-# Uses Nixpacks (auto-detects Python from requirements.txt) and binds Railway's
-# injected $PORT.
+# Picked up when the service's Root Directory is set to apps/api.
+#
+# Use the Dockerfile builder: its shell-form CMD (`--port ${PORT:-8000}`) expands
+# Railway's injected $PORT deterministically via /bin/sh -c. We deliberately do
+# NOT set a Nixpacks startCommand here, because Railway exec's that without a
+# shell and `$PORT` would be passed to uvicorn literally.
 [build]
-builder = "NIXPACKS"
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
 
 [deploy]
-startCommand = "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5
