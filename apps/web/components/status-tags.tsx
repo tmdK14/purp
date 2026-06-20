@@ -16,19 +16,36 @@ const TAG_STYLES: Record<string, string> = {
 export function StatusTag({ tag }: { tag: string }) {
   const style = TAG_STYLES[tag] ?? "bg-card text-muted ring-edge";
   return (
-    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ${style}`}>
+    <span
+      className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ${style}`}
+    >
       {tag}
     </span>
   );
 }
 
-export function StatusTags({ tags }: { tags: string[] }) {
+export function StatusTags({ tags, max }: { tags: string[]; max?: number }) {
   if (!tags?.length) return <span className="text-muted">—</span>;
+
+  // `max` caps the total number of visible slots (chips + the "+N" overflow
+  // badge), so rows stay a uniform height instead of stacking many tags.
+  const overflow = max != null && tags.length > max;
+  const shown = overflow ? tags.slice(0, max - 1) : tags;
+  const rest = overflow ? tags.slice(max - 1) : [];
+
   return (
     <div className="flex flex-wrap gap-1">
-      {tags.map((t) => (
+      {shown.map((t) => (
         <StatusTag key={t} tag={t} />
       ))}
+      {rest.length ? (
+        <span
+          className="whitespace-nowrap rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-muted ring-1 ring-edge"
+          title={rest.join(", ")}
+        >
+          +{rest.length}
+        </span>
+      ) : null}
     </div>
   );
 }

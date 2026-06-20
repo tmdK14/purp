@@ -41,7 +41,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
             {COLS.map((c) => (
               <th
                 key={c}
-                className="whitespace-nowrap border-b border-edge px-3 py-2 text-left font-medium"
+                className="whitespace-nowrap border-b border-edge px-2 py-2 text-left font-medium"
               >
                 {c}
               </th>
@@ -54,8 +54,8 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
               key={r.market_id}
               className="border-b border-edge hover:bg-card"
             >
-              <td className="px-3 py-2 text-muted tabular-nums">{r.rank}</td>
-              <td className="px-3 py-2">
+              <td className="px-2 py-2 text-muted tabular-nums">{r.rank}</td>
+              <td className="px-2 py-2">
                 <Link
                   href={`/markets/detail?id=${encodeURIComponent(r.market_id)}`}
                   className="font-medium text-ink hover:text-accent"
@@ -64,45 +64,45 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
                 </Link>
                 <div className="text-[11px] text-muted">{r.base_asset}-PERP</div>
               </td>
-              <td className="whitespace-nowrap px-3 py-2 text-muted">{r.venue}</td>
-              <td className="px-3 py-2">
+              <td className="whitespace-nowrap px-2 py-2 text-muted">{r.venue}</td>
+              <td className="px-2 py-2">
                 <ScoreBadge score={r.quality_score} label="Market quality" />
               </td>
-              <td className="px-3 py-2">
+              <td className="px-2 py-2">
                 <ScoreBadge score={r.interest_score} label="Opportunity / interest" />
               </td>
-              <td className="px-3 py-2 tabular-nums">{fmtPrice(r.price)}</td>
+              <td className="px-2 py-2 tabular-nums">{fmtPrice(r.price)}</td>
               <td
-                className={`px-3 py-2 tabular-nums ${
+                className={`px-2 py-2 tabular-nums ${
                   (r.price_change_24h ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
                 {fmtPct(r.price_change_24h)}
               </td>
-              <td className="px-3 py-2 tabular-nums text-muted">{fmtUsd(r.volume_24h)}</td>
-              <td className="px-3 py-2 tabular-nums text-muted">
+              <td className="px-2 py-2 tabular-nums text-muted">{fmtUsd(r.volume_24h)}</td>
+              <td className="px-2 py-2 tabular-nums text-muted">
                 {fmtUsd(r.open_interest_usd)}
               </td>
               <td
-                className={`px-3 py-2 tabular-nums ${
+                className={`px-2 py-2 tabular-nums ${
                   (r.oi_change_pct ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
                 {r.oi_change_pct == null ? "—" : fmtPct(r.oi_change_pct, 1)}
               </td>
               <td
-                className={`px-3 py-2 tabular-nums ${
+                className={`px-2 py-2 tabular-nums ${
                   (r.funding_rate ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
                 {fmtFunding(r.funding_rate)}
               </td>
-              <td className="px-3 py-2 tabular-nums text-muted">
+              <td className="px-2 py-2 tabular-nums text-muted">
                 {fmtNum(r.spread_bps, 2)}
               </td>
-              <td className="px-3 py-2 tabular-nums text-muted">{fmtNum(r.basis_bps, 1)}</td>
-              <td className="px-3 py-2">
-                <StatusTags tags={r.status_tags} />
+              <td className="px-2 py-2 tabular-nums text-muted">{fmtNum(r.basis_bps, 1)}</td>
+              <td className="w-[150px] min-w-[150px] px-2 py-2 align-top">
+                <StatusTags tags={r.status_tags} max={2} />
               </td>
             </tr>
           ))}
