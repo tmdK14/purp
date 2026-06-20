@@ -94,7 +94,10 @@ async def collect_once() -> dict:
     # Holds (market_db_id, symbol, venue_name, base_asset, ms, ob, completeness, prev_oi, prev_vol, prices)
     staged: list[tuple] = []
 
-    async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
+    client_kwargs: dict = {"timeout": settings.http_timeout_seconds}
+    if settings.http_proxy:
+        client_kwargs["proxy"] = settings.http_proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
         adapters = get_adapters(settings.venue_list, client)
         if not adapters:
             errors.append("no adapters enabled")

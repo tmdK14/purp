@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # HTTP client settings for collectors.
     http_timeout_seconds: float = 30.0
 
+    # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
+    # datacenter IPs; set this to an exchange-reachable proxy when hosting on a
+    # blocked cloud IP. Example: http://user:pass@host:port. Empty = direct.
+    http_proxy: str = ""
+
     # Allow the frontend dev server.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
