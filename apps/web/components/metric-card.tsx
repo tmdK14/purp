@@ -10,7 +10,7 @@ export function MetricCard({
   tone?: "up" | "down" | "neutral";
 }) {
   const toneColor =
-    tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-white";
+    tone === "up" ? "text-emerald-600" : tone === "down" ? "text-rose-600" : "text-ink";
   return (
     <div className="rounded-lg border border-edge bg-card p-3">
       <div className="text-[11px] uppercase tracking-wide text-muted">{label}</div>

@@ -10,6 +10,9 @@ const SORTS = [
   { value: "funding", label: "Funding distortion" },
 ];
 
+const FIELD =
+  "w-full rounded border border-edge bg-white px-2 py-1.5 text-sm text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink";
+
 export function Filters({
   filters,
   venues,
@@ -26,14 +29,20 @@ export function Filters({
   const set = (patch: Partial<MarketFilters>) => onChange({ ...filters, ...patch });
 
   return (
-    <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-edge bg-card p-3">
+    <div className="flex flex-col gap-3 rounded-lg border border-edge bg-card p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+          Filters
+        </span>
+      </div>
+
       <label className="flex flex-col gap-1 text-xs text-muted">
         Asset search
         <input
           value={filters.asset ?? ""}
           onChange={(e) => set({ asset: e.target.value || undefined })}
           placeholder="BTC, SOL…"
-          className="w-32 rounded border border-edge bg-panel px-2 py-1 text-sm text-white outline-none focus:border-violet-500"
+          className={`${FIELD} placeholder:text-muted/70`}
         />
       </label>
 
@@ -42,7 +51,7 @@ export function Filters({
         <select
           value={filters.venue ?? ""}
           onChange={(e) => set({ venue: e.target.value || undefined })}
-          className="rounded border border-edge bg-panel px-2 py-1 text-sm text-white outline-none focus:border-violet-500"
+          className={FIELD}
         >
           <option value="">All venues</option>
           {venues.map((v) => (
@@ -58,7 +67,7 @@ export function Filters({
         <select
           value={filters.market_type ?? ""}
           onChange={(e) => set({ market_type: e.target.value || undefined })}
-          className="rounded border border-edge bg-panel px-2 py-1 text-sm text-white outline-none focus:border-violet-500"
+          className={FIELD}
         >
           <option value="">CEX + DEX</option>
           <option value="CEX">CEX</option>
@@ -66,27 +75,31 @@ export function Filters({
         </select>
       </label>
 
-      <label className="flex flex-col gap-1 text-xs text-muted">
-        Min quality: {filters.min_quality ?? 0}
+      <label className="flex flex-col gap-1.5 text-xs text-muted">
+        <span className="flex items-center justify-between">
+          Min quality <span className="tabular-nums text-ink">{filters.min_quality ?? 0}</span>
+        </span>
         <input
           type="range"
           min={0}
           max={100}
           value={filters.min_quality ?? 0}
           onChange={(e) => set({ min_quality: Number(e.target.value) || undefined })}
-          className="w-32 accent-violet-500"
+          className="w-full accent-accent"
         />
       </label>
 
-      <label className="flex flex-col gap-1 text-xs text-muted">
-        Min interest: {filters.min_interest ?? 0}
+      <label className="flex flex-col gap-1.5 text-xs text-muted">
+        <span className="flex items-center justify-between">
+          Min interest <span className="tabular-nums text-ink">{filters.min_interest ?? 0}</span>
+        </span>
         <input
           type="range"
           min={0}
           max={100}
           value={filters.min_interest ?? 0}
           onChange={(e) => set({ min_interest: Number(e.target.value) || undefined })}
-          className="w-32 accent-violet-500"
+          className="w-full accent-accent"
         />
       </label>
 
@@ -95,7 +108,7 @@ export function Filters({
         <select
           value={filters.sort_by ?? "quality"}
           onChange={(e) => set({ sort_by: e.target.value })}
-          className="rounded border border-edge bg-panel px-2 py-1 text-sm text-white outline-none focus:border-violet-500"
+          className={FIELD}
         >
           {SORTS.map((s) => (
             <option key={s.value} value={s.value}>
@@ -110,7 +123,7 @@ export function Filters({
           type="checkbox"
           checked={filters.hide_dead ?? false}
           onChange={(e) => set({ hide_dead: e.target.checked })}
-          className="accent-violet-500"
+          className="accent-accent"
         />
         Hide dead markets
       </label>
@@ -118,7 +131,7 @@ export function Filters({
       <button
         onClick={onRefresh}
         disabled={refreshing}
-        className="ml-auto rounded-md bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50"
+        className="mt-1 w-full rounded-md bg-mint px-3 py-2 text-sm font-semibold text-ink hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
       >
         {refreshing ? "Collecting…" : "Refresh data"}
       </button>

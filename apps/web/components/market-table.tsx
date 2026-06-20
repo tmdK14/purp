@@ -36,7 +36,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-edge">
       <table className="w-full border-collapse text-sm">
-        <thead className="sticky top-[57px] z-20 bg-panel text-xs uppercase tracking-wide text-muted">
+        <thead className="bg-panel text-xs uppercase tracking-wide text-muted">
           <tr>
             {COLS.map((c) => (
               <th
@@ -52,13 +52,13 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
           {rows.map((r) => (
             <tr
               key={r.market_id}
-              className="border-b border-edge/60 bg-card/40 hover:bg-card"
+              className="border-b border-edge hover:bg-card"
             >
               <td className="px-3 py-2 text-muted tabular-nums">{r.rank}</td>
               <td className="px-3 py-2">
                 <Link
                   href={`/markets/detail?id=${encodeURIComponent(r.market_id)}`}
-                  className="font-medium text-white hover:text-violet-300"
+                  className="font-medium text-ink hover:text-accent"
                 >
                   {r.symbol}
                 </Link>
@@ -74,7 +74,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
               <td className="px-3 py-2 tabular-nums">{fmtPrice(r.price)}</td>
               <td
                 className={`px-3 py-2 tabular-nums ${
-                  (r.price_change_24h ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"
+                  (r.price_change_24h ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
                 {fmtPct(r.price_change_24h)}
@@ -85,14 +85,14 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
               </td>
               <td
                 className={`px-3 py-2 tabular-nums ${
-                  (r.oi_change_pct ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"
+                  (r.oi_change_pct ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
                 {r.oi_change_pct == null ? "—" : fmtPct(r.oi_change_pct, 1)}
               </td>
               <td
                 className={`px-3 py-2 tabular-nums ${
-                  (r.funding_rate ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"
+                  (r.funding_rate ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
                 {fmtFunding(r.funding_rate)}

@@ -27,7 +27,7 @@ const EMPTY = (
 export function ChartPanel({
   title,
   data,
-  color = "#a78bfa",
+  color = "#7c3aed",
   area = false,
 }: {
   title: string;
@@ -53,22 +53,36 @@ export function ChartPanel({
                   <stop offset="100%" stopColor={color} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid stroke="#21262d" vertical={false} />
-              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#8b949e" fontSize={11} />
-              <YAxis stroke="#8b949e" fontSize={11} width={50} domain={["auto", "auto"]} />
+              <CartesianGrid stroke="#e6e6e8" vertical={false} />
+              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#6b7280" fontSize={11} />
+              <YAxis stroke="#6b7280" fontSize={11} width={50} domain={["auto", "auto"]} />
               <Tooltip
-                contentStyle={{ background: "#0d1117", border: "1px solid #21262d", fontSize: 12 }}
+                contentStyle={{
+                  background: "#ffffff",
+                  border: "1px solid #e6e6e8",
+                  borderRadius: 8,
+                  color: "#0a0a0a",
+                  fontSize: 12,
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                }}
                 labelFormatter={fmtTime}
               />
               <Area type="monotone" dataKey="value" stroke={color} fill={`url(#g-${title})`} />
             </AreaChart>
           ) : (
             <LineChart data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#21262d" vertical={false} />
-              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#8b949e" fontSize={11} />
-              <YAxis stroke="#8b949e" fontSize={11} width={50} domain={["auto", "auto"]} />
+              <CartesianGrid stroke="#e6e6e8" vertical={false} />
+              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#6b7280" fontSize={11} />
+              <YAxis stroke="#6b7280" fontSize={11} width={50} domain={["auto", "auto"]} />
               <Tooltip
-                contentStyle={{ background: "#0d1117", border: "1px solid #21262d", fontSize: 12 }}
+                contentStyle={{
+                  background: "#ffffff",
+                  border: "1px solid #e6e6e8",
+                  borderRadius: 8,
+                  color: "#0a0a0a",
+                  fontSize: 12,
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                }}
                 labelFormatter={fmtTime}
               />
               <Line type="monotone" dataKey="value" stroke={color} dot={false} strokeWidth={2} />

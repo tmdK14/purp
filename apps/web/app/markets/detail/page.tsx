@@ -55,7 +55,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
   }
   if (error) {
     return (
-      <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+      <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
         {error}. <Link href="/" className="underline">Back to screener</Link>
       </div>
     );
@@ -70,13 +70,13 @@ function MarketDetailView({ marketId }: { marketId: string }) {
 
   return (
     <div>
-      <Link href="/" className="text-sm text-muted hover:text-white">
+      <Link href="/" className="text-sm text-muted hover:text-ink">
         ← Screener
       </Link>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-white">
+          <h1 className="text-2xl font-semibold text-ink">
             {detail.base_asset}-PERP
             <span className="ml-2 text-base text-muted">{detail.symbol}</span>
           </h1>
@@ -100,7 +100,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         <StatusTags tags={detail.status_tags.filter(Boolean)} />
       </div>
 
-      <div className="mt-4 rounded-lg border border-edge bg-card p-4 text-sm leading-relaxed text-zinc-200">
+      <div className="mt-4 rounded-lg border border-edge bg-card p-4 text-sm leading-relaxed text-zinc-700">
         {detail.explanation || "No explanation generated yet."}
       </div>
 
@@ -154,10 +154,10 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         History
       </h2>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <ChartPanel title="Mark price" data={series?.price ?? []} color="#a78bfa" area />
-        <ChartPanel title="Open interest (USD)" data={series?.oi ?? []} color="#34d399" area />
-        <ChartPanel title="Funding rate" data={series?.funding ?? []} color="#f59e0b" />
-        <ChartPanel title="24h volume" data={series?.volume ?? []} color="#38bdf8" area />
+        <ChartPanel title="Mark price" data={series?.price ?? []} color="#7c3aed" area />
+        <ChartPanel title="Open interest (USD)" data={series?.oi ?? []} color="#059669" area />
+        <ChartPanel title="Funding rate" data={series?.funding ?? []} color="#d97706" />
+        <ChartPanel title="24h volume" data={series?.volume ?? []} color="#0284c7" area />
       </div>
     </div>
   );

@@ -9,10 +9,26 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        panel: "#0d1117",
-        card: "#161b22",
-        edge: "#21262d",
-        muted: "#8b949e",
+        panel: "#ffffff",
+        card: "#f7f7f8",
+        edge: "#e6e6e8",
+        muted: "#6b7280",
+        ink: "#0a0a0a",
+        // Hyperliquid signature mint, plus a darker shade for text on white.
+        mint: "#50d2c1",
+        accent: "#0d9488",
+      },
+      fontFamily: {
+        sans: [
+          "var(--font-inter)",
+          "system-ui",
+          "-apple-system",
+          "Segoe UI",
+          "Roboto",
+          "Helvetica",
+          "Arial",
+          "sans-serif",
+        ],
       },
     },
   },

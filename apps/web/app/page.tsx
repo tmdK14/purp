@@ -54,46 +54,45 @@ export default function ScreenerPage() {
   ).length;
 
   return (
-    <div>
-      <div className="mb-4">
-        <h1 className="text-xl font-semibold text-white">Perpetual market screener</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">
-          Markets ranked by <span className="text-emerald-300">Quality</span> (how clean
-          and tradable conditions are) and{" "}
-          <span className="text-violet-300">Interest</span> (whether something is happening
-          right now — OI expansion, volume spikes, funding distortion, basis divergence).
-        </p>
-      </div>
-
-      <Filters
-        filters={filters}
-        venues={venues}
-        onChange={setFilters}
-        onRefresh={refresh}
-        refreshing={refreshing}
-      />
-
-      <div className="mb-3 flex items-center gap-4 text-xs text-muted">
-        <span>{loading ? "Loading…" : `${rows.length} markets`}</span>
-        <span>
-          <span className="text-emerald-300">{best}</span> high-quality + high-interest
-        </span>
-      </div>
-
-      {error ? (
-        <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
-          {error}. Is the backend running on{" "}
-          <code className="text-rose-100">localhost:8000</code>? Try “Refresh data”.
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <aside className="order-first lg:order-last lg:w-64 lg:shrink-0">
+        <div className="lg:sticky lg:top-[69px]">
+          <Filters
+            filters={filters}
+            venues={venues}
+            onChange={setFilters}
+            onRefresh={refresh}
+            refreshing={refreshing}
+          />
         </div>
-      ) : null}
+      </aside>
 
-      {loading && !rows.length ? (
-        <div className="rounded-lg border border-edge bg-card p-10 text-center text-muted">
-          Loading markets…
+      <div className="min-w-0 flex-1">
+        <div className="mb-3 flex items-center gap-4 text-xs text-muted">
+          <span className="font-medium text-ink">
+            {loading ? "Loading…" : `${rows.length} markets`}
+          </span>
+          <span>
+            <span className="font-semibold text-emerald-600">{best}</span> high-quality +
+            high-interest
+          </span>
         </div>
-      ) : (
-        <MarketTable rows={rows} />
-      )}
+
+        {error ? (
+          <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            {error}. Is the backend running on{" "}
+            <code className="font-medium text-rose-800">localhost:8000</code>? Try “Refresh data”.
+          </div>
+        ) : null}
+
+        {loading && !rows.length ? (
+          <div className="rounded-lg border border-edge bg-card p-10 text-center text-muted">
+            Loading markets…
+          </div>
+        ) : (
+          <MarketTable rows={rows} />
+        )}
+      </div>
     </div>
   );
 }

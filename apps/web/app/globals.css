@@ -3,22 +3,47 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 html,
 body {
-  background: #0a0d12;
-  color: #e6edf3;
+  background: #ffffff;
+  color: #0a0a0a;
+  font-family: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  font-feature-settings: "cv01", "cv02", "ss01";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Trading-terminal feel: numbers line up everywhere. */
+.tabular-nums,
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth, restrained interactions everywhere. */
+a,
+button,
+input,
+select,
+tr,
+th {
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease, opacity 0.15s ease;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #21262d;
+  background: #d4d4d8;
   border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b8b8be;
 }
 ::-webkit-scrollbar-track {
   background: transparent;

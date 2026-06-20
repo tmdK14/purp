@@ -1,20 +1,20 @@
 const TAG_STYLES: Record<string, string> = {
-  Hot: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
-  Clean: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
-  "OI Expansion": "bg-violet-500/15 text-violet-300 ring-violet-500/30",
-  "Crowded Longs": "bg-amber-500/15 text-amber-300 ring-amber-500/30",
-  "Crowded Shorts": "bg-amber-500/15 text-amber-300 ring-amber-500/30",
-  "Thin Liquidity": "bg-orange-500/15 text-orange-300 ring-orange-500/30",
-  "Wide Spread": "bg-orange-500/15 text-orange-300 ring-orange-500/30",
-  "High Volatility": "bg-fuchsia-500/15 text-fuchsia-300 ring-fuchsia-500/30",
-  "Basis Divergence": "bg-cyan-500/15 text-cyan-300 ring-cyan-500/30",
-  "Strong Flow": "bg-sky-500/15 text-sky-300 ring-sky-500/30",
-  "Dead Market": "bg-zinc-500/15 text-zinc-400 ring-zinc-500/30",
-  Neutral: "bg-edge text-muted ring-edge",
+  Hot: "bg-rose-50 text-rose-700 ring-rose-200",
+  Clean: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  "OI Expansion": "bg-violet-50 text-violet-700 ring-violet-200",
+  "Crowded Longs": "bg-amber-50 text-amber-700 ring-amber-200",
+  "Crowded Shorts": "bg-amber-50 text-amber-700 ring-amber-200",
+  "Thin Liquidity": "bg-orange-50 text-orange-700 ring-orange-200",
+  "Wide Spread": "bg-orange-50 text-orange-700 ring-orange-200",
+  "High Volatility": "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200",
+  "Basis Divergence": "bg-cyan-50 text-cyan-700 ring-cyan-200",
+  "Strong Flow": "bg-sky-50 text-sky-700 ring-sky-200",
+  "Dead Market": "bg-zinc-100 text-zinc-500 ring-zinc-200",
+  Neutral: "bg-card text-muted ring-edge",
 };
 
 export function StatusTag({ tag }: { tag: string }) {
-  const style = TAG_STYLES[tag] ?? "bg-edge text-muted ring-edge";
+  const style = TAG_STYLES[tag] ?? "bg-card text-muted ring-edge";
   return (
     <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ${style}`}>
       {tag}
