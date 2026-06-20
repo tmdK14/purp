@@ -1,0 +1,34 @@
+export function fmtUsd(v: number | null | undefined, compact = true): string {
+  if (v == null) return "—";
+  if (compact) {
+    const abs = Math.abs(v);
+    if (abs >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
+    return `$${v.toFixed(2)}`;
+  }
+  return `$${v.toLocaleString()}`;
+}
+
+export function fmtPrice(v: number | null | undefined): string {
+  if (v == null) return "—";
+  if (v >= 1000) return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (v >= 1) return v.toFixed(3);
+  return v.toPrecision(4);
+}
+
+export function fmtPct(v: number | null | undefined, digits = 2): string {
+  if (v == null) return "—";
+  const s = v.toFixed(digits);
+  return `${v > 0 ? "+" : ""}${s}%`;
+}
+
+export function fmtFunding(v: number | null | undefined): string {
+  if (v == null) return "—";
+  return `${(v * 100).toFixed(4)}%`;
+}
+
+export function fmtNum(v: number | null | undefined, digits = 2): string {
+  if (v == null) return "—";
+  return v.toFixed(digits);
+}

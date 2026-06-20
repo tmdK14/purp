@@ -1,0 +1,85 @@
+"""Pydantic response schemas for the API layer."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel
+
+
+class VenueOut(BaseModel):
+    id: int
+    name: str
+    slug: str
+    type: str
+    is_active: bool
+
+
+class MarketTopRow(BaseModel):
+    rank: int
+    market_id: str  # "binance:SOLUSDT" style id
+    db_id: int
+    symbol: str
+    venue: str
+    venue_slug: str
+    venue_type: str
+    base_asset: str
+    quote_asset: str
+    quality_score: Optional[float]
+    interest_score: Optional[float]
+    price: Optional[float]
+    price_change_24h: Optional[float]
+    volume_24h: Optional[float]
+    open_interest: Optional[float]
+    open_interest_usd: Optional[float]
+    oi_change_pct: Optional[float]
+    funding_rate: Optional[float]
+    annualized_funding: Optional[float]
+    spread_bps: Optional[float]
+    basis_bps: Optional[float]
+    status_tags: list[str]
+    reason: str
+
+
+class MarketDetail(BaseModel):
+    db_id: int
+    market_id: str
+    symbol: str
+    venue: str
+    venue_slug: str
+    base_asset: str
+    quote_asset: str
+    contract_type: str
+    quality_score: Optional[float]
+    interest_score: Optional[float]
+    explanation: str
+    status_tags: list[str]
+    latest_snapshot: Optional[dict]
+    latest_orderbook: Optional[dict]
+    latest_scores: Optional[dict]
+
+
+class TimeSeriesPoint(BaseModel):
+    timestamp: datetime
+    value: Optional[float]
+
+
+class AlertOut(BaseModel):
+    id: int
+    market_id: int
+    symbol: str
+    venue: str
+    timestamp: datetime
+    alert_type: str
+    severity: str
+    message: str
+
+
+class CollectResult(BaseModel):
+    ok: bool
+    venues: list[str]
+    markets_seen: int
+    snapshots_written: int
+    scored: int
+    errors: list[str]
+    duration_seconds: float

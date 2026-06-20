@@ -1,0 +1,23 @@
+# Render Blueprint for the purp.win FastAPI backend.
+# Render auto-detects this file when you create a "Blueprint" from your repo.
+# Free tier note: SQLite storage is ephemeral (resets on redeploy/sleep) and the
+# service sleeps after ~15 min idle — the first request then takes ~30-60s. Click
+# "Refresh data" in the UI to repopulate after a cold start.
+services:
+  - type: web
+    name: purp-api
+    runtime: python
+    rootDir: apps/api
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: PURP_ENABLED_VENUES
+        value: binance,bybit
+      - key: PURP_MAX_MARKETS_PER_VENUE
+        value: "40"
+      # Allow the Cloudflare Pages site (default subdomain for project "purp-win").
+      - key: PURP_CORS_ORIGINS
+        value: https://purp-win.pages.dev

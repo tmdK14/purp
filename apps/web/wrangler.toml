@@ -1,0 +1,6 @@
+# Cloudflare Pages config for the static-exported Next.js frontend.
+# `wrangler pages deploy` reads pages_build_output_dir; you can also pass the dir
+# explicitly: `wrangler pages deploy out`.
+name = "purp-win"
+compatibility_date = "2024-09-23"
+pages_build_output_dir = "out"

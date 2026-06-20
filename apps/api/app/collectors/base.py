@@ -1,0 +1,142 @@
+"""Base connector/adapter interface.
+
+Every venue (CEX or DEX) is a plugin that normalizes its API into the same
+internal shape. This is the heart of the "universal router" design: the rest of
+the system never sees venue-specific payloads.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+import httpx
+
+
+@dataclass
+class NormalizedMarket:
+    venue_slug: str
+    symbol: str
+    base_asset: str
+    quote_asset: str
+    contract_type: str = "linear"  # linear | inverse
+    market_type: str = "perp"
+    margin_asset: str = ""
+
+
+@dataclass
+class NormalizedSnapshot:
+    """One point-in-time observation of a single market, fully normalized."""
+
+    venue_slug: str
+    symbol: str
+
+    # price block
+    mark_price: Optional[float] = None
+    last_price: Optional[float] = None
+    index_price: Optional[float] = None
+
+    # funding
+    funding_rate: Optional[float] = None
+    predicted_funding_rate: Optional[float] = None
+    funding_interval_hours: float = 8.0
+
+    # open interest
+    open_interest: Optional[float] = None
+    open_interest_usd: Optional[float] = None
+
+    # volume
+    volume_24h: Optional[float] = None
+    price_change_24h: Optional[float] = None
+
+    # order book
+    best_bid: Optional[float] = None
+    best_ask: Optional[float] = None
+    bid_size: Optional[float] = None
+    ask_size: Optional[float] = None
+    depth_10bps_bid: Optional[float] = None
+    depth_10bps_ask: Optional[float] = None
+    depth_50bps_bid: Optional[float] = None
+    depth_50bps_ask: Optional[float] = None
+
+    # flow (optional, may be absent)
+    taker_buy_volume: Optional[float] = None
+    taker_sell_volume: Optional[float] = None
+    trade_count: Optional[int] = None
+
+    errors: list[str] = field(default_factory=list)
+
+
+class BasePerpAdapter:
+    venue_slug: str = "base"
+    venue_name: str = "Base"
+    venue_type: str = "CEX"
+    base_url: str = ""
+
+    def __init__(self, client: httpx.AsyncClient):
+        self.client = client
+
+    async def fetch_markets(self) -> list[NormalizedMarket]:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    async def fetch_snapshots(self, markets: list[NormalizedMarket]) -> list[NormalizedSnapshot]:
+        """Collect a normalized snapshot for each market.
+
+        Adapters should fetch venue-wide tickers/OI/funding in bulk where the API
+        allows it, then fetch per-symbol order books. Must degrade gracefully:
+        a failure on one field/symbol must not abort the whole collection.
+        """
+        raise NotImplementedError
+
+    # Granular helpers (per the requested interface). Adapters may override.
+    async def fetch_tickers(self):  # pragma: no cover - optional
+        raise NotImplementedError
+
+    async def fetch_orderbook(self, symbol: str):  # pragma: no cover - optional
+        raise NotImplementedError
+
+    async def fetch_open_interest(self, symbol: str):  # pragma: no cover - optional
+        raise NotImplementedError
+
+    async def fetch_funding(self, symbol: str):  # pragma: no cover - optional
+        raise NotImplementedError
+
+
+def compute_depth(levels: list[tuple[float, float]], mid: float, bps: float) -> float:
+    """Sum notional size (price*qty) for book levels within `bps` of mid.
+
+    `levels` is a list of (price, qty). Works for both bid and ask sides since we
+    only compare absolute distance from mid.
+    """
+    if not mid or mid <= 0:
+        return 0.0
+    band = mid * (bps / 10000.0)
+    total = 0.0
+    for price, qty in levels:
+        if abs(price - mid) <= band:
+            total += price * qty
+    return total
+
+
+def safe_float(value, default: Optional[float] = None) -> Optional[float]:
+    try:
+        if value is None or value == "":
+            return default
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def get_adapters(slugs: list[str], client: httpx.AsyncClient) -> list[BasePerpAdapter]:
+    from .binance import BinanceAdapter
+    from .bybit import BybitAdapter
+
+    registry: dict[str, type[BasePerpAdapter]] = {
+        BinanceAdapter.venue_slug: BinanceAdapter,
+        BybitAdapter.venue_slug: BybitAdapter,
+    }
+    adapters: list[BasePerpAdapter] = []
+    for slug in slugs:
+        cls = registry.get(slug)
+        if cls is not None:
+            adapters.append(cls(client))
+    return adapters

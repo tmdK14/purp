@@ -1,0 +1,266 @@
+# purp.win
+
+A **Dexscreener-style screener for perpetual-futures markets** that ranks markets
+by *objective trading conditions* instead of just listing them. It answers one
+question:
+
+> **Which perp market is worth watching or trading right now, and why?**
+
+This is a **market-intelligence and ranking layer** — **not** a trading bot, **not**
+a price-prediction tool, and **not** financial advice.
+
+## What it does
+
+Every market gets two headline scores, computed **cross-sectionally** (percentile
+ranked against the whole collected universe, so BTC and a microcap alt are scored
+fairly):
+
+| Score | Meaning | Driven by |
+|-------|---------|-----------|
+| **Market Quality** | How clean / tradable the market is | tight spread, deep book, healthy volume, stable mark/index, neutral funding, data reliability |
+| **Opportunity / Interest** | Whether something interesting is happening *now* | OI expansion, volume spikes, funding distortion, basis divergence, volatility expansion |
+
+This produces a 2×2:
+
+- **High Quality + High Interest** → best markets to watch
+- **High Quality + Low Interest** → safe but boring
+- **Low Quality + High Interest** → spicy but risky
+- **Low Quality + Low Interest** → ignore
+
+Each market also gets **status tags** (`Hot`, `Clean`, `OI Expansion`, `Crowded
+Longs/Shorts`, `Thin Liquidity`, `Basis Divergence`, `Wide Spread`, `Dead Market`,
+…) and a **plain-English explanation** of *why* it scored the way it did.
+
+## Architecture
+
+```
+purp/
+  apps/
+    api/                  FastAPI backend (Python)
+      app/
+        main.py           app + /health + /jobs/collect-once
+        config.py         env-driven settings (PURP_* vars)
+        database.py       SQLModel engine (SQLite -> Postgres/Timescale portable)
+        models.py         venues, markets, *_snapshots, metric_scores, alerts
+        schemas.py        Pydantic response models
+        api/              routes_markets / routes_venues / routes_alerts
+        collectors/       base adapter + binance + bybit (the "router" layer)
+        services/         metrics, scoring, explanations, normalizer, queries, fallback
+        jobs/             collect_snapshots.py (collector + simple scheduler)
+        tests/            metric + scoring unit tests
+    web/                  Next.js 14 + TypeScript + Tailwind frontend
+      app/                screener (/) + market detail (/markets/detail?id=…)
+      components/         market-table, filters, score-badge, status-tags, charts
+      lib/                api client + types + formatters
+  packages/shared/        shared constants (tags, score tiers, venue roadmap)
+  docker-compose.yml      optional Postgres/Timescale + api + web
+  .env.example
+```
+
+**Connector / router design.** Each venue is a `BasePerpAdapter` plugin that
+normalizes its API into one internal shape (`NormalizedSnapshot`). The rest of the
+system never sees venue-specific payloads, so adding **OKX / Hyperliquid / Drift /
+dYdX** later is just a new adapter — no changes to scoring, storage, or the UI.
+
+## Data flow
+
+```
+collectors (Binance, Bybit)
+   -> normalizer (derive basis, spread, imbalance; write snapshots)
+   -> scoring (percentile-rank the whole universe; reweight if data missing)
+   -> explanations (reason strings + status tags + alerts)
+   -> Postgres/SQLite
+   -> FastAPI  ->  Next.js screener
+```
+
+## Prerequisites
+
+- Python 3.11+ (tested on 3.14)
+- Node.js 18+ (tested on 24)
+
+## Run the backend
+
+```bash
+cd apps/api
+python -m venv .venv
+# Windows: .\.venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+uvicorn app.main:app --reload --port 8000
+```
+
+- Health check: <http://localhost:8000/health>
+- Interactive API docs: <http://localhost:8000/docs>
+
+The database tables are auto-created on startup (SQLite file `purp.db` by default).
+
+## Trigger data collection
+
+The database starts empty — collect at least once before the screener shows data.
+
+**Option A — HTTP (dev convenience), also wired to the UI "Refresh data" button:**
+
+```bash
+curl -X POST http://localhost:8000/jobs/collect-once
+```
+
+**Option B — CLI, one pass:**
+
+```bash
+cd apps/api
+python -m app.jobs.collect_snapshots
+```
+
+**Option C — CLI, simple scheduler (collect every 60s):**
+
+```bash
+python -m app.jobs.collect_snapshots --loop 60
+```
+
+Run the collector repeatedly to build history — OI change, volume change, realized
+volatility and the time-series charts all improve as snapshots accumulate.
+
+## Run the frontend
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+Open <http://localhost:3000>. Set `NEXT_PUBLIC_API_BASE_URL` if the backend is not
+on `localhost:8000`.
+
+## Deploy the frontend to Cloudflare Pages (Wrangler)
+
+The frontend is a **static export** (`output: "export"` → `apps/web/out/`), so it
+deploys to Cloudflare Pages as plain static assets — no edge adapter, no server
+runtime. All data is fetched client-side, so the deployed site needs a **publicly
+reachable backend URL** baked in at build time.
+
+> **Backend hosting:** Cloudflare Pages cannot run the FastAPI backend. Host the API
+> somewhere public (Render, Railway, Fly.io, a VM, etc.) over HTTPS, then point the
+> build at it. Without a reachable API the deployed site renders but shows an error
+> state.
+
+**One-time auth** (opens a browser; or set `CLOUDFLARE_API_TOKEN`):
+
+```bash
+cd apps/web
+npx wrangler login
+```
+
+**Build with your production API URL, then deploy:**
+
+```bash
+# bash / macOS / Linux
+NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com npm run build
+npx wrangler pages deploy out --project-name purp-win
+```
+
+```powershell
+# PowerShell (Windows)
+$env:NEXT_PUBLIC_API_BASE_URL="https://your-backend.example.com"
+npm run build
+npx wrangler pages deploy out --project-name purp-win
+```
+
+The first deploy creates the `purp-win` Pages project (accept the prompt or
+pre-create it in the Cloudflare dashboard). `wrangler.toml` already sets
+`pages_build_output_dir = "out"`.
+
+Convenience scripts (`apps/web/package.json`):
+
+- `npm run pages:build` — static build into `out/`
+- `npm run pages:preview` — serve the build locally via `wrangler pages dev out`
+- `npm run pages:deploy` — build + `wrangler pages deploy out`
+
+**CORS:** add your Pages URL (e.g. `https://purp-win.pages.dev`) to the backend's
+`PURP_CORS_ORIGINS` so the browser is allowed to call the API.
+
+Remember: `NEXT_PUBLIC_API_BASE_URL` is inlined at build time — to change the API
+URL you must rebuild and redeploy.
+
+## Environment variables
+
+See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
+
+| Var | Default | Purpose |
+|-----|---------|---------|
+| `PURP_DATABASE_URL` | `sqlite:///./purp.db` | DB URL (Postgres/Timescale-portable) |
+| `PURP_ENABLED_VENUES` | `binance,bybit` | enabled connector slugs |
+| `PURP_MAX_MARKETS_PER_VENUE` | `40` | markets per venue per pass |
+| `PURP_HTTP_TIMEOUT_SECONDS` | `30` | collector HTTP timeout |
+| `PURP_CORS_ORIGINS` | `localhost:3000,…` | allowed CORS origins |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | backend URL for the browser |
+
+## API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/health` | service status |
+| GET | `/venues` | configured venues |
+| GET | `/markets` | full screener (filters: `venue`, `asset`, `min_quality`, `min_interest`, `market_type`, `hide_dead`, `sort_by`) |
+| GET | `/markets/top` | top ranked markets (`limit`, `sort_by`) |
+| GET | `/markets/{id}` | market detail (`id` = numeric id or `venue:symbol`, e.g. `binance:SOLUSDT`; the web UI links here as `/markets/detail?id=…`) |
+| GET | `/markets/{id}/metrics` | price + volume time series |
+| GET | `/markets/{id}/score` | quality/interest score history |
+| GET | `/markets/{id}/funding` | funding-rate history |
+| GET | `/markets/{id}/open-interest` | OI (USD) history |
+| GET | `/markets/{id}/orderbook` | recent order-book snapshots |
+| GET | `/alerts` | recent market alerts |
+| POST | `/jobs/collect-once` | trigger one collection + scoring pass |
+
+## Tests
+
+```bash
+cd apps/api
+pytest -q          # metric formulas + scoring model (13 tests)
+```
+
+## Scoring model (summary)
+
+- **Liquidity** = 40% spread (inverse) + 30% depth±10bps + 20% depth±50bps + 10% book balance
+- **Activity** = volume percentile
+- **Positioning** = 60% OI level + 40% OI change
+- **Funding (quality)** = neutral funding scores high; extreme funding scores low
+- **Structure** = small `|basis|` scores high
+- **Quality** = 30% liquidity + 20% activity + 15% structure + 15% funding + 10% (calm) volatility + 10% data reliability
+- **Interest** = 25% OI expansion + 20% volume expansion + 15% funding distortion + 15% basis distortion + 10% volatility expansion *(aggressor-flow weight reweighted out in MVP)*
+
+Any missing component is dropped and remaining weights are renormalized, so partial
+data never crashes the app or unfairly tanks a score.
+
+`basis_bps = (mark - index)/index * 10000` · `spread_bps = (ask - bid)/mid * 10000` ·
+`annualized_funding = rate * (24/interval_h) * 365`
+
+## Known limitations
+
+- **MVP venues only:** Binance USD-M and Bybit V5, **linear USDT perps** only.
+- **History-dependent metrics need warm-up:** OI change, volume change, realized
+  volatility and charts are empty/partial until several snapshots exist. Detail
+  charts show *"Not enough historical data yet"* until then.
+- **Aggressor / taker-flow** weight is not populated in the MVP (reweighted out).
+- **Fallback data:** if a venue API fails, clearly-labeled mock data is generated so
+  the dashboard still renders. Mock snapshots carry a `FALLBACK_MOCK_DATA` flag and
+  the collection response lists `USING FALLBACK MOCK DATA` in `errors`.
+- **No** auth, payments, subscriptions, predictions, or auto-trading (by design).
+- Percentile scoring is relative to the *currently collected* universe, not the
+  whole market — collect more markets for more meaningful percentiles.
+
+## Recommended next build phase
+
+1. **More connectors:** OKX, then Hyperliquid (fully on-chain, great data), Drift, dYdX.
+2. **Real taker-flow** (aggressor buy/sell) to populate the missing interest component.
+3. **Rolling baselines** (z-scores vs each market's own history) instead of only
+   cross-sectional percentiles, for sharper "abnormal activity" detection.
+4. **TimescaleDB hypertables** + a continuous background scheduler (APScheduler) and
+   retention/downsampling.
+5. **Alerts delivery** (websocket / webhook) and a saved-watchlist view.
+6. **Per-venue slippage curves** from full-depth book walks for a true execution-cost score.
+
+---
+
+*Language note: purp.win describes markets as “active”, “crowded”, “clean”, “thin”,
+“basis divergence”, “OI expansion” — never “buy”, “short”, “guaranteed”, or
+“prediction”. It is a ranking and intelligence layer, not advice.*

@@ -1,0 +1,36 @@
+# Optional local stack. The MVP runs fine without Docker (SQLite), but this shows
+# the portable path to PostgreSQL/TimescaleDB and a containerized API + web.
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: purp
+      POSTGRES_PASSWORD: purp
+      POSTGRES_DB: purp
+    ports:
+      - "5432:5432"
+    volumes:
+      - purp_db:/var/lib/postgresql/data
+
+  api:
+    build: ./apps/api
+    environment:
+      PURP_DATABASE_URL: postgresql+psycopg://purp:purp@db:5432/purp
+      PURP_ENABLED_VENUES: binance,bybit
+      PURP_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+
+  web:
+    build: ./apps/web
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  purp_db:

@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlmodel import Session, select
+
+from ..database import get_session
+from ..models import Market, MarketSnapshot, MetricScore, OrderbookSnapshot, Venue
+from ..schemas import MarketDetail, MarketTopRow
+from ..services.queries import build_rows, market_public_id
+
+router = APIRouter(tags=["markets"])
+
+_SORT_KEYS = {
+    "quality": "quality_score",
+    "interest": "interest_score",
+    "volume": "volume_24h",
+    "oi_change": "oi_change_pct",
+    "funding": "annualized_funding",
+}
+
+
+def _resolve_market(session: Session, market_id: str) -> tuple[Market, Venue]:
+    """Accept either the numeric db id or the 'venue:symbol' public id."""
+    market: Optional[Market] = None
+    if ":" in market_id:
+        slug, symbol = market_id.split(":", 1)
+        venue = session.exec(select(Venue).where(Venue.slug == slug)).first()
+        if venue:
+            market = session.exec(
+                select(Market).where(Market.venue_id == venue.id, Market.symbol == symbol)
+            ).first()
+    elif market_id.isdigit():
+        market = session.get(Market, int(market_id))
+
+    if market is None:
+        raise HTTPException(status_code=404, detail="market not found")
+    venue = session.get(Venue, market.venue_id)
+    return market, venue
+
+
+def _filtered_sorted(
+    rows: list[dict],
+    *,
+    venue: Optional[str],
+    asset: Optional[str],
+    min_quality: Optional[float],
+    min_interest: Optional[float],
+    market_type: Optional[str],
+    hide_dead: bool,
+    sort_by: str,
+) -> list[dict]:
+    def keep(r: dict) -> bool:
+        if venue and r["venue_slug"] != venue:
+            return False
+        if asset and asset.upper() not in (r["base_asset"].upper() + r["symbol"].upper()):
+            return False
+        if min_quality is not None and (r["quality_score"] or 0) < min_quality:
+            return False
+        if min_interest is not None and (r["interest_score"] or 0) < min_interest:
+            return False
+        if market_type and r["venue_type"].upper() != market_type.upper():
+            return False
+        if hide_dead and "Dead Market" in r["status_tags"]:
+            return False
+        return True
+
+    filtered = [r for r in rows if keep(r)]
+    key = _SORT_KEYS.get(sort_by, "quality_score")
+    filtered.sort(key=lambda r: (r.get(key) is None, -(r.get(key) or 0)))
+    return filtered
+
+
+def _to_top_row(r: dict, rank: int) -> MarketTopRow:
+    return MarketTopRow(
+        rank=rank,
+        market_id=r["market_id"],
+        db_id=r["db_id"],
+        symbol=r["symbol"],
+        venue=r["venue"],
+        venue_slug=r["venue_slug"],
+        venue_type=r["venue_type"],
+        base_asset=r["base_asset"],
+        quote_asset=r["quote_asset"],
+        quality_score=r["quality_score"],
+        interest_score=r["interest_score"],
+        price=r["price"],
+        price_change_24h=r["price_change_24h"],
+        volume_24h=r["volume_24h"],
+        open_interest=r["open_interest"],
+        open_interest_usd=r["open_interest_usd"],
+        oi_change_pct=r["oi_change_pct"],
+        funding_rate=r["funding_rate"],
+        annualized_funding=r["annualized_funding"],
+        spread_bps=r["spread_bps"],
+        basis_bps=r["basis_bps"],
+        status_tags=[t for t in r["status_tags"] if t],
+        reason=r["reason"],
+    )
+
+
+@router.get("/markets", response_model=list[MarketTopRow])
+def list_markets(
+    venue: Optional[str] = None,
+    asset: Optional[str] = None,
+    min_quality: Optional[float] = None,
+    min_interest: Optional[float] = None,
+    market_type: Optional[str] = Query(None, description="CEX or DEX"),
+    hide_dead: bool = False,
+    sort_by: str = "quality",
+    session: Session = Depends(get_session),
+):
+    rows = build_rows(session)
+    rows = _filtered_sorted(
+        rows,
+        venue=venue,
+        asset=asset,
+        min_quality=min_quality,
+        min_interest=min_interest,
+        market_type=market_type,
+        hide_dead=hide_dead,
+        sort_by=sort_by,
+    )
+    return [_to_top_row(r, i + 1) for i, r in enumerate(rows)]
+
+
+@router.get("/markets/top", response_model=list[MarketTopRow])
+def top_markets(
+    limit: int = 25,
+    sort_by: str = "interest",
+    venue: Optional[str] = None,
+    session: Session = Depends(get_session),
+):
+    rows = build_rows(session)
+    rows = _filtered_sorted(
+        rows,
+        venue=venue,
+        asset=None,
+        min_quality=None,
+        min_interest=None,
+        market_type=None,
+        hide_dead=True,
+        sort_by=sort_by,
+    )
+    return [_to_top_row(r, i + 1) for i, r in enumerate(rows[:limit])]
+
+
+@router.get("/markets/{market_id}", response_model=MarketDetail)
+def market_detail(market_id: str, session: Session = Depends(get_session)):
+    market, venue = _resolve_market(session, market_id)
+    ms = session.exec(
+        select(MarketSnapshot)
+        .where(MarketSnapshot.market_id == market.id)
+        .order_by(MarketSnapshot.timestamp.desc())
+    ).first()
+    ob = session.exec(
+        select(OrderbookSnapshot)
+        .where(OrderbookSnapshot.market_id == market.id)
+        .order_by(OrderbookSnapshot.timestamp.desc())
+    ).first()
+    sc = session.exec(
+        select(MetricScore)
+        .where(MetricScore.market_id == market.id)
+        .order_by(MetricScore.timestamp.desc())
+    ).first()
+    return MarketDetail(
+        db_id=market.id,
+        market_id=market_public_id(venue.slug, market.symbol),
+        symbol=market.symbol,
+        venue=venue.name,
+        venue_slug=venue.slug,
+        base_asset=market.base_asset,
+        quote_asset=market.quote_asset,
+        contract_type=market.contract_type,
+        quality_score=round(sc.quality_score, 1) if sc and sc.quality_score is not None else None,
+        interest_score=round(sc.interest_score, 1) if sc and sc.interest_score is not None else None,
+        explanation=sc.explanation if sc else "",
+        status_tags=sc.status_tags.split(",") if sc and sc.status_tags else [],
+        latest_snapshot=ms.model_dump() if ms else None,
+        latest_orderbook=ob.model_dump() if ob else None,
+        latest_scores=sc.model_dump() if sc else None,
+    )
+
+
+def _series(session: Session, market_id: int, field: str, limit: int = 500) -> list[dict]:
+    rows = session.exec(
+        select(MarketSnapshot)
+        .where(MarketSnapshot.market_id == market_id)
+        .order_by(MarketSnapshot.timestamp.asc())
+        .limit(limit)
+    ).all()
+    return [{"timestamp": r.timestamp, "value": getattr(r, field)} for r in rows]
+
+
+@router.get("/markets/{market_id}/metrics")
+def market_metrics(market_id: str, session: Session = Depends(get_session)):
+    market, venue = _resolve_market(session, market_id)
+    snaps = session.exec(
+        select(MarketSnapshot)
+        .where(MarketSnapshot.market_id == market.id)
+        .order_by(MarketSnapshot.timestamp.asc())
+        .limit(500)
+    ).all()
+    return {
+        "market_id": market_public_id(venue.slug, market.symbol),
+        "price": [{"timestamp": s.timestamp, "value": s.mark_price} for s in snaps],
+        "volume": [{"timestamp": s.timestamp, "value": s.volume_24h} for s in snaps],
+    }
+
+
+@router.get("/markets/{market_id}/score")
+def market_score(market_id: str, session: Session = Depends(get_session)):
+    market, _ = _resolve_market(session, market_id)
+    rows = session.exec(
+        select(MetricScore)
+        .where(MetricScore.market_id == market.id)
+        .order_by(MetricScore.timestamp.asc())
+        .limit(500)
+    ).all()
+    return [
+        {
+            "timestamp": r.timestamp,
+            "quality_score": r.quality_score,
+            "interest_score": r.interest_score,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/markets/{market_id}/funding")
+def market_funding(market_id: str, session: Session = Depends(get_session)):
+    market, _ = _resolve_market(session, market_id)
+    return _series(session, market.id, "funding_rate")
+
+
+@router.get("/markets/{market_id}/open-interest")
+def market_open_interest(market_id: str, session: Session = Depends(get_session)):
+    market, _ = _resolve_market(session, market_id)
+    return _series(session, market.id, "open_interest_usd")
+
+
+@router.get("/markets/{market_id}/orderbook")
+def market_orderbook(market_id: str, session: Session = Depends(get_session)):
+    market, _ = _resolve_market(session, market_id)
+    rows = session.exec(
+        select(OrderbookSnapshot)
+        .where(OrderbookSnapshot.market_id == market.id)
+        .order_by(OrderbookSnapshot.timestamp.desc())
+        .limit(50)
+    ).all()
+    return [r.model_dump() for r in rows]
