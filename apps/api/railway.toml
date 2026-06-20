@@ -1,0 +1,11 @@
+# Railway config for the purp.win FastAPI backend.
+# Railway picks this up when the service's Root Directory is set to apps/api.
+# Uses Nixpacks (auto-detects Python from requirements.txt) and binds Railway's
+# injected $PORT.
+[build]
+builder = "NIXPACKS"
+
+[deploy]
+startCommand = "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
