@@ -96,14 +96,14 @@ function VenueComparison({ base, current }: { base: string; current: string }) {
   return (
     <section>
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-        Same asset across venues
+        Same asset across exchanges
       </h2>
       {summary ? <p className="mb-3 text-sm text-ink/90">{summary}</p> : null}
       <div className="overflow-hidden rounded-lg border border-edge">
         <table className="w-full text-sm">
           <thead className="bg-card text-xs uppercase tracking-wide text-muted">
             <tr>
-              {["Venue", "Interest", "Quality", "Spread", "OI", "Funding"].map((c) => (
+              {["Exchange", "Interest", "Quality", "Spread", "OI", "Funding"].map((c) => (
                 <th key={c} className="px-3 py-2 text-left font-medium">
                   {c}
                 </th>

@@ -9,7 +9,7 @@ import { StatusTags } from "./status-tags";
 const COLS = [
   "#",
   "Market",
-  "Venue",
+  "Exchange",
   "Quality",
   "Interest",
   "Price",

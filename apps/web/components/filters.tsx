@@ -56,13 +56,13 @@ export function Filters({
       </label>
 
       <label className="flex flex-col gap-1 text-xs text-muted">
-        Venue
+        Exchange
         <select
           value={filters.venue ?? ""}
           onChange={(e) => set({ venue: e.target.value || undefined })}
           className={FIELD}
         >
-          <option value="">All venues</option>
+          <option value="">All exchanges</option>
           {venues.map((v) => (
             <option key={v.slug} value={v.slug}>
               {v.name}
