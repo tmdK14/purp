@@ -1,7 +1,7 @@
 "use client";
 
 export const BUCKETS: { key: string; label: string }[] = [
-  { key: "hot", label: "Hot Right Now" },
+  { key: "hot", label: "Hot" },
   { key: "clean", label: "Cleanest" },
   { key: "oi_expansion", label: "OI Expansion" },
   { key: "crowded_long", label: "Crowded Longs" },
@@ -17,15 +17,15 @@ export function BucketTabs({
   onChange: (key: string) => void;
 }) {
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex gap-5 overflow-x-auto border-b border-edge text-[13px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {BUCKETS.map((b) => (
         <button
           key={b.key}
           onClick={() => onChange(b.key)}
-          className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition-colors ${
+          className={`-mb-px shrink-0 border-b-2 pb-2 transition-colors ${
             active === b.key
-              ? "bg-mint font-semibold text-panel"
-              : "bg-card text-muted ring-1 ring-edge hover:text-ink"
+              ? "border-mint font-medium text-ink"
+              : "border-transparent text-muted hover:text-ink"
           }`}
         >
           {b.label}
