@@ -18,10 +18,11 @@ class Settings(BaseSettings):
     # Comma-separated list of enabled connector slugs. Available connectors:
     #   CEX: binance, bybit
     #   DEX: hyperliquid, dydx, aster, lighter, variational, drift
-    # `drift` is registered but left out of the default: its data API WAF-blocks
-    # datacenter IPs, so it only works behind the residential proxy — enable it
-    # via PURP_ENABLED_VENUES once that's confirmed.
-    enabled_venues: str = "binance,bybit,hyperliquid,dydx,aster,lighter,variational"
+    # `binance` is omitted: our proxy (Decodo) blocks crypto/financial targets by
+    # category, so Binance only ever returns 403 and falls back to mock data.
+    # `drift` is omitted: its data API WAF-blocks datacenter IPs. Re-enable either
+    # via PURP_ENABLED_VENUES once a Binance-capable / Drift-capable proxy is set.
+    enabled_venues: str = "bybit,hyperliquid,dydx,aster,lighter,variational"
 
     # Max markets listed per venue. 0 = unlimited (collect EVERY perp pair).
     max_markets_per_venue: int = 0
