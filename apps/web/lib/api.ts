@@ -1,4 +1,12 @@
-import type { MarketDetail, MarketFilters, MarketRow, SeriesPoint, Venue } from "./types";
+import type {
+  MarketDetail,
+  MarketFilters,
+  MarketRow,
+  Opportunity,
+  Regime,
+  SeriesPoint,
+  Venue,
+} from "./types";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
@@ -31,6 +39,11 @@ export const api = {
   markets: (filters: MarketFilters = {}) =>
     getJson<MarketRow[]>(`/markets${buildQuery(filters)}`),
   top: (limit = 25) => getJson<MarketRow[]>(`/markets/top?limit=${limit}`),
+  opportunities: (bucket = "hot", limit = 30) =>
+    getJson<Opportunity[]>(
+      `/markets/opportunities?bucket=${encodeURIComponent(bucket)}&limit=${limit}`,
+    ),
+  regime: () => getJson<Regime>("/markets/regime"),
   venues: () => getJson<Venue[]>("/venues"),
   detail: (id: string) => getJson<MarketDetail>(`/markets/${encodeURIComponent(id)}`),
   funding: (id: string) =>

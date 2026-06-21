@@ -1,9 +1,9 @@
 export function scoreColor(score: number | null | undefined): string {
   if (score == null) return "text-muted";
-  if (score >= 75) return "text-emerald-600";
-  if (score >= 50) return "text-sky-600";
-  if (score >= 30) return "text-amber-600";
-  return "text-rose-500";
+  if (score >= 75) return "text-emerald-400";
+  if (score >= 50) return "text-sky-400";
+  if (score >= 30) return "text-amber-400";
+  return "text-rose-400";
 }
 
 export function ScoreBadge({

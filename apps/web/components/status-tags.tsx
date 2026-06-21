@@ -1,17 +1,17 @@
-// Flat, low-saturation pills (no ring) so tags read as quiet highlights.
+// Flat translucent pills for dark mode: low-saturation fills, bright text.
 export const TAG_STYLES: Record<string, string> = {
-  Hot: "bg-rose-50 text-rose-600",
-  Clean: "bg-emerald-50 text-emerald-600",
-  "OI Expansion": "bg-violet-50 text-violet-600",
-  "Crowded Longs": "bg-amber-50 text-amber-600",
-  "Crowded Shorts": "bg-amber-50 text-amber-600",
-  "Thin Liquidity": "bg-orange-50 text-orange-600",
-  "Wide Spread": "bg-orange-50 text-orange-600",
-  "High Volatility": "bg-fuchsia-50 text-fuchsia-600",
-  "Basis Divergence": "bg-cyan-50 text-cyan-600",
-  "Strong Flow": "bg-sky-50 text-sky-600",
-  "Dead Market": "bg-zinc-100 text-zinc-500",
-  Neutral: "bg-card text-muted",
+  Hot: "bg-rose-500/15 text-rose-300",
+  Clean: "bg-emerald-500/15 text-emerald-300",
+  "OI Expansion": "bg-violet-500/15 text-violet-300",
+  "Crowded Longs": "bg-amber-500/15 text-amber-300",
+  "Crowded Shorts": "bg-amber-500/15 text-amber-300",
+  "Thin Liquidity": "bg-orange-500/15 text-orange-300",
+  "Wide Spread": "bg-orange-500/15 text-orange-300",
+  "High Volatility": "bg-fuchsia-500/15 text-fuchsia-300",
+  "Basis Divergence": "bg-cyan-500/15 text-cyan-300",
+  "Strong Flow": "bg-sky-500/15 text-sky-300",
+  "Dead Market": "bg-zinc-500/15 text-zinc-400",
+  Neutral: "bg-white/5 text-muted",
 };
 
 // Tags a user can filter by, ordered most-useful first. "Neutral" is omitted —

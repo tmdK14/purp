@@ -9,6 +9,34 @@ question:
 This is a **market-intelligence and ranking layer** — **not** a trading bot, **not**
 a price-prediction tool, and **not** financial advice.
 
+## Product direction (v1): mobile-first intelligence feed
+
+The homepage (`/`) is **not** a search-first dashboard. It is a **mobile-first Hot
+Opportunities feed** built for Solana/Hyperliquid-style perp traders who mostly
+trade on a phone. Opening the site immediately answers:
+
+> **What is hot right now, why is it hot, and what is the risk?**
+
+- **Hot Right Now feed** — ranked opportunity cards (rank, symbol, venue, price,
+  Opportunity + Quality scores, *why it's hot*, 2–4 metric pills, a risk summary,
+  status tags, and a one-tap **View Breakdown**). No searching to find value.
+- **Intelligence header + regime strip** — markets scanned, hot now, crowded
+  longs/shorts, OI expansion, thin-liquidity warnings.
+- **Opportunity buckets** — Hot Right Now · Cleanest · OI Expansion · Crowded
+  Longs · Crowded Shorts · High Risk, generated from existing scores/tags.
+- **Ranking** = `0.70·interest + 0.20·quality + 0.10·data_reliability`, with
+  penalties (low quality, wide spread, missing metrics) and exclusions (dead
+  markets; extreme thin liquidity only surfaces under *High Risk*).
+- **Market detail** leads with the intelligence summary, *why this is hot*, a
+  **risk panel**, and a **same-asset venue comparison** — charts come last.
+- **Responsive**: card feed on mobile (the dense screener table does not even
+  mount); on desktop the feed sits on top and the full screener table follows.
+- **Dark trading-terminal** styling; copy stays descriptive (hot / clean /
+  crowded / OI expansion) — never buy/sell/long/short-now.
+
+The full screener still exists for power users, but it is **below** the feed, not
+the first impression.
+
 ## What it does
 
 Every market gets two headline scores, computed **cross-sectionally** (percentile
@@ -49,7 +77,7 @@ purp/
         jobs/             collect_snapshots.py (collector + simple scheduler)
         tests/            metric + scoring unit tests
     web/                  Next.js 14 + TypeScript + Tailwind frontend
-      app/                screener (/) + market detail (/markets/detail?id=…)
+      app/                hot opportunities feed (/) + market detail (/markets/detail?id=…)
       components/         market-table, filters, score-badge, status-tags, charts
       lib/                api client + types + formatters
   packages/shared/        shared constants (tags, score tiers, venue roadmap)
@@ -200,6 +228,8 @@ See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
 |--------|------|-------------|
 | GET | `/health` | service status |
 | GET | `/venues` | configured venues |
+| GET | `/markets/opportunities` | **ranked Hot-Right-Now feed** (`bucket`, `limit`) — each item carries `main_reason`, `risk_summary`, `risk_level`, `metric_pills`, `tags` |
+| GET | `/markets/regime` | market-regime summary (markets scanned, hot, crowded longs/shorts, thin liquidity, OI expansion) |
 | GET | `/markets` | full screener (filters: `venue`, `asset`, `min_quality`, `min_interest`, `market_type`, `hide_dead`, `sort_by`) |
 | GET | `/markets/top` | top ranked markets (`limit`, `sort_by`) |
 | GET | `/markets/{id}` | market detail (`id` = numeric id or `venue:symbol`, e.g. `binance:SOLUSDT`; the web UI links here as `/markets/detail?id=…`) |
@@ -209,7 +239,9 @@ See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
 | GET | `/markets/{id}/open-interest` | OI (USD) history |
 | GET | `/markets/{id}/orderbook` | recent order-book snapshots |
 | GET | `/alerts` | recent market alerts |
-| POST | `/jobs/collect-once` | trigger one collection + scoring pass |
+| POST | `/jobs/collect-once` | trigger one collection + scoring pass (synchronous) |
+| POST | `/jobs/collect` | fire-and-forget collection (returns immediately; the UI "Refresh data" uses this) |
+| GET | `/jobs/collect/status` | background collection status + last result |
 
 ## Tests
 

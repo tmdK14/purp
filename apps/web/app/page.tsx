@@ -2,11 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, buildQuery } from "@/lib/api";
-import type { MarketFilters, MarketRow, Venue } from "@/lib/types";
+import type { MarketFilters, MarketRow, Opportunity, Regime, Venue } from "@/lib/types";
 import { Filters } from "@/components/filters";
 import { MarketTable } from "@/components/market-table";
+import { OpportunityCard } from "@/components/opportunity-card";
+import { RegimeStrip } from "@/components/regime-strip";
+import { BucketTabs } from "@/components/bucket-tabs";
 
-export default function ScreenerPage() {
+export default function HomePage() {
+  // --- Hot Opportunities feed (primary, mobile-first) ---
+  const [regime, setRegime] = useState<Regime | null>(null);
+  const [bucket, setBucket] = useState("hot");
+  const [opps, setOpps] = useState<Opportunity[]>([]);
+  const [oppsLoading, setOppsLoading] = useState(true);
+
+  // --- Full screener (secondary, desktop) ---
   const [rows, setRows] = useState<MarketRow[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [filters, setFilters] = useState<MarketFilters>({ sort_by: "quality" });
@@ -14,12 +24,40 @@ export default function ScreenerPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Desktop-only: the dense screener (thousands of rows) must not mount on mobile.
+  const [isDesktop, setIsDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const loadFeed = useCallback(async (b: string) => {
+    setOppsLoading(true);
+    try {
+      setOpps(await api.opportunities(b, 30));
+    } catch {
+      setOpps([]);
+    } finally {
+      setOppsLoading(false);
+    }
+  }, []);
+
+  const loadRegime = useCallback(async () => {
+    try {
+      setRegime(await api.regime());
+    } catch {
+      /* non-critical */
+    }
+  }, []);
+
   const load = useCallback(async (f: MarketFilters, silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const data = await api.markets(f);
-      setRows(data);
+      setRows(await api.markets(f));
     } catch (e) {
       if (!silent) {
         setError(e instanceof Error ? e.message : "Failed to load markets");
@@ -31,43 +69,47 @@ export default function ScreenerPage() {
   }, []);
 
   useEffect(() => {
+    loadRegime();
+  }, [loadRegime]);
+  useEffect(() => {
     api.venues().then(setVenues).catch(() => setVenues([]));
   }, []);
+  useEffect(() => {
+    loadFeed(bucket);
+  }, [bucket, loadFeed]);
 
-  // Only refetch when API-relevant filters change (buildQuery omits `tags`),
-  // so toggling tags filters the already-loaded rows instantly.
+  // Refetch the screener only on desktop (where it renders) and only when
+  // API-relevant filters change (the tags filter is applied client-side).
   const query = buildQuery(filters);
   useEffect(() => {
-    load(filters);
+    if (isDesktop) load(filters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, load]);
+  }, [query, load, isDesktop]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     setError(null);
     try {
-      await api.collectStart(); // returns immediately; collection runs server-side
-      // Poll status and quietly reload rows so the table fills in as the job
-      // progresses, instead of blocking on the multi-minute run.
+      await api.collectStart();
       const deadline = Date.now() + 5 * 60 * 1000;
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 4000));
         let running = true;
         try {
-          const st = await api.collectStatus();
-          running = st.running;
+          running = (await api.collectStatus()).running;
         } catch {
-          /* transient — keep polling */
+          /* transient */
         }
-        await load(filters, true); // silent: don't flip the loading overlay
+        await load(filters, true);
         if (!running) break;
       }
+      await Promise.all([loadFeed(bucket), loadRegime()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Collection failed");
     } finally {
       setRefreshing(false);
     }
-  }, [filters, load]);
+  }, [filters, load, loadFeed, loadRegime, bucket]);
 
   const displayRows = useMemo(() => {
     const sel = filters.tags;
@@ -75,52 +117,83 @@ export default function ScreenerPage() {
     return rows.filter((r) => r.status_tags?.some((t) => sel.includes(t)));
   }, [rows, filters.tags]);
 
-  const best = displayRows.filter(
-    (r) => (r.quality_score ?? 0) >= 60 && (r.interest_score ?? 0) >= 60,
-  ).length;
-
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-      <aside className="order-first lg:order-last lg:w-64 lg:shrink-0">
-        <div className="lg:sticky lg:top-[69px]">
-          <Filters
-            filters={filters}
-            venues={venues}
-            onChange={setFilters}
-            onRefresh={refresh}
-            refreshing={refreshing}
-          />
-        </div>
-      </aside>
+    <div className="space-y-5">
+      {/* Section 1 — Intelligence header */}
+      <header>
+        <h1 className="text-xl font-semibold text-ink sm:text-2xl">Hot Perp Opportunities</h1>
+        <p className="mt-1 text-sm text-muted">
+          Ranked by liquidity, OI expansion, funding distortion, flow, and risk.
+        </p>
+      </header>
 
-      <div className="min-w-0 flex-1">
-        <div className="mb-3 flex items-center gap-4 text-xs text-muted">
-          <span className="font-medium text-ink">
-            {loading
-              ? "Loading…"
-              : `${displayRows.length} market${displayRows.length === 1 ? "" : "s"}`}
-          </span>
-          <span>
-            <span className="font-semibold text-emerald-600">{best}</span> high-quality +
-            high-interest
-          </span>
-        </div>
+      <RegimeStrip regime={regime} />
 
-        {error ? (
-          <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-            {error}. Is the backend running on{" "}
-            <code className="font-medium text-rose-800">localhost:8000</code>? Try “Refresh data”.
+      {/* Section 2 & 3 — Buckets + ranked feed */}
+      <div className="space-y-3">
+        <BucketTabs active={bucket} onChange={setBucket} />
+        {oppsLoading && !opps.length ? (
+          <div className="rounded-xl border border-edge bg-card p-10 text-center text-muted">
+            Reading the tape…
           </div>
-        ) : null}
-
-        {loading && !rows.length ? (
-          <div className="rounded-lg border border-edge bg-card p-10 text-center text-muted">
-            Loading markets…
+        ) : opps.length ? (
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+            {opps.map((o) => (
+              <OpportunityCard key={o.market_id} o={o} />
+            ))}
           </div>
         ) : (
-          <MarketTable rows={displayRows} />
+          <div className="rounded-xl border border-edge bg-card p-10 text-center text-muted">
+            No opportunities in this bucket right now. Try another tab.
+          </div>
         )}
       </div>
+
+      {/* Section 4 — Full screener (desktop / power users only) */}
+      {isDesktop ? (
+      <section>
+        <div className="mb-3 mt-2 flex items-end justify-between border-t border-edge pt-5">
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-ink">
+              Full screener
+            </h2>
+            <p className="text-xs text-muted">Every market. For power users.</p>
+          </div>
+          <span className="text-xs text-muted">
+            {loading ? "Loading…" : `${displayRows.length} markets`}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+          <aside className="lg:order-last lg:w-64 lg:shrink-0">
+            <div className="lg:sticky lg:top-[69px]">
+              <Filters
+                filters={filters}
+                venues={venues}
+                onChange={setFilters}
+                onRefresh={refresh}
+                refreshing={refreshing}
+              />
+            </div>
+          </aside>
+
+          <div className="min-w-0 flex-1">
+            {error ? (
+              <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
+                {error}
+              </div>
+            ) : null}
+            {loading && !rows.length ? (
+              <div className="rounded-lg border border-edge bg-card p-10 text-center text-muted">
+                Loading markets…
+              </div>
+            ) : (
+              <MarketTable rows={displayRows} />
+            )}
+          </div>
+        </div>
+      </section>
+      ) : null}
     </div>
   );
 }

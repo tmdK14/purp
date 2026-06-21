@@ -41,7 +41,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
             {COLS.map((c) => (
               <th
                 key={c}
-                className="whitespace-nowrap px-2 py-2 text-left font-medium shadow-[inset_0_-1px_0_#e6e6e8]"
+                className="whitespace-nowrap px-2 py-2 text-left font-medium shadow-[inset_0_-1px_0_#232b36]"
               >
                 {c}
               </th>
@@ -74,7 +74,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
               <td className="px-2 py-2 tabular-nums">{fmtPrice(r.price)}</td>
               <td
                 className={`px-2 py-2 tabular-nums ${
-                  (r.price_change_24h ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
+                  (r.price_change_24h ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
                 {fmtPct(r.price_change_24h)}
@@ -85,14 +85,14 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
               </td>
               <td
                 className={`px-2 py-2 tabular-nums ${
-                  (r.oi_change_pct ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
+                  (r.oi_change_pct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
                 {r.oi_change_pct == null ? "—" : fmtPct(r.oi_change_pct, 1)}
               </td>
               <td
                 className={`px-2 py-2 tabular-nums ${
-                  (r.funding_rate ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
+                  (r.funding_rate ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
                 {fmtFunding(r.funding_rate)}

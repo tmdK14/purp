@@ -27,7 +27,7 @@ const EMPTY = (
 export function ChartPanel({
   title,
   data,
-  color = "#7c3aed",
+  color = "#a78bfa",
   area = false,
 }: {
   title: string;
@@ -53,17 +53,17 @@ export function ChartPanel({
                   <stop offset="100%" stopColor={color} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid stroke="#e6e6e8" vertical={false} />
-              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#6b7280" fontSize={11} />
-              <YAxis stroke="#6b7280" fontSize={11} width={50} domain={["auto", "auto"]} />
+              <CartesianGrid stroke="#232b36" vertical={false} />
+              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#8b95a5" fontSize={11} />
+              <YAxis stroke="#8b95a5" fontSize={11} width={50} domain={["auto", "auto"]} />
               <Tooltip
                 contentStyle={{
-                  background: "#ffffff",
-                  border: "1px solid #e6e6e8",
+                  background: "#141a22",
+                  border: "1px solid #232b36",
                   borderRadius: 8,
-                  color: "#0a0a0a",
+                  color: "#e8ebf0",
                   fontSize: 12,
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
                 }}
                 labelFormatter={fmtTime}
               />
@@ -71,17 +71,17 @@ export function ChartPanel({
             </AreaChart>
           ) : (
             <LineChart data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#e6e6e8" vertical={false} />
-              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#6b7280" fontSize={11} />
-              <YAxis stroke="#6b7280" fontSize={11} width={50} domain={["auto", "auto"]} />
+              <CartesianGrid stroke="#232b36" vertical={false} />
+              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#8b95a5" fontSize={11} />
+              <YAxis stroke="#8b95a5" fontSize={11} width={50} domain={["auto", "auto"]} />
               <Tooltip
                 contentStyle={{
-                  background: "#ffffff",
-                  border: "1px solid #e6e6e8",
+                  background: "#141a22",
+                  border: "1px solid #232b36",
                   borderRadius: 8,
-                  color: "#0a0a0a",
+                  color: "#e8ebf0",
                   fontSize: 12,
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
                 }}
                 labelFormatter={fmtTime}
               />

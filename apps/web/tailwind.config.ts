@@ -9,14 +9,15 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        panel: "#ffffff",
-        card: "#f7f7f8",
-        edge: "#e6e6e8",
-        muted: "#6b7280",
-        ink: "#0a0a0a",
-        // Hyperliquid signature mint, plus a darker shade for text on white.
+        // Dark trading-terminal palette.
+        panel: "#0a0d12", // app background / sticky bar
+        card: "#141a22", // raised surfaces (cards, inputs)
+        edge: "#232b36", // hairline borders
+        muted: "#8b95a5", // secondary text
+        ink: "#e8ebf0", // primary text
+        // Hyperliquid signature mint.
         mint: "#50d2c1",
-        accent: "#0d9488",
+        accent: "#50d2c1",
       },
       fontFamily: {
         sans: [

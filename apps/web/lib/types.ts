@@ -42,6 +42,38 @@ export interface MarketDetail {
   latest_scores: Record<string, unknown> | null;
 }
 
+export interface MetricPill {
+  label: string;
+  value: string;
+}
+
+export interface Opportunity {
+  rank: number;
+  market_id: string;
+  symbol: string;
+  base_asset: string;
+  venue: string;
+  venue_slug: string;
+  price: number | null;
+  quality_score: number | null;
+  interest_score: number | null;
+  risk_score: number | null;
+  risk_level: string;
+  main_reason: string;
+  risk_summary: string;
+  metric_pills: MetricPill[];
+  tags: string[];
+}
+
+export interface Regime {
+  markets_scanned: number;
+  hot: number;
+  crowded_longs: number;
+  crowded_shorts: number;
+  thin_liquidity: number;
+  oi_expansion: number;
+}
+
 export interface Venue {
   id: number;
   name: string;

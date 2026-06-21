@@ -12,7 +12,7 @@ const SORTS = [
 ];
 
 const FIELD =
-  "w-full rounded border border-edge bg-white px-2 py-1.5 text-sm text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink";
+  "w-full rounded border border-edge bg-panel px-2 py-1.5 text-sm text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent";
 
 export function Filters({
   filters,
@@ -152,7 +152,7 @@ export function Filters({
                 className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${
                   on
                     ? TAG_STYLES[tag]
-                    : "bg-white text-muted ring-1 ring-edge hover:text-ink hover:ring-ink/40"
+                    : "bg-transparent text-muted ring-1 ring-edge hover:text-ink hover:ring-accent/50"
                 }`}
               >
                 {tag}
@@ -175,7 +175,7 @@ export function Filters({
       <button
         onClick={onRefresh}
         disabled={refreshing}
-        className="mt-1 w-full rounded-md bg-mint px-3 py-2 text-sm font-semibold text-ink hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+        className="mt-1 w-full rounded-md bg-mint px-3 py-2 text-sm font-semibold text-panel hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
       >
         {refreshing ? "Collecting…" : "Refresh data"}
       </button>

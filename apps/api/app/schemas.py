@@ -41,6 +41,38 @@ class MarketTopRow(BaseModel):
     reason: str
 
 
+class MetricPill(BaseModel):
+    label: str
+    value: str
+
+
+class OpportunityCard(BaseModel):
+    rank: int
+    market_id: str
+    symbol: str
+    base_asset: str
+    venue: str
+    venue_slug: str
+    price: Optional[float]
+    quality_score: Optional[float]
+    interest_score: Optional[float]
+    risk_score: Optional[float]
+    risk_level: str
+    main_reason: str
+    risk_summary: str
+    metric_pills: list[MetricPill]
+    tags: list[str]
+
+
+class RegimeSummary(BaseModel):
+    markets_scanned: int
+    hot: int
+    crowded_longs: int
+    crowded_shorts: int
+    thin_liquidity: int
+    oi_expansion: int
+
+
 class MarketDetail(BaseModel):
     db_id: int
     market_id: str

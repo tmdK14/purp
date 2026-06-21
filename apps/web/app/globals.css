@@ -3,13 +3,13 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 html,
 body {
-  background: #ffffff;
-  color: #0a0a0a;
+  background: #0a0d12;
+  color: #e8ebf0;
   font-family: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
   font-feature-settings: "cv01", "cv02", "ss01";
@@ -23,7 +23,6 @@ table {
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth, restrained interactions everywhere. */
 a,
 button,
 input,
@@ -39,11 +38,11 @@ th {
   height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d4d4d8;
+  background: #2a323d;
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #b8b8be;
+  background: #3a4350;
 }
 ::-webkit-scrollbar-track {
   background: transparent;

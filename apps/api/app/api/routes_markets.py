@@ -7,8 +7,9 @@ from sqlmodel import Session, select
 
 from ..database import get_session
 from ..models import Market, MarketSnapshot, MetricScore, OrderbookSnapshot, Venue
-from ..schemas import MarketDetail, MarketTopRow
+from ..schemas import MarketDetail, MarketTopRow, OpportunityCard, RegimeSummary
 from ..services.queries import build_rows, market_public_id
+from ..services.opportunities import build_opportunities, build_regime
 
 router = APIRouter(tags=["markets"])
 
@@ -144,6 +145,23 @@ def top_markets(
         sort_by=sort_by,
     )
     return [_to_top_row(r, i + 1) for i, r in enumerate(rows[:limit])]
+
+
+@router.get("/markets/opportunities", response_model=list[OpportunityCard])
+def opportunities(
+    bucket: str = Query("hot", description="hot|clean|crowded_long|crowded_short|oi_expansion|high_risk"),
+    limit: int = 30,
+    session: Session = Depends(get_session),
+):
+    """Ranked, explained opportunities for the Hot-Right-Now homepage feed."""
+    rows = build_rows(session)
+    return build_opportunities(rows, bucket=bucket, limit=limit)
+
+
+@router.get("/markets/regime", response_model=RegimeSummary)
+def regime(session: Session = Depends(get_session)):
+    """Market-regime summary stats for the intelligence header."""
+    return build_regime(build_rows(session))
 
 
 @router.get("/markets/{market_id}", response_model=MarketDetail)
