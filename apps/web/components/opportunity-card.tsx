@@ -25,7 +25,7 @@ export function OpportunityCard({ o }: { o: Opportunity }) {
         </div>
         <div className="flex shrink-0 items-baseline gap-1">
           <span
-            className={`text-lg font-bold leading-none tabular-nums ${scoreColor(o.interest_score)}`}
+            className={`text-lg font-semibold leading-none tabular-nums ${scoreColor(o.interest_score)}`}
           >
             {o.interest_score == null ? "—" : Math.round(o.interest_score)}
           </span>

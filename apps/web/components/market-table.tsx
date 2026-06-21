@@ -41,7 +41,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
             {COLS.map((c) => (
               <th
                 key={c}
-                className="whitespace-nowrap px-2 py-2 text-left font-medium shadow-[inset_0_-1px_0_#232b36]"
+                className="whitespace-nowrap px-2 py-2 text-left font-medium shadow-[inset_0_-1px_0_#1b222b]"
               >
                 {c}
               </th>

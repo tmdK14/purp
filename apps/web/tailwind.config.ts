@@ -9,12 +9,12 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Dark trading-terminal palette.
+        // Dark trading-terminal palette — restrained, low-contrast chrome.
         panel: "#0a0d12", // app background / sticky bar
-        card: "#141a22", // raised surfaces (cards, inputs)
-        edge: "#232b36", // hairline borders
-        muted: "#8b95a5", // secondary text
-        ink: "#e8ebf0", // primary text
+        card: "#11151c", // raised surfaces (barely lifted off the panel)
+        edge: "#1b222b", // faint hairline borders
+        muted: "#7e8794", // secondary text
+        ink: "#e6e9ee", // primary text
         // Hyperliquid signature mint.
         mint: "#50d2c1",
         accent: "#50d2c1",

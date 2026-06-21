@@ -53,13 +53,13 @@ export function ChartPanel({
                   <stop offset="100%" stopColor={color} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid stroke="#232b36" vertical={false} />
-              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#8b95a5" fontSize={11} />
-              <YAxis stroke="#8b95a5" fontSize={11} width={50} domain={["auto", "auto"]} />
+              <CartesianGrid stroke="#1b222b" vertical={false} />
+              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#7e8794" fontSize={11} />
+              <YAxis stroke="#7e8794" fontSize={11} width={50} domain={["auto", "auto"]} />
               <Tooltip
                 contentStyle={{
-                  background: "#141a22",
-                  border: "1px solid #232b36",
+                  background: "#11151c",
+                  border: "1px solid #1b222b",
                   borderRadius: 8,
                   color: "#e8ebf0",
                   fontSize: 12,
@@ -71,13 +71,13 @@ export function ChartPanel({
             </AreaChart>
           ) : (
             <LineChart data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#232b36" vertical={false} />
-              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#8b95a5" fontSize={11} />
-              <YAxis stroke="#8b95a5" fontSize={11} width={50} domain={["auto", "auto"]} />
+              <CartesianGrid stroke="#1b222b" vertical={false} />
+              <XAxis dataKey="timestamp" tickFormatter={fmtTime} stroke="#7e8794" fontSize={11} />
+              <YAxis stroke="#7e8794" fontSize={11} width={50} domain={["auto", "auto"]} />
               <Tooltip
                 contentStyle={{
-                  background: "#141a22",
-                  border: "1px solid #232b36",
+                  background: "#11151c",
+                  border: "1px solid #1b222b",
                   borderRadius: 8,
                   color: "#e8ebf0",
                   fontSize: 12,
