@@ -18,8 +18,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <header className="sticky top-0 z-30 border-b border-edge bg-panel/80 shadow-[0_1px_2px_rgba(0,0,0,0.04)] backdrop-blur">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3">
             <Link href="/" className="flex items-center gap-2">
-              <span className="text-lg font-bold tracking-tight text-ink">
-                purp<span className="text-accent">.win</span>
+              <span className="text-lg font-semibold tracking-tight text-ink">
+                purp<span className="italic">.win</span>
               </span>
               <span className="hidden rounded bg-card px-2 py-0.5 text-[11px] text-muted ring-1 ring-edge sm:inline">
                 perp market intelligence
