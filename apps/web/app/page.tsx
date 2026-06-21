@@ -37,7 +37,7 @@ export default function HomePage() {
   const loadFeed = useCallback(async (b: string, silent = false) => {
     if (!silent) setOppsLoading(true);
     try {
-      setOpps(await api.opportunities(b, 30));
+      setOpps(await api.opportunities(b, 10));
     } catch {
       if (!silent) setOpps([]);
     } finally {
