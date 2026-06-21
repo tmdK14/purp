@@ -1,6 +1,7 @@
 "use client";
 
 import type { MarketFilters, Venue } from "@/lib/types";
+import { FILTERABLE_TAGS, TAG_STYLES } from "./status-tags";
 
 const SORTS = [
   { value: "quality", label: "Quality" },
@@ -27,6 +28,14 @@ export function Filters({
   refreshing: boolean;
 }) {
   const set = (patch: Partial<MarketFilters>) => onChange({ ...filters, ...patch });
+
+  const selectedTags = filters.tags ?? [];
+  const toggleTag = (tag: string) => {
+    const next = selectedTags.includes(tag)
+      ? selectedTags.filter((t) => t !== tag)
+      : [...selectedTags, tag];
+    set({ tags: next.length ? next : undefined });
+  };
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-edge bg-card p-3">
@@ -117,6 +126,41 @@ export function Filters({
           ))}
         </select>
       </label>
+
+      <div className="flex flex-col gap-1.5 text-xs text-muted">
+        <span className="flex items-center justify-between">
+          Tags
+          {selectedTags.length ? (
+            <button
+              type="button"
+              onClick={() => set({ tags: undefined })}
+              className="font-medium text-accent hover:underline"
+            >
+              clear
+            </button>
+          ) : null}
+        </span>
+        <div className="flex flex-wrap gap-1">
+          {FILTERABLE_TAGS.map((tag) => {
+            const on = selectedTags.includes(tag);
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleTag(tag)}
+                className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ${
+                  on
+                    ? TAG_STYLES[tag]
+                    : "bg-white text-muted ring-edge hover:text-ink hover:ring-ink/40"
+                }`}
+              >
+                {tag}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <label className="flex items-center gap-2 text-xs text-muted">
         <input

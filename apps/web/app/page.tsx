@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, buildQuery } from "@/lib/api";
 import type { MarketFilters, MarketRow, Venue } from "@/lib/types";
 import { Filters } from "@/components/filters";
 import { MarketTable } from "@/components/market-table";
@@ -32,9 +32,13 @@ export default function ScreenerPage() {
     api.venues().then(setVenues).catch(() => setVenues([]));
   }, []);
 
+  // Only refetch when API-relevant filters change (buildQuery omits `tags`),
+  // so toggling tags filters the already-loaded rows instantly.
+  const query = buildQuery(filters);
   useEffect(() => {
     load(filters);
-  }, [filters, load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, load]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -49,7 +53,13 @@ export default function ScreenerPage() {
     }
   }, [filters, load]);
 
-  const best = rows.filter(
+  const displayRows = useMemo(() => {
+    const sel = filters.tags;
+    if (!sel || sel.length === 0) return rows;
+    return rows.filter((r) => r.status_tags?.some((t) => sel.includes(t)));
+  }, [rows, filters.tags]);
+
+  const best = displayRows.filter(
     (r) => (r.quality_score ?? 0) >= 60 && (r.interest_score ?? 0) >= 60,
   ).length;
 
@@ -70,7 +80,9 @@ export default function ScreenerPage() {
       <div className="min-w-0 flex-1">
         <div className="mb-3 flex items-center gap-4 text-xs text-muted">
           <span className="font-medium text-ink">
-            {loading ? "Loading…" : `${rows.length} markets`}
+            {loading
+              ? "Loading…"
+              : `${displayRows.length} market${displayRows.length === 1 ? "" : "s"}`}
           </span>
           <span>
             <span className="font-semibold text-emerald-600">{best}</span> high-quality +
@@ -90,7 +102,7 @@ export default function ScreenerPage() {
             Loading markets…
           </div>
         ) : (
-          <MarketTable rows={rows} />
+          <MarketTable rows={displayRows} />
         )}
       </div>
     </div>

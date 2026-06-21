@@ -1,4 +1,4 @@
-const TAG_STYLES: Record<string, string> = {
+export const TAG_STYLES: Record<string, string> = {
   Hot: "bg-rose-50 text-rose-700 ring-rose-200",
   Clean: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   "OI Expansion": "bg-violet-50 text-violet-700 ring-violet-200",
@@ -12,6 +12,22 @@ const TAG_STYLES: Record<string, string> = {
   "Dead Market": "bg-zinc-100 text-zinc-500 ring-zinc-200",
   Neutral: "bg-card text-muted ring-edge",
 };
+
+// Tags a user can filter by, ordered most-useful first. "Neutral" is omitted —
+// it's the absence of any signal, not something you'd filter for.
+export const FILTERABLE_TAGS: string[] = [
+  "Hot",
+  "Clean",
+  "Strong Flow",
+  "OI Expansion",
+  "Crowded Longs",
+  "Crowded Shorts",
+  "Thin Liquidity",
+  "Wide Spread",
+  "High Volatility",
+  "Basis Divergence",
+  "Dead Market",
+];
 
 export function StatusTag({ tag }: { tag: string }) {
   const style = TAG_STYLES[tag] ?? "bg-card text-muted ring-edge";

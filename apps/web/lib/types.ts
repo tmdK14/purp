@@ -63,4 +63,7 @@ export interface MarketFilters {
   market_type?: string;
   hide_dead?: boolean;
   sort_by?: string;
+  // Selected status tags; applied client-side (a market matches if it has any
+  // of the selected tags). Not sent to the API.
+  tags?: string[];
 }
