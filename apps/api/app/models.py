@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
+from sqlalchemy import Index
 from sqlmodel import Field, SQLModel
 
 
@@ -46,6 +47,8 @@ class Market(SQLModel, table=True):
 
 class MarketSnapshot(SQLModel, table=True):
     __tablename__ = "market_snapshots"
+    # Composite index for fast "latest per market" lookups.
+    __table_args__ = (Index("ix_ms_market_ts", "market_id", "timestamp"),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     market_id: int = Field(foreign_key="markets.id", index=True)
@@ -65,6 +68,7 @@ class MarketSnapshot(SQLModel, table=True):
 
 class OrderbookSnapshot(SQLModel, table=True):
     __tablename__ = "orderbook_snapshots"
+    __table_args__ = (Index("ix_ob_market_ts", "market_id", "timestamp"),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     market_id: int = Field(foreign_key="markets.id", index=True)
@@ -97,6 +101,7 @@ class TradeFlowSnapshot(SQLModel, table=True):
 
 class MetricScore(SQLModel, table=True):
     __tablename__ = "metric_scores"
+    __table_args__ = (Index("ix_sc_market_ts", "market_id", "timestamp"),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     market_id: int = Field(foreign_key="markets.id", index=True)

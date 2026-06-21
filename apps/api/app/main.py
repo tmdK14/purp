@@ -78,6 +78,19 @@ _collect_state: dict = {"running": False, "started_at": None, "finished_at": Non
 async def _run_collection() -> None:
     try:
         _collect_state["last"] = await collect_once()
+        # Prune old snapshots and warm the read cache so the next requests are
+        # instant with fresh data (no request pays the rebuild cost).
+        try:
+            from sqlmodel import Session
+
+            from .database import engine
+            from .services.queries import prune_snapshots, refresh_rows_cache
+
+            with Session(engine) as s:
+                prune_snapshots(s, settings.snapshot_retention_per_market)
+                refresh_rows_cache(s)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[collect] post-process warning: {exc}")
     except Exception as exc:  # noqa: BLE001
         _collect_state["last"] = {"ok": False, "errors": [f"collect: {exc}"]}
     finally:

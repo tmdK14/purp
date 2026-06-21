@@ -34,14 +34,14 @@ export default function HomePage() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  const loadFeed = useCallback(async (b: string) => {
-    setOppsLoading(true);
+  const loadFeed = useCallback(async (b: string, silent = false) => {
+    if (!silent) setOppsLoading(true);
     try {
       setOpps(await api.opportunities(b, 30));
     } catch {
-      setOpps([]);
+      if (!silent) setOpps([]);
     } finally {
-      setOppsLoading(false);
+      if (!silent) setOppsLoading(false);
     }
   }, []);
 
@@ -77,6 +77,16 @@ export default function HomePage() {
   useEffect(() => {
     loadFeed(bucket);
   }, [bucket, loadFeed]);
+
+  // Keep the feed live: silently refresh the active bucket + regime on an
+  // interval (reads are cached server-side, so this is cheap).
+  useEffect(() => {
+    const id = setInterval(() => {
+      loadFeed(bucket, true);
+      loadRegime();
+    }, 30000);
+    return () => clearInterval(id);
+  }, [bucket, loadFeed, loadRegime]);
 
   // Refetch the screener only on desktop (where it renders) and only when
   // API-relevant filters change (the tags filter is applied client-side).
@@ -121,7 +131,16 @@ export default function HomePage() {
     <div className="space-y-5">
       {/* Section 1 — Intelligence header */}
       <header>
-        <h1 className="text-xl font-semibold text-ink sm:text-2xl">Hot Perp Opportunities</h1>
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-ink sm:text-2xl">Hot Perp Opportunities</h1>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mint opacity-60" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-mint" />
+            </span>
+            Live
+          </span>
+        </div>
         <p className="mt-1 text-sm text-muted">
           Ranked by liquidity, OI expansion, funding distortion, flow, and risk.
         </p>

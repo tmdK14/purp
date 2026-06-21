@@ -183,7 +183,8 @@ def _bucket_keep(row: dict, bucket: str) -> bool:
     if bucket == "oi_expansion":
         return "OI Expansion" in tags
     if bucket == "high_risk":
-        risk = (row.get("_sc").risk_score if row.get("_sc") else None) or 100
+        risk = row.get("risk_score")
+        risk = risk if risk is not None else 100
         return thin or "High Volatility" in tags or "Wide Spread" in tags or risk < 45
     # default "hot": tradeable + interesting, exclude thin unless high-risk bucket
     return q >= 60 and not thin
@@ -201,8 +202,7 @@ def build_opportunities(rows: list[dict], bucket: str = "hot", limit: int = 30) 
 
     cards: list[dict] = []
     for i, r in enumerate(kept[:limit]):
-        sc = r.get("_sc")
-        risk = round(sc.risk_score, 1) if sc and sc.risk_score is not None else None
+        risk = r.get("risk_score")
         cards.append(
             {
                 "rank": i + 1,

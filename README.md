@@ -243,6 +243,29 @@ See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
 | POST | `/jobs/collect` | fire-and-forget collection (returns immediately; the UI "Refresh data" uses this) |
 | GET | `/jobs/collect/status` | background collection status + last result |
 
+## Performance & data freshness
+
+Reads are built to feel instant:
+
+- **Set-based reads** — the "latest snapshot/orderbook/score per market" is loaded
+  in a handful of window/group-by queries instead of per-market lookups (which
+  was an N+1 over thousands of markets). This alone took a cold `/markets` build
+  from ~4.5 s to ~0.5 s.
+- **In-memory row cache** — assembled rows are cached and refreshed right after
+  each collection, so `/markets`, `/markets/opportunities` and `/markets/regime`
+  serve from RAM (warm reads do effectively zero DB work).
+- **SQLite tuned** — WAL journal + `synchronous=NORMAL` + composite
+  `(market_id, timestamp)` indexes, so collection writes don't block reads and
+  "latest" lookups seek instead of scan.
+- **Retention** — only the most recent `PURP_SNAPSHOT_RETENTION_PER_MARKET`
+  (default 300) snapshots per market are kept, bounding table size.
+- **Live feed** — the collector auto-runs every `PURP_COLLECT_INTERVAL_SECONDS`
+  (default 300 s) and the homepage silently re-pulls the feed + regime every 30 s,
+  so the screener stays current without a manual refresh.
+
+> Tick-level realtime (exchange websockets streaming into a live store) is the
+> next step; today's freshness is collection-cadence + instant cached reads.
+
 ## Tests
 
 ```bash

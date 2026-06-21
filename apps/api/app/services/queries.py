@@ -1,8 +1,20 @@
-"""Read-side helpers that assemble the latest state per market for the API."""
+"""Read-side helpers that assemble the latest state per market for the API.
+
+Hot path: every read endpoint (markets, opportunities, regime, top) needs "the
+latest snapshot/orderbook/score per market". Doing that per-market is an N+1
+explosion (~4 queries × thousands of markets). Instead we:
+
+  1. Load latest (+ previous OI) per market in a few set-based queries.
+  2. Cache the assembled rows in memory and refresh them right after each
+     collection, so reads serve from RAM in well under a millisecond.
+"""
 from __future__ import annotations
 
+import time
 from typing import Optional
 
+from sqlalchemy import func, text
+from sqlalchemy import select as sa_select
 from sqlmodel import Session, select
 
 from ..models import (
@@ -15,40 +27,81 @@ from ..models import (
 from . import metrics as M
 
 
-def _latest(session: Session, model, market_id: int):
-    return session.exec(
-        select(model).where(model.market_id == market_id).order_by(model.timestamp.desc())
-    ).first()
-
-
-def _prev_oi(session: Session, market_id: int, current_ts) -> Optional[float]:
-    row = session.exec(
-        select(MarketSnapshot)
-        .where(MarketSnapshot.market_id == market_id, MarketSnapshot.timestamp < current_ts)
-        .order_by(MarketSnapshot.timestamp.desc())
-    ).first()
-    return row.open_interest_usd if row else None
-
-
 def market_public_id(venue_slug: str, symbol: str) -> str:
     return f"{venue_slug}:{symbol}"
 
 
+# ---------------------------------------------------------------------------
+# Set-based "latest per market" loaders
+# ---------------------------------------------------------------------------
+def _latest_entities(session: Session, model) -> dict[int, object]:
+    """Latest row per market_id for an ORM model, in one query."""
+    mt = (
+        select(model.market_id, func.max(model.timestamp).label("mt"))
+        .group_by(model.market_id)
+        .subquery()
+    )
+    stmt = select(model).join(
+        mt, (model.market_id == mt.c.market_id) & (model.timestamp == mt.c.mt)
+    )
+    out: dict[int, object] = {}
+    for obj in session.exec(stmt).all():
+        out[obj.market_id] = obj  # ties collapse harmlessly
+    return out
+
+
+def _snapshots_latest_and_prev(session: Session):
+    """Latest snapshot row + previous open-interest per market, in one window query."""
+    MS = MarketSnapshot
+    rn = func.row_number().over(
+        partition_by=MS.market_id, order_by=MS.timestamp.desc()
+    ).label("rn")
+    sub = select(
+        MS.market_id.label("market_id"),
+        MS.mark_price.label("mark_price"),
+        MS.last_price.label("last_price"),
+        MS.index_price.label("index_price"),
+        MS.basis_bps.label("basis_bps"),
+        MS.funding_rate.label("funding_rate"),
+        MS.funding_interval_hours.label("funding_interval_hours"),
+        MS.open_interest.label("open_interest"),
+        MS.open_interest_usd.label("open_interest_usd"),
+        MS.volume_24h.label("volume_24h"),
+        MS.price_change_24h.label("price_change_24h"),
+        rn,
+    ).subquery()
+
+    latest: dict[int, object] = {}
+    prev_oi: dict[int, Optional[float]] = {}
+    for row in session.execute(sa_select(sub).where(sub.c.rn <= 2)).all():
+        if row.rn == 1:
+            latest[row.market_id] = row
+        else:
+            prev_oi[row.market_id] = row.open_interest_usd
+    return latest, prev_oi
+
+
 def build_rows(session: Session) -> list[dict]:
-    """Assemble one row per active market with latest snapshot/orderbook/score."""
+    """Assemble one row per active market with latest snapshot/orderbook/score.
+
+    Uses a handful of set-based queries instead of per-market lookups.
+    """
     markets = session.exec(select(Market).where(Market.is_active == True)).all()  # noqa: E712
     venues = {v.id: v for v in session.exec(select(Venue)).all()}
+
+    ms_latest, ms_prev_oi = _snapshots_latest_and_prev(session)
+    ob_latest = _latest_entities(session, OrderbookSnapshot)
+    sc_latest = _latest_entities(session, MetricScore)
+
     rows: list[dict] = []
     for m in markets:
         venue = venues.get(m.venue_id)
-        if venue is None:
+        ms = ms_latest.get(m.id)
+        if venue is None or ms is None:
             continue
-        ms = _latest(session, MarketSnapshot, m.id)
-        ob = _latest(session, OrderbookSnapshot, m.id)
-        sc = _latest(session, MetricScore, m.id)
-        if ms is None:
-            continue
-        prev_oi = _prev_oi(session, m.id, ms.timestamp)
+        ob = ob_latest.get(m.id)
+        sc = sc_latest.get(m.id)
+        prev_oi = ms_prev_oi.get(m.id)
         rows.append(
             {
                 "db_id": m.id,
@@ -62,6 +115,7 @@ def build_rows(session: Session) -> list[dict]:
                 "contract_type": m.contract_type,
                 "quality_score": round(sc.quality_score, 1) if sc and sc.quality_score is not None else None,
                 "interest_score": round(sc.interest_score, 1) if sc and sc.interest_score is not None else None,
+                "risk_score": round(sc.risk_score, 1) if sc and sc.risk_score is not None else None,
                 "price": ms.mark_price or ms.last_price,
                 "price_change_24h": ms.price_change_24h,
                 "volume_24h": ms.volume_24h,
@@ -74,9 +128,59 @@ def build_rows(session: Session) -> list[dict]:
                 "basis_bps": round(ms.basis_bps, 2) if ms.basis_bps is not None else None,
                 "status_tags": sc.status_tags.split(",") if sc and sc.status_tags else [],
                 "reason": sc.explanation if sc else "No score yet. Run the collector.",
-                "_ms": ms,
-                "_ob": ob,
-                "_sc": sc,
             }
         )
     return rows
+
+
+# ---------------------------------------------------------------------------
+# In-memory cache (single process; refreshed after each collection)
+# ---------------------------------------------------------------------------
+_cache: dict = {"rows": None, "built_at": 0.0}
+_CACHE_TTL = 120.0  # safety fallback; collection refreshes the cache explicitly
+
+
+def get_rows(session: Session) -> list[dict]:
+    """Cached rows for read endpoints. Rebuilds only if the cache is cold/stale."""
+    rows = _cache["rows"]
+    if rows is not None and (time.time() - _cache["built_at"]) < _CACHE_TTL:
+        return rows
+    return refresh_rows_cache(session)
+
+
+def refresh_rows_cache(session: Session) -> list[dict]:
+    rows = build_rows(session)
+    _cache["rows"] = rows
+    _cache["built_at"] = time.time()
+    return rows
+
+
+def cache_age_seconds() -> Optional[float]:
+    if _cache["rows"] is None:
+        return None
+    return time.time() - _cache["built_at"]
+
+
+# ---------------------------------------------------------------------------
+# Retention: keep only the most recent N snapshots per market so the
+# time-series tables (and "latest" queries) stay small and fast.
+# ---------------------------------------------------------------------------
+def prune_snapshots(session: Session, keep_per_market: int) -> None:
+    if keep_per_market <= 0:
+        return
+    for table in ("market_snapshots", "orderbook_snapshots", "metric_scores"):
+        session.execute(
+            text(
+                f"""
+                DELETE FROM {table} WHERE id IN (
+                    SELECT id FROM (
+                        SELECT id, ROW_NUMBER() OVER (
+                            PARTITION BY market_id ORDER BY timestamp DESC
+                        ) AS rn FROM {table}
+                    ) WHERE rn > :keep
+                )
+                """
+            ),
+            {"keep": keep_per_market},
+        )
+    session.commit()

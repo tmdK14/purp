@@ -39,7 +39,9 @@ class Settings(BaseSettings):
     # collector once on startup, then (if > 0) refresh every N seconds. Railway's
     # SQLite DB is wiped on each deploy, so this repopulates it automatically.
     auto_collect: bool = True
-    collect_interval_seconds: int = 600
+    collect_interval_seconds: int = 300
+    # Keep only the most recent N snapshots per market (retention / speed).
+    snapshot_retention_per_market: int = 300
 
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
     # datacenter IPs; set this to an exchange-reachable (residential) proxy when
