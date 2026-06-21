@@ -14,17 +14,19 @@ export default function ScreenerPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (f: MarketFilters) => {
-    setLoading(true);
+  const load = useCallback(async (f: MarketFilters, silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await api.markets(f);
       setRows(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load markets");
-      setRows([]);
+      if (!silent) {
+        setError(e instanceof Error ? e.message : "Failed to load markets");
+        setRows([]);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -44,8 +46,22 @@ export default function ScreenerPage() {
     setRefreshing(true);
     setError(null);
     try {
-      await api.collectOnce();
-      await load(filters);
+      await api.collectStart(); // returns immediately; collection runs server-side
+      // Poll status and quietly reload rows so the table fills in as the job
+      // progresses, instead of blocking on the multi-minute run.
+      const deadline = Date.now() + 5 * 60 * 1000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 4000));
+        let running = true;
+        try {
+          const st = await api.collectStatus();
+          running = st.running;
+        } catch {
+          /* transient — keep polling */
+        }
+        await load(filters, true); // silent: don't flip the loading overlay
+        if (!running) break;
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Collection failed");
     } finally {

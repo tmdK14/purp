@@ -6,6 +6,8 @@ This is a market-intelligence / ranking layer — NOT trading or price predictio
 """
 from __future__ import annotations
 
+import asyncio
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -46,7 +48,11 @@ def health():
 
 @app.post("/jobs/collect-once", response_model=CollectResult, tags=["jobs"])
 async def collect_once_endpoint():
-    """Manually trigger one full collection + scoring pass (dev convenience)."""
+    """Synchronously run one full collection + scoring pass (CLI/cron convenience).
+
+    With the full multi-venue universe this can take minutes, so the UI uses the
+    fire-and-forget /jobs/collect endpoint instead.
+    """
     result = await collect_once()
     return CollectResult(
         ok=result["ok"],
@@ -57,3 +63,52 @@ async def collect_once_endpoint():
         errors=result["errors"],
         duration_seconds=result["duration_seconds"],
     )
+
+
+# In-memory status for the fire-and-forget collector. Single-process only, which
+# matches the current single Uvicorn worker; resets on restart.
+_collect_state: dict = {"running": False, "started_at": None, "finished_at": None, "last": None}
+
+
+async def _run_collection() -> None:
+    try:
+        _collect_state["last"] = await collect_once()
+    except Exception as exc:  # noqa: BLE001
+        _collect_state["last"] = {"ok": False, "errors": [f"collect: {exc}"]}
+    finally:
+        _collect_state["running"] = False
+        _collect_state["finished_at"] = time.time()
+
+
+@app.post("/jobs/collect", tags=["jobs"])
+async def collect_async_endpoint():
+    """Kick off a collection in the background and return immediately.
+
+    The UI's "Refresh data" calls this so it never blocks on the multi-minute
+    full run; it then reloads markets once the job reports done.
+    """
+    if _collect_state["running"]:
+        return {"started": False, "running": True, "started_at": _collect_state["started_at"]}
+    _collect_state.update(running=True, started_at=time.time(), finished_at=None)
+    asyncio.create_task(_run_collection())
+    return {"started": True, "running": True, "started_at": _collect_state["started_at"]}
+
+
+@app.get("/jobs/collect/status", tags=["jobs"])
+async def collect_status_endpoint():
+    """Report whether a background collection is in progress and its last result."""
+    last = _collect_state["last"] or {}
+    return {
+        "running": _collect_state["running"],
+        "started_at": _collect_state["started_at"],
+        "finished_at": _collect_state["finished_at"],
+        "last": {
+            "ok": last.get("ok"),
+            "markets_seen": last.get("markets_seen"),
+            "scored": last.get("scored"),
+            "errors": last.get("errors"),
+            "duration_seconds": last.get("duration_seconds"),
+        }
+        if last
+        else None,
+    }

@@ -47,4 +47,9 @@ export const api = {
     ),
   collectOnce: () =>
     getJson<Record<string, unknown>>(`/jobs/collect-once`, { method: "POST" }),
+  // Fire-and-forget: kicks off a background collection and returns immediately.
+  collectStart: () =>
+    getJson<{ started: boolean; running: boolean }>(`/jobs/collect`, { method: "POST" }),
+  collectStatus: () =>
+    getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
 };
