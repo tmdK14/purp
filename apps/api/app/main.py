@@ -23,7 +23,12 @@ from .schemas import CollectResult
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    task = asyncio.create_task(_auto_collect_loop()) if settings.auto_collect else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
 
 
 app = FastAPI(title="purp.win API", version="0.1.0", lifespan=lifespan)
@@ -78,6 +83,23 @@ async def _run_collection() -> None:
     finally:
         _collect_state["running"] = False
         _collect_state["finished_at"] = time.time()
+
+
+async def _auto_collect_loop() -> None:
+    """Keep the screener pre-populated for visitors.
+
+    Collect once on startup (so a fresh Railway deploy — which wipes the SQLite
+    DB — repopulates itself), then refresh every collect_interval_seconds. Guards
+    on _collect_state so it never overlaps a manual "Refresh data" run.
+    """
+    interval = settings.collect_interval_seconds
+    while True:
+        if not _collect_state["running"]:
+            _collect_state.update(running=True, started_at=time.time(), finished_at=None)
+            await _run_collection()
+        if interval <= 0:
+            return
+        await asyncio.sleep(interval)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

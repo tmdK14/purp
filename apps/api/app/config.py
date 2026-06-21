@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     # HTTP client settings for collectors.
     http_timeout_seconds: float = 30.0
 
+    # Keep the screener pre-populated without a manual "Refresh data": run the
+    # collector once on startup, then (if > 0) refresh every N seconds. Railway's
+    # SQLite DB is wiped on each deploy, so this repopulates it automatically.
+    auto_collect: bool = True
+    collect_interval_seconds: int = 600
+
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
     # datacenter IPs; set this to an exchange-reachable (residential) proxy when
     # hosting on a blocked cloud IP. Empty = direct.
