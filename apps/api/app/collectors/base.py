@@ -130,12 +130,24 @@ def safe_float(value, default: Optional[float] = None) -> Optional[float]:
 
 
 def get_adapters(slugs: list[str], client: httpx.AsyncClient) -> list[BasePerpAdapter]:
+    from .aster import AsterAdapter
     from .binance import BinanceAdapter
     from .bybit import BybitAdapter
+    from .drift import DriftAdapter
+    from .dydx import DydxAdapter
+    from .hyperliquid import HyperliquidAdapter
+    from .lighter import LighterAdapter
+    from .variational import VariationalAdapter
 
     registry: dict[str, type[BasePerpAdapter]] = {
         BinanceAdapter.venue_slug: BinanceAdapter,
         BybitAdapter.venue_slug: BybitAdapter,
+        HyperliquidAdapter.venue_slug: HyperliquidAdapter,
+        DydxAdapter.venue_slug: DydxAdapter,
+        AsterAdapter.venue_slug: AsterAdapter,
+        LighterAdapter.venue_slug: LighterAdapter,
+        VariationalAdapter.venue_slug: VariationalAdapter,
+        DriftAdapter.venue_slug: DriftAdapter,
     }
     adapters: list[BasePerpAdapter] = []
     for slug in slugs:

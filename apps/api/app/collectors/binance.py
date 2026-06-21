@@ -24,6 +24,9 @@ class BinanceAdapter(BasePerpAdapter):
     venue_name = "Binance Futures"
     venue_type = "CEX"
     base_url = "https://fapi.binance.com"
+    # Quote assets to list. Subclasses for Binance-compatible venues (e.g. Aster)
+    # can widen this to pick up USD/USDC-quoted perps too.
+    quote_assets = {"USDT"}
 
     async def _get(self, path: str, params: dict | None = None):
         resp = await self.client.get(self.base_url + path, params=params)
@@ -38,8 +41,8 @@ class BinanceAdapter(BasePerpAdapter):
                 continue
             if s.get("status") != "TRADING":
                 continue
-            if s.get("quoteAsset") != "USDT":
-                continue  # MVP: linear USDT perps only
+            if s.get("quoteAsset") not in self.quote_assets:
+                continue  # linear stable-quoted perps only
             markets.append(
                 NormalizedMarket(
                     venue_slug=self.venue_slug,
