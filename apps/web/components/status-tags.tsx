@@ -1,16 +1,17 @@
+// Flat, low-saturation pills (no ring) so tags read as quiet highlights.
 export const TAG_STYLES: Record<string, string> = {
-  Hot: "bg-rose-50 text-rose-700 ring-rose-200",
-  Clean: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  "OI Expansion": "bg-violet-50 text-violet-700 ring-violet-200",
-  "Crowded Longs": "bg-amber-50 text-amber-700 ring-amber-200",
-  "Crowded Shorts": "bg-amber-50 text-amber-700 ring-amber-200",
-  "Thin Liquidity": "bg-orange-50 text-orange-700 ring-orange-200",
-  "Wide Spread": "bg-orange-50 text-orange-700 ring-orange-200",
-  "High Volatility": "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200",
-  "Basis Divergence": "bg-cyan-50 text-cyan-700 ring-cyan-200",
-  "Strong Flow": "bg-sky-50 text-sky-700 ring-sky-200",
-  "Dead Market": "bg-zinc-100 text-zinc-500 ring-zinc-200",
-  Neutral: "bg-card text-muted ring-edge",
+  Hot: "bg-rose-50 text-rose-600",
+  Clean: "bg-emerald-50 text-emerald-600",
+  "OI Expansion": "bg-violet-50 text-violet-600",
+  "Crowded Longs": "bg-amber-50 text-amber-600",
+  "Crowded Shorts": "bg-amber-50 text-amber-600",
+  "Thin Liquidity": "bg-orange-50 text-orange-600",
+  "Wide Spread": "bg-orange-50 text-orange-600",
+  "High Volatility": "bg-fuchsia-50 text-fuchsia-600",
+  "Basis Divergence": "bg-cyan-50 text-cyan-600",
+  "Strong Flow": "bg-sky-50 text-sky-600",
+  "Dead Market": "bg-zinc-100 text-zinc-500",
+  Neutral: "bg-card text-muted",
 };
 
 // Tags a user can filter by, ordered most-useful first. "Neutral" is omitted —
@@ -30,11 +31,9 @@ export const FILTERABLE_TAGS: string[] = [
 ];
 
 export function StatusTag({ tag }: { tag: string }) {
-  const style = TAG_STYLES[tag] ?? "bg-card text-muted ring-edge";
+  const style = TAG_STYLES[tag] ?? "bg-card text-muted";
   return (
-    <span
-      className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ${style}`}
-    >
+    <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${style}`}>
       {tag}
     </span>
   );
@@ -56,7 +55,7 @@ export function StatusTags({ tags, max }: { tags: string[]; max?: number }) {
       ))}
       {rest.length ? (
         <span
-          className="whitespace-nowrap rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-muted ring-1 ring-edge"
+          className="whitespace-nowrap rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-muted"
           title={rest.join(", ")}
         >
           +{rest.length}

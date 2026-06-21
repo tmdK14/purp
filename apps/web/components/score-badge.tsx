@@ -1,9 +1,9 @@
 export function scoreColor(score: number | null | undefined): string {
-  if (score == null) return "bg-card text-muted ring-1 ring-edge";
-  if (score >= 75) return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
-  if (score >= 50) return "bg-sky-50 text-sky-700 ring-1 ring-sky-200";
-  if (score >= 30) return "bg-amber-50 text-amber-700 ring-1 ring-amber-200";
-  return "bg-rose-50 text-rose-700 ring-1 ring-rose-200";
+  if (score == null) return "text-muted";
+  if (score >= 75) return "text-emerald-600";
+  if (score >= 50) return "text-sky-600";
+  if (score >= 30) return "text-amber-600";
+  return "text-rose-500";
 }
 
 export function ScoreBadge({
@@ -15,9 +15,7 @@ export function ScoreBadge({
 }) {
   return (
     <span
-      className={`inline-flex min-w-[2.75rem] items-center justify-center rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums ${scoreColor(
-        score,
-      )}`}
+      className={`inline-block min-w-[2ch] text-sm font-medium tabular-nums ${scoreColor(score)}`}
       title={label}
     >
       {score == null ? "—" : Math.round(score)}

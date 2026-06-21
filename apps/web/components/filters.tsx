@@ -149,10 +149,10 @@ export function Filters({
                 type="button"
                 aria-pressed={on}
                 onClick={() => toggleTag(tag)}
-                className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ${
+                className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${
                   on
                     ? TAG_STYLES[tag]
-                    : "bg-white text-muted ring-edge hover:text-ink hover:ring-ink/40"
+                    : "bg-white text-muted ring-1 ring-edge hover:text-ink hover:ring-ink/40"
                 }`}
               >
                 {tag}
