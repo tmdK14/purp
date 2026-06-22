@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: "purp.win — perp market screener",
   description:
     "Ranks perpetual-futures markets by objective trading conditions: liquidity, spread, OI, funding, volume, basis, volatility.",
+  icons: { icon: "/cat.svg" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -19,8 +20,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3">
             <Link
               href="/"
-              className="text-2xl font-normal tracking-tight text-ink"
+              className="flex items-center gap-2 text-2xl font-normal tracking-tight text-ink"
             >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/cat.svg" alt="" className="h-6 w-auto" />
               purp<span className="italic">.win</span>
             </Link>
             <nav className="flex items-center gap-6 text-sm text-muted">

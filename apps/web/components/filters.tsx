@@ -175,7 +175,7 @@ export function Filters({
       <button
         onClick={onRefresh}
         disabled={refreshing}
-        className="mt-1 w-full rounded-md bg-mint px-3 py-2 text-sm font-semibold text-panel hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+        className="mt-1 w-full rounded-md border border-edge bg-card px-3 py-2 text-sm font-medium text-ink hover:border-accent/40 hover:text-accent active:scale-[0.99] disabled:opacity-50"
       >
         {refreshing ? "Collecting…" : "Refresh data"}
       </button>

@@ -9,15 +9,18 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Dark trading-terminal palette — restrained, low-contrast chrome.
-        panel: "#0a0d12", // app background / sticky bar
-        card: "#11151c", // raised surfaces (barely lifted off the panel)
-        edge: "#1b222b", // faint hairline borders
-        muted: "#7e8794", // secondary text
-        ink: "#e6e9ee", // primary text
-        // Hyperliquid signature mint.
-        mint: "#50d2c1",
-        accent: "#50d2c1",
+        // Near-black, neutral palette — monochrome chrome so the single pink
+        // accent reads as a nuance, never as noise.
+        panel: "#0a0a0b", // app background / sticky bar
+        card: "#121214", // raised surfaces (barely lifted off the panel)
+        edge: "#202022", // faint hairline borders
+        muted: "#82828c", // secondary text
+        ink: "#ececee", // primary text
+        // Brand pink — use sparingly (logo, focus, one live cue at a time).
+        pink: "#ef5ca1",
+        accent: "#ef5ca1",
+        // Back-compat alias for existing `mint` / `bg-mint` usages → now pink.
+        mint: "#ef5ca1",
       },
       fontFamily: {
         sans: [
