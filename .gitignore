@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 .venv/
 *.db
+*.db-shm
+*.db-wal
 .pytest_cache/
 
 # Node / Next
@@ -10,6 +12,10 @@ node_modules/
 .next/
 out/
 npm-debug.log*
+*.tsbuildinfo
+
+# Local Claude Code dev config
+.claude/
 
 # Env
 .env
