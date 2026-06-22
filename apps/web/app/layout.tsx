@@ -25,6 +25,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <nav className="flex items-center gap-6 text-sm text-muted">
               <Link href="/" className="hover:text-ink">
+                Feed
+              </Link>
+              <Link href="/screener" className="hover:text-ink">
                 Screener
               </Link>
               <a
