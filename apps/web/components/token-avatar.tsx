@@ -1,36 +1,78 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-// Real ticker logos with a clean letter fallback. Logos come from the static
-// cryptocurrency-icons set (covers majors); anything without art falls back to a
-// deterministic, low-saturation monogram so the row never looks broken.
+// Logo strategy (≈90% coverage):
+//  1. static CoinGecko map shipped at /token-logos.json (broad, current crypto)
+//  2. Financial Modeling Prep stock image by ticker (tokenized equities)
+//  3. deterministic letter monogram (commodities, points, ultra-obscure tokens)
+
+let mapPromise: Promise<Record<string, string>> | null = null;
+function loadLogoMap(): Promise<Record<string, string>> {
+  if (!mapPromise) {
+    mapPromise = fetch("/token-logos.json")
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}));
+  }
+  return mapPromise;
+}
+
+// Venues tag leveraged perps with multiplier prefixes (1000PEPE, kSHIB, 1MBABYDOGE).
+// Try the raw ticker first, then the de-multiplied base.
+function candidates(asset: string): string[] {
+  const s = (asset || "").toUpperCase();
+  const out = [s];
+  for (const pre of ["1000000", "100000", "10000", "1000", "1M", "K"]) {
+    if (s.startsWith(pre) && s.length > pre.length) out.push(s.slice(pre.length));
+  }
+  return out;
+}
+
 function hashHue(s: string): number {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
   return h;
 }
 
-function logoTicker(asset: string): string {
-  // Strip common perp multiplier prefixes (1000PEPE, 1000SHIB, …) for the lookup.
-  return (asset || "").toLowerCase().replace(/^1000/, "");
-}
-
 export function TokenAvatar({ asset, size = 26 }: { asset: string; size?: number }) {
-  const [failed, setFailed] = useState(false);
-  const ticker = logoTicker(asset);
+  const [map, setMap] = useState<Record<string, string> | null>(null);
+  const [idx, setIdx] = useState(0);
 
-  if (!failed && ticker) {
+  useEffect(() => {
+    let on = true;
+    loadLogoMap().then((m) => on && setMap(m));
+    return () => {
+      on = false;
+    };
+  }, []);
+
+  const cands = candidates(asset);
+  const urls: string[] = [];
+  if (map) {
+    for (const c of cands) {
+      if (map[c]) {
+        urls.push(map[c]);
+        break;
+      }
+    }
+  }
+  const exact = cands[0];
+  if (exact && /^[A-Z0-9]{1,6}$/.test(exact)) {
+    urls.push(`https://financialmodelingprep.com/image-stock/${exact}.png`);
+  }
+
+  if (map && idx < urls.length) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={`https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/svg/color/${ticker}.svg`}
-        onError={() => setFailed(true)}
+        key={urls[idx]}
+        src={urls[idx]}
+        onError={() => setIdx((i) => i + 1)}
         width={size}
         height={size}
         loading="lazy"
         alt=""
-        className="shrink-0 rounded-full"
+        className="shrink-0 rounded-full bg-card object-cover"
       />
     );
   }
