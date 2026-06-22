@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import type { Opportunity, Regime } from "@/lib/types";
 import { FeedTable } from "@/components/feed-table";
+import { FeedCards } from "@/components/feed-cards";
 import { RegimeStrip } from "@/components/regime-strip";
 import { BucketTabs } from "@/components/bucket-tabs";
 
@@ -98,7 +99,14 @@ export default function HomePage() {
             Reading the tape…
           </div>
         ) : shown.length ? (
-          <FeedTable rows={shown} />
+          <>
+            <div className="hidden h-full sm:block">
+              <FeedTable rows={shown} />
+            </div>
+            <div className="h-full sm:hidden">
+              <FeedCards rows={shown} />
+            </div>
+          </>
         ) : (
           <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
             {q
