@@ -15,8 +15,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className="min-h-screen antialiased">
-        <header className="sticky top-0 z-30 border-b border-edge bg-panel">
+      {/* App shell: fixed navbar, the page body owns its own scroll. This keeps
+          page chrome from sliding under the navbar (no awkward half-overlap). */}
+      <body className="flex h-screen flex-col overflow-hidden antialiased">
+        <header className="z-30 shrink-0 border-b border-edge bg-panel">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3.5">
             <Link href="/" className="flex items-center gap-2.5 text-ink">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -35,11 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </nav>
           </div>
         </header>
-        <main className="mx-auto max-w-[1600px] px-4 py-6">{children}</main>
-        <footer className="mx-auto max-w-[1600px] px-4 py-8 text-xs text-muted">
-          Market intelligence and ranking only. Not financial advice, not a trading
-          signal, not price prediction.
-        </footer>
+        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
       </body>
     </html>
   );

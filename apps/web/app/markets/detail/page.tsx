@@ -325,8 +325,10 @@ function DetailWithParams() {
 
 export default function MarketDetailPage() {
   return (
-    <Suspense fallback={<div className="text-muted">Loading market…</div>}>
-      <DetailWithParams />
-    </Suspense>
+    <div className="mx-auto max-w-[1600px] px-4 py-6">
+      <Suspense fallback={<div className="text-muted">Loading market…</div>}>
+        <DetailWithParams />
+      </Suspense>
+    </div>
   );
 }

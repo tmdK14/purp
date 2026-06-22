@@ -27,7 +27,7 @@ export function FeedTable({ rows }: { rows: Opportunity[] }) {
   const router = useRouter();
 
   return (
-    <div className="max-h-[calc(100vh-11rem)] overflow-auto rounded-xl border border-edge">
+    <div className="h-full overflow-auto rounded-xl border border-edge">
       <table className="w-full border-collapse text-[13px]">
         <thead className="sticky top-0 z-10 bg-panel/95 text-left text-[11px] uppercase tracking-wide text-muted backdrop-blur">
           <tr className="shadow-[inset_0_-1px_0_theme(colors.edge)]">

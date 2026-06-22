@@ -63,9 +63,9 @@ export default function HomePage() {
   }, [opps, q]);
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-5">
+      {/* Fixed chrome */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <h1 className="text-lg font-semibold text-ink sm:text-xl">Perp Opportunities</h1>
           <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
@@ -84,11 +84,15 @@ export default function HomePage() {
         />
       </header>
 
-      <RegimeStrip regime={regime} />
-
-      {/* Buckets + dense ranked table */}
-      <div className="space-y-3">
+      <div className="shrink-0 pt-4">
+        <RegimeStrip regime={regime} />
+      </div>
+      <div className="shrink-0 pb-3 pt-4">
         <BucketTabs active={bucket} onChange={setBucket} />
+      </div>
+
+      {/* Only the table scrolls */}
+      <div className="min-h-0 flex-1">
         {oppsLoading && !opps.length ? (
           <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
             Reading the tape…
@@ -103,6 +107,11 @@ export default function HomePage() {
           </div>
         )}
       </div>
+
+      <p className="shrink-0 py-2.5 text-[11px] text-muted/80">
+        Market intelligence and ranking only. Not financial advice, not a trading
+        signal, not price prediction.
+      </p>
     </div>
   );
 }

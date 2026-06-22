@@ -71,7 +71,7 @@ export default function ScreenerPage() {
   }, [rows, filters.tags]);
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-6">
       <header className="flex items-end justify-between">
         <div>
           <h1 className="text-xl font-semibold text-ink sm:text-2xl">Screener</h1>
