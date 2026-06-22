@@ -43,7 +43,7 @@ export function StatusTag({ tag }: { tag: string }) {
 }
 
 export function StatusTags({ tags, max }: { tags: string[]; max?: number }) {
-  if (!tags?.length) return <span className="text-muted">—</span>;
+  if (!tags?.length) return <span className="text-muted">·</span>;
 
   // `max` caps the total number of visible slots (chips + the "+N" overflow
   // badge), so rows stay a uniform height instead of stacking many tags.

@@ -6,20 +6,15 @@ import { fmtFunding, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
 import { scoreColor } from "./score-badge";
 
-const RISK_CHIP: Record<string, string> = {
-  Low: "text-emerald-400/90 bg-emerald-500/10",
-  Medium: "text-amber-400/90 bg-amber-500/10",
-  High: "text-rose-400/90 bg-rose-500/10",
-  Unknown: "text-muted bg-white/5",
-};
+// One sentence, plain numbers, no hype — shown on hover over the Score header.
+export const SCORE_TIP =
+  "Cross-sectional rank of how much is happening in this market now: OI change, volume, funding, basis and volatility. Higher means more activity.";
 
 function chg(v: number | null) {
   if (v == null) return "text-muted";
   return v >= 0 ? "text-emerald-400/90" : "text-rose-400/90";
 }
 
-// Column visibility ramps up with width — mobile stays a tight 4-column list,
-// desktop fills in like a full Dexscreener row.
 const TH = "whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4";
 const TD = "whitespace-nowrap px-3 py-2.5 tabular-nums first:pl-4 last:pr-4";
 
@@ -35,14 +30,12 @@ export function FeedTable({ rows }: { rows: Opportunity[] }) {
             <th className={TH}>Token</th>
             <th className={`${TH} text-right`}>Price</th>
             <th className={`${TH} text-right`}>24h</th>
-            <th className={`${TH} hidden text-right sm:table-cell`}>OI Δ</th>
             <th className={`${TH} hidden text-right md:table-cell`}>Volume</th>
             <th className={`${TH} hidden text-right md:table-cell`}>OI</th>
-            <th className={`${TH} hidden text-right lg:table-cell`}>Funding</th>
-            <th className={`${TH} hidden text-right lg:table-cell`}>Spread</th>
-            <th className={`${TH} text-right`}>Opp</th>
-            <th className={`${TH} hidden text-right sm:table-cell`}>Qual</th>
-            <th className={`${TH} hidden md:table-cell`}>Risk</th>
+            <th className={`${TH} hidden text-right md:table-cell`}>Funding</th>
+            <th className={`${TH} cursor-help text-right text-ink`} title={SCORE_TIP}>
+              Score
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -68,35 +61,19 @@ export function FeedTable({ rows }: { rows: Opportunity[] }) {
               <td className={`${TD} text-right ${chg(o.price_change_24h)}`}>
                 {fmtPct(o.price_change_24h)}
               </td>
-              <td className={`${TD} hidden text-right sm:table-cell ${chg(o.oi_change_pct)}`}>
-                {o.oi_change_pct == null ? "—" : fmtPct(o.oi_change_pct, 1)}
-              </td>
               <td className={`${TD} hidden text-right text-muted md:table-cell`}>
                 {fmtUsd(o.volume_24h)}
               </td>
               <td className={`${TD} hidden text-right text-muted md:table-cell`}>
                 {fmtUsd(o.open_interest_usd)}
               </td>
-              <td className={`${TD} hidden text-right lg:table-cell ${chg(o.funding_rate)}`}>
+              <td className={`${TD} hidden text-right md:table-cell ${chg(o.funding_rate)}`}>
                 {fmtFunding(o.funding_rate)}
               </td>
-              <td className={`${TD} hidden text-right text-muted lg:table-cell`}>
-                {o.spread_bps == null ? "—" : o.spread_bps.toFixed(1)}
-              </td>
-              <td className={`${TD} text-right font-medium ${scoreColor(o.interest_score)}`}>
-                {o.interest_score == null ? "—" : Math.round(o.interest_score)}
-              </td>
-              <td className={`${TD} hidden text-right sm:table-cell ${scoreColor(o.quality_score)}`}>
-                {o.quality_score == null ? "—" : Math.round(o.quality_score)}
-              </td>
-              <td className={`${TD} hidden md:table-cell`}>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
-                    RISK_CHIP[o.risk_level] ?? RISK_CHIP.Unknown
-                  }`}
-                >
-                  {o.risk_level}
-                </span>
+              <td
+                className={`${TD} text-right text-[15px] font-semibold ${scoreColor(o.interest_score)}`}
+              >
+                {o.interest_score == null ? "·" : Math.round(o.interest_score)}
               </td>
             </tr>
           ))}

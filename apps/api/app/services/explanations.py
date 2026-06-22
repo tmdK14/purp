@@ -59,61 +59,56 @@ def build_explanation(
 ) -> str:
     c = s.components
     label = f"{base_asset}-PERP on {venue_name}"
-    sentences: list[str] = []
+    parts: list[str] = []
 
-    # Headline tradability.
+    # Conditions + activity, one terse clause.
     q = s.quality_score
     if q is not None and q >= HIGH:
-        sentences.append(f"{label} is highly tradeable")
+        cond = "clean conditions"
     elif q is not None and q <= LOW:
-        sentences.append(f"{label} has weak trading conditions right now")
+        cond = "poor conditions"
     else:
-        sentences.append(f"{label} has moderate trading conditions")
-
-    # Interest follow-on, merged into the first sentence.
+        cond = "average conditions"
     i = s.interest_score
     if i is not None and i >= HIGH:
-        sentences[0] += " and is currently active."
+        act = "high activity"
     elif i is not None and i <= LOW:
-        sentences[0] += " and is currently quiet."
+        act = "low activity"
     else:
-        sentences[0] += "."
+        act = "moderate activity"
+    parts.append(f"{label}: {cond}, {act}.")
 
     # Liquidity / spread.
     spread_sc = c.get("spread_score")
     if spread_sc is not None and spread_sc >= HIGH:
-        sentences.append("Spread is tight and liquidity conditions are clean.")
+        parts.append("Spread tight, book deep.")
     elif spread_sc is not None and spread_sc <= LOW:
-        sentences.append("Spread is wide, reducing tradability.")
+        parts.append("Spread wide; higher execution cost.")
 
-    # OI + volume expansion together.
+    # OI + volume expansion.
     oi_up = (c.get("oi_expansion") or 0) >= HIGH
     vol_hi = (c.get("volume_expansion") or 0) >= HIGH
     if oi_up and vol_hi:
-        sentences.append(
-            "OI and volume are expanding together, suggesting fresh positioning is entering the market."
-        )
+        parts.append("OI and volume expanding together; fresh positioning entering.")
     elif oi_up:
-        sentences.append("Open interest is expanding, suggesting new positioning.")
+        parts.append("OI expanding.")
 
     # Funding.
     if f.annualized_funding is not None and (c.get("funding_extremity") or 0) >= HIGH:
         if f.funding_rate and f.funding_rate > 0:
-            sentences.append("Funding is highly positive, suggesting longs may be crowded.")
+            parts.append("Funding stretched positive; longs crowded.")
         else:
-            sentences.append("Funding is highly negative, suggesting shorts may be crowded.")
+            parts.append("Funding stretched negative; shorts crowded.")
     elif f.funding_rate is not None and abs(f.funding_rate) > 0:
         side = "positive" if f.funding_rate > 0 else "negative"
-        sentences.append(f"Funding is {side} but not extreme.")
+        parts.append(f"Funding {side}, contained.")
 
     # Basis.
     if (c.get("basis_extremity") or 0) >= HIGH:
-        sentences.append(
-            "Perp price is diverging from index price, creating a possible structure distortion."
-        )
+        parts.append("Perp diverging from index (basis distortion).")
 
     # Volatility.
     if (c.get("vol_percentile") or 0) >= HIGH:
-        sentences.append("Volatility is elevated relative to other markets.")
+        parts.append("Realized volatility elevated.")
 
-    return " ".join(sentences)
+    return " ".join(parts)

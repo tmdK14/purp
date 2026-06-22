@@ -70,71 +70,56 @@ def metric_pills(row: dict) -> list[dict]:
 
 # --- generated copy ---------------------------------------------------------
 def hot_reason(row: dict) -> str:
+    """Terse, metric-led note. Reads like a desk comment, not prose."""
     tags = row.get("status_tags") or []
-    clauses: list[str] = []
+    parts: list[str] = []
 
     oi_chg = row.get("oi_change_pct")
-    if "OI Expansion" in tags:
-        if oi_chg is not None and oi_chg > 0:
-            clauses.append(f"open interest is expanding {_pct(oi_chg)}")
-        else:
-            clauses.append("open interest is expanding")
-    elif oi_chg is not None and abs(oi_chg) >= 3:
-        verb = "expanding" if oi_chg > 0 else "contracting"
-        clauses.append(f"open interest is {verb} {_pct(oi_chg)}")
-
+    if "OI Expansion" in tags or (oi_chg is not None and abs(oi_chg) >= 3):
+        parts.append(f"OI {_pct(oi_chg)}" if oi_chg is not None else "OI expanding")
     if "Strong Flow" in tags:
-        clauses.append("volume and flow are active")
-
-    if "Clean" in tags:
-        clauses.append("spread is tight and liquidity is clean")
-    elif row.get("spread_bps") is not None and row["spread_bps"] <= 5:
-        clauses.append("spread remains tight")
-
+        parts.append("flow active")
+    sp = row.get("spread_bps")
+    if "Clean" in tags or (sp is not None and sp <= 5):
+        parts.append(f"spread {sp:.1f}bps" if sp is not None else "spread tight")
     fr = row.get("funding_rate")
-    if "Crowded Longs" not in tags and "Crowded Shorts" not in tags and fr:
-        side = "positive" if fr > 0 else "negative"
-        clauses.append(f"funding is {side} but not extreme")
-
+    if fr and "Crowded Longs" not in tags and "Crowded Shorts" not in tags:
+        parts.append(f"funding {fr * 100:+.3f}%")
+    if "Crowded Longs" in tags:
+        parts.append("longs crowded")
+    if "Crowded Shorts" in tags:
+        parts.append("shorts crowded")
     if "Basis Divergence" in tags:
-        clauses.append("perp price is diverging from index")
+        parts.append("basis diverging")
     if "High Volatility" in tags:
-        clauses.append("volatility is elevated")
+        parts.append("vol elevated")
 
-    if not clauses:
-        # Fall back to the stored explanation, else a generic line.
-        return row.get("reason") or "This market is heating up relative to the rest of the universe."
-
-    head = clauses[0][0].upper() + clauses[0][1:]
-    extra = clauses[1:3]
-    if not extra:
-        return head + "."
-    return head + ", " + ", ".join(extra) + "."
+    if not parts:
+        return row.get("reason") or "Ranks high on current activity."
+    head = parts[0][0].upper() + parts[0][1:]
+    return ", ".join([head] + parts[1:4]) + "."
 
 
 def risk_summary(row: dict) -> str:
     tags = row.get("status_tags") or []
     flags: list[str] = []
     if "Crowded Longs" in tags:
-        flags.append("longs are becoming crowded")
+        flags.append("longs crowded")
     if "Crowded Shorts" in tags:
-        flags.append("shorts are becoming crowded")
+        flags.append("shorts crowded")
     if "Wide Spread" in tags:
-        flags.append("spread is wide")
+        flags.append("wide spread")
     if "Thin Liquidity" in tags:
-        flags.append("liquidity is thin")
+        flags.append("thin liquidity")
     if "High Volatility" in tags:
-        flags.append("volatility is elevated")
+        flags.append("elevated vol")
     if "Basis Divergence" in tags:
-        flags.append("perp/index basis is diverging")
+        flags.append("basis diverging")
 
     if not flags:
-        return "No major risk flags. Conditions look clean right now."
+        return "No flags; liquidity and positioning read clean."
     head = flags[0][0].upper() + flags[0][1:]
-    rest = flags[1:]
-    if rest:
-        return head + ", and " + ", ".join(rest) + "."
-    return head + "."
+    return ", ".join([head] + flags[1:]) + "."
 
 
 # --- ranking ----------------------------------------------------------------

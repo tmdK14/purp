@@ -67,10 +67,10 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
                 </div>
               </td>
               <td className={`${TD} text-right ${scoreColor(r.quality_score)}`}>
-                {r.quality_score == null ? "—" : Math.round(r.quality_score)}
+                {r.quality_score == null ? "·" : Math.round(r.quality_score)}
               </td>
               <td className={`${TD} text-right ${scoreColor(r.interest_score)}`}>
-                {r.interest_score == null ? "—" : Math.round(r.interest_score)}
+                {r.interest_score == null ? "·" : Math.round(r.interest_score)}
               </td>
               <td className={`${TD} text-right text-ink`}>{fmtPrice(r.price)}</td>
               <td className={`${TD} text-right ${chg(r.price_change_24h)}`}>
@@ -79,7 +79,7 @@ export function MarketTable({ rows }: { rows: MarketRow[] }) {
               <td className={`${TD} text-right text-muted`}>{fmtUsd(r.volume_24h)}</td>
               <td className={`${TD} text-right text-muted`}>{fmtUsd(r.open_interest_usd)}</td>
               <td className={`${TD} text-right ${chg(r.oi_change_pct)}`}>
-                {r.oi_change_pct == null ? "—" : fmtPct(r.oi_change_pct, 1)}
+                {r.oi_change_pct == null ? "·" : fmtPct(r.oi_change_pct, 1)}
               </td>
               <td className={`${TD} text-right ${chg(r.funding_rate)}`}>
                 {fmtFunding(r.funding_rate)}

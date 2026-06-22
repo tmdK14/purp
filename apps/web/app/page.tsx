@@ -65,24 +65,21 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-10">
-      {/* Fixed chrome */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-lg font-semibold text-ink sm:text-xl">Perp Opportunities</h1>
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
-            </span>
-            Live
-          </span>
-        </div>
+      {/* Fixed chrome: just search + a small live cue. */}
+      <header className="flex shrink-0 items-center gap-3">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search token / exchange…"
-          className="w-full rounded-lg border border-edge bg-card px-3 py-1.5 text-sm text-ink outline-none placeholder:text-muted/70 focus:border-accent/50 sm:w-64"
+          placeholder="Search token / exchange"
+          className="min-w-0 flex-1 rounded-lg border border-edge bg-card px-3 py-1.5 text-sm text-ink outline-none placeholder:text-muted/70 focus:border-accent/50 sm:max-w-xs"
         />
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
+          <span className="relative flex h-1.5 w-1.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
+          </span>
+          Live
+        </span>
       </header>
 
       <div className="shrink-0 pt-4">

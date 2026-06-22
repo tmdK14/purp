@@ -4,16 +4,10 @@ import Link from "next/link";
 import type { Opportunity } from "@/lib/types";
 import { fmtPct, fmtPrice } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
+import { SCORE_TIP } from "./feed-table";
 
-// Dexscreener-style mobile feed: one rich card per market instead of a
+// Dexscreener-style mobile feed: one tight card per market instead of a
 // horizontal-scroll table. Desktop keeps the dense table (FeedTable).
-
-const RISK_BAR: Record<string, string> = {
-  Low: "border-l-emerald-400/70",
-  Medium: "border-l-amber-400/70",
-  High: "border-l-rose-400/70",
-  Unknown: "border-l-edge",
-};
 
 function chg(v: number | null) {
   if (v == null) return "text-muted";
@@ -36,9 +30,7 @@ export function FeedCards({ rows }: { rows: Opportunity[] }) {
         <Link
           key={o.market_id}
           href={`/markets/detail?id=${encodeURIComponent(o.market_id)}`}
-          className={`flex items-center gap-2 border-b border-l-2 border-edge/60 px-2.5 py-1.5 last:border-b-0 active:bg-white/[0.03] ${
-            RISK_BAR[o.risk_level] ?? RISK_BAR.Unknown
-          }`}
+          className="flex items-center gap-2 border-b border-edge/60 px-2.5 py-1.5 last:border-b-0 active:bg-white/[0.03]"
         >
           <TokenAvatar asset={o.base_asset} size={28} />
 
@@ -47,8 +39,11 @@ export function FeedCards({ rows }: { rows: Opportunity[] }) {
             <div className="flex items-baseline justify-between gap-2">
               <div className="flex min-w-0 items-baseline gap-1.5">
                 <span className="truncate text-[13px] font-semibold text-ink">{o.symbol}</span>
-                <span className="shrink-0 text-[10px] font-semibold tabular-nums text-accent">
-                  {o.interest_score == null ? "—" : Math.round(o.interest_score)}
+                <span
+                  title={SCORE_TIP}
+                  className="shrink-0 text-[10px] font-semibold tabular-nums text-accent"
+                >
+                  {o.interest_score == null ? "·" : Math.round(o.interest_score)}
                 </span>
               </div>
               <span className="shrink-0 text-[13px] font-medium tabular-nums text-ink">
