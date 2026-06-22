@@ -17,7 +17,7 @@ export function BucketTabs({
   onChange: (key: string) => void;
 }) {
   return (
-    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {BUCKETS.map((b) => {
         const on = active === b.key;
         return (
