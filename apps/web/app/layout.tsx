@@ -17,30 +17,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={inter.variable}>
       <body className="min-h-screen antialiased">
         <header className="sticky top-0 z-30 border-b border-edge bg-panel/80 backdrop-blur">
-          <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3">
-            <Link
-              href="/"
-              className="flex items-center gap-2 text-2xl font-normal tracking-tight text-ink"
-            >
+          <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3.5">
+            <Link href="/" className="flex items-center gap-2.5 text-ink">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/cat.svg" alt="" className="h-6 w-auto" />
-              purp<span className="italic">.win</span>
+              <img src="/cat.svg" alt="" className="h-9 w-auto" />
+              <span className="text-3xl font-semibold tracking-tight">
+                purp<span className="italic">.win</span>
+              </span>
             </Link>
-            <nav className="flex items-center gap-6 text-sm text-muted">
+            <nav className="flex items-center gap-7 text-[15px] text-muted">
               <Link href="/" className="hover:text-ink">
                 Feed
               </Link>
               <Link href="/screener" className="hover:text-ink">
                 Screener
               </Link>
-              <a
-                href="https://purp-api-production.up.railway.app/docs"
-                target="_blank"
-                rel="noreferrer"
-                className="hover:text-ink"
-              >
-                API
-              </a>
             </nav>
           </div>
         </header>
