@@ -233,8 +233,16 @@ Connect to Git**:
 4. **Save and deploy.** Cloudflare builds on every push to `main` and gives every PR
    a preview URL.
 
-With Git integration the local `npm run pages:deploy` flow is only needed for
-out-of-band hotfixes — normal releases are just `git push`.
+> **Watch the build command for typos.** Cloudflare runs it verbatim in `/bin/sh`;
+> a slip like `nmp run pages:build` fails with `nmp: not found` (exit 127) at the
+> build stage *after* a successful clone + install, so it looks like a real build
+> error. Check the **Build command** field reads exactly `npm run pages:build`.
+
+This project's `purp-win` Pages project is now Git-connected (it kept the same
+`purp-win.pages.dev` URL — no separate project or custom-domain migration was
+needed). Cloudflare's CI uses Node 22 by default, which is fine. With Git
+integration the local `npm run pages:deploy` flow is only needed for out-of-band
+hotfixes — normal releases are just `git push`.
 
 **CORS:** add your Pages URL (e.g. `https://purp-win.pages.dev`) to the backend's
 `PURP_CORS_ORIGINS` so the browser is allowed to call the API.
