@@ -178,20 +178,26 @@ cd apps/web
 npx wrangler login
 ```
 
-**Build with your production API URL, then deploy:**
+**Build and deploy:**
 
 ```bash
-# bash / macOS / Linux
-NEXT_PUBLIC_API_BASE_URL=https://your-backend.example.com npm run build
-npx wrangler pages deploy out --project-name purp-win
+cd apps/web
+npm run pages:deploy   # = next build && wrangler pages deploy out
 ```
 
-```powershell
-# PowerShell (Windows)
-$env:NEXT_PUBLIC_API_BASE_URL="https://your-backend.example.com"
-npm run build
-npx wrangler pages deploy out --project-name purp-win
-```
+The production API URL is pinned in **`apps/web/.env.production`**
+(`NEXT_PUBLIC_API_BASE_URL=https://purp-api-production.up.railway.app`), which
+`next build` loads automatically — so you no longer need to prefix the build with
+the env var. To point at a different backend, edit that file (or override it for a
+one-off build, e.g. `NEXT_PUBLIC_API_BASE_URL=https://other.example.com npm run pages:build`).
+
+> ⚠️ **Footgun:** `NEXT_PUBLIC_*` is inlined at build time. If the var is *unset*
+> the bundle silently falls back to `http://localhost:8000`, and the deployed site
+> then tries to fetch from each *visitor's own* machine — which Chrome surfaces as a
+> scary "wants to access other apps and services on this device" (Private Network
+> Access) prompt and no data loads. `.env.production` exists specifically to prevent
+> this. After any build, sanity-check with `grep -rl localhost:8000 out` (should be
+> empty).
 
 The first deploy creates the `purp-win` Pages project (accept the prompt or
 pre-create it in the Cloudflare dashboard). `wrangler.toml` already sets
@@ -203,11 +209,35 @@ Convenience scripts (`apps/web/package.json`):
 - `npm run pages:preview` — serve the build locally via `wrangler pages dev out`
 - `npm run pages:deploy` — build + `wrangler pages deploy out`
 
+### Continuous deployment from GitHub (recommended)
+
+Manual `wrangler` deploys from a laptop are the main source of the localhost
+footgun above (an unset env var ships a broken bundle). Connecting the Pages
+project to the GitHub repo removes that: every push to `main` builds and deploys in
+Cloudflare's CI with a known-good, pinned environment.
+
+One-time setup in the **Cloudflare dashboard → Workers & Pages → Create → Pages →
+Connect to Git**:
+
+1. **Repository:** select `devrilled/purp`. Production branch: `main`.
+2. **Build settings:**
+   - **Framework preset:** Next.js (Static HTML Export)
+   - **Root directory:** `apps/web`
+   - **Build command:** `npm run pages:build`
+   - **Build output directory:** `out`
+3. **Environment variables (Production + Preview):**
+   - `NEXT_PUBLIC_API_BASE_URL = https://purp-api-production.up.railway.app`
+   - `NODE_VERSION = 20` (or newer)
+   - Setting it in the dashboard is belt-and-suspenders alongside the committed
+     `.env.production`; either alone is sufficient.
+4. **Save and deploy.** Cloudflare builds on every push to `main` and gives every PR
+   a preview URL.
+
+With Git integration the local `npm run pages:deploy` flow is only needed for
+out-of-band hotfixes — normal releases are just `git push`.
+
 **CORS:** add your Pages URL (e.g. `https://purp-win.pages.dev`) to the backend's
 `PURP_CORS_ORIGINS` so the browser is allowed to call the API.
-
-Remember: `NEXT_PUBLIC_API_BASE_URL` is inlined at build time — to change the API
-URL you must rebuild and redeploy.
 
 ## Environment variables
 
