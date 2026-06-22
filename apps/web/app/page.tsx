@@ -63,7 +63,7 @@ export default function HomePage() {
   }, [opps, q]);
 
   return (
-    <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-5">
+    <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-8">
       {/* Fixed chrome */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
