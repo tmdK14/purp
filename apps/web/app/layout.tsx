@@ -6,7 +6,7 @@ import Link from "next/link";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "purp.win — perp market screener",
+  title: { default: "purp.win", template: "%s · purp.win" },
   description:
     "Ranks perpetual-futures markets by objective trading conditions: liquidity, spread, OI, funding, volume, basis, volatility.",
   icons: { icon: "/cat.svg" },
