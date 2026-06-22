@@ -17,37 +17,24 @@ export function BucketTabs({
   onChange: (key: string) => void;
 }) {
   return (
-    <>
-      {/* Mobile: a single dropdown — no horizontal scroll / cut-off tabs. */}
-      <select
-        value={active}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label="Opportunity bucket"
-        className="w-full rounded-md border border-edge bg-card px-3 py-2 text-sm font-medium text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent sm:hidden"
-      >
-        {BUCKETS.map((b) => (
-          <option key={b.key} value={b.key}>
-            {b.label}
-          </option>
-        ))}
-      </select>
-
-      {/* Desktop: underlined tab bar. */}
-      <div className="hidden gap-5 border-b border-edge text-[13px] sm:flex">
-        {BUCKETS.map((b) => (
+    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {BUCKETS.map((b) => {
+        const on = active === b.key;
+        return (
           <button
             key={b.key}
             onClick={() => onChange(b.key)}
-            className={`-mb-px shrink-0 border-b-2 pb-2 transition-colors ${
-              active === b.key
-                ? "border-mint font-medium text-ink"
-                : "border-transparent text-muted hover:text-ink"
+            aria-pressed={on}
+            className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
+              on
+                ? "bg-accent/15 text-accent ring-1 ring-accent/30"
+                : "text-muted ring-1 ring-edge hover:text-ink hover:ring-edge/80"
             }`}
           >
             {b.label}
           </button>
-        ))}
-      </div>
-    </>
+        );
+      })}
+    </div>
   );
 }

@@ -54,6 +54,14 @@ class OpportunityCard(BaseModel):
     venue: str
     venue_slug: str
     price: Optional[float]
+    # Dense-table metrics (mirror the screener row so the feed can render a
+    # full Dexscreener-style table, not just summary cards).
+    price_change_24h: Optional[float] = None
+    volume_24h: Optional[float] = None
+    open_interest_usd: Optional[float] = None
+    oi_change_pct: Optional[float] = None
+    funding_rate: Optional[float] = None
+    spread_bps: Optional[float] = None
     quality_score: Optional[float]
     interest_score: Optional[float]
     risk_score: Optional[float]

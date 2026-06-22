@@ -1,23 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import type { Opportunity, Regime } from "@/lib/types";
-import { OpportunityCard } from "@/components/opportunity-card";
+import { FeedTable } from "@/components/feed-table";
 import { RegimeStrip } from "@/components/regime-strip";
 import { BucketTabs } from "@/components/bucket-tabs";
 
 export default function HomePage() {
-  // --- Hot Opportunities feed (primary, mobile-first) ---
   const [regime, setRegime] = useState<Regime | null>(null);
   const [bucket, setBucket] = useState("hot");
   const [opps, setOpps] = useState<Opportunity[]>([]);
   const [oppsLoading, setOppsLoading] = useState(true);
+  const [q, setQ] = useState("");
 
   const loadFeed = useCallback(async (b: string, silent = false) => {
     if (!silent) setOppsLoading(true);
     try {
-      setOpps(await api.opportunities(b, 10));
+      setOpps(await api.opportunities(b, 50));
     } catch {
       if (!silent) setOpps([]);
     } finally {
@@ -50,43 +50,56 @@ export default function HomePage() {
     return () => clearInterval(id);
   }, [bucket, loadFeed, loadRegime]);
 
+  // Client-side quick filter by symbol / asset (the feed is already small).
+  const shown = useMemo(() => {
+    const needle = q.trim().toUpperCase();
+    if (!needle) return opps;
+    return opps.filter(
+      (o) =>
+        o.symbol.toUpperCase().includes(needle) ||
+        o.base_asset.toUpperCase().includes(needle) ||
+        o.venue.toUpperCase().includes(needle),
+    );
+  }, [opps, q]);
+
   return (
-    <div className="space-y-5">
-      {/* Section 1 — Intelligence header */}
-      <header>
+    <div className="space-y-4">
+      {/* Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-xl font-semibold text-ink sm:text-2xl">Hot Perp Opportunities</h1>
+          <h1 className="text-lg font-semibold text-ink sm:text-xl">Perp Opportunities</h1>
           <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
             <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mint opacity-60" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-mint" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
             </span>
             Live
           </span>
         </div>
-        <p className="mt-1 text-sm text-muted">
-          Ranked by liquidity, OI expansion, funding distortion, flow, and risk.
-        </p>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search token / exchange…"
+          className="w-full rounded-lg border border-edge bg-card px-3 py-1.5 text-sm text-ink outline-none placeholder:text-muted/70 focus:border-accent/50 sm:w-64"
+        />
       </header>
 
       <RegimeStrip regime={regime} />
 
-      {/* Section 2 & 3 — Buckets + ranked feed */}
+      {/* Buckets + dense ranked table */}
       <div className="space-y-3">
         <BucketTabs active={bucket} onChange={setBucket} />
         {oppsLoading && !opps.length ? (
-          <div className="rounded-xl border border-edge bg-card p-10 text-center text-muted">
+          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
             Reading the tape…
           </div>
-        ) : opps.length ? (
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
-            {opps.map((o) => (
-              <OpportunityCard key={o.market_id} o={o} />
-            ))}
-          </div>
+        ) : shown.length ? (
+          <FeedTable rows={shown} />
         ) : (
-          <div className="rounded-xl border border-edge bg-card p-10 text-center text-muted">
-            No opportunities in this bucket right now. Try another tab.
+          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
+            {q
+              ? `Nothing matches “${q}” in this bucket.`
+              : "No opportunities in this bucket right now. Try another tab."}
           </div>
         )}
       </div>
