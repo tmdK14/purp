@@ -56,8 +56,17 @@ class Settings(BaseSettings):
     proxy_username: str = ""
     proxy_password: str = ""
 
-    # Allow the frontend dev server.
+    # Exact origins allowed by CORS (the dev server by default). Production
+    # origins are matched by cors_origin_regex below, so they work even if this
+    # env var is never set on the host.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    # Regex for production origins: the purp.win apex + any subdomain (www, …) and
+    # the Cloudflare Pages project domain + its per-deploy preview subdomains.
+    # An origin is allowed if it matches the exact list OR this regex.
+    cors_origin_regex: str = (
+        r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev)"
+    )
 
     @property
     def venue_list(self) -> list[str]:
