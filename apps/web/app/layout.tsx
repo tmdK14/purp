@@ -16,7 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={inter.variable}>
       <body className="min-h-screen antialiased">
-        <header className="sticky top-0 z-30 border-b border-edge bg-panel/80 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-edge bg-panel">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3.5">
             <Link href="/" className="flex items-center gap-2.5 text-ink">
               {/* eslint-disable-next-line @next/next/no-img-element */}
