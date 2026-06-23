@@ -104,17 +104,30 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _resolve_database_url(self) -> "Settings":
+        url = (self.database_url or "").strip()
         # Railway's Postgres plugin injects an unprefixed DATABASE_URL. When the
         # caller hasn't explicitly set PURP_DATABASE_URL, adopt it so the backend
         # uses the persistent DB with no extra wiring.
         if not os.getenv("PURP_DATABASE_URL"):
-            injected = os.getenv("DATABASE_URL")
+            injected = (os.getenv("DATABASE_URL") or "").strip()
             if injected:
-                self.database_url = injected
+                url = injected
+        # Boot guard: a blank value or an unresolved Railway reference (e.g.
+        # "${{Postgres.DATABASE_URL}}" when the service name is wrong) must not
+        # crash-loop the app. Fall back to local sqlite and log loudly so the
+        # misconfiguration is visible without taking the API down.
+        if not url or "${" in url:
+            print(
+                f"[config] WARNING: database_url empty/unresolved ({url!r}); "
+                "falling back to ephemeral sqlite. Fix PURP_DATABASE_URL / the "
+                "Postgres reference to persist data."
+            )
+            url = "sqlite:///./purp.db"
         # SQLAlchemy requires the modern scheme; some providers still emit the
         # legacy postgres:// prefix.
-        if self.database_url.startswith("postgres://"):
-            self.database_url = "postgresql://" + self.database_url[len("postgres://") :]
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://") :]
+        self.database_url = url
         return self
 
     @property
