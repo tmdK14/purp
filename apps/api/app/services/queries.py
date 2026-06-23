@@ -89,12 +89,14 @@ def _snapshots_latest_and_prev(session: Session):
     ).subquery()
 
     latest: dict[int, object] = {}
+    # Previous OI in CONTRACT units (not USD): change is a positioning signal, so
+    # it must not move just because price moved. USD OI is kept for sizing only.
     prev_oi: dict[int, Optional[float]] = {}
     for row in session.execute(sa_select(sub).where(sub.c.rn <= 2)).all():
         if row.rn == 1:
             latest[row.market_id] = row
         else:
-            prev_oi[row.market_id] = row.open_interest_usd
+            prev_oi[row.market_id] = row.open_interest
     return latest, prev_oi
 
 
@@ -145,7 +147,8 @@ def build_rows(session: Session) -> list[dict]:
                 "volume_24h": ms.volume_24h,
                 "open_interest": ms.open_interest,
                 "open_interest_usd": ms.open_interest_usd,
-                "oi_change_pct": M.pct_change(ms.open_interest_usd, prev_oi),
+                # Contract-unit change (price-independent positioning signal).
+                "oi_change_pct": M.pct_change(ms.open_interest, prev_oi),
                 "funding_rate": ms.funding_rate,
                 "annualized_funding": M.annualized_funding(ms.funding_rate, ms.funding_interval_hours),
                 "spread_bps": round(ob.spread_bps, 3) if ob and ob.spread_bps is not None else None,

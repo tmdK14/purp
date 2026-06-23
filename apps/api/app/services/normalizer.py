@@ -76,7 +76,7 @@ def build_features(
     ms: MarketSnapshot,
     ob: OrderbookSnapshot,
     completeness: float,
-    prev_oi_usd: Optional[float] = None,
+    prev_oi: Optional[float] = None,  # previous OI in CONTRACT units
     prev_volume: Optional[float] = None,
     recent_prices: Optional[list[float]] = None,
 ) -> MarketFeatures:
@@ -96,7 +96,7 @@ def build_features(
         orderbook_imbalance=ob.orderbook_imbalance,
         volume_24h=ms.volume_24h,
         open_interest_usd=ms.open_interest_usd,
-        oi_change_pct=M.pct_change(ms.open_interest_usd, prev_oi_usd),
+        oi_change_pct=M.pct_change(ms.open_interest, prev_oi),
         funding_rate=ms.funding_rate,
         annualized_funding=M.annualized_funding(ms.funding_rate, ms.funding_interval_hours),
         basis_bps=ms.basis_bps,

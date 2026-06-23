@@ -193,7 +193,8 @@ async def collect_once() -> dict:
                     venue_markets += 1
 
                     prev = _prev_snapshot(session, market.id)
-                    prev_oi = prev.open_interest_usd if prev else None
+                    # Contract-unit OI so change reflects positioning, not price.
+                    prev_oi = prev.open_interest if prev else None
                     prev_vol = prev.volume_24h if prev else None
                     prices = _recent_prices(session, market.id)
 
