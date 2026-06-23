@@ -11,7 +11,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <Link href="/feed" className="flex items-center gap-2.5 text-ink">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/cat.svg" alt="" className="h-6 w-auto" />
-            <span className="text-lg font-semibold tracking-tight">purp</span>
+            <span className="text-lg font-semibold tracking-tight">
+              <span className="text-accent">purp</span>
+              <span className="text-white">.win</span>
+            </span>
           </Link>
           <nav className="flex items-center gap-6 text-sm text-muted">
             <Link href="/feed" className="hover:text-ink">
