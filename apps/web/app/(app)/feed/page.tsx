@@ -112,11 +112,6 @@ export default function HomePage() {
           </div>
         )}
       </div>
-
-      <p className="shrink-0 py-2.5 text-[11px] text-muted/80">
-        Market intelligence and ranking only. Not financial advice, not a trading
-        signal, not price prediction.
-      </p>
     </div>
   );
 }

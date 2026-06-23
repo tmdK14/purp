@@ -13,8 +13,6 @@ const serif = Newsreader({
 
 export const metadata: Metadata = {
   title: "purp",
-  description:
-    "Every perp market across every venue, ranked live by what's actually moving.",
   icons: { icon: "/cat.svg" },
 };
 

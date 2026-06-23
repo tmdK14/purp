@@ -17,42 +17,38 @@ export default function Landing() {
         }}
       />
 
-      {/* Floating pill nav */}
-      <header className="relative z-10 mx-auto max-w-5xl px-4 pt-5">
-        <div className="flex items-center justify-between rounded-full border border-edge bg-card/60 py-2 pl-4 pr-2 backdrop-blur">
-          <Link href="/" className="flex items-center gap-2 text-ink">
+      {/* App-style nav */}
+      <header className="relative z-10 border-b border-edge bg-panel">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3">
+          <Link href="/feed" className="flex items-center gap-2.5 text-ink">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/cat.svg" alt="" className="h-6 w-auto" />
-            <span className="text-base font-semibold tracking-tight">purp</span>
+            <span className="text-lg font-semibold tracking-tight">purp</span>
           </Link>
-          <div className="flex items-center gap-1">
-            <Link
-              href="/screener"
-              className="hidden rounded-full px-3.5 py-1.5 text-sm text-muted hover:text-ink sm:block"
-            >
+          <nav className="flex items-center gap-6 text-sm text-muted">
+            <Link href="/feed" className="hover:text-ink">
+              Feed
+            </Link>
+            <Link href="/screener" className="hover:text-ink">
               Screener
             </Link>
-          </div>
+          </nav>
         </div>
       </header>
 
       {/* Hero */}
-      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-92px)] max-w-4xl flex-col items-center justify-center px-4 pb-20 text-center">
+      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-49px)] max-w-4xl flex-col items-center justify-center px-4 pb-20 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/cat.svg" alt="" className="mb-8 h-16 w-auto sm:h-20" />
-        <h1 className="text-5xl font-bold leading-[0.95] tracking-normal text-ink sm:text-6xl md:text-7xl">
+        <h1 className="text-5xl font-black leading-[0.9] tracking-normal text-ink sm:text-7xl md:text-8xl">
           Everything perps.
         </h1>
-        <p className="mt-7 max-w-md text-balance text-base text-muted sm:text-lg">
-          Every perp market across every venue, ranked live by what&apos;s actually
-          moving.
-        </p>
         <div className="mt-9 flex items-center gap-3">
           <Link
             href="/feed"
             className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-panel transition-opacity hover:opacity-90"
           >
-            Open the feed
+            Open feed
           </Link>
           <Link
             href="/screener"
