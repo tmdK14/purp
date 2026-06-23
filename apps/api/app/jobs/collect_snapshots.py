@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timezone
 
 import httpx
+from sqlalchemy import func
+from sqlalchemy import select as sa_select
 from sqlmodel import Session, select
 
 from ..collectors.base import NormalizedSnapshot, get_adapters
@@ -44,12 +46,17 @@ def _upsert_venue(session: Session, slug: str, name: str, vtype: str, base_url: 
     return venue
 
 
-def _upsert_market(session: Session, venue_id: int, nm) -> Market:
-    market = session.exec(
-        select(Market).where(Market.venue_id == venue_id, Market.symbol == nm.symbol)
-    ).first()
-    if market is None:
-        market = Market(
+def _ensure_markets(session: Session, venue_id: int, nmarkets: list) -> dict[str, Market]:
+    """Resolve every symbol to a Market in a handful of queries (not one per
+    symbol). New symbols are bulk-inserted, then re-queried for their PKs. This
+    matters on a networked DB where per-row round-trips dominate collection time.
+    """
+    existing = {
+        m.symbol: m
+        for m in session.exec(select(Market).where(Market.venue_id == venue_id)).all()
+    }
+    new = [
+        Market(
             venue_id=venue_id,
             symbol=nm.symbol,
             base_asset=nm.base_asset,
@@ -60,17 +67,66 @@ def _upsert_market(session: Session, venue_id: int, nm) -> Market:
             contract_type=nm.contract_type,
             is_active=True,
         )
-        session.add(market)
-        session.flush()  # assign PK without committing; the venue commits once
-    return market
+        for nm in nmarkets
+        if nm.symbol not in existing
+    ]
+    if new:
+        session.bulk_save_objects(new)
+        session.commit()
+        existing = {
+            m.symbol: m
+            for m in session.exec(select(Market).where(Market.venue_id == venue_id)).all()
+        }
+    return existing
 
 
-def _prev_snapshot(session: Session, market_id: int) -> MarketSnapshot | None:
-    return session.exec(
-        select(MarketSnapshot)
-        .where(MarketSnapshot.market_id == market_id)
-        .order_by(MarketSnapshot.timestamp.desc())
-    ).first()
+def _prev_values(session: Session, market_ids: list[int]) -> dict[int, tuple]:
+    """Latest (open_interest, volume_24h) per market in one query — for the
+    change-vs-previous signals — instead of an N+1 select per market."""
+    if not market_ids:
+        return {}
+    MS = MarketSnapshot
+    rn = func.row_number().over(
+        partition_by=MS.market_id, order_by=MS.timestamp.desc()
+    ).label("rn")
+    sub = select(
+        MS.market_id.label("market_id"),
+        MS.open_interest.label("open_interest"),
+        MS.volume_24h.label("volume_24h"),
+        rn,
+    ).where(MS.market_id.in_(market_ids)).subquery()
+    out: dict[int, tuple] = {}
+    for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
+        out[row.market_id] = (row.open_interest, row.volume_24h)
+    return out
+
+
+def _recent_prices_batch(
+    session: Session, market_ids: list[int], limit: int = 30
+) -> dict[int, list[float]]:
+    """Last `limit` mark prices per market (chronological) in one query."""
+    if not market_ids:
+        return {}
+    MS = MarketSnapshot
+    rn = func.row_number().over(
+        partition_by=MS.market_id, order_by=MS.timestamp.desc()
+    ).label("rn")
+    sub = select(
+        MS.market_id.label("market_id"),
+        MS.mark_price.label("mark_price"),
+        MS.timestamp.label("timestamp"),
+        rn,
+    ).where(MS.market_id.in_(market_ids)).subquery()
+    rows = session.execute(
+        sa_select(sub.c.market_id, sub.c.mark_price)
+        .where(sub.c.rn <= limit)
+        .order_by(sub.c.market_id, sub.c.timestamp.asc())
+    ).all()
+    out: dict[int, list[float]] = {}
+    for r in rows:
+        if r.mark_price is not None:
+            out.setdefault(r.market_id, []).append(r.mark_price)
+    return out
 
 
 def _build_proxy_url() -> str | None:
@@ -96,18 +152,6 @@ def _build_proxy_url() -> str | None:
             netloc += f":{parts.port}"
         return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
     return base
-
-
-def _recent_prices(session: Session, market_id: int, limit: int = 30) -> list[float]:
-    rows = session.exec(
-        select(MarketSnapshot.mark_price)
-        .where(MarketSnapshot.market_id == market_id)
-        .order_by(MarketSnapshot.timestamp.desc())
-        .limit(limit)
-    ).all()
-    prices = [p for p in rows if p is not None]
-    prices.reverse()  # chronological
-    return prices
 
 
 async def collect_once(include_orderbook: bool = True) -> dict:
@@ -192,35 +236,40 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     adapter.venue_type,
                     adapter.base_url,
                 )
-                for nm in nmarkets:
+
+                # Resolve all markets and the previous-cycle values in a few
+                # set-based queries instead of an N+1 select per market — the
+                # round-trip count is what makes collection slow on a networked DB.
+                live_markets = [nm for nm in nmarkets if snap_by_symbol.get(nm.symbol)]
+                markets_map = _ensure_markets(session, venue.id, live_markets)
+                ids = [markets_map[nm.symbol].id for nm in live_markets if nm.symbol in markets_map]
+                prev_map = _prev_values(session, ids)
+                prices_map = _recent_prices_batch(session, ids)
+
+                venue_ms: list[MarketSnapshot] = []
+                venue_ob: list[OrderbookSnapshot] = []
+                for nm in live_markets:
                     snap = snap_by_symbol.get(nm.symbol)
-                    if snap is None:
+                    market = markets_map.get(nm.symbol)
+                    if snap is None or market is None:
                         continue
-                    market = _upsert_market(session, venue.id, nm)
                     markets_seen += 1
                     venue_markets += 1
 
-                    # prev_* read the previous cycle's committed data (this cycle's
-                    # rows are only flushed, not yet committed).
-                    prev = _prev_snapshot(session, market.id)
-                    # Contract-unit OI so change reflects positioning, not price.
-                    prev_oi = prev.open_interest if prev else None
-                    prev_vol = prev.volume_24h if prev else None
-                    prices = _recent_prices(session, market.id)
+                    prev_oi, prev_vol = prev_map.get(market.id, (None, None))
+                    prices = list(prices_map.get(market.id, []))
 
                     ms, ob = NORM.to_rows(snap, market.id)
-                    session.add(ms)
+                    venue_ms.append(ms)
                     # Only write an order-book row when we actually have a book;
                     # otherwise (fast pass, or markets outside the depth top-N) the
                     # most recent spread/depth is preserved rather than nulled.
                     if snap.best_bid is not None and snap.best_ask is not None:
-                        session.add(ob)
+                        venue_ob.append(ob)
 
                     completeness = NORM.data_completeness(snap)
                     if snap.mark_price is not None:
                         prices = prices + [snap.mark_price]
-                    # Build features now, while the ORM rows are still readable
-                    # pre-commit (commit expires them).
                     feat = NORM.build_features(
                         market.id, nm.symbol, ms, ob, completeness, prev_oi, prev_vol, prices
                     )
@@ -229,10 +278,14 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                          getattr(nm, "asset_class", "crypto"))
                     )
 
-                # One commit per venue instead of one per market: turns thousands
-                # of transactions per cycle into ~one-per-venue. A bad venue rolls
-                # back on its own without aborting the whole collection.
+                # Bulk-insert the whole venue's snapshots in one round trip each,
+                # then a single commit. A bad venue rolls back on its own without
+                # aborting the rest of the collection.
                 try:
+                    if venue_ms:
+                        session.bulk_save_objects(venue_ms)
+                    if venue_ob:
+                        session.bulk_save_objects(venue_ob)
                     session.commit()
                     snapshots_written += venue_markets
                 except Exception as exc:  # noqa: BLE001

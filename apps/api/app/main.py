@@ -148,7 +148,9 @@ async def _auto_collect_loop() -> None:
     """
     fast = settings.fast_collect_interval_seconds
     full = settings.collect_interval_seconds
-    last_full = 0.0
+    # First pass is fast (tickers only) so the feed populates within seconds on a
+    # fresh deploy; the first full pass (order books) follows one `full` later.
+    last_full = time.time() if fast > 0 else 0.0
     while True:
         if not _collect_state["running"]:
             do_full = (time.time() - last_full) >= full
