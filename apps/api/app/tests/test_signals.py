@@ -110,3 +110,22 @@ def test_pre_ipo_scored_within_its_own_class(monkeypatch):
     assert scores["PHOT"] > scores["PCOLD"]
     assert scores["PHOT"] > 50
 
+
+def test_writes_are_batched_not_per_market(monkeypatch):
+    from sqlalchemy import event
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(J, "engine", engine)
+    monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_MixedAdapter(client)])
+
+    commits = {"n": 0}
+    event.listen(engine, "commit", lambda conn: commits.__setitem__("n", commits["n"] + 1))
+
+    result = asyncio.run(J.collect_once())
+
+    # All 3 markets persisted, but commits stay O(venues), not O(markets):
+    # one venue persist + scoring, not one-per-market.
+    assert result["snapshots_written"] == 3
+    assert commits["n"] <= 4, f"commits scaled with markets: {commits['n']}"
+

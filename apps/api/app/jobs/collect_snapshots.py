@@ -61,8 +61,7 @@ def _upsert_market(session: Session, venue_id: int, nm) -> Market:
             is_active=True,
         )
         session.add(market)
-        session.commit()
-        session.refresh(market)
+        session.flush()  # assign PK without committing; the venue commits once
     return market
 
 
@@ -192,6 +191,8 @@ async def collect_once() -> dict:
                     markets_seen += 1
                     venue_markets += 1
 
+                    # prev_* read the previous cycle's committed data (this cycle's
+                    # rows are only flushed, not yet committed).
                     prev = _prev_snapshot(session, market.id)
                     # Contract-unit OI so change reflects positioning, not price.
                     prev_oi = prev.open_interest if prev else None
@@ -201,13 +202,12 @@ async def collect_once() -> dict:
                     ms, ob = NORM.to_rows(snap, market.id)
                     session.add(ms)
                     session.add(ob)
-                    session.commit()
-                    snapshots_written += 1
 
                     completeness = NORM.data_completeness(snap)
                     if snap.mark_price is not None:
                         prices = prices + [snap.mark_price]
-                    # Build features while the ORM rows are still bound to the session.
+                    # Build features now, while the ORM rows are still readable
+                    # pre-commit (commit expires them).
                     feat = NORM.build_features(
                         market.id, nm.symbol, ms, ob, completeness, prev_oi, prev_vol, prices
                     )
@@ -215,6 +215,17 @@ async def collect_once() -> dict:
                         (feat, adapter.venue_name, nm.base_asset,
                          getattr(nm, "asset_class", "crypto"))
                     )
+
+                # One commit per venue instead of one per market: turns thousands
+                # of transactions per cycle into ~one-per-venue. A bad venue rolls
+                # back on its own without aborting the whole collection.
+                try:
+                    session.commit()
+                    snapshots_written += venue_markets
+                except Exception as exc:  # noqa: BLE001
+                    session.rollback()
+                    errors.append(f"{adapter.venue_slug}: persist failed: {exc}")
+                    venue_markets = 0
 
             venue_status[adapter.venue_slug] = {
                 "ok": venue_markets > 0,
