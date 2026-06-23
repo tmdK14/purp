@@ -35,6 +35,12 @@ export default function Landing() {
             <Link href="/screener" className="hover:text-ink">
               Screener
             </Link>
+            <Link
+              href="/pre-ipo"
+              className="rounded-full px-2.5 py-1 text-accent ring-1 ring-accent/30 shadow-[0_0_12px_-1px_rgba(239,92,161,0.55)] transition-shadow hover:shadow-[0_0_16px_0_rgba(239,92,161,0.75)]"
+            >
+              Pre-IPO
+            </Link>
           </nav>
         </div>
       </header>
