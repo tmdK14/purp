@@ -116,6 +116,8 @@ async def collect_once() -> dict:
     errors: list[str] = []
     markets_seen = 0
     snapshots_written = 0
+    # Per-venue outcome so callers (and /health) can tell live from degraded.
+    venue_status: dict[str, dict] = {}
 
     # Holds (market_db_id, symbol, venue_name, base_asset, ms, ob, completeness, prev_oi, prev_vol, prices)
     staged: list[tuple] = []
@@ -157,11 +159,23 @@ async def collect_once() -> dict:
                 snaps = FB.fallback_snapshots(adapter.venue_slug)
                 used_fallback = True
 
+            # TRUST GUARD: never persist fabricated prices in production. A venue
+            # with no live data is skipped (and reported degraded) unless mock
+            # fallback is explicitly enabled for local development.
+            if used_fallback and not settings.allow_mock_fallback:
+                errors.append(f"{adapter.venue_slug}: SKIPPED — no live data (mock disabled)")
+                venue_status[adapter.venue_slug] = {
+                    "ok": False,
+                    "markets": 0,
+                    "reason": "no live data",
+                }
+                continue
             if used_fallback:
-                errors.append(f"{adapter.venue_slug}: USING FALLBACK MOCK DATA")
+                errors.append(f"{adapter.venue_slug}: USING FALLBACK MOCK DATA (dev)")
 
             snap_by_symbol: dict[str, NormalizedSnapshot] = {s.symbol: s for s in snaps}
 
+            venue_markets = 0
             with Session(engine) as session:
                 venue = _upsert_venue(
                     session,
@@ -176,6 +190,7 @@ async def collect_once() -> dict:
                         continue
                     market = _upsert_market(session, venue.id, nm)
                     markets_seen += 1
+                    venue_markets += 1
 
                     prev = _prev_snapshot(session, market.id)
                     prev_oi = prev.open_interest_usd if prev else None
@@ -196,6 +211,12 @@ async def collect_once() -> dict:
                         market.id, nm.symbol, ms, ob, completeness, prev_oi, prev_vol, prices
                     )
                     staged.append((feat, adapter.venue_name, nm.base_asset))
+
+            venue_status[adapter.venue_slug] = {
+                "ok": venue_markets > 0,
+                "markets": venue_markets,
+                "mock": bool(used_fallback),
+            }
 
     # ---- Score the whole universe at once (percentile scoring needs the cohort) ----
     features: list[MarketFeatures] = []
@@ -245,6 +266,7 @@ async def collect_once() -> dict:
     return {
         "ok": True,
         "venues": settings.venue_list,
+        "venue_status": venue_status,
         "markets_seen": markets_seen,
         "snapshots_written": snapshots_written,
         "scored": scored,

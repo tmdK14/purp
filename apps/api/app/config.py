@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     # HTTP client settings for collectors.
     http_timeout_seconds: float = 30.0
 
+    # Trust guard: when a venue returns no live data we must NEVER fabricate
+    # prices for traders. By default a failed venue is skipped (its stale rows
+    # age out / are flagged downstream). Synthetic fallback data is dev-only and
+    # must be opted into explicitly; it should never be enabled in production.
+    allow_mock_fallback: bool = False
+
     # Keep the screener pre-populated without a manual "Refresh data": run the
     # collector once on startup, then (if > 0) refresh every N seconds. With a
     # persistent DB each pass appends to history rather than rebuilding from scratch.
