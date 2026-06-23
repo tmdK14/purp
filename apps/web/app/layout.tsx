@@ -1,17 +1,18 @@
 import "./globals.css";
 import type { Metadata } from "next";
-import { Inter, Instrument_Serif } from "next/font/google";
+import { Inter, Newsreader } from "next/font/google";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const serif = Instrument_Serif({
+const serif = Newsreader({
   subsets: ["latin"],
-  weight: "400",
+  weight: ["500", "600"],
+  style: ["normal"],
   variable: "--font-serif",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: { default: "purp — everything perps", template: "%s · purp" },
+  title: "purp",
   description:
     "Every perp market across every venue, ranked live by what's actually moving.",
   icons: { icon: "/cat.svg" },

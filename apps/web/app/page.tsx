@@ -32,12 +32,6 @@ export default function Landing() {
             >
               Screener
             </Link>
-            <Link
-              href="/feed"
-              className="rounded-full bg-accent px-4 py-1.5 text-sm font-semibold text-panel transition-opacity hover:opacity-90"
-            >
-              Launch App
-            </Link>
           </div>
         </div>
       </header>
@@ -46,7 +40,7 @@ export default function Landing() {
       <main className="relative z-10 mx-auto flex min-h-[calc(100vh-92px)] max-w-4xl flex-col items-center justify-center px-4 pb-20 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/cat.svg" alt="" className="mb-8 h-16 w-auto sm:h-20" />
-        <h1 className="font-serif text-6xl leading-[0.95] tracking-tight text-ink sm:text-7xl md:text-8xl">
+        <h1 className="text-5xl font-bold leading-[0.95] tracking-normal text-ink sm:text-6xl md:text-7xl">
           Everything perps.
         </h1>
         <p className="mt-7 max-w-md text-balance text-base text-muted sm:text-lg">
