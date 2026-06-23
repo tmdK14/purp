@@ -53,10 +53,7 @@ export default function PreIpoPage() {
           </span>
         </div>
         <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted">
-          Perps on private companies before they list — priced off a valuation index,
-          24/7. Aggregated across{" "}
-          <span className="text-ink">trade.xyz</span> and{" "}
-          <span className="text-ink">Coinbase Intl</span>.
+          Pre-IPO markets. Live, 24/7
         </p>
       </header>
 
@@ -84,10 +81,10 @@ export default function PreIpoPage() {
         ) : shown.length ? (
           <>
             <div className="hidden h-full sm:block">
-              <FeedTable rows={shown} sortable />
+              <FeedTable rows={shown} sortable labelBase />
             </div>
             <div className="h-full sm:hidden">
-              <FeedCards rows={shown} />
+              <FeedCards rows={shown} labelBase />
             </div>
           </>
         ) : (

@@ -21,16 +21,20 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./purp.db"
 
     # Comma-separated list of enabled connector slugs. Available connectors:
-    #   CEX: binance, bybit, coinbase-intl
+    #   CEX: binance, bybit, coinbase-intl, bitget, kraken-futures
     #   DEX: hyperliquid, dydx, aster, lighter, variational, drift, trade-xyz
-    #   pre-IPO: trade-xyz (Hyperliquid HIP-3), coinbase-intl (private-company perps)
+    #   pre-IPO sources: trade-xyz (Hyperliquid HIP-3), coinbase-intl, bitget,
+    #     kraken-futures (each filtered to the curated private-company allowlist)
     # `binance` is omitted: our proxy (Decodo) blocks crypto/financial targets by
     # category, so Binance only ever returns 403 and falls back to mock data.
     # `drift` is omitted: its data API WAF-blocks datacenter IPs. Re-enable either
     # via PURP_ENABLED_VENUES once a Binance-capable / Drift-capable proxy is set.
     # NOTE: if PURP_ENABLED_VENUES is set in the host env (Railway), update it there
     # too — this default only applies when the env var is unset.
-    enabled_venues: str = "bybit,hyperliquid,dydx,aster,lighter,variational,trade-xyz,coinbase-intl"
+    enabled_venues: str = (
+        "bybit,hyperliquid,dydx,aster,lighter,variational,"
+        "trade-xyz,coinbase-intl,bitget,kraken-futures"
+    )
 
     # Max markets listed per venue. 0 = unlimited (collect EVERY perp pair).
     max_markets_per_venue: int = 0

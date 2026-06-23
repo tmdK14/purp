@@ -23,7 +23,13 @@ function Pill({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function FeedCards({ rows }: { rows: Opportunity[] }) {
+export function FeedCards({
+  rows,
+  labelBase = false,
+}: {
+  rows: Opportunity[];
+  labelBase?: boolean;
+}) {
   return (
     <div className="h-full overflow-auto rounded-xl border border-edge">
       {rows.map((o) => (
@@ -38,7 +44,9 @@ export function FeedCards({ rows }: { rows: Opportunity[] }) {
             {/* Line 1: name + opp score  ·  price */}
             <div className="flex items-baseline justify-between gap-2">
               <div className="flex min-w-0 items-baseline gap-1.5">
-                <span className="truncate text-[13px] font-semibold text-ink">{o.symbol}</span>
+                <span className="truncate text-[13px] font-semibold text-ink">
+                  {labelBase ? o.base_asset : o.symbol}
+                </span>
                 <span
                   title={SCORE_TIP}
                   className="shrink-0 text-[10px] font-semibold tabular-nums text-accent"

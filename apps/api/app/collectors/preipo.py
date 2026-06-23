@@ -17,11 +17,14 @@ PRE_IPO_COMPANIES: dict[str, dict[str, str]] = {
     "SPCX": {"name": "SpaceX", "domain": "spacex.com"},
     "OPENAI": {"name": "OpenAI", "domain": "openai.com"},
     "ANTHROPIC": {"name": "Anthropic", "domain": "anthropic.com"},
-    "XAI": {"name": "xAI", "domain": "x.ai"},
     "STRIPE": {"name": "Stripe", "domain": "stripe.com"},
     "DATABRICKS": {"name": "Databricks", "domain": "databricks.com"},
     "ZHIPU": {"name": "Zhipu AI", "domain": "zhipuai.cn"},
     "MINIMAX": {"name": "MiniMax", "domain": "minimaxi.com"},
+    # NOTE: deliberately no "XAI" — it collides with the unrelated Xai gaming
+    # token listed as a normal crypto perp on several venues (e.g. Bitget),
+    # which would be miscategorised as pre-IPO. Re-add only with venue-scoped
+    # disambiguation.
 }
 
 # Fast membership set used by collectors. Comparison is case-insensitive.

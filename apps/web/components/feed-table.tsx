@@ -30,9 +30,13 @@ const TD = "whitespace-nowrap px-3 py-2.5 tabular-nums first:pl-4 last:pr-4";
 export function FeedTable({
   rows,
   sortable = false,
+  labelBase = false,
 }: {
   rows: Opportunity[];
   sortable?: boolean;
+  // Show the base asset (company ticker) as the row label instead of the
+  // venue-specific symbol — keeps the same name consistent across venues.
+  labelBase?: boolean;
 }) {
   const router = useRouter();
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -134,7 +138,9 @@ export function FeedTable({
                 <div className="flex items-center gap-2.5">
                   <TokenAvatar asset={o.base_asset} />
                   <div className="min-w-0 leading-tight">
-                    <div className="font-medium text-ink">{o.symbol}</div>
+                    <div className="font-medium text-ink">
+                      {labelBase ? o.base_asset : o.symbol}
+                    </div>
                     <div className="text-[11px] text-muted">{o.venue}</div>
                   </div>
                 </div>
