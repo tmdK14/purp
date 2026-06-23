@@ -84,7 +84,7 @@ export default function PreIpoPage() {
         ) : shown.length ? (
           <>
             <div className="hidden h-full sm:block">
-              <FeedTable rows={shown} />
+              <FeedTable rows={shown} sortable />
             </div>
             <div className="h-full sm:hidden">
               <FeedCards rows={shown} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Opportunity } from "@/lib/types";
 import { fmtFunding, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
@@ -10,6 +11,14 @@ import { scoreColor } from "./score-badge";
 export const SCORE_TIP =
   "Cross-sectional rank of how much is happening in this market now: OI change, volume, funding, basis and volatility. Higher means more activity.";
 
+type SortKey =
+  | "price"
+  | "price_change_24h"
+  | "volume_24h"
+  | "open_interest_usd"
+  | "funding_rate"
+  | "interest_score";
+
 function chg(v: number | null) {
   if (v == null) return "text-muted";
   return v >= 0 ? "text-emerald-400/90" : "text-rose-400/90";
@@ -18,8 +27,68 @@ function chg(v: number | null) {
 const TH = "whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4";
 const TD = "whitespace-nowrap px-3 py-2.5 tabular-nums first:pl-4 last:pr-4";
 
-export function FeedTable({ rows }: { rows: Opportunity[] }) {
+export function FeedTable({
+  rows,
+  sortable = false,
+}: {
+  rows: Opportunity[];
+  sortable?: boolean;
+}) {
   const router = useRouter();
+  const [sortKey, setSortKey] = useState<SortKey | null>(null);
+  const [dir, setDir] = useState<"asc" | "desc">("desc");
+
+  const sorted = useMemo(() => {
+    if (!sortable || !sortKey) return rows;
+    return [...rows].sort((a, b) => {
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      // Nulls always sink to the bottom regardless of direction.
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      return dir === "asc" ? av - bv : bv - av;
+    });
+  }, [rows, sortable, sortKey, dir]);
+
+  function toggle(key: SortKey) {
+    if (!sortable) return;
+    if (sortKey === key) {
+      setDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setDir("desc");
+    }
+  }
+
+  function SortTh({
+    k,
+    label,
+    className,
+    title,
+  }: {
+    k: SortKey;
+    label: string;
+    className?: string;
+    title?: string;
+  }) {
+    const active = sortKey === k;
+    return (
+      <th
+        className={`${TH} ${className ?? ""} ${
+          sortable ? "cursor-pointer select-none hover:text-ink" : ""
+        } ${active ? "text-ink" : ""}`}
+        title={title}
+        onClick={() => toggle(k)}
+        aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}
+      >
+        <span className="inline-flex items-center gap-1">
+          {label}
+          {active && <span className="text-accent">{dir === "desc" ? "▼" : "▲"}</span>}
+        </span>
+      </th>
+    );
+  }
 
   return (
     <div className="h-full overflow-auto rounded-xl border border-edge">
@@ -28,18 +97,29 @@ export function FeedTable({ rows }: { rows: Opportunity[] }) {
           <tr className="shadow-[inset_0_-1px_0_theme(colors.edge)]">
             <th className={`${TH} text-right`}>#</th>
             <th className={TH}>Token</th>
-            <th className={`${TH} text-right`}>Price</th>
-            <th className={`${TH} text-right`}>24h</th>
-            <th className={`${TH} hidden text-right md:table-cell`}>Volume</th>
-            <th className={`${TH} hidden text-right md:table-cell`}>OI</th>
-            <th className={`${TH} hidden text-right md:table-cell`}>Funding</th>
-            <th className={`${TH} cursor-help text-right text-ink`} title={SCORE_TIP}>
-              Score
-            </th>
+            <SortTh k="price" label="Price" className="text-right" />
+            <SortTh k="price_change_24h" label="24h" className="text-right" />
+            <SortTh k="volume_24h" label="Volume" className="hidden text-right md:table-cell" />
+            <SortTh
+              k="open_interest_usd"
+              label="OI"
+              className="hidden text-right md:table-cell"
+            />
+            <SortTh
+              k="funding_rate"
+              label="Funding"
+              className="hidden text-right md:table-cell"
+            />
+            <SortTh
+              k="interest_score"
+              label="Score"
+              className="cursor-help text-right text-ink"
+              title={SCORE_TIP}
+            />
           </tr>
         </thead>
         <tbody>
-          {rows.map((o) => (
+          {sorted.map((o, i) => (
             <tr
               key={o.market_id}
               onClick={() =>
@@ -47,7 +127,9 @@ export function FeedTable({ rows }: { rows: Opportunity[] }) {
               }
               className="cursor-pointer border-b border-edge/70 last:border-0 hover:bg-white/[0.025]"
             >
-              <td className={`${TD} text-right text-xs text-muted`}>{o.rank}</td>
+              <td className={`${TD} text-right text-xs text-muted`}>
+                {sortable && sortKey ? i + 1 : o.rank}
+              </td>
               <td className={TD}>
                 <div className="flex items-center gap-2.5">
                   <TokenAvatar asset={o.base_asset} />
