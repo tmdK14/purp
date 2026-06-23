@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import type { MarketDetail, MarketRow, SeriesPoint } from "@/lib/types";
-import { fmtFunding, fmtNum, fmtPrice, fmtUsd } from "@/lib/format";
+import { fmtFunding, fmtNum, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { scoreColor } from "@/components/score-badge";
 import { SCORE_TIP } from "@/components/feed-table";
 import { StatusTags } from "@/components/status-tags";
-import { MetricCard } from "@/components/metric-card";
-import { ChartPanel } from "@/components/market-detail-chart";
+import { TokenAvatar } from "@/components/token-avatar";
+import { ChartPanel, Sparkline } from "@/components/market-detail-chart";
 
 interface Series {
   price: SeriesPoint[];
@@ -28,26 +28,37 @@ const RISK_FLAG_COPY: Record<string, string> = {
   "Basis Divergence": "Perp is trading off index (basis).",
 };
 
-function whyHot(snap: Record<string, number | null>, ob: Record<string, number | null>, tags: string[]): string[] {
-  const out: string[] = [];
-  if (tags.includes("OI Expansion")) out.push("OI is expanding; fresh positioning entering.");
-  if (snap.open_interest_usd != null) out.push(`Open interest ${fmtUsd(snap.open_interest_usd)}.`);
+type Driver = { label: string; value: string; tone: "up" | "down" | "flat" };
+
+// The "why it's hot" reasoning, as data chips instead of prose.
+function drivers(snap: Record<string, number | null>, ob: Record<string, number | null>): Driver[] {
+  const out: Driver[] = [];
+  if (snap.open_interest_usd != null)
+    out.push({ label: "OI", value: fmtUsd(snap.open_interest_usd), tone: "flat" });
   if (snap.volume_24h != null)
-    out.push(`24h volume ${fmtUsd(snap.volume_24h)}${tags.includes("Strong Flow") ? "; flow active." : "."}`);
-  if (snap.funding_rate != null) {
-    const side = snap.funding_rate >= 0 ? "longs pay shorts" : "shorts pay longs";
-    out.push(`Funding ${fmtFunding(snap.funding_rate)} (${side}).`);
-  }
-  if (ob.spread_bps != null) {
-    const band = ob.spread_bps <= 5 ? "tight" : ob.spread_bps <= 15 ? "moderate" : "wide";
-    out.push(`Spread ${fmtNum(ob.spread_bps, 2)} bps (${band}).`);
-  }
-  if (snap.basis_bps != null) {
-    const band = Math.abs(snap.basis_bps) <= 10 ? "flat" : "diverging";
-    out.push(`Basis ${fmtNum(snap.basis_bps, 1)} bps (${band}).`);
-  }
+    out.push({ label: "Vol", value: fmtUsd(snap.volume_24h), tone: "flat" });
+  if (snap.funding_rate != null)
+    out.push({
+      label: "Funding",
+      value: fmtFunding(snap.funding_rate),
+      tone: snap.funding_rate >= 0 ? "up" : "down",
+    });
+  if (ob.spread_bps != null)
+    out.push({ label: "Spread", value: `${fmtNum(ob.spread_bps, 1)}bps`, tone: "flat" });
+  if (snap.basis_bps != null)
+    out.push({
+      label: "Basis",
+      value: `${fmtNum(snap.basis_bps, 1)}bps`,
+      tone: snap.basis_bps >= 0 ? "up" : "down",
+    });
   return out;
 }
+
+const TONE: Record<string, string> = {
+  up: "text-emerald-400/90",
+  down: "text-rose-400/90",
+  flat: "text-ink",
+};
 
 function VenueComparison({ base, current }: { base: string; current: string }) {
   const [peers, setPeers] = useState<MarketRow[]>([]);
@@ -165,7 +176,10 @@ function MarketDetailView({ marketId }: { marketId: string }) {
   const snap = (detail.latest_snapshot ?? {}) as Record<string, number | null>;
   const ob = (detail.latest_orderbook ?? {}) as Record<string, number | null>;
   const tags = detail.status_tags.filter(Boolean);
-  const bullets = whyHot(snap, ob, tags);
+  const driverChips = drivers(snap, ob);
+  const change = snap.price_change_24h;
+  const up = (change ?? 0) >= 0;
+  const watch = tags.filter((t) => t in RISK_FLAG_COPY);
 
   return (
     <div className="space-y-6">
@@ -173,115 +187,78 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         ← Feed
       </Link>
 
-      {/* Header + headline scores */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink">
-            {detail.base_asset}-PERP
-            <span className="ml-2 text-base text-muted">{detail.symbol}</span>
-          </h1>
-          <div className="text-sm text-muted">
-            {detail.venue} · {detail.contract_type} perp · {fmtPrice(snap.mark_price)}
+      {/* Header: logo · ticker · price + 24h · score, over a live sparkline */}
+      <div className="overflow-hidden rounded-2xl border border-edge bg-card">
+        <div className="flex flex-wrap items-center gap-4 px-4 pt-4 sm:px-5">
+          <TokenAvatar asset={detail.base_asset} size={44} />
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold leading-none text-ink">{detail.base_asset}</h1>
+            <div className="mt-1 text-xs text-muted">
+              {detail.venue} · {detail.symbol}
+            </div>
+          </div>
+
+          <div className="ml-auto text-right">
+            <div className="text-2xl font-bold tabular-nums text-ink">
+              {fmtPrice(snap.mark_price)}
+            </div>
+            <div
+              className={`text-sm font-medium tabular-nums ${up ? "text-emerald-400/90" : "text-rose-400/90"}`}
+            >
+              {change == null ? "·" : fmtPct(change)} 24h
+            </div>
+          </div>
+
+          <div className="text-right" title={SCORE_TIP}>
+            <div className="cursor-help text-[10px] uppercase tracking-wide text-muted">Score</div>
+            <div className={`text-4xl font-bold leading-none tabular-nums ${scoreColor(detail.interest_score)}`}>
+              {detail.interest_score == null ? "·" : Math.round(detail.interest_score)}
+            </div>
           </div>
         </div>
-        <div className="text-center" title={SCORE_TIP}>
-          <div className="cursor-help text-[10px] uppercase tracking-wide text-muted">Score</div>
-          <div className={`text-3xl font-bold tabular-nums ${scoreColor(detail.interest_score)}`}>
-            {detail.interest_score == null ? "·" : Math.round(detail.interest_score)}
-          </div>
+
+        <div className="mt-3 px-1">
+          <Sparkline data={series?.price ?? []} up={up} />
+        </div>
+
+        {/* Drivers + tags inline, no headings — numbers do the talking */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-edge px-4 py-3 sm:px-5">
+          {driverChips.map((d) => (
+            <span key={d.label} className="text-[13px] tabular-nums">
+              <span className="text-muted">{d.label} </span>
+              <span className={TONE[d.tone]}>{d.value}</span>
+            </span>
+          ))}
+          {tags.length ? (
+            <div className="ml-auto flex flex-wrap gap-1.5">
+              <StatusTags tags={tags} />
+            </div>
+          ) : null}
         </div>
       </div>
 
-      {/* Top intelligence summary */}
-      <div className="rounded-lg border border-edge bg-card p-4 text-sm leading-relaxed text-ink/90">
-        {detail.explanation || "No summary generated yet."}
-      </div>
-
-      <StatusTags tags={tags} />
-
-      {/* Why this is hot */}
-      {bullets.length ? (
-        <section>
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-            Signal
-          </h2>
-          <ul className="space-y-1.5 text-sm text-ink/90">
-            {bullets.map((b, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {/* What to watch — only when there's something real to flag. */}
+      {watch.length ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
+          <span className="uppercase tracking-wide text-muted/60">Watch</span>
+          {watch.map((t) => (
+            <span key={t} className="rounded-md bg-white/[0.04] px-2 py-0.5">
+              {RISK_FLAG_COPY[t]}
+            </span>
+          ))}
+        </div>
       ) : null}
 
-      {/* What to watch — neutral observations, not a warning. */}
-      <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-          What to watch
-        </h2>
-        <div className="rounded-lg border border-edge bg-card p-4">
-          <ul className="space-y-1 text-sm text-muted">
-            {tags.filter((t) => t in RISK_FLAG_COPY).length ? (
-              tags
-                .filter((t) => t in RISK_FLAG_COPY)
-                .map((t) => (
-                  <li key={t} className="flex gap-2">
-                    <span className="text-muted/60">·</span>
-                    <span>{RISK_FLAG_COPY[t]}</span>
-                  </li>
-                ))
-            ) : (
-              <li>Nothing flagged. Liquidity and positioning read clean.</li>
-            )}
-          </ul>
-        </div>
-      </section>
-
-      {/* Venue comparison */}
+      {/* Same asset across exchanges */}
       <VenueComparison base={detail.base_asset} current={detail.venue} />
 
-      {/* Metrics (secondary) */}
-      <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Metrics</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <MetricCard label="Mark price" value={fmtPrice(snap.mark_price)} />
-          <MetricCard label="Index price" value={fmtPrice(snap.index_price)} />
-          <MetricCard
-            label="Basis (bps)"
-            value={fmtNum(snap.basis_bps, 1)}
-            tone={(snap.basis_bps ?? 0) >= 0 ? "up" : "down"}
-          />
-          <MetricCard
-            label="Funding"
-            value={fmtFunding(snap.funding_rate)}
-            tone={(snap.funding_rate ?? 0) >= 0 ? "up" : "down"}
-          />
-          <MetricCard label="Open interest" value={fmtUsd(snap.open_interest_usd)} />
-          <MetricCard label="24h volume" value={fmtUsd(snap.volume_24h)} />
-          <MetricCard label="Spread (bps)" value={fmtNum(ob.spread_bps, 2)} />
-          <MetricCard label="Best bid" value={fmtPrice(ob.best_bid)} />
-          <MetricCard label="Best ask" value={fmtPrice(ob.best_ask)} />
-          <MetricCard label="Depth ±10bps" value={fmtUsd(ob.depth_10bps_bid)} />
-          <MetricCard label="Depth ±50bps" value={fmtUsd(ob.depth_50bps_bid)} />
-          <MetricCard
-            label="OB imbalance"
-            value={ob.orderbook_imbalance == null ? "·" : fmtNum(ob.orderbook_imbalance, 2)}
-          />
-        </div>
-      </section>
-
-      {/* History (charts last) */}
-      <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">History</h2>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <ChartPanel title="Mark price" data={series?.price ?? []} color="#a78bfa" area />
-          <ChartPanel title="Open interest (USD)" data={series?.oi ?? []} color="#34d399" area />
-          <ChartPanel title="Funding rate" data={series?.funding ?? []} color="#fbbf24" />
-          <ChartPanel title="24h volume" data={series?.volume ?? []} color="#38bdf8" area />
-        </div>
-      </section>
+      {/* Charts */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <ChartPanel title="Price" data={series?.price ?? []} color="#a78bfa" area />
+        <ChartPanel title="Open interest" data={series?.oi ?? []} color="#34d399" area />
+        <ChartPanel title="Funding" data={series?.funding ?? []} color="#fbbf24" />
+        <ChartPanel title="Volume" data={series?.volume ?? []} color="#38bdf8" area />
+      </div>
     </div>
   );
 }

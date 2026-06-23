@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import {
   Area,
   AreaChart,
@@ -16,6 +17,43 @@ import type { SeriesPoint } from "@/lib/types";
 function fmtTime(ts: string): string {
   const d = new Date(ts);
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// Bare price sparkline for the detail header — no axes, no chrome, just motion.
+export function Sparkline({
+  data,
+  up = true,
+  height = 48,
+}: {
+  data: SeriesPoint[];
+  up?: boolean;
+  height?: number;
+}) {
+  const id = useId();
+  const points = (data ?? []).filter((d) => d.value != null);
+  if (points.length < 2) return null;
+  const color = up ? "#34d399" : "#f87171";
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <AreaChart data={points} margin={{ top: 2, right: 0, bottom: 2, left: 0 }}>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity={0.3} />
+            <stop offset="100%" stopColor={color} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <Area
+          type="monotone"
+          dataKey="value"
+          stroke={color}
+          strokeWidth={1.5}
+          fill={`url(#${id})`}
+          dot={false}
+          isAnimationActive={false}
+        />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
 }
 
 const EMPTY = (
