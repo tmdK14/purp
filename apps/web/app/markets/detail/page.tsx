@@ -60,6 +60,21 @@ const TONE: Record<string, string> = {
   flat: "text-ink",
 };
 
+// Chart timeframes. History is bounded by snapshot retention (~a day), so the
+// useful windows are intraday; "All" shows everything collected.
+const RANGES: { label: string; hours: number }[] = [
+  { label: "1H", hours: 1 },
+  { label: "6H", hours: 6 },
+  { label: "24H", hours: 24 },
+  { label: "All", hours: Infinity },
+];
+
+function sliceRange(points: SeriesPoint[], hours: number): SeriesPoint[] {
+  if (!isFinite(hours)) return points;
+  const cutoff = Date.now() - hours * 3_600_000;
+  return points.filter((p) => new Date(p.timestamp).getTime() >= cutoff);
+}
+
 function VenueComparison({ base, current }: { base: string; current: string }) {
   const [peers, setPeers] = useState<MarketRow[]>([]);
   useEffect(() => {
@@ -135,6 +150,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
   const [detail, setDetail] = useState<MarketDetail | null>(null);
   const [series, setSeries] = useState<Series | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [range, setRange] = useState<number>(24);
 
   useEffect(() => {
     if (!marketId) return;
@@ -252,12 +268,30 @@ function MarketDetailView({ marketId }: { marketId: string }) {
       {/* Same asset across exchanges */}
       <VenueComparison base={detail.base_asset} current={detail.venue} />
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <ChartPanel title="Price" data={series?.price ?? []} color="#a78bfa" area />
-        <ChartPanel title="Open interest" data={series?.oi ?? []} color="#34d399" area />
-        <ChartPanel title="Funding" data={series?.funding ?? []} color="#fbbf24" />
-        <ChartPanel title="Volume" data={series?.volume ?? []} color="#38bdf8" area />
+      {/* Charts + timeframe selector */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-end gap-1">
+          {RANGES.map((r) => (
+            <button
+              key={r.label}
+              onClick={() => setRange(r.hours)}
+              aria-pressed={range === r.hours}
+              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                range === r.hours
+                  ? "bg-accent/15 text-accent"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <ChartPanel title="Price" data={sliceRange(series?.price ?? [], range)} color="#a78bfa" area />
+          <ChartPanel title="Open interest" data={sliceRange(series?.oi ?? [], range)} color="#34d399" area />
+          <ChartPanel title="Funding" data={sliceRange(series?.funding ?? [], range)} color="#fbbf24" />
+          <ChartPanel title="Volume" data={sliceRange(series?.volume ?? [], range)} color="#38bdf8" area />
+        </div>
       </div>
     </div>
   );
