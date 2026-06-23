@@ -62,7 +62,15 @@ export function FeedCards({
             {/* Line 2: exchange + pills  ·  24h / OI Δ */}
             <div className="mt-0.5 flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-                <span className="shrink-0 text-[11px] text-muted">{o.venue}</span>
+                <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted">
+                  {o.stale && (
+                    <span
+                      title="Stale — source may be degraded"
+                      className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400/80"
+                    />
+                  )}
+                  {o.venue}
+                </span>
                 {o.metric_pills.slice(0, 2).map((p) => (
                   <Pill key={p.label} label={p.label} value={p.value} />
                 ))}

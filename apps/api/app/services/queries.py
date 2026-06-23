@@ -25,11 +25,26 @@ from ..models import (
     OrderbookSnapshot,
     Venue,
 )
+from ..config import settings
 from . import metrics as M
 
 
 def market_public_id(venue_slug: str, symbol: str) -> str:
     return f"{venue_slug}:{symbol}"
+
+
+def _age_seconds(ts) -> Optional[float]:
+    """Seconds since a snapshot timestamp, tolerant of naive/aware datetimes."""
+    if ts is None:
+        return None
+    if isinstance(ts, str):
+        try:
+            ts = datetime.fromisoformat(ts)
+        except ValueError:
+            return None
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)  # snapshots are written in UTC
+    return max(0.0, (datetime.now(timezone.utc) - ts).total_seconds())
 
 
 # ---------------------------------------------------------------------------
@@ -59,6 +74,7 @@ def _snapshots_latest_and_prev(session: Session):
     ).label("rn")
     sub = select(
         MS.market_id.label("market_id"),
+        MS.timestamp.label("timestamp"),
         MS.mark_price.label("mark_price"),
         MS.last_price.label("last_price"),
         MS.index_price.label("index_price"),
@@ -103,9 +119,15 @@ def build_rows(session: Session) -> list[dict]:
         ob = ob_latest.get(m.id)
         sc = sc_latest.get(m.id)
         prev_oi = ms_prev_oi.get(m.id)
+        age = _age_seconds(getattr(ms, "timestamp", None))
+        # Stale once data is older than ~2.5 collection cycles (or 2 min floor):
+        # a venue we skip on failure (see collect trust guard) ages its rows here.
+        stale_after = max(120.0, settings.collect_interval_seconds * 2.5)
         rows.append(
             {
                 "db_id": m.id,
+                "age_seconds": round(age, 1) if age is not None else None,
+                "stale": (age is not None and age > stale_after),
                 "market_id": market_public_id(venue.slug, m.symbol),
                 "symbol": m.symbol,
                 "venue": venue.name,

@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import type { Opportunity } from "@/lib/types";
 import { FeedTable } from "@/components/feed-table";
 import { FeedCards } from "@/components/feed-cards";
+import { FreshnessBadge, freshestAge } from "@/components/freshness";
 
 export default function PreIpoPage() {
   const [opps, setOpps] = useState<Opportunity[]>([]);
@@ -64,13 +65,10 @@ export default function PreIpoPage() {
           placeholder="Search company / venue"
           className="min-w-0 flex-1 rounded-lg border border-edge bg-card px-3 py-1.5 text-sm text-ink outline-none placeholder:text-muted/70 focus:border-accent/50 sm:max-w-xs"
         />
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
-          <span className="relative flex h-1.5 w-1.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
-          </span>
-          Live
-        </span>
+        <FreshnessBadge
+          ageSeconds={freshestAge(shown)}
+          stale={shown.length > 0 && shown.every((o) => o.stale)}
+        />
       </div>
 
       <div className="min-h-0 flex-1 pt-4">

@@ -38,6 +38,8 @@ class MarketTopRow(BaseModel):
     annualized_funding: Optional[float]
     spread_bps: Optional[float]
     basis_bps: Optional[float]
+    age_seconds: Optional[float] = None
+    stale: bool = False
     status_tags: list[str]
     reason: str
 
@@ -67,6 +69,8 @@ class OpportunityCard(BaseModel):
     quality_score: Optional[float]
     interest_score: Optional[float]
     risk_score: Optional[float]
+    age_seconds: Optional[float] = None
+    stale: bool = False
     risk_level: str
     main_reason: str
     risk_summary: str

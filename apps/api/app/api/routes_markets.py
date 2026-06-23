@@ -100,6 +100,8 @@ def _to_top_row(r: dict, rank: int) -> MarketTopRow:
         annualized_funding=r["annualized_funding"],
         spread_bps=r["spread_bps"],
         basis_bps=r["basis_bps"],
+        age_seconds=r.get("age_seconds"),
+        stale=r.get("stale", False),
         status_tags=[t for t in r["status_tags"] if t],
         reason=r["reason"],
     )

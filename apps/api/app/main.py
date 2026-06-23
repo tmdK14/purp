@@ -52,6 +52,20 @@ def health():
     return {"status": "ok", "service": "purp.win", "venues": settings.venue_list}
 
 
+@app.get("/health/venues", tags=["meta"])
+def venue_health():
+    """Per-venue status from the last collection, so the UI/ops can tell which
+    sources are live vs degraded (a skipped venue reports ok=False)."""
+    last = _collect_state.get("last") or {}
+    from .services.queries import cache_age_seconds
+
+    return {
+        "venue_status": last.get("venue_status", {}),
+        "last_collection_at": _collect_state.get("finished_at"),
+        "data_age_seconds": cache_age_seconds(),
+    }
+
+
 @app.post("/jobs/collect-once", response_model=CollectResult, tags=["jobs"])
 async def collect_once_endpoint():
     """Synchronously run one full collection + scoring pass (CLI/cron convenience).

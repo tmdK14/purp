@@ -141,7 +141,15 @@ export function FeedTable({
                     <div className="font-medium text-ink">
                       {labelBase ? o.base_asset : o.symbol}
                     </div>
-                    <div className="text-[11px] text-muted">{o.venue}</div>
+                    <div className="flex items-center gap-1 text-[11px] text-muted">
+                      {o.stale && (
+                        <span
+                          title="Stale — source may be degraded"
+                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400/80"
+                        />
+                      )}
+                      {o.venue}
+                    </div>
                   </div>
                 </div>
               </td>

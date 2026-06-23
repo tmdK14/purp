@@ -227,6 +227,8 @@ def build_opportunities(
                 "quality_score": r.get("quality_score"),
                 "interest_score": r.get("interest_score"),
                 "risk_score": risk,
+                "age_seconds": r.get("age_seconds"),
+                "stale": r.get("stale", False),
                 "risk_level": risk_level(risk),
                 "main_reason": hot_reason(r),
                 "risk_summary": risk_summary(r),

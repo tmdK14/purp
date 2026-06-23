@@ -20,6 +20,8 @@ export interface MarketRow {
   annualized_funding: number | null;
   spread_bps: number | null;
   basis_bps: number | null;
+  age_seconds: number | null;
+  stale: boolean;
   status_tags: string[];
   reason: string;
 }
@@ -65,6 +67,8 @@ export interface Opportunity {
   quality_score: number | null;
   interest_score: number | null;
   risk_score: number | null;
+  age_seconds: number | null;
+  stale: boolean;
   risk_level: string;
   main_reason: string;
   risk_summary: string;

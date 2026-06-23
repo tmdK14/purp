@@ -32,3 +32,11 @@ export function fmtNum(v: number | null | undefined, digits = 2): string {
   if (v == null) return "·";
   return v.toFixed(digits);
 }
+
+// Compact "time since" for data-freshness display: 8s / 3m / 1.4h.
+export function fmtAge(seconds: number | null | undefined): string {
+  if (seconds == null) return "—";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
