@@ -88,7 +88,9 @@ class TradeXyzAdapter(BasePerpAdapter):
                 snap.open_interest_usd = snap.open_interest * snap.mark_price
             snaps[m.symbol] = snap
 
-        # Pre-IPO universe is tiny; always fetch order books for all of them.
+        # Pre-IPO universe is tiny; fetch order books for all of them — unless this
+        # is a fast ticker-only pass (orderbook_top_n is None).
+        targets: list[NormalizedMarket] = [] if orderbook_top_n is None else markets
         sem = asyncio.Semaphore(8)
 
         async def enrich(m: NormalizedMarket) -> None:
@@ -110,5 +112,5 @@ class TradeXyzAdapter(BasePerpAdapter):
                 except Exception as exc:  # noqa: BLE001
                     snap.errors.append(f"depth: {exc}")
 
-        await asyncio.gather(*(enrich(m) for m in markets))
+        await asyncio.gather(*(enrich(m) for m in targets))
         return list(snaps.values())

@@ -64,7 +64,12 @@ class Settings(BaseSettings):
     # collector once on startup, then (if > 0) refresh every N seconds. With a
     # persistent DB each pass appends to history rather than rebuilding from scratch.
     auto_collect: bool = True
+    # Full pass (bulk tickers + per-symbol order books + scoring) cadence.
     collect_interval_seconds: int = 300
+    # Fast pass (bulk tickers only: price/funding/OI/volume) cadence — keeps the
+    # live ranking tracking fast moves without the heavy order-book calls every
+    # cycle. 0 disables the split (every pass is a full pass).
+    fast_collect_interval_seconds: int = 30
     # Time-series retention: keep this many days of snapshots per market. With a
     # persistent Postgres this bounds chart depth (and storage). 0 = keep forever.
     snapshot_retention_days: int = 7

@@ -129,3 +129,42 @@ def test_writes_are_batched_not_per_market(monkeypatch):
     assert result["snapshots_written"] == 3
     assert commits["n"] <= 4, f"commits scaled with markets: {commits['n']}"
 
+
+class _BookAdapter(BasePerpAdapter):
+    """Includes top-of-book only on a full pass (orderbook_top_n is not None)."""
+
+    venue_slug = "ob"
+    venue_name = "OB"
+    venue_type = "CEX"
+    base_url = ""
+
+    async def fetch_markets(self):
+        return [NormalizedMarket("ob", "A", "A", "USD")]
+
+    async def fetch_snapshots(self, markets, orderbook_top_n=0):
+        s = NormalizedSnapshot(
+            venue_slug="ob", symbol="A", mark_price=100.0, volume_24h=1e6,
+            open_interest=10.0, open_interest_usd=1000.0,
+        )
+        if orderbook_top_n is not None:  # full pass fetches the book
+            s.best_bid, s.best_ask = 99.9, 100.1
+        return [s]
+
+
+def test_fast_pass_skips_orderbook_writes(monkeypatch):
+    from app.models import MarketSnapshot, OrderbookSnapshot
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(J, "engine", engine)
+    monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_BookAdapter(client)])
+
+    asyncio.run(J.collect_once(include_orderbook=False))  # fast pass
+    with Session(engine) as s:
+        assert len(s.exec(select(MarketSnapshot)).all()) == 1  # price still updated
+        assert len(s.exec(select(OrderbookSnapshot)).all()) == 0  # no book row
+
+    asyncio.run(J.collect_once(include_orderbook=True))  # full pass
+    with Session(engine) as s:
+        assert len(s.exec(select(OrderbookSnapshot)).all()) == 1  # book now written
+

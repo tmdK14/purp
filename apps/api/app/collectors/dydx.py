@@ -73,7 +73,9 @@ class DydxAdapter(BasePerpAdapter):
             snaps[m.symbol] = snap
 
         ranked = sorted(markets, key=lambda m: snaps[m.symbol].volume_24h or 0, reverse=True)
-        heavy = ranked if orderbook_top_n <= 0 else ranked[:orderbook_top_n]
+        heavy = [] if orderbook_top_n is None else (
+            ranked if orderbook_top_n <= 0 else ranked[:orderbook_top_n]
+        )
         sem = asyncio.Semaphore(8)
 
         async def enrich(m: NormalizedMarket) -> None:

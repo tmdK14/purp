@@ -107,11 +107,11 @@ async def collect_once_endpoint():
 _collect_state: dict = {"running": False, "started_at": None, "finished_at": None, "last": None}
 
 
-async def _run_collection() -> None:
+async def _run_collection(include_orderbook: bool = True) -> None:
     try:
-        _collect_state["last"] = await collect_once()
-        # Prune old snapshots and warm the read cache so the next requests are
-        # instant with fresh data (no request pays the rebuild cost).
+        _collect_state["last"] = await collect_once(include_orderbook=include_orderbook)
+        # Warm the read cache so requests serve fresh data instantly. Pruning is
+        # expensive (window deletes), so it only runs on the slower full pass.
         try:
             from sqlmodel import Session
 
@@ -123,10 +123,11 @@ async def _run_collection() -> None:
             )
 
             with Session(engine) as s:
-                # Age-based retention is the primary control; the row cap is a
-                # secondary guard against pathological per-market growth.
-                prune_snapshots_by_age(s, settings.snapshot_retention_days)
-                prune_snapshots(s, settings.snapshot_retention_per_market)
+                if include_orderbook:
+                    # Age-based retention is primary; the row cap is a secondary
+                    # guard against pathological per-market growth.
+                    prune_snapshots_by_age(s, settings.snapshot_retention_days)
+                    prune_snapshots(s, settings.snapshot_retention_per_market)
                 refresh_rows_cache(s)
         except Exception as exc:  # noqa: BLE001
             print(f"[collect] post-process warning: {exc}")
@@ -138,20 +139,28 @@ async def _run_collection() -> None:
 
 
 async def _auto_collect_loop() -> None:
-    """Keep the screener pre-populated and the history growing.
+    """Keep the live ranking current and the history growing.
 
-    Collect once on startup (so a fresh deploy is immediately populated), then
-    refresh every collect_interval_seconds, appending to the persistent store.
-    Guards on _collect_state so it never overlaps a manual "Refresh data" run.
+    Runs a cheap fast pass (tickers only) every fast_collect_interval_seconds and
+    a full pass (with order books + pruning) every collect_interval_seconds. The
+    first pass is full so a fresh deploy is immediately complete. Guards on
+    _collect_state so it never overlaps a manual "Refresh data" run.
     """
-    interval = settings.collect_interval_seconds
+    fast = settings.fast_collect_interval_seconds
+    full = settings.collect_interval_seconds
+    last_full = 0.0
     while True:
         if not _collect_state["running"]:
+            do_full = (time.time() - last_full) >= full
             _collect_state.update(running=True, started_at=time.time(), finished_at=None)
-            await _run_collection()
-        if interval <= 0:
+            await _run_collection(include_orderbook=do_full)
+            if do_full:
+                last_full = time.time()
+        # Cadence is the fast interval; the full pass fires on its own multiple.
+        tick = fast if fast > 0 else full
+        if tick <= 0:
             return
-        await asyncio.sleep(interval)
+        await asyncio.sleep(tick)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

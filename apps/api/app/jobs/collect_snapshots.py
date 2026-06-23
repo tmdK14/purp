@@ -110,7 +110,15 @@ def _recent_prices(session: Session, market_id: int, limit: int = 30) -> list[fl
     return prices
 
 
-async def collect_once() -> dict:
+async def collect_once(include_orderbook: bool = True) -> dict:
+    """Run one collection pass.
+
+    include_orderbook=True is the full pass (bulk tickers + per-symbol order books
+    + scoring). include_orderbook=False is the fast pass: bulk tickers only (price,
+    funding, OI, volume) with no per-symbol depth calls — cheap enough to run every
+    ~30s so the live ranking actually tracks fast moves. Order-book rows aren't
+    overwritten on a fast pass, so the most recent spread/depth is preserved.
+    """
     start = time.time()
     errors: list[str] = []
     markets_seen = 0
@@ -149,7 +157,8 @@ async def collect_once() -> dict:
                 if used_fallback:
                     snaps = FB.fallback_snapshots(adapter.venue_slug)
                 else:
-                    snaps = await adapter.fetch_snapshots(nmarkets, settings.orderbook_top_n)
+                    ob_top_n = settings.orderbook_top_n if include_orderbook else None
+                    snaps = await adapter.fetch_snapshots(nmarkets, ob_top_n)
                     live = [s for s in snaps if not s.errors or s.errors != ["FALLBACK_MOCK_DATA"]]
                     if not any(s.mark_price for s in live):
                         raise RuntimeError("no live prices")
@@ -201,7 +210,11 @@ async def collect_once() -> dict:
 
                     ms, ob = NORM.to_rows(snap, market.id)
                     session.add(ms)
-                    session.add(ob)
+                    # Only write an order-book row when we actually have a book;
+                    # otherwise (fast pass, or markets outside the depth top-N) the
+                    # most recent spread/depth is preserved rather than nulled.
+                    if snap.best_bid is not None and snap.best_ask is not None:
+                        session.add(ob)
 
                     completeness = NORM.data_completeness(snap)
                     if snap.mark_price is not None:
