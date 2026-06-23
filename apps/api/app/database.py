@@ -5,9 +5,11 @@ SQLite-only types so the schema ports cleanly to PostgreSQL / TimescaleDB.
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 
 from sqlalchemy import event, inspect, text
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel, create_engine
 
 from .config import settings
@@ -61,12 +63,27 @@ def ensure_schema() -> None:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
-def init_db() -> None:
+def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
     # Import models so they are registered on SQLModel.metadata before create_all.
     from . import models  # noqa: F401
 
-    SQLModel.metadata.create_all(engine)
-    ensure_schema()
+    # A managed Postgres can still be booting when the API starts (or briefly
+    # unreachable). Retry transient connection failures instead of crash-looping
+    # the container; a genuine misconfig still fails loudly after the budget.
+    last: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            SQLModel.metadata.create_all(engine)
+            ensure_schema()
+            return
+        except OperationalError as exc:
+            last = exc
+            print(
+                f"[db] not ready (attempt {attempt}/{max_attempts}): "
+                f"{type(exc).__name__}; retrying in {delay}s"
+            )
+            time.sleep(delay)
+    raise last  # type: ignore[misc]
 
 
 def get_session() -> Iterator[Session]:

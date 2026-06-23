@@ -11,6 +11,7 @@ Designed to be safe to run repeatedly. Missing data never aborts the job.
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime, timezone
 
@@ -34,6 +35,25 @@ from ..services import explanations as EXP
 from ..services import fallback as FB
 from ..services import normalizer as NORM
 from ..services.scoring import MarketFeatures, score_universe
+
+
+async def _retry(coro_factory, attempts: int = 3, base_delay: float = 0.75):
+    """Retry an async call a few times with linear backoff.
+
+    Venue APIs behind Cloudflare/proxies throw transient errors from datacenter
+    IPs (e.g. 522, read timeouts). A couple of retries recover those blips so a
+    venue isn't needlessly marked degraded; a genuinely-blocked venue still fails
+    fast enough (a few seconds) and gets skipped by the trust guard.
+    """
+    last: Exception | None = None
+    for i in range(attempts):
+        try:
+            return await coro_factory()
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            if i < attempts - 1:
+                await asyncio.sleep(base_delay * (i + 1))
+    raise last  # type: ignore[misc]
 
 
 def _upsert_venue(session: Session, slug: str, name: str, vtype: str, base_url: str) -> Venue:
@@ -185,7 +205,7 @@ async def collect_once(include_orderbook: bool = True) -> dict:
         for adapter in adapters:
             used_fallback = False
             try:
-                nmarkets = await adapter.fetch_markets()
+                nmarkets = await _retry(adapter.fetch_markets)
                 if not nmarkets:
                     raise RuntimeError("no markets returned")
             except Exception as exc:  # noqa: BLE001
@@ -202,7 +222,7 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     snaps = FB.fallback_snapshots(adapter.venue_slug)
                 else:
                     ob_top_n = settings.orderbook_top_n if include_orderbook else None
-                    snaps = await adapter.fetch_snapshots(nmarkets, ob_top_n)
+                    snaps = await _retry(lambda: adapter.fetch_snapshots(nmarkets, ob_top_n))
                     live = [s for s in snaps if not s.errors or s.errors != ["FALLBACK_MOCK_DATA"]]
                     if not any(s.mark_price for s in live):
                         raise RuntimeError("no live prices")

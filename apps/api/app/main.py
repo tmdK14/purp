@@ -107,9 +107,25 @@ async def collect_once_endpoint():
 _collect_state: dict = {"running": False, "started_at": None, "finished_at": None, "last": None}
 
 
+def _log_venue_status(result: dict, include_orderbook: bool) -> None:
+    vs = result.get("venue_status") or {}
+    if not vs:
+        return
+    live = [f"{v}={s.get('markets')}" for v, s in sorted(vs.items()) if s.get("ok")]
+    degraded = [v for v, s in sorted(vs.items()) if not s.get("ok")]
+    kind = "full" if include_orderbook else "fast"
+    summary = " ".join(live) if live else "none"
+    tail = f" | DEGRADED: {', '.join(degraded)}" if degraded else ""
+    print(
+        f"[collect] {kind} pass {result.get('duration_seconds')}s | "
+        f"{result.get('markets_seen')} markets | live: {summary}{tail}"
+    )
+
+
 async def _run_collection(include_orderbook: bool = True) -> None:
     try:
         _collect_state["last"] = await collect_once(include_orderbook=include_orderbook)
+        _log_venue_status(_collect_state["last"], include_orderbook)
         # Warm the read cache so requests serve fresh data instantly. Pruning is
         # expensive (window deletes), so it only runs on the slower full pass.
         try:
