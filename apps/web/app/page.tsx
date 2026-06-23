@@ -1,122 +1,73 @@
-"use client";
+import Link from "next/link";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/lib/api";
-import type { Opportunity, Regime } from "@/lib/types";
-import { FeedTable } from "@/components/feed-table";
-import { FeedCards } from "@/components/feed-cards";
-import { RegimeStrip } from "@/components/regime-strip";
-import { BucketTabs } from "@/components/bucket-tabs";
-
-export default function HomePage() {
-  const [regime, setRegime] = useState<Regime | null>(null);
-  const [bucket, setBucket] = useState("hot");
-  const [opps, setOpps] = useState<Opportunity[]>([]);
-  const [oppsLoading, setOppsLoading] = useState(true);
-  const [q, setQ] = useState("");
-
-  const loadFeed = useCallback(async (b: string, silent = false) => {
-    if (!silent) setOppsLoading(true);
-    try {
-      setOpps(await api.opportunities(b, 50));
-    } catch {
-      if (!silent) setOpps([]);
-    } finally {
-      if (!silent) setOppsLoading(false);
-    }
-  }, []);
-
-  const loadRegime = useCallback(async () => {
-    try {
-      setRegime(await api.regime());
-    } catch {
-      /* non-critical */
-    }
-  }, []);
-
-  useEffect(() => {
-    loadRegime();
-  }, [loadRegime]);
-  useEffect(() => {
-    loadFeed(bucket);
-  }, [bucket, loadFeed]);
-
-  // Keep the feed live: silently refresh the active bucket + regime on an
-  // interval (reads are cached server-side, so this is cheap).
-  useEffect(() => {
-    const id = setInterval(() => {
-      loadFeed(bucket, true);
-      loadRegime();
-    }, 30000);
-    return () => clearInterval(id);
-  }, [bucket, loadFeed, loadRegime]);
-
-  // Client-side quick filter by symbol / asset (the feed is already small).
-  const shown = useMemo(() => {
-    const needle = q.trim().toUpperCase();
-    if (!needle) return opps;
-    return opps.filter(
-      (o) =>
-        o.symbol.toUpperCase().includes(needle) ||
-        o.base_asset.toUpperCase().includes(needle) ||
-        o.venue.toUpperCase().includes(needle),
-    );
-  }, [opps, q]);
-
+// Marketing landing. Atmospheric near-black hero with a single pink glow
+// (brand pink as the one chroma), a floating pill nav, and the wordmark hero.
+export default function Landing() {
   return (
-    <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-10">
-      {/* Fixed chrome: just search + a small live cue. */}
-      <header className="flex shrink-0 items-center gap-3">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search token / exchange"
-          className="min-w-0 flex-1 rounded-lg border border-edge bg-card px-3 py-1.5 text-sm text-ink outline-none placeholder:text-muted/70 focus:border-accent/50 sm:max-w-xs"
-        />
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
-          <span className="relative flex h-1.5 w-1.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
-          </span>
-          Live
-        </span>
+    <div className="relative min-h-screen overflow-hidden bg-panel">
+      {/* Atmospheric pink glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 80% 60% at 50% 116%, rgba(239,92,161,0.30), transparent 62%)," +
+            "radial-gradient(ellipse 50% 45% at 85% 8%, rgba(239,92,161,0.10), transparent 60%)," +
+            "radial-gradient(ellipse 45% 40% at 10% 0%, rgba(239,92,161,0.08), transparent 60%)",
+        }}
+      />
+
+      {/* Floating pill nav */}
+      <header className="relative z-10 mx-auto max-w-5xl px-4 pt-5">
+        <div className="flex items-center justify-between rounded-full border border-edge bg-card/60 py-2 pl-4 pr-2 backdrop-blur">
+          <Link href="/" className="flex items-center gap-2 text-ink">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/cat.svg" alt="" className="h-6 w-auto" />
+            <span className="text-base font-semibold tracking-tight">purp</span>
+          </Link>
+          <div className="flex items-center gap-1">
+            <Link
+              href="/screener"
+              className="hidden rounded-full px-3.5 py-1.5 text-sm text-muted hover:text-ink sm:block"
+            >
+              Screener
+            </Link>
+            <Link
+              href="/feed"
+              className="rounded-full bg-accent px-4 py-1.5 text-sm font-semibold text-panel transition-opacity hover:opacity-90"
+            >
+              Launch App
+            </Link>
+          </div>
+        </div>
       </header>
 
-      <div className="shrink-0 pt-4">
-        <RegimeStrip regime={regime} />
-      </div>
-      <div className="shrink-0 pb-3 pt-4">
-        <BucketTabs active={bucket} onChange={setBucket} />
-      </div>
-
-      {/* Only the table scrolls */}
-      <div className="min-h-0 flex-1">
-        {oppsLoading && !opps.length ? (
-          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
-            Reading the tape…
-          </div>
-        ) : shown.length ? (
-          <>
-            <div className="hidden h-full sm:block">
-              <FeedTable rows={shown} />
-            </div>
-            <div className="h-full sm:hidden">
-              <FeedCards rows={shown} />
-            </div>
-          </>
-        ) : (
-          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
-            {q
-              ? `Nothing matches “${q}” in this bucket.`
-              : "No opportunities in this bucket right now. Try another tab."}
-          </div>
-        )}
-      </div>
-
-      <p className="shrink-0 py-2.5 text-[11px] text-muted/80">
-        Market intelligence and ranking only. Not financial advice, not a trading
-        signal, not price prediction.
-      </p>
+      {/* Hero */}
+      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-92px)] max-w-4xl flex-col items-center justify-center px-4 pb-20 text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/cat.svg" alt="" className="mb-8 h-16 w-auto sm:h-20" />
+        <h1 className="font-serif text-6xl leading-[0.95] tracking-tight text-ink sm:text-7xl md:text-8xl">
+          Everything perps.
+        </h1>
+        <p className="mt-7 max-w-md text-balance text-base text-muted sm:text-lg">
+          Every perp market across every venue, ranked live by what&apos;s actually
+          moving.
+        </p>
+        <div className="mt-9 flex items-center gap-3">
+          <Link
+            href="/feed"
+            className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-panel transition-opacity hover:opacity-90"
+          >
+            Open the feed
+          </Link>
+          <Link
+            href="/screener"
+            className="rounded-full border border-edge px-6 py-3 text-sm font-medium text-ink transition-colors hover:border-accent/50"
+          >
+            Screener
+          </Link>
+        </div>
+      </main>
     </div>
   );
 }

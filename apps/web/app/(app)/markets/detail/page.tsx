@@ -178,13 +178,13 @@ function MarketDetailView({ marketId }: { marketId: string }) {
   if (!marketId)
     return (
       <div className="text-muted">
-        No market selected. <Link href="/" className="text-accent underline">Back to feed</Link>
+        No market selected. <Link href="/feed" className="text-accent underline">Back to feed</Link>
       </div>
     );
   if (error)
     return (
       <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-300">
-        {error}. <Link href="/" className="underline">Back to feed</Link>
+        {error}. <Link href="/feed" className="underline">Back to feed</Link>
       </div>
     );
   if (!detail) return <div className="text-muted">Loading market…</div>;
@@ -199,7 +199,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
 
   return (
     <div className="space-y-6">
-      <Link href="/" className="text-sm text-muted hover:text-ink">
+      <Link href="/feed" className="text-sm text-muted hover:text-ink">
         ← Feed
       </Link>
 
