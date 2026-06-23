@@ -10,7 +10,7 @@ import asyncio
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import routes_alerts, routes_markets, routes_venues
@@ -66,7 +66,24 @@ def venue_health():
     }
 
 
-@app.post("/jobs/collect-once", response_model=CollectResult, tags=["jobs"])
+def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
+    """Gate admin-only mutation endpoints behind a shared token.
+
+    Unset token = endpoint disabled (safer default than open). The token is sent
+    via the X-Admin-Token header; never embed it in the public SPA.
+    """
+    if not settings.admin_token:
+        raise HTTPException(status_code=503, detail="admin endpoint disabled (no token configured)")
+    if x_admin_token != settings.admin_token:
+        raise HTTPException(status_code=403, detail="invalid admin token")
+
+
+@app.post(
+    "/jobs/collect-once",
+    response_model=CollectResult,
+    tags=["jobs"],
+    dependencies=[Depends(require_admin)],
+)
 async def collect_once_endpoint():
     """Synchronously run one full collection + scoring pass (CLI/cron convenience).
 
@@ -146,6 +163,13 @@ async def collect_async_endpoint():
     """
     if _collect_state["running"]:
         return {"started": False, "running": True, "started_at": _collect_state["started_at"]}
+    # Cooldown: refuse to kick another full multi-venue scrape if one just ran.
+    # Bounds abuse (amplification against exchange APIs) while keeping the UI's
+    # "Refresh data" usable; the auto-loop covers routine freshness regardless.
+    finished = _collect_state.get("finished_at")
+    if finished and (time.time() - finished) < settings.manual_collect_cooldown_seconds:
+        retry_after = settings.manual_collect_cooldown_seconds - (time.time() - finished)
+        return {"started": False, "running": False, "cooldown": True, "retry_after": round(retry_after, 1)}
     _collect_state.update(running=True, started_at=time.time(), finished_at=None)
     asyncio.create_task(_run_collection())
     return {"started": True, "running": True, "started_at": _collect_state["started_at"]}

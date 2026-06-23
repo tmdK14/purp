@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     # must be opted into explicitly; it should never be enabled in production.
     allow_mock_fallback: bool = False
 
+    # Abuse guard for the collection endpoints. The blocking /jobs/collect-once is
+    # admin-only (requires this token via X-Admin-Token; unset = endpoint disabled).
+    # The public background /jobs/collect (UI "Refresh data") can't be hammered:
+    # it no-ops if a collection ran within the cooldown window.
+    admin_token: str = ""
+    manual_collect_cooldown_seconds: int = 60
+
     # Keep the screener pre-populated without a manual "Refresh data": run the
     # collector once on startup, then (if > 0) refresh every N seconds. With a
     # persistent DB each pass appends to history rather than rebuilding from scratch.
