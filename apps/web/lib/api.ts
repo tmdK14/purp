@@ -39,9 +39,10 @@ export const api = {
   markets: (filters: MarketFilters = {}) =>
     getJson<MarketRow[]>(`/markets${buildQuery(filters)}`),
   top: (limit = 25) => getJson<MarketRow[]>(`/markets/top?limit=${limit}`),
-  opportunities: (bucket = "hot", limit = 30) =>
+  opportunities: (bucket = "hot", limit = 30, assetClass?: string) =>
     getJson<Opportunity[]>(
-      `/markets/opportunities?bucket=${encodeURIComponent(bucket)}&limit=${limit}`,
+      `/markets/opportunities?bucket=${encodeURIComponent(bucket)}&limit=${limit}` +
+        (assetClass ? `&asset_class=${encodeURIComponent(assetClass)}` : ""),
     ),
   regime: () => getJson<Regime>("/markets/regime"),
   venues: () => getJson<Venue[]>("/venues"),

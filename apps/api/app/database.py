@@ -7,14 +7,19 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 from sqlmodel import Session, SQLModel, create_engine
 
 from .config import settings
 
 _is_sqlite = settings.database_url.startswith("sqlite")
 connect_args = {"check_same_thread": False} if _is_sqlite else {}
-engine = create_engine(settings.database_url, connect_args=connect_args, echo=False)
+# pool_pre_ping recycles connections Railway/Postgres may have dropped while idle,
+# so the first request after a quiet period doesn't fail on a stale socket.
+engine_kwargs: dict = {"connect_args": connect_args, "echo": False}
+if not _is_sqlite:
+    engine_kwargs.update(pool_pre_ping=True, pool_recycle=1800)
+engine = create_engine(settings.database_url, **engine_kwargs)
 
 
 if _is_sqlite:
@@ -32,11 +37,36 @@ if _is_sqlite:
         cur.close()
 
 
+# Columns added to a table *after* its first release. `create_all` only creates
+# missing tables — it never alters existing ones — so on a persistent DB these
+# additive columns must be applied by hand. Each entry is idempotent (applied only
+# when the column is absent), portable across SQLite and Postgres, and carries a
+# DEFAULT so pre-existing rows get a sensible value. This is a deliberately small
+# stand-in for a full migration tool; graduate to Alembic if schema churn grows.
+_ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "markets": {"asset_class": "VARCHAR DEFAULT 'crypto'"},
+}
+
+
+def ensure_schema() -> None:
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table, columns in _ADDED_COLUMNS.items():
+            if table not in tables:
+                continue  # create_all just made it with the column already present
+            existing = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
 def init_db() -> None:
     # Import models so they are registered on SQLModel.metadata before create_all.
     from . import models  # noqa: F401
 
     SQLModel.metadata.create_all(engine)
+    ensure_schema()
 
 
 def get_session() -> Iterator[Session]:

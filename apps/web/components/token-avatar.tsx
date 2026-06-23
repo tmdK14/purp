@@ -17,6 +17,19 @@ function loadLogoMap(): Promise<Record<string, string>> {
   return mapPromise;
 }
 
+// Pre-IPO names are private companies, not crypto tickers — resolve them to a
+// brand logo by company domain (Clearbit) before any crypto/stock fallback.
+const COMPANY_DOMAINS: Record<string, string> = {
+  SPCX: "spacex.com",
+  OPENAI: "openai.com",
+  ANTHROPIC: "anthropic.com",
+  XAI: "x.ai",
+  STRIPE: "stripe.com",
+  DATABRICKS: "databricks.com",
+  ZHIPU: "zhipuai.cn",
+  MINIMAX: "minimaxi.com",
+};
+
 // Venues tag leveraged perps with multiplier prefixes (1000PEPE, kSHIB, 1MBABYDOGE).
 // Try the raw ticker first, then the de-multiplied base.
 function candidates(asset: string): string[] {
@@ -48,6 +61,9 @@ export function TokenAvatar({ asset, size = 26 }: { asset: string; size?: number
 
   const cands = candidates(asset);
   const urls: string[] = [];
+  // Pre-IPO company brand first (de-multiplexing irrelevant for these tickers).
+  const domain = COMPANY_DOMAINS[(asset || "").toUpperCase()];
+  if (domain) urls.push(`https://logo.clearbit.com/${domain}`);
   if (map) {
     for (const c of cands) {
       if (map[c]) {

@@ -21,6 +21,9 @@ class NormalizedMarket:
     contract_type: str = "linear"  # linear | inverse
     market_type: str = "perp"
     margin_asset: str = ""
+    # "crypto" (default) or "pre_ipo" (private-company valuation perps). Lets the
+    # feed and scoring segregate fundamentally different asset classes.
+    asset_class: str = "crypto"
 
 
 @dataclass
@@ -133,10 +136,12 @@ def get_adapters(slugs: list[str], client: httpx.AsyncClient) -> list[BasePerpAd
     from .aster import AsterAdapter
     from .binance import BinanceAdapter
     from .bybit import BybitAdapter
+    from .coinbase_intl import CoinbaseIntlAdapter
     from .drift import DriftAdapter
     from .dydx import DydxAdapter
     from .hyperliquid import HyperliquidAdapter
     from .lighter import LighterAdapter
+    from .trade_xyz import TradeXyzAdapter
     from .variational import VariationalAdapter
 
     registry: dict[str, type[BasePerpAdapter]] = {
@@ -148,6 +153,8 @@ def get_adapters(slugs: list[str], client: httpx.AsyncClient) -> list[BasePerpAd
         LighterAdapter.venue_slug: LighterAdapter,
         VariationalAdapter.venue_slug: VariationalAdapter,
         DriftAdapter.venue_slug: DriftAdapter,
+        TradeXyzAdapter.venue_slug: TradeXyzAdapter,
+        CoinbaseIntlAdapter.venue_slug: CoinbaseIntlAdapter,
     }
     adapters: list[BasePerpAdapter] = []
     for slug in slugs:

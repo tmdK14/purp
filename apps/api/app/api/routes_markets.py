@@ -51,9 +51,12 @@ def _filtered_sorted(
     market_type: Optional[str],
     hide_dead: bool,
     sort_by: str,
+    asset_class: Optional[str] = None,
 ) -> list[dict]:
     def keep(r: dict) -> bool:
         if venue and r["venue_slug"] != venue:
+            return False
+        if asset_class and r.get("asset_class", "crypto") != asset_class:
             return False
         if asset and asset.upper() not in (r["base_asset"].upper() + r["symbol"].upper()):
             return False
@@ -84,6 +87,7 @@ def _to_top_row(r: dict, rank: int) -> MarketTopRow:
         venue_type=r["venue_type"],
         base_asset=r["base_asset"],
         quote_asset=r["quote_asset"],
+        asset_class=r.get("asset_class", "crypto"),
         quality_score=r["quality_score"],
         interest_score=r["interest_score"],
         price=r["price"],
@@ -105,6 +109,7 @@ def _to_top_row(r: dict, rank: int) -> MarketTopRow:
 def list_markets(
     venue: Optional[str] = None,
     asset: Optional[str] = None,
+    asset_class: Optional[str] = Query(None, description="crypto or pre_ipo"),
     min_quality: Optional[float] = None,
     min_interest: Optional[float] = None,
     market_type: Optional[str] = Query(None, description="CEX or DEX"),
@@ -122,6 +127,7 @@ def list_markets(
         market_type=market_type,
         hide_dead=hide_dead,
         sort_by=sort_by,
+        asset_class=asset_class,
     )
     return [_to_top_row(r, i + 1) for i, r in enumerate(rows)]
 
@@ -151,11 +157,14 @@ def top_markets(
 def opportunities(
     bucket: str = Query("hot", description="hot|clean|crowded_long|crowded_short|oi_expansion|high_risk"),
     limit: int = 30,
+    asset_class: Optional[str] = Query(
+        None, description="crypto (default feed) or pre_ipo (dedicated category)"
+    ),
     session: Session = Depends(get_session),
 ):
     """Ranked, explained opportunities for the Hot-Right-Now homepage feed."""
     rows = get_rows(session)
-    return build_opportunities(rows, bucket=bucket, limit=limit)
+    return build_opportunities(rows, bucket=bucket, limit=limit, asset_class=asset_class)
 
 
 @router.get("/markets/regime", response_model=RegimeSummary)

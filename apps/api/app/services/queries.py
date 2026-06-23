@@ -11,6 +11,7 @@ explosion (~4 queries × thousands of markets). Instead we:
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import func, text
@@ -113,6 +114,7 @@ def build_rows(session: Session) -> list[dict]:
                 "base_asset": m.base_asset,
                 "quote_asset": m.quote_asset,
                 "contract_type": m.contract_type,
+                "asset_class": m.asset_class,
                 "quality_score": round(sc.quality_score, 1) if sc and sc.quality_score is not None else None,
                 "interest_score": round(sc.interest_score, 1) if sc and sc.interest_score is not None else None,
                 "risk_score": round(sc.risk_score, 1) if sc and sc.risk_score is not None else None,
@@ -161,10 +163,30 @@ def cache_age_seconds() -> Optional[float]:
     return time.time() - _cache["built_at"]
 
 
+_TIMESERIES_TABLES = (
+    "market_snapshots",
+    "orderbook_snapshots",
+    "metric_scores",
+    "trade_flow_snapshots",
+)
+
+
 # ---------------------------------------------------------------------------
-# Retention: keep only the most recent N snapshots per market so the
-# time-series tables (and "latest" queries) stay small and fast.
+# Retention. Primary control is age-based (keep N days of history); a per-market
+# row cap runs as a secondary safety net against pathological growth.
 # ---------------------------------------------------------------------------
+def prune_snapshots_by_age(session: Session, keep_days: int) -> None:
+    if keep_days <= 0:
+        return  # keep everything
+    cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)
+    for table in _TIMESERIES_TABLES:
+        session.execute(
+            text(f"DELETE FROM {table} WHERE timestamp < :cutoff"),
+            {"cutoff": cutoff},
+        )
+    session.commit()
+
+
 def prune_snapshots(session: Session, keep_per_market: int) -> None:
     if keep_per_market <= 0:
         return

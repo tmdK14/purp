@@ -23,6 +23,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <Link href="/screener" className="hover:text-ink">
               Screener
             </Link>
+            <Link href="/pre-ipo" className="hover:text-ink">
+              Pre-IPO
+            </Link>
           </nav>
         </div>
       </header>

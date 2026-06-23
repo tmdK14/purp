@@ -175,15 +175,35 @@ def _bucket_keep(row: dict, bucket: str) -> bool:
     return q >= 60 and not thin
 
 
-def build_opportunities(rows: list[dict], bucket: str = "hot", limit: int = 30) -> list[dict]:
+def build_opportunities(
+    rows: list[dict],
+    bucket: str = "hot",
+    limit: int = 30,
+    asset_class: Optional[str] = None,
+) -> list[dict]:
     bucket = bucket if bucket in _BUCKETS else "hot"
-    scored = [r for r in rows if r.get("interest_score") is not None and r.get("quality_score") is not None]
-    kept = [r for r in scored if _bucket_keep(r, bucket)]
 
-    if bucket == "clean":
-        kept.sort(key=lambda r: r.get("quality_score") or 0, reverse=True)
+    # Asset-class segregation: the default crypto feed never shows pre-IPO names,
+    # and the pre-IPO category never shows crypto. Pre-IPO markets are new and thin
+    # by nature, so they bypass the crypto cleanliness/liquidity gates (which were
+    # tuned for deep CEX books) and rank by raw activity instead.
+    special = bool(asset_class) and asset_class != "crypto"
+    if asset_class:
+        rows = [r for r in rows if r.get("asset_class", "crypto") == asset_class]
     else:
-        kept.sort(key=opportunity_score, reverse=True)
+        rows = [r for r in rows if r.get("asset_class", "crypto") == "crypto"]
+
+    scored = [r for r in rows if r.get("interest_score") is not None and r.get("quality_score") is not None]
+
+    if special:
+        kept = [r for r in scored if "Dead Market" not in (r.get("status_tags") or [])]
+        kept.sort(key=lambda r: r.get("volume_24h") or 0, reverse=True)
+    else:
+        kept = [r for r in scored if _bucket_keep(r, bucket)]
+        if bucket == "clean":
+            kept.sort(key=lambda r: r.get("quality_score") or 0, reverse=True)
+        else:
+            kept.sort(key=opportunity_score, reverse=True)
 
     cards: list[dict] = []
     for i, r in enumerate(kept[:limit]):
@@ -196,6 +216,7 @@ def build_opportunities(rows: list[dict], bucket: str = "hot", limit: int = 30) 
                 "base_asset": r["base_asset"],
                 "venue": r["venue"],
                 "venue_slug": r["venue_slug"],
+                "asset_class": r.get("asset_class", "crypto"),
                 "price": r.get("price"),
                 "price_change_24h": r.get("price_change_24h"),
                 "volume_24h": r.get("volume_24h"),

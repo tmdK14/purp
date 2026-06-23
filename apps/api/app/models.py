@@ -38,6 +38,7 @@ class Market(SQLModel, table=True):
     base_asset: str = ""
     quote_asset: str = ""
     market_type: str = "perp"
+    asset_class: str = "crypto"  # crypto | pre_ipo
     margin_asset: str = ""
     contract_type: str = "linear"  # linear or inverse
     is_active: bool = True

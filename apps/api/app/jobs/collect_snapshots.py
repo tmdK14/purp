@@ -55,6 +55,7 @@ def _upsert_market(session: Session, venue_id: int, nm) -> Market:
             base_asset=nm.base_asset,
             quote_asset=nm.quote_asset,
             market_type=nm.market_type,
+            asset_class=getattr(nm, "asset_class", "crypto"),
             margin_asset=nm.margin_asset,
             contract_type=nm.contract_type,
             is_active=True,

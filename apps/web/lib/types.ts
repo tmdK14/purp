@@ -54,6 +54,7 @@ export interface Opportunity {
   base_asset: string;
   venue: string;
   venue_slug: string;
+  asset_class: string;
   price: number | null;
   price_change_24h: number | null;
   volume_24h: number | null;

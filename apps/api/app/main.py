@@ -85,9 +85,16 @@ async def _run_collection() -> None:
             from sqlmodel import Session
 
             from .database import engine
-            from .services.queries import prune_snapshots, refresh_rows_cache
+            from .services.queries import (
+                prune_snapshots,
+                prune_snapshots_by_age,
+                refresh_rows_cache,
+            )
 
             with Session(engine) as s:
+                # Age-based retention is the primary control; the row cap is a
+                # secondary guard against pathological per-market growth.
+                prune_snapshots_by_age(s, settings.snapshot_retention_days)
                 prune_snapshots(s, settings.snapshot_retention_per_market)
                 refresh_rows_cache(s)
         except Exception as exc:  # noqa: BLE001
@@ -100,11 +107,11 @@ async def _run_collection() -> None:
 
 
 async def _auto_collect_loop() -> None:
-    """Keep the screener pre-populated for visitors.
+    """Keep the screener pre-populated and the history growing.
 
-    Collect once on startup (so a fresh Railway deploy — which wipes the SQLite
-    DB — repopulates itself), then refresh every collect_interval_seconds. Guards
-    on _collect_state so it never overlaps a manual "Refresh data" run.
+    Collect once on startup (so a fresh deploy is immediately populated), then
+    refresh every collect_interval_seconds, appending to the persistent store.
+    Guards on _collect_state so it never overlaps a manual "Refresh data" run.
     """
     interval = settings.collect_interval_seconds
     while True:

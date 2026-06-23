@@ -6,23 +6,31 @@ plugins that populate a normalized data layer.
 """
 from __future__ import annotations
 
+import os
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PURP_", extra="ignore")
 
-    # SQLite for local MVP; schema is portable to PostgreSQL/TimescaleDB.
+    # SQLite for local dev; schema is portable to PostgreSQL/TimescaleDB. In
+    # production we point this at a persistent Postgres so history survives deploys
+    # (see _resolve_database_url for Railway's injected DATABASE_URL).
     database_url: str = "sqlite:///./purp.db"
 
     # Comma-separated list of enabled connector slugs. Available connectors:
-    #   CEX: binance, bybit
-    #   DEX: hyperliquid, dydx, aster, lighter, variational, drift
+    #   CEX: binance, bybit, coinbase-intl
+    #   DEX: hyperliquid, dydx, aster, lighter, variational, drift, trade-xyz
+    #   pre-IPO: trade-xyz (Hyperliquid HIP-3), coinbase-intl (private-company perps)
     # `binance` is omitted: our proxy (Decodo) blocks crypto/financial targets by
     # category, so Binance only ever returns 403 and falls back to mock data.
     # `drift` is omitted: its data API WAF-blocks datacenter IPs. Re-enable either
     # via PURP_ENABLED_VENUES once a Binance-capable / Drift-capable proxy is set.
-    enabled_venues: str = "bybit,hyperliquid,dydx,aster,lighter,variational"
+    # NOTE: if PURP_ENABLED_VENUES is set in the host env (Railway), update it there
+    # too — this default only applies when the env var is unset.
+    enabled_venues: str = "bybit,hyperliquid,dydx,aster,lighter,variational,trade-xyz,coinbase-intl"
 
     # Max markets listed per venue. 0 = unlimited (collect EVERY perp pair).
     max_markets_per_venue: int = 0
@@ -36,12 +44,16 @@ class Settings(BaseSettings):
     http_timeout_seconds: float = 30.0
 
     # Keep the screener pre-populated without a manual "Refresh data": run the
-    # collector once on startup, then (if > 0) refresh every N seconds. Railway's
-    # SQLite DB is wiped on each deploy, so this repopulates it automatically.
+    # collector once on startup, then (if > 0) refresh every N seconds. With a
+    # persistent DB each pass appends to history rather than rebuilding from scratch.
     auto_collect: bool = True
     collect_interval_seconds: int = 300
-    # Keep only the most recent N snapshots per market (retention / speed).
-    snapshot_retention_per_market: int = 300
+    # Time-series retention: keep this many days of snapshots per market. With a
+    # persistent Postgres this bounds chart depth (and storage). 0 = keep forever.
+    snapshot_retention_days: int = 7
+    # Hard per-market row cap, applied as a safety net alongside the age-based
+    # prune (guards against pathological growth between deploys). 0 = no cap.
+    snapshot_retention_per_market: int = 5000
 
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
     # datacenter IPs; set this to an exchange-reachable (residential) proxy when
@@ -67,6 +79,21 @@ class Settings(BaseSettings):
     cors_origin_regex: str = (
         r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev)"
     )
+
+    @model_validator(mode="after")
+    def _resolve_database_url(self) -> "Settings":
+        # Railway's Postgres plugin injects an unprefixed DATABASE_URL. When the
+        # caller hasn't explicitly set PURP_DATABASE_URL, adopt it so the backend
+        # uses the persistent DB with no extra wiring.
+        if not os.getenv("PURP_DATABASE_URL"):
+            injected = os.getenv("DATABASE_URL")
+            if injected:
+                self.database_url = injected
+        # SQLAlchemy requires the modern scheme; some providers still emit the
+        # legacy postgres:// prefix.
+        if self.database_url.startswith("postgres://"):
+            self.database_url = "postgresql://" + self.database_url[len("postgres://") :]
+        return self
 
     @property
     def venue_list(self) -> list[str]:

@@ -25,6 +25,7 @@ class MarketTopRow(BaseModel):
     venue_type: str
     base_asset: str
     quote_asset: str
+    asset_class: str = "crypto"
     quality_score: Optional[float]
     interest_score: Optional[float]
     price: Optional[float]
@@ -53,6 +54,7 @@ class OpportunityCard(BaseModel):
     base_asset: str
     venue: str
     venue_slug: str
+    asset_class: str = "crypto"
     price: Optional[float]
     # Dense-table metrics (mirror the screener row so the feed can render a
     # full Dexscreener-style table, not just summary cards).
