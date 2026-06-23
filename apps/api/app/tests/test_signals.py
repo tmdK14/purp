@@ -7,9 +7,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlmodel import SQLModel, Session, create_engine
+import asyncio
 
-from app.models import Market, MarketSnapshot, Venue
+import pytest
+from sqlmodel import SQLModel, Session, create_engine, select
+
+from app.collectors.base import BasePerpAdapter, NormalizedMarket, NormalizedSnapshot
+from app.jobs import collect_snapshots as J
+from app.models import Market, MarketSnapshot, MetricScore, Venue
 from app.services.queries import build_rows
 
 
@@ -48,3 +53,60 @@ def test_oi_change_is_price_independent():
 
     # Contracts unchanged -> ~0% OI change, despite a +22% notional swing.
     assert abs(row["oi_change_pct"]) < 1e-6
+
+
+def _snap(sym, price, vol, oi, funding, basis_idx):
+    return NormalizedSnapshot(
+        venue_slug="x", symbol=sym, mark_price=price, index_price=basis_idx,
+        last_price=price, funding_rate=funding, funding_interval_hours=8.0,
+        open_interest=oi, open_interest_usd=oi * price, volume_24h=vol,
+        best_bid=price * 0.999, best_ask=price * 1.001,
+    )
+
+
+class _MixedAdapter(BasePerpAdapter):
+    """One deep crypto market + two thin pre-IPO markets of differing activity."""
+
+    venue_slug = "x"
+    venue_name = "X"
+    venue_type = "CEX"
+    base_url = ""
+
+    async def fetch_markets(self):
+        return [
+            NormalizedMarket("x", "BIG", "BIG", "USD", asset_class="crypto"),
+            NormalizedMarket("x", "PHOT", "PHOT", "USD", asset_class="pre_ipo"),
+            NormalizedMarket("x", "PCOLD", "PCOLD", "USD", asset_class="pre_ipo"),
+        ]
+
+    async def fetch_snapshots(self, markets, orderbook_top_n=0):
+        return [
+            _snap("BIG", 100.0, 5e9, 5e7, 0.00001, 100.0),   # huge crypto
+            _snap("PHOT", 160.0, 5e6, 3e4, 0.0009, 158.0),   # active pre-IPO
+            _snap("PCOLD", 70.0, 5e4, 1e2, 0.00001, 69.99),  # quiet pre-IPO
+        ]
+
+
+def test_pre_ipo_scored_within_its_own_class(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(J, "engine", engine)
+    monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_MixedAdapter(client)])
+
+    asyncio.run(J.collect_once())
+
+    with Session(engine) as s:
+        scores = {
+            m.symbol: sc.interest_score
+            for m in s.exec(select(Market)).all()
+            for sc in [s.exec(
+                select(MetricScore).where(MetricScore.market_id == m.id)
+            ).first()]
+            if sc
+        }
+
+    # The active pre-IPO market must out-rank the quiet one within their cohort,
+    # and not be crushed toward zero by the far larger crypto market.
+    assert scores["PHOT"] > scores["PCOLD"]
+    assert scores["PHOT"] > 50
+

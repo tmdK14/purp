@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Opportunity } from "@/lib/types";
-import { fmtFunding, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
+import { fmtFundingApr, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
 import { scoreColor } from "./score-badge";
 
@@ -16,7 +16,7 @@ type SortKey =
   | "price_change_24h"
   | "volume_24h"
   | "open_interest_usd"
-  | "funding_rate"
+  | "annualized_funding"
   | "interest_score";
 
 function chg(v: number | null) {
@@ -110,9 +110,10 @@ export function FeedTable({
               className="hidden text-right md:table-cell"
             />
             <SortTh
-              k="funding_rate"
+              k="annualized_funding"
               label="Funding"
               className="hidden text-right md:table-cell"
+              title="Annualized funding (APR), normalized across venue funding intervals"
             />
             <SortTh
               k="interest_score"
@@ -163,8 +164,8 @@ export function FeedTable({
               <td className={`${TD} hidden text-right text-muted md:table-cell`}>
                 {fmtUsd(o.open_interest_usd)}
               </td>
-              <td className={`${TD} hidden text-right md:table-cell ${chg(o.funding_rate)}`}>
-                {fmtFunding(o.funding_rate)}
+              <td className={`${TD} hidden text-right md:table-cell ${chg(o.annualized_funding)}`}>
+                {fmtFundingApr(o.annualized_funding)}
               </td>
               <td
                 className={`${TD} text-right text-[15px] font-semibold ${scoreColor(o.interest_score)}`}

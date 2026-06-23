@@ -211,7 +211,10 @@ async def collect_once() -> dict:
                     feat = NORM.build_features(
                         market.id, nm.symbol, ms, ob, completeness, prev_oi, prev_vol, prices
                     )
-                    staged.append((feat, adapter.venue_name, nm.base_asset))
+                    staged.append(
+                        (feat, adapter.venue_name, nm.base_asset,
+                         getattr(nm, "asset_class", "crypto"))
+                    )
 
             venue_status[adapter.venue_slug] = {
                 "ok": venue_markets > 0,
@@ -219,14 +222,19 @@ async def collect_once() -> dict:
                 "mock": bool(used_fallback),
             }
 
-    # ---- Score the whole universe at once (percentile scoring needs the cohort) ----
-    features: list[MarketFeatures] = []
+    # ---- Score per asset class (percentiles must compare like with like) ----
+    # Pre-IPO markets are thin and new; ranking them against thousands of deep
+    # crypto perps would make their scores meaningless, so each asset_class is
+    # scored against its own cohort.
+    features_by_class: dict[str, list[MarketFeatures]] = {}
     meta: dict[int, tuple] = {}
-    for (feat, venue_name, base) in staged:
-        features.append(feat)
+    for (feat, venue_name, base, asset_class) in staged:
+        features_by_class.setdefault(asset_class, []).append(feat)
         meta[feat.market_id] = (venue_name, base, feat)
 
-    scores = score_universe(features)
+    scores: list = []
+    for cohort in features_by_class.values():
+        scores.extend(score_universe(cohort))
     scored = 0
     with Session(engine) as session:
         for sc in scores:

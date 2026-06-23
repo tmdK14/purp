@@ -28,6 +28,13 @@ export function fmtFunding(v: number | null | undefined): string {
   return `${(v * 100).toFixed(4)}%`;
 }
 
+// Annualized funding (APR), so rates are comparable across venues whose funding
+// intervals differ (1h vs 8h). `v` is a fraction, e.g. 0.1095 -> "+10.9%".
+export function fmtFundingApr(v: number | null | undefined): string {
+  if (v == null) return "·";
+  return `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+}
+
 export function fmtNum(v: number | null | undefined, digits = 2): string {
   if (v == null) return "·";
   return v.toFixed(digits);

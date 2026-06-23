@@ -58,10 +58,11 @@ def metric_pills(row: dict) -> list[dict]:
         pills.append({"label": "OI", "value": _human_usd(row["open_interest_usd"])})
     if row.get("volume_24h") is not None:
         pills.append({"label": "Volume", "value": _human_usd(row["volume_24h"])})
-    fr = row.get("funding_rate")
-    if fr is not None:
-        pct = fr * 100
-        pills.append({"label": "Funding", "value": f"{pct:+.4f}%"})
+    # Annualized funding so rates are comparable across venues with different
+    # funding intervals (1h on Hyperliquid/dYdX vs 8h on CEXes).
+    afr = row.get("annualized_funding")
+    if afr is not None:
+        pills.append({"label": "Funding", "value": f"{afr * 100:+.1f}% APR"})
     sp = row.get("spread_bps")
     if sp is not None:
         pills.append({"label": "Spread", "value": f"{sp:.1f} bps"})
@@ -223,6 +224,7 @@ def build_opportunities(
                 "open_interest_usd": r.get("open_interest_usd"),
                 "oi_change_pct": r.get("oi_change_pct"),
                 "funding_rate": r.get("funding_rate"),
+                "annualized_funding": r.get("annualized_funding"),
                 "spread_bps": r.get("spread_bps"),
                 "quality_score": r.get("quality_score"),
                 "interest_score": r.get("interest_score"),

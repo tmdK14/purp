@@ -63,6 +63,7 @@ export interface Opportunity {
   open_interest_usd: number | null;
   oi_change_pct: number | null;
   funding_rate: number | null;
+  annualized_funding: number | null;
   spread_bps: number | null;
   quality_score: number | null;
   interest_score: number | null;

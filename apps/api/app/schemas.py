@@ -65,6 +65,7 @@ class OpportunityCard(BaseModel):
     open_interest_usd: Optional[float] = None
     oi_change_pct: Optional[float] = None
     funding_rate: Optional[float] = None
+    annualized_funding: Optional[float] = None
     spread_bps: Optional[float] = None
     quality_score: Optional[float]
     interest_score: Optional[float]
