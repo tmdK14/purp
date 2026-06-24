@@ -33,10 +33,10 @@ def test_oi_change_is_price_independent():
         s.commit()
         s.refresh(m)
 
-        # Previous: price 90, 100 contracts -> $9,000 notional.
+        # Baseline older than the change window: price 90, 100 contracts.
         s.add(
             MarketSnapshot(
-                market_id=m.id, timestamp=now - timedelta(minutes=5),
+                market_id=m.id, timestamp=now - timedelta(minutes=70),
                 mark_price=90.0, open_interest=100.0, open_interest_usd=9000.0,
             )
         )
@@ -53,6 +53,53 @@ def test_oi_change_is_price_independent():
 
     # Contracts unchanged -> ~0% OI change, despite a +22% notional swing.
     assert abs(row["oi_change_pct"]) < 1e-6
+
+
+def test_oi_change_is_windowed_not_per_cycle():
+    """C2: change is measured over change_window_seconds, not the previous row.
+
+    A market sampled every ~30s whose OI ramps each tick must NOT report the full
+    ramp as a one-cycle move, and a market with no snapshot older than the window
+    reports None rather than a mislabeled short-window delta.
+    """
+    from app.config import settings
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    SQLModel.metadata.create_all(engine)
+    now = datetime.now(timezone.utc)
+    win = settings.change_window_seconds
+
+    with Session(engine) as s:
+        v = Venue(name="V", slug="w", type="CEX")
+        s.add(v)
+        s.commit()
+        s.refresh(v)
+        # WIN: has a baseline just over the window old (OI 100) plus a noisy recent
+        # tick (OI 101) and the latest (OI 130). Change must be vs the windowed
+        # baseline (130 vs 100 = +30%), not vs the previous row (130 vs 101).
+        win_m = Market(venue_id=v.id, symbol="WIN", base_asset="WIN", quote_asset="USD")
+        # NEW: only seconds of history -> no baseline old enough -> None.
+        new_m = Market(venue_id=v.id, symbol="NEW", base_asset="NEW", quote_asset="USD")
+        s.add(win_m)
+        s.add(new_m)
+        s.commit()
+        s.refresh(win_m)
+        s.refresh(new_m)
+
+        for ts, oi in (
+            (now - timedelta(seconds=win + 60), 100.0),
+            (now - timedelta(seconds=30), 101.0),
+            (now, 130.0),
+        ):
+            s.add(MarketSnapshot(market_id=win_m.id, timestamp=ts, mark_price=10.0, open_interest=oi))
+        for ts, oi in ((now - timedelta(seconds=30), 50.0), (now, 80.0)):
+            s.add(MarketSnapshot(market_id=new_m.id, timestamp=ts, mark_price=10.0, open_interest=oi))
+        s.commit()
+
+        rows = {r["symbol"]: r for r in build_rows(s)}
+
+    assert abs(rows["WIN"]["oi_change_pct"] - 30.0) < 1e-6  # 130 vs windowed 100
+    assert rows["NEW"]["oi_change_pct"] is None  # not enough history -> honest None
 
 
 def _snap(sym, price, vol, oi, funding, basis_idx):
@@ -167,6 +214,56 @@ def test_fast_pass_skips_orderbook_writes(monkeypatch):
     asyncio.run(J.collect_once(include_orderbook=True))  # full pass
     with Session(engine) as s:
         assert len(s.exec(select(OrderbookSnapshot)).all()) == 1  # book now written
+
+
+def test_ema_smoothing_blends_and_carries():
+    """H2: published scores are EMA-blended with the prior value so they don't
+    flicker as the percentile cohort shifts."""
+    assert J._ema(100.0, 0.0, 0.3) == 30.0  # blend toward new by alpha
+    assert J._ema(80.0, None, 0.3) == 80.0  # no history -> adopt new
+    assert J._ema(None, 50.0, 0.3) == 50.0  # missing new -> carry prev
+
+
+def test_fast_pass_score_uses_carried_forward_book(monkeypatch):
+    """C1: a ticker-only pass must reuse the latest order book rather than nulling
+    liquidity, so quality scores don't sawtooth between full and fast passes."""
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(J, "engine", engine)
+    monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_BookAdapter(client)])
+
+    # Full pass establishes a book + score.
+    asyncio.run(J.collect_once(include_orderbook=True))
+    with Session(engine) as s:
+        m = s.exec(select(Market)).first()
+        full = s.exec(
+            select(MetricScore)
+            .where(MetricScore.market_id == m.id)
+            .order_by(MetricScore.timestamp.desc())
+        ).first()
+        full_quality = full.quality_score
+        full_liquidity = full.liquidity_score
+
+    # Fast pass has no fresh book; the carried-forward book must keep liquidity.
+    asyncio.run(J.collect_once(include_orderbook=False))
+    with Session(engine) as s:
+        m = s.exec(select(Market)).first()
+        fast = s.exec(
+            select(MetricScore)
+            .where(MetricScore.market_id == m.id)
+            .order_by(MetricScore.timestamp.desc())
+        ).first()
+
+    assert full_liquidity is not None
+    # Core C1 guarantee: the carried-forward book yields the *same* liquidity
+    # score on the fast pass instead of None (which is what caused the sawtooth).
+    assert fast.liquidity_score is not None
+    assert abs(fast.liquidity_score - full_liquidity) < 1e-6
+    assert fast.quality_score is not None
+    # Quality stays effectively flat (only the volatility component drifts as price
+    # history accrues; liquidity/structure are unchanged). Without the fix it would
+    # swing by tens of points as liquidity dropped out entirely.
+    assert abs(fast.quality_score - full_quality) < 1.0
 
 
 class _ProxyFailAdapter(BasePerpAdapter):

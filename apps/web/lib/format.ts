@@ -1,3 +1,8 @@
+// Horizon over which OI/volume "change" is measured by the backend. Keep in
+// sync with PURP_CHANGE_WINDOW_SECONDS (config.change_window_seconds, default 1h)
+// so the UI never implies a different window than what was actually computed.
+export const CHANGE_WINDOW_LABEL = "1h";
+
 export function fmtUsd(v: number | null | undefined, compact = true): string {
   if (v == null) return "·";
   if (compact) {

@@ -8,6 +8,19 @@ from __future__ import annotations
 
 from typing import Optional
 
+from ..config import settings
+
+
+def window_label(seconds: int) -> str:
+    """Human label for the change-signal horizon, e.g. 3600 -> '1h'."""
+    if seconds % 86400 == 0:
+        return f"{seconds // 86400}d"
+    if seconds % 3600 == 0:
+        return f"{seconds // 3600}h"
+    if seconds % 60 == 0:
+        return f"{seconds // 60}m"
+    return f"{seconds}s"
+
 
 # --- formatting helpers -----------------------------------------------------
 def _human_usd(value: Optional[float]) -> str:
@@ -53,7 +66,8 @@ def metric_pills(row: dict) -> list[dict]:
     pills: list[dict] = []
     oi_chg = row.get("oi_change_pct")
     if oi_chg is not None:
-        pills.append({"label": "OI", "value": _pct(oi_chg)})
+        # Label the horizon so a windowed change isn't misread as a 24h move.
+        pills.append({"label": f"OI {window_label(settings.change_window_seconds)}", "value": _pct(oi_chg)})
     elif row.get("open_interest_usd") is not None:
         pills.append({"label": "OI", "value": _human_usd(row["open_interest_usd"])})
     if row.get("volume_24h") is not None:
@@ -77,7 +91,8 @@ def hot_reason(row: dict) -> str:
 
     oi_chg = row.get("oi_change_pct")
     if "OI Expansion" in tags or (oi_chg is not None and abs(oi_chg) >= 3):
-        parts.append(f"OI {_pct(oi_chg)}" if oi_chg is not None else "OI expanding")
+        win = window_label(settings.change_window_seconds)
+        parts.append(f"OI {win} {_pct(oi_chg)}" if oi_chg is not None else "OI expanding")
     if "Strong Flow" in tags:
         parts.append("flow active")
     sp = row.get("spread_bps")
@@ -198,13 +213,20 @@ def build_opportunities(
 
     if special:
         kept = [r for r in scored if "Dead Market" not in (r.get("status_tags") or [])]
-        kept.sort(key=lambda r: r.get("volume_24h") or 0, reverse=True)
+        primary = lambda r: r.get("volume_24h") or 0  # noqa: E731
     else:
         kept = [r for r in scored if _bucket_keep(r, bucket)]
         if bucket == "clean":
-            kept.sort(key=lambda r: r.get("quality_score") or 0, reverse=True)
+            primary = lambda r: r.get("quality_score") or 0  # noqa: E731
         else:
-            kept.sort(key=opportunity_score, reverse=True)
+            primary = opportunity_score
+
+    # Freshness gate: a stale row is frozen data from a degraded source — it is not
+    # "moving now", so it must never out-rank live data in the feed. Sort live-first
+    # (deprioritize rather than hide, so a broad outage doesn't blank the feed; the
+    # UI still flags each stale row with an amber dot). Higher `primary` wins within
+    # each freshness tier.
+    kept.sort(key=lambda r: (bool(r.get("stale")), -primary(r)))
 
     cards: list[dict] = []
     for i, r in enumerate(kept[:limit]):

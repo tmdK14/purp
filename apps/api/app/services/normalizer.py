@@ -14,13 +14,19 @@ from ..models import MarketSnapshot, OrderbookSnapshot
 from . import metrics as M
 from .scoring import MarketFeatures
 
-# Number of fields we attempt to populate; used for a crude data-completeness score.
-_EXPECTED_FIELDS = [
+# Fields used for a crude data-completeness score. Split into ticker fields
+# (present on every pass) and order-book fields (only on a full pass). Keeping
+# them separate lets us score completeness against the *effective* book — the
+# latest one we have, carried forward on a ticker-only pass — so a healthy venue
+# isn't marked unreliable just because this pass skipped the order book.
+_TICKER_FIELDS = [
     "mark_price",
     "index_price",
     "funding_rate",
     "open_interest_usd",
     "volume_24h",
+]
+_BOOK_FIELDS = [
     "best_bid",
     "best_ask",
     "depth_10bps_bid",
@@ -65,9 +71,18 @@ def to_rows(snap: NormalizedSnapshot, market_id: int) -> tuple[MarketSnapshot, O
     return ms, ob
 
 
-def data_completeness(snap: NormalizedSnapshot) -> float:
-    present = sum(1 for fld in _EXPECTED_FIELDS if getattr(snap, fld, None) is not None)
-    return present / len(_EXPECTED_FIELDS)
+def data_completeness(snap: NormalizedSnapshot, book=None) -> float:
+    """Fraction of expected fields present.
+
+    Ticker fields are read from `snap`; order-book fields are read from `book`
+    (the effective order book — the fresh one, or the latest carried forward on a
+    ticker-only pass) so freshness of the price doesn't get penalized for a book
+    we already hold. Falls back to `snap` when no book is supplied.
+    """
+    book_src = book if book is not None else snap
+    present = sum(1 for fld in _TICKER_FIELDS if getattr(snap, fld, None) is not None)
+    present += sum(1 for fld in _BOOK_FIELDS if getattr(book_src, fld, None) is not None)
+    return present / (len(_TICKER_FIELDS) + len(_BOOK_FIELDS))
 
 
 def build_features(
@@ -78,7 +93,7 @@ def build_features(
     completeness: float,
     prev_oi: Optional[float] = None,  # previous OI in CONTRACT units
     prev_volume: Optional[float] = None,
-    recent_prices: Optional[list[float]] = None,
+    recent_prices: Optional[list] = None,  # [(timestamp, mark_price)] for time-normalized vol
 ) -> MarketFeatures:
     depth10 = None
     if ob.depth_10bps_bid is not None or ob.depth_10bps_ask is not None:

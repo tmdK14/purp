@@ -70,6 +70,22 @@ class Settings(BaseSettings):
     # live ranking tracking fast moves without the heavy order-book calls every
     # cycle. 0 disables the split (every pass is a full pass).
     fast_collect_interval_seconds: int = 30
+    # Headline scores (quality/interest) are percentile ranks against the current
+    # universe, so a market's score moves whenever *other* markets move. Without
+    # smoothing that reads as random flicker and erodes trust. We EMA-smooth the
+    # published score across passes: published = alpha*new + (1-alpha)*previous.
+    # 1.0 = no smoothing (pure latest); lower = steadier but slower to react.
+    score_smoothing_alpha: float = 0.3
+
+    # Look-back window for the "change" signals (OI change, volume change). These
+    # MUST be measured over a fixed horizon, NOT the collection cadence — otherwise
+    # "OI +40%" silently means "+40% in the last 30s" on a fast pass and becomes
+    # noise that pins twitchy markets to the top of the feed. The baseline is the
+    # most recent snapshot at least this old; markets without that much history
+    # report no change (None) rather than a mislabeled short-window delta.
+    # Keep in sync with the frontend CHANGE_WINDOW_LABEL.
+    change_window_seconds: int = 3600  # 1h
+
     # Time-series retention: keep this many days of snapshots per market. With a
     # persistent Postgres this bounds chart depth (and storage). 0 = keep forever.
     snapshot_retention_days: int = 7

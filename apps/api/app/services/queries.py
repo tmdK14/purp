@@ -66,8 +66,8 @@ def _latest_entities(session: Session, model) -> dict[int, object]:
     return out
 
 
-def _snapshots_latest_and_prev(session: Session):
-    """Latest snapshot row + previous open-interest per market, in one window query."""
+def _snapshots_latest(session: Session):
+    """Latest snapshot row per market, in one window query."""
     MS = MarketSnapshot
     rn = func.row_number().over(
         partition_by=MS.market_id, order_by=MS.timestamp.desc()
@@ -89,15 +89,47 @@ def _snapshots_latest_and_prev(session: Session):
     ).subquery()
 
     latest: dict[int, object] = {}
-    # Previous OI in CONTRACT units (not USD): change is a positioning signal, so
-    # it must not move just because price moved. USD OI is kept for sizing only.
-    prev_oi: dict[int, Optional[float]] = {}
-    for row in session.execute(sa_select(sub).where(sub.c.rn <= 2)).all():
-        if row.rn == 1:
-            latest[row.market_id] = row
-        else:
-            prev_oi[row.market_id] = row.open_interest
-    return latest, prev_oi
+    for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
+        latest[row.market_id] = row
+    return latest
+
+
+def windowed_prev_values(
+    session: Session,
+    window_seconds: int,
+    market_ids: Optional[list[int]] = None,
+) -> dict[int, tuple]:
+    """Per market, the (open_interest, volume_24h) baseline for change signals.
+
+    The baseline is the most recent snapshot that is at least `window_seconds`
+    old, so OI/volume "change" reflects a fixed horizon (e.g. 1h) regardless of
+    how fast we collect. Markets without a snapshot that old are absent from the
+    result — callers must treat that as "no change yet" rather than fabricating a
+    short-window delta. OI is returned in CONTRACT units (not USD) so the change
+    is a positioning signal that doesn't move just because price moved.
+    """
+    if window_seconds <= 0:
+        return {}
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+    MS = MarketSnapshot
+    rn = func.row_number().over(
+        partition_by=MS.market_id, order_by=MS.timestamp.desc()
+    ).label("rn")
+    q = select(
+        MS.market_id.label("market_id"),
+        MS.open_interest.label("open_interest"),
+        MS.volume_24h.label("volume_24h"),
+        rn,
+    ).where(MS.timestamp <= cutoff)
+    if market_ids is not None:
+        if not market_ids:
+            return {}
+        q = q.where(MS.market_id.in_(market_ids))
+    sub = q.subquery()
+    out: dict[int, tuple] = {}
+    for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
+        out[row.market_id] = (row.open_interest, row.volume_24h)
+    return out
 
 
 def build_rows(session: Session) -> list[dict]:
@@ -108,7 +140,11 @@ def build_rows(session: Session) -> list[dict]:
     markets = session.exec(select(Market).where(Market.is_active == True)).all()  # noqa: E712
     venues = {v.id: v for v in session.exec(select(Venue)).all()}
 
-    ms_latest, ms_prev_oi = _snapshots_latest_and_prev(session)
+    ms_latest = _snapshots_latest(session)
+    # Change signals are measured over a fixed window (default 1h), not the gap to
+    # the previous row, so a fast collection cadence improves freshness without
+    # inflating "OI change".
+    ms_prev = windowed_prev_values(session, settings.change_window_seconds)
     ob_latest = _latest_entities(session, OrderbookSnapshot)
     sc_latest = _latest_entities(session, MetricScore)
 
@@ -120,7 +156,7 @@ def build_rows(session: Session) -> list[dict]:
             continue
         ob = ob_latest.get(m.id)
         sc = sc_latest.get(m.id)
-        prev_oi = ms_prev_oi.get(m.id)
+        prev_oi = (ms_prev.get(m.id) or (None, None))[0]
         age = _age_seconds(getattr(ms, "timestamp", None))
         # Stale once data is older than ~2.5 collection cycles (or 2 min floor):
         # a venue we skip on failure (see collect trust guard) ages its rows here.

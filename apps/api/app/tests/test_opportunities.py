@@ -1,0 +1,64 @@
+"""Opportunity-feed ranking regression tests.
+
+The feed ranks "what's moving now", so frozen data from a degraded source must
+never out-rank live data — even if the stale row's last score was higher.
+"""
+from __future__ import annotations
+
+from app.services.opportunities import build_opportunities
+
+
+def _row(market_id: str, *, interest: float, quality: float, stale: bool, volume: float = 1e9) -> dict:
+    return {
+        "market_id": market_id,
+        "symbol": market_id,
+        "base_asset": market_id,
+        "venue": "V",
+        "venue_slug": "v",
+        "asset_class": "crypto",
+        "price": 100.0,
+        "price_change_24h": 1.0,
+        "volume_24h": volume,
+        "open_interest_usd": 1e8,
+        "oi_change_pct": 5.0,
+        "funding_rate": 0.0001,
+        "annualized_funding": 0.1,
+        "spread_bps": 2.0,
+        "quality_score": quality,
+        "interest_score": interest,
+        "risk_score": 80.0,
+        "status_tags": ["Hot"],
+        "stale": stale,
+        "age_seconds": 600 if stale else 5,
+    }
+
+
+def test_fresh_outranks_stale_even_with_lower_score():
+    # Stale row has the higher interest/opportunity score, but it's frozen.
+    stale_hot = _row("STALE", interest=95, quality=90, stale=True)
+    fresh_mid = _row("FRESH", interest=70, quality=80, stale=False)
+
+    cards = build_opportunities([stale_hot, fresh_mid], bucket="hot", limit=10)
+    order = [c["market_id"] for c in cards]
+
+    assert order.index("FRESH") < order.index("STALE")
+    assert cards[0]["market_id"] == "FRESH"
+
+
+def test_stale_does_not_take_top_slot():
+    fresh = [_row(f"F{i}", interest=50 + i, quality=70, stale=False) for i in range(5)]
+    stale = _row("ZFROZEN", interest=99, quality=99, stale=True)
+
+    cards = build_opportunities([stale, *fresh], bucket="hot", limit=10)
+
+    # Every fresh row ranks ahead of the frozen one.
+    frozen_rank = next(c["rank"] for c in cards if c["market_id"] == "ZFROZEN")
+    fresh_ranks = [c["rank"] for c in cards if c["market_id"].startswith("F")]
+    assert all(fr < frozen_rank for fr in fresh_ranks)
+
+
+def test_stale_still_shown_when_nothing_is_fresh():
+    # Broad outage: deprioritize, don't blank the feed.
+    only_stale = [_row("A", interest=80, quality=80, stale=True)]
+    cards = build_opportunities(only_stale, bucket="hot", limit=10)
+    assert [c["market_id"] for c in cards] == ["A"]

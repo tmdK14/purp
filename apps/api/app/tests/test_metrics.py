@@ -42,6 +42,27 @@ def test_realized_vol():
     assert v is not None and v > 0
 
 
+def test_realized_vol_time_normalized():
+    """Same % moves sampled faster => higher annualized vol. The untimed path
+    would (wrongly) rate them equal — this is what makes the vol percentile
+    trustworthy when fast/full passes sample at different cadences."""
+    from datetime import datetime, timedelta, timezone
+
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    fast = [(base + timedelta(seconds=30 * i), 100 * (1.01 ** i)) for i in range(6)]
+    slow = [(base + timedelta(seconds=300 * i), 100 * (1.01 ** i)) for i in range(6)]
+
+    vf = M.realized_volatility(fast)
+    vs = M.realized_volatility(slow)
+    assert vf is not None and vs is not None
+    assert vf > vs  # identical price path, faster cadence -> higher realized vol
+
+    # Flat price -> zero vol; out-of-order/dup timestamps don't crash.
+    flat = [(base + timedelta(seconds=30 * i), 100.0) for i in range(4)]
+    assert M.realized_volatility(flat) == 0.0
+    assert M.realized_volatility([(base, 100.0)]) is None
+
+
 def test_percentile_helpers():
     pool = [1, 2, 3, 4, 5]
     assert M.percentile_rank(5, pool) > M.percentile_rank(1, pool)

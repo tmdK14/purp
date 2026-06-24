@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Opportunity } from "@/lib/types";
-import { fmtPct, fmtPrice } from "@/lib/format";
+import { CHANGE_WINDOW_LABEL, fmtPct, fmtPrice } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
 import { SCORE_TIP } from "./feed-table";
 
@@ -79,7 +79,7 @@ export function FeedCards({
                 <span className={chg(o.price_change_24h)}>{fmtPct(o.price_change_24h)}</span>
                 {o.oi_change_pct != null ? (
                   <span className={chg(o.oi_change_pct)}>
-                    OI {fmtPct(o.oi_change_pct, 1)}
+                    OI {CHANGE_WINDOW_LABEL} {fmtPct(o.oi_change_pct, 1)}
                   </span>
                 ) : null}
               </span>

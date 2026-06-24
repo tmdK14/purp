@@ -34,6 +34,7 @@ from ..models import (
 from ..services import explanations as EXP
 from ..services import fallback as FB
 from ..services import normalizer as NORM
+from ..services import queries as Q
 from ..services.scoring import MarketFeatures, score_universe
 
 
@@ -115,30 +116,86 @@ def _ensure_markets(session: Session, venue_id: int, nmarkets: list) -> dict[str
 
 
 def _prev_values(session: Session, market_ids: list[int]) -> dict[int, tuple]:
-    """Latest (open_interest, volume_24h) per market in one query — for the
-    change-vs-previous signals — instead of an N+1 select per market."""
+    """Baseline (open_interest, volume_24h) per market for the change signals.
+
+    The baseline is the snapshot ~`change_window_seconds` old (a fixed horizon),
+    NOT simply the previous row — otherwise on a 30s fast pass "OI change" would
+    mean "change since 30s ago" and the same per-cycle noise would drive the
+    ranking. Markets without enough history are absent (treated as "no change").
+    """
+    return Q.windowed_prev_values(session, settings.change_window_seconds, market_ids)
+
+
+def _latest_orderbooks(session: Session, market_ids: list[int]) -> dict[int, object]:
+    """Latest persisted order-book row per market, in one query.
+
+    Used to carry the book forward on a ticker-only (fast) pass: scoring then
+    keeps real spread/depth/imbalance instead of nulling liquidity every fast
+    cycle, which otherwise made quality scores sawtooth between passes.
+    """
     if not market_ids:
         return {}
-    MS = MarketSnapshot
+    OB = OrderbookSnapshot
     rn = func.row_number().over(
-        partition_by=MS.market_id, order_by=MS.timestamp.desc()
+        partition_by=OB.market_id, order_by=OB.timestamp.desc()
     ).label("rn")
     sub = select(
-        MS.market_id.label("market_id"),
-        MS.open_interest.label("open_interest"),
-        MS.volume_24h.label("volume_24h"),
+        OB.market_id.label("market_id"),
+        OB.best_bid.label("best_bid"),
+        OB.best_ask.label("best_ask"),
+        OB.spread_bps.label("spread_bps"),
+        OB.depth_10bps_bid.label("depth_10bps_bid"),
+        OB.depth_10bps_ask.label("depth_10bps_ask"),
+        OB.depth_50bps_bid.label("depth_50bps_bid"),
+        OB.depth_50bps_ask.label("depth_50bps_ask"),
+        OB.orderbook_imbalance.label("orderbook_imbalance"),
         rn,
-    ).where(MS.market_id.in_(market_ids)).subquery()
+    ).where(OB.market_id.in_(market_ids)).subquery()
+    out: dict[int, object] = {}
+    for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
+        out[row.market_id] = row
+    return out
+
+
+def _latest_metric_scores(session: Session, market_ids: list[int]) -> dict[int, tuple]:
+    """Latest (quality_score, interest_score) per market — the EMA baseline."""
+    if not market_ids:
+        return {}
+    SC = MetricScore
+    rn = func.row_number().over(
+        partition_by=SC.market_id, order_by=SC.timestamp.desc()
+    ).label("rn")
+    sub = select(
+        SC.market_id.label("market_id"),
+        SC.quality_score.label("quality_score"),
+        SC.interest_score.label("interest_score"),
+        rn,
+    ).where(SC.market_id.in_(market_ids)).subquery()
     out: dict[int, tuple] = {}
     for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
-        out[row.market_id] = (row.open_interest, row.volume_24h)
+        out[row.market_id] = (row.quality_score, row.interest_score)
     return out
+
+
+def _ema(new, prev, alpha: float):
+    """Exponential blend. Carries the previous value through a missing new score,
+    and adopts the new score directly when there's no history yet."""
+    if new is None:
+        return prev
+    if prev is None:
+        return new
+    return alpha * new + (1 - alpha) * prev
 
 
 def _recent_prices_batch(
     session: Session, market_ids: list[int], limit: int = 30
-) -> dict[int, list[float]]:
-    """Last `limit` mark prices per market (chronological) in one query."""
+) -> dict[int, list[tuple]]:
+    """Last `limit` (timestamp, mark_price) points per market (chronological).
+
+    Timestamps are carried so realized volatility can be time-normalized — the
+    fast/full passes sample at different intervals, so untimed prices would make
+    the vol percentile cadence-dependent and untrustworthy.
+    """
     if not market_ids:
         return {}
     MS = MarketSnapshot
@@ -152,14 +209,14 @@ def _recent_prices_batch(
         rn,
     ).where(MS.market_id.in_(market_ids)).subquery()
     rows = session.execute(
-        sa_select(sub.c.market_id, sub.c.mark_price)
+        sa_select(sub.c.market_id, sub.c.mark_price, sub.c.timestamp)
         .where(sub.c.rn <= limit)
         .order_by(sub.c.market_id, sub.c.timestamp.asc())
     ).all()
-    out: dict[int, list[float]] = {}
+    out: dict[int, list[tuple]] = {}
     for r in rows:
         if r.mark_price is not None:
-            out.setdefault(r.market_id, []).append(r.mark_price)
+            out.setdefault(r.market_id, []).append((r.timestamp, r.mark_price))
     return out
 
 
@@ -290,6 +347,9 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                 ids = [markets_map[nm.symbol].id for nm in live_markets if nm.symbol in markets_map]
                 prev_map = _prev_values(session, ids)
                 prices_map = _recent_prices_batch(session, ids)
+                # Last known book per market, to carry forward when this pass has no
+                # fresh book (fast pass, or a market outside the depth top-N).
+                ob_prev_map = _latest_orderbooks(session, ids)
 
                 venue_ms: list[MarketSnapshot] = []
                 venue_ob: list[OrderbookSnapshot] = []
@@ -309,14 +369,23 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     # Only write an order-book row when we actually have a book;
                     # otherwise (fast pass, or markets outside the depth top-N) the
                     # most recent spread/depth is preserved rather than nulled.
-                    if snap.best_bid is not None and snap.best_ask is not None:
+                    has_fresh_book = snap.best_bid is not None and snap.best_ask is not None
+                    if has_fresh_book:
                         venue_ob.append(ob)
+                        eff_ob = ob
+                    else:
+                        # Carry the last persisted book forward so scoring keeps real
+                        # liquidity/spread/imbalance instead of dropping it this pass.
+                        # Falls back to the (empty) fresh row when we've never had a
+                        # book for this market, which correctly reads as "no book".
+                        eff_ob = ob_prev_map.get(market.id) or ob
 
-                    completeness = NORM.data_completeness(snap)
+                    completeness = NORM.data_completeness(snap, eff_ob)
                     if snap.mark_price is not None:
-                        prices = prices + [snap.mark_price]
+                        # (timestamp, price) so realized vol is time-normalized.
+                        prices = prices + [(ms.timestamp, snap.mark_price)]
                     feat = NORM.build_features(
-                        market.id, nm.symbol, ms, ob, completeness, prev_oi, prev_vol, prices
+                        market.id, nm.symbol, ms, eff_ob, completeness, prev_oi, prev_vol, prices
                     )
                     staged.append(
                         (feat, adapter.venue_name, nm.base_asset,
@@ -359,6 +428,15 @@ async def collect_once(include_orderbook: bool = True) -> dict:
         scores.extend(score_universe(cohort))
     scored = 0
     with Session(engine) as session:
+        # EMA-smooth the headline scores against each market's last published score
+        # so they don't flicker as the percentile cohort shifts each pass. Done
+        # BEFORE tags/explanation so the "Hot" tag and copy match the shown score.
+        prev_scores = _latest_metric_scores(session, [sc.market_id for sc in scores])
+        alpha = settings.score_smoothing_alpha
+        for sc in scores:
+            pq, pi = prev_scores.get(sc.market_id, (None, None))
+            sc.quality_score = _ema(sc.quality_score, pq, alpha)
+            sc.interest_score = _ema(sc.interest_score, pi, alpha)
         for sc in scores:
             venue_name, base, feat = meta[sc.market_id]
             tags = EXP.build_status_tags(feat, sc)

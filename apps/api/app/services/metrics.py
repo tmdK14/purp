@@ -5,7 +5,10 @@ testable. Functions tolerate None/missing inputs by returning None.
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from datetime import datetime, timezone
+from typing import Optional, Sequence, Union
+
+SECONDS_PER_YEAR = 365 * 24 * 3600
 
 
 # ---------------------------------------------------------------------------
@@ -53,18 +56,64 @@ def pct_change(current: Optional[float], previous: Optional[float]) -> Optional[
     return ((current - previous) / previous) * 100
 
 
-def realized_volatility(prices: Sequence[float]) -> Optional[float]:
-    """Std-dev of simple log-ish returns across stored prices, as a percentage.
+def _to_epoch_seconds(ts) -> Optional[float]:
+    if isinstance(ts, datetime):
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return ts.timestamp()
+    if isinstance(ts, (int, float)):
+        return float(ts)
+    return None
 
-    Uses arithmetic returns for robustness against missing/zero values.
-    Returns None if there are fewer than 2 usable prices.
+
+def realized_volatility(
+    points: Sequence[Union[float, tuple]],
+) -> Optional[float]:
+    """Realized volatility as a percentage, comparable across markets.
+
+    Accepts either:
+      * a sequence of ``(timestamp, price)`` pairs — the production path. Returns
+        an **annualized** vol that is time-normalized: each squared return is
+        divided by the actual gap between samples, so a market sampled on a 30s
+        fast pass and one sampled on a 5min full pass are directly comparable.
+        This is what makes the volatility percentile trustworthy when collection
+        cadence is irregular.
+      * a plain sequence of prices — legacy/uniform path: per-step return std (not
+        annualized). Only meaningful when samples are evenly spaced.
+
+    Returns None with fewer than 2 usable points.
     """
-    clean = [p for p in prices if p is not None and p > 0]
+    if not points or len(points) < 2:
+        return None
+
+    if isinstance(points[0], (tuple, list)):
+        pts: list[tuple[float, float]] = []
+        for item in points:
+            ts, price = item
+            secs = _to_epoch_seconds(ts)
+            if secs is not None and price is not None and price > 0:
+                pts.append((secs, price))
+        pts.sort(key=lambda x: x[0])
+        if len(pts) < 2:
+            return None
+        # Mean of per-second variance contributions (r^2 / dt), assuming ~zero
+        # mean drift over short horizons. Annualize to a yearly vol percentage.
+        contribs: list[float] = []
+        for i in range(1, len(pts)):
+            dt = pts[i][0] - pts[i - 1][0]
+            if dt <= 0:
+                continue  # duplicate/out-of-order timestamp
+            r = (pts[i][1] - pts[i - 1][1]) / pts[i - 1][1]
+            contribs.append((r * r) / dt)
+        if not contribs:
+            return None
+        per_sec_var = sum(contribs) / len(contribs)
+        return ((per_sec_var * SECONDS_PER_YEAR) ** 0.5) * 100
+
+    clean = [p for p in points if p is not None and p > 0]
     if len(clean) < 2:
         return None
     rets = [(clean[i] - clean[i - 1]) / clean[i - 1] for i in range(1, len(clean))]
-    if not rets:
-        return None
     mean = sum(rets) / len(rets)
     var = sum((r - mean) ** 2 for r in rets) / len(rets)
     return (var ** 0.5) * 100
