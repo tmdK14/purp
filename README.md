@@ -37,6 +37,65 @@ trade on a phone. Opening the site immediately answers:
 The full screener still exists for power users, but it is **below** the feed, not
 the first impression.
 
+## Product direction (v2): trade routing + venue comparison
+
+V1 answers *"what is hot?"*. V2 answers *"where should I trade it?"* — without
+becoming an exchange or custodying funds. Purp sits **above** venues and routes
+the trader to the cleanest external venue to act.
+
+```
+V1: Purp tells me what is hot.
+V2: Purp tells me where to trade it.        ← this phase
+V3: Purp lets me execute it.                (not built yet)
+V4: Purp routes the trade for me.           (not built yet)
+```
+
+The market-detail page is restructured so **routing intelligence sits above the
+charts**:
+
+1. **Intelligence summary** — why it's hot, quality / interest / risk scores.
+2. **Best venue panel** — the single cleanest venue to trade this asset right now,
+   by **Execution Score**, with a one-tap path to the venue's market page.
+3. **Venue comparison** — every venue carrying the same base asset, ranked
+   (Exec score · spread · funding · OI · volume · risk · trade link). Table on
+   desktop, cards on mobile.
+4. **Execution preview** — a *pre-trade intelligence panel* (not an order ticket):
+   estimated-slippage note, funding/liquidity/crowding conditions, and honest
+   warnings before you route out.
+
+Every venue option carries a **confidence flag**: when its execution score rests
+on thin data — stale, missing order book, incomplete fields, or a single venue with
+nothing to compare against — the UI shows *"Verify before routing"* instead of
+presenting the number as authoritative. Trade links are **verified** deep links
+where the venue publishes a stable market-URL format (Hyperliquid, Bybit, OKX,
+dYdX, Bitget, Aster, Lighter, Binance); venues without one fall back to *"Open
+venue"* rather than a fabricated link.
+
+**Execution Score** (new, distinct from quality/interest) answers *"which venue is
+cleanest to place this trade on right now?"*:
+
+```
+35% liquidity · 20% spread · 15% depth · 10% funding sanity · 10% quality · 10% data reliability
+```
+
+with penalties for **stale data** (heavy — frozen data never routes a live trade),
+**missing order book** (mild), and **extreme funding**. Spread and depth are ranked
+*relative to the other venues for that asset*, since that is the routing question.
+Missing inputs reweight safely; venues with no link are shown as
+*"Trade link unavailable"*, and stale venues warn *"verify on venue"* before linking.
+
+**No custody, no API keys, no live order placement** in this phase — Purp generates
+external venue **deep links** (opening in a new tab) and the foundation for real
+execution later. Same-asset markets are grouped by a **canonical base asset**
+(`hyperliquid:SOL-PERP`, `bybit:SOLUSDT`, `okx:SOL-USDT-SWAP` → `SOL`).
+
+Opportunity cards (feed) gain a compact **Trade** action that routes to the
+asset's **best venue** (batch-resolved once via `/markets/best-venues`, so a
+50-row feed makes one extra request, not 50), falling back to the row's own venue
+when no best-venue entry is available. When the best venue differs from the row's,
+the action shows that venue's name so routing away is never a surprise. The row
+click still opens the **breakdown** (detail page).
+
 ## What it does
 
 Every market gets two headline scores, computed **cross-sectionally** (percentile
@@ -276,6 +335,11 @@ See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
 | GET | `/markets/{id}/funding` | funding-rate history |
 | GET | `/markets/{id}/open-interest` | OI (USD) history |
 | GET | `/markets/{id}/orderbook` | recent order-book snapshots |
+| GET | `/markets/best-venues` | **(v2)** best venue per base asset across the universe (powers feed Trade-routing); `asset_class` |
+| GET | `/markets/{id}/venue-comparison` | **(v2)** same-asset venues ranked by Execution Score, with best venue + trade links |
+| GET | `/markets/{id}/execution-preview` | **(v2)** pre-trade intelligence panel (slippage/funding/liquidity/crowding notes + warnings) |
+| GET | `/assets/{base_asset}/venues` | **(v2)** every venue carrying a base asset, ranked by Execution Score |
+| GET | `/trade-links/{id}` | **(v2)** resolve a market's external venue link (deep link or venue home) |
 | GET | `/alerts` | recent market alerts |
 | POST | `/jobs/collect-once` | trigger one collection + scoring pass (synchronous) |
 | POST | `/jobs/collect` | fire-and-forget collection (returns immediately; the UI "Refresh data" uses this) |
@@ -308,7 +372,8 @@ Reads are built to feel instant:
 
 ```bash
 cd apps/api
-pytest -q          # metric formulas + scoring model (13 tests)
+pytest -q          # metric formulas, scoring, v2 routing (asset normalizer,
+                   # trade links, execution score, venue comparison)
 ```
 
 ## Scoring model (summary)

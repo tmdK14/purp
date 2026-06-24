@@ -178,6 +178,13 @@ def build_rows(session: Session) -> list[dict]:
                 "quality_score": round(sc.quality_score, 1) if sc and sc.quality_score is not None else None,
                 "interest_score": round(sc.interest_score, 1) if sc and sc.interest_score is not None else None,
                 "risk_score": round(sc.risk_score, 1) if sc and sc.risk_score is not None else None,
+                # Liquidity composite + near-touch depth power the V2 execution
+                # score (venue comparison / routing); harmless to the V1 feeds.
+                "liquidity_score": round(sc.liquidity_score, 1) if sc and sc.liquidity_score is not None else None,
+                "depth_10bps_bid": ob.depth_10bps_bid if ob else None,
+                "depth_10bps_ask": ob.depth_10bps_ask if ob else None,
+                "depth_50bps_bid": ob.depth_50bps_bid if ob else None,
+                "depth_50bps_ask": ob.depth_50bps_ask if ob else None,
                 "price": ms.mark_price or ms.last_price,
                 "price_change_24h": ms.price_change_24h,
                 "volume_24h": ms.volume_24h,

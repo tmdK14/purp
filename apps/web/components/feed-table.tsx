@@ -3,9 +3,34 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Opportunity } from "@/lib/types";
+import type { BestVenueEntry } from "@/lib/types";
 import { fmtFundingApr, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
+import { canonicalBaseAsset, feedTradeTarget } from "@/lib/trade-links";
 import { TokenAvatar } from "./token-avatar";
 import { scoreColor } from "./score-badge";
+
+// Compact trade-routing affordance for a feed row. Routes to the asset's BEST
+// venue (batch-resolved once for the whole feed); falls back to the row's own
+// venue. Stops propagation so tapping it routes out instead of opening the
+// breakdown.
+function TradeCell({ row, best }: { row: Opportunity; best?: BestVenueEntry }) {
+  const t = feedTradeTarget(row, best);
+  if (!t.url) {
+    return <span className="text-[11px] text-muted/40">—</span>;
+  }
+  return (
+    <a
+      href={t.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      title={t.title}
+      className="max-w-[10rem] truncate whitespace-nowrap text-[12px] font-medium text-accent hover:underline"
+    >
+      {t.label} ↗
+    </a>
+  );
+}
 
 // One sentence, plain numbers, no hype — shown on hover over the Score header.
 export const SCORE_TIP =
@@ -31,12 +56,15 @@ export function FeedTable({
   rows,
   sortable = false,
   labelBase = false,
+  bestVenues,
 }: {
   rows: Opportunity[];
   sortable?: boolean;
   // Show the base asset (company ticker) as the row label instead of the
   // venue-specific symbol — keeps the same name consistent across venues.
   labelBase?: boolean;
+  // base_asset -> best venue for that asset, for the Trade action.
+  bestVenues?: Map<string, BestVenueEntry>;
 }) {
   const router = useRouter();
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -121,6 +149,7 @@ export function FeedTable({
               className="cursor-help text-right text-ink"
               title={SCORE_TIP}
             />
+            <th className={`${TH} text-right`}>Trade</th>
           </tr>
         </thead>
         <tbody>
@@ -171,6 +200,9 @@ export function FeedTable({
                 className={`${TD} text-right text-[15px] font-semibold ${scoreColor(o.interest_score)}`}
               >
                 {o.interest_score == null ? "·" : Math.round(o.interest_score)}
+              </td>
+              <td className={`${TD} text-right`}>
+                <TradeCell row={o} best={bestVenues?.get(canonicalBaseAsset(o.symbol, o.base_asset))} />
               </td>
             </tr>
           ))}

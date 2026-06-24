@@ -99,6 +99,79 @@ export interface SeriesPoint {
   value: number | null;
 }
 
+// ---- V2: trade routing / venue comparison --------------------------------
+export interface VenueExecutionOption {
+  rank: number;
+  market_id: string;
+  venue: string;
+  venue_slug: string;
+  symbol: string;
+  execution_score: number | null;
+  quality_score: number | null;
+  interest_score: number | null;
+  spread_bps: number | null;
+  funding_rate: number | null;
+  annualized_funding: number | null;
+  open_interest_usd: number | null;
+  volume_24h: number | null;
+  basis_bps: number | null;
+  risk_level: string;
+  stale: boolean;
+  low_confidence: boolean;
+  confidence_note: string;
+  trade_url: string | null;
+  is_deep_link: boolean;
+  reason: string;
+}
+
+// Best venue per base asset, batch-resolved for the feed's Trade action.
+export interface BestVenueEntry {
+  base_asset: string;
+  market_id: string;
+  venue: string;
+  venue_slug: string;
+  symbol: string;
+  execution_score: number | null;
+  venue_count: number;
+  low_confidence: boolean;
+  confidence_note: string;
+  trade_url: string | null;
+  is_deep_link: boolean;
+}
+
+export interface VenueComparison {
+  base_asset: string;
+  selected_market_id: string | null;
+  best_market_id: string | null;
+  best_venue: string | null;
+  summary: string;
+  venues: VenueExecutionOption[];
+}
+
+export interface AssetVenues {
+  base_asset: string;
+  venue_count: number;
+  venues: VenueExecutionOption[];
+}
+
+export interface ExecutionPreview {
+  market_id: string;
+  symbol: string;
+  venue: string;
+  execution_score: number | null;
+  risk_level: string;
+  stale: boolean;
+  low_confidence: boolean;
+  confidence_note: string;
+  estimated_slippage_note: string;
+  funding_note: string;
+  liquidity_note: string;
+  crowding_note: string;
+  warnings: string[];
+  trade_url: string | null;
+  is_deep_link: boolean;
+}
+
 export interface MarketFilters {
   venue?: string;
   asset?: string;

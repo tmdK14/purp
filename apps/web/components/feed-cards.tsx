@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import type { Opportunity } from "@/lib/types";
+import type { BestVenueEntry, Opportunity } from "@/lib/types";
 import { CHANGE_WINDOW_LABEL, fmtPct, fmtPrice } from "@/lib/format";
+import { canonicalBaseAsset, feedTradeTarget } from "@/lib/trade-links";
 import { TokenAvatar } from "./token-avatar";
 import { SCORE_TIP } from "./feed-table";
 
@@ -26,19 +27,24 @@ function Pill({ label, value }: { label: string; value: string }) {
 export function FeedCards({
   rows,
   labelBase = false,
+  bestVenues,
 }: {
   rows: Opportunity[];
   labelBase?: boolean;
+  bestVenues?: Map<string, BestVenueEntry>;
 }) {
   return (
     <div className="h-full overflow-auto rounded-xl border border-edge">
       {rows.map((o) => (
-        <Link
+        <div
           key={o.market_id}
-          href={`/markets/detail?id=${encodeURIComponent(o.market_id)}`}
-          className="flex items-center gap-2 border-b border-edge/60 px-2.5 py-1.5 last:border-b-0 active:bg-white/[0.03]"
+          className="flex items-center border-b border-edge/60 last:border-b-0 active:bg-white/[0.03]"
         >
-          <TokenAvatar asset={o.base_asset} size={28} />
+          <Link
+            href={`/markets/detail?id=${encodeURIComponent(o.market_id)}`}
+            className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5"
+          >
+            <TokenAvatar asset={o.base_asset} size={28} />
 
           <div className="min-w-0 flex-1">
             {/* Line 1: name + opp score  ·  price */}
@@ -85,8 +91,31 @@ export function FeedCards({
               </span>
             </div>
           </div>
-        </Link>
+          </Link>
+          <MobileTradeLink row={o} best={bestVenues?.get(canonicalBaseAsset(o.symbol, o.base_asset))} />
+        </div>
       ))}
     </div>
+  );
+}
+
+// Trade-routing affordance, a sibling of the navigation Link (not nested inside
+// it — interactive elements can't legally nest). Routes to the asset's best
+// venue when known, else this row's venue.
+function MobileTradeLink({ row, best }: { row: Opportunity; best?: BestVenueEntry }) {
+  const t = feedTradeTarget(row, best);
+  if (!t.url) {
+    return <span className="shrink-0 px-2.5 text-[11px] text-muted/40">—</span>;
+  }
+  return (
+    <a
+      href={t.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={t.title}
+      className="max-w-[7rem] shrink-0 truncate px-2.5 py-1.5 text-[12px] font-medium text-accent active:opacity-70"
+    >
+      {t.label} ↗
+    </a>
   );
 }

@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import routes_alerts, routes_markets, routes_venues
+from .api import routes_alerts, routes_assets, routes_markets, routes_venues
 from .config import settings
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
@@ -47,6 +47,7 @@ app.add_middleware(
 
 app.include_router(routes_venues.router)
 app.include_router(routes_markets.router)
+app.include_router(routes_assets.router)
 app.include_router(routes_alerts.router)
 
 

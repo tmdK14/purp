@@ -122,6 +122,90 @@ class AlertOut(BaseModel):
     message: str
 
 
+class VenueExecutionOption(BaseModel):
+    rank: int
+    market_id: str
+    venue: str
+    venue_slug: str
+    symbol: str
+    execution_score: Optional[float]
+    quality_score: Optional[float]
+    interest_score: Optional[float]
+    spread_bps: Optional[float]
+    funding_rate: Optional[float]
+    annualized_funding: Optional[float]
+    open_interest_usd: Optional[float]
+    volume_24h: Optional[float]
+    basis_bps: Optional[float]
+    risk_level: str
+    stale: bool = False
+    # Low confidence = score rests on thin/stale/single-venue data; UI warns
+    # "verify before routing" rather than presenting the number as authoritative.
+    low_confidence: bool = False
+    confidence_note: str = ""
+    # trade_url is the deep link when known, else the venue home, else None.
+    trade_url: Optional[str]
+    is_deep_link: bool = False
+    reason: str
+
+
+class VenueComparisonResponse(BaseModel):
+    base_asset: str
+    selected_market_id: Optional[str]
+    best_market_id: Optional[str]
+    best_venue: Optional[str]
+    summary: str
+    venues: list[VenueExecutionOption]
+
+
+class BestVenueEntry(BaseModel):
+    base_asset: str
+    market_id: str
+    venue: str
+    venue_slug: str
+    symbol: str
+    execution_score: Optional[float]
+    venue_count: int
+    low_confidence: bool = False
+    confidence_note: str = ""
+    trade_url: Optional[str]
+    is_deep_link: bool = False
+
+
+class AssetVenuesResponse(BaseModel):
+    base_asset: str
+    venue_count: int
+    venues: list[VenueExecutionOption]
+
+
+class ExecutionPreviewResponse(BaseModel):
+    market_id: str
+    symbol: str
+    venue: str
+    execution_score: Optional[float]
+    risk_level: str
+    stale: bool = False
+    low_confidence: bool = False
+    confidence_note: str = ""
+    estimated_slippage_note: str
+    funding_note: str
+    liquidity_note: str
+    crowding_note: str
+    warnings: list[str]
+    trade_url: Optional[str]
+    is_deep_link: bool = False
+
+
+class TradeLinkResponse(BaseModel):
+    market_id: str
+    venue: str
+    venue_slug: str
+    symbol: str
+    trade_url: Optional[str]
+    is_deep_link: bool = False
+    venue_home: Optional[str]
+
+
 class CollectResult(BaseModel):
     ok: bool
     venues: list[str]

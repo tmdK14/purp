@@ -1,16 +1,24 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import type { MarketDetail, MarketRow, SeriesPoint } from "@/lib/types";
+import type {
+  ExecutionPreview,
+  MarketDetail,
+  SeriesPoint,
+  VenueComparison,
+} from "@/lib/types";
 import { fmtFunding, fmtNum, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { scoreColor } from "@/components/score-badge";
 import { SCORE_TIP } from "@/components/feed-table";
 import { StatusTags } from "@/components/status-tags";
 import { TokenAvatar } from "@/components/token-avatar";
 import { ChartPanel, Sparkline } from "@/components/market-detail-chart";
+import { BestVenuePanel } from "@/components/best-venue-panel";
+import { VenueComparisonTable } from "@/components/venue-comparison-table";
+import { ExecutionPreviewPanel } from "@/components/execution-preview";
 
 interface Series {
   price: SeriesPoint[];
@@ -18,15 +26,6 @@ interface Series {
   funding: SeriesPoint[];
   oi: SeriesPoint[];
 }
-
-const RISK_FLAG_COPY: Record<string, string> = {
-  "Crowded Longs": "Long positioning is crowding.",
-  "Crowded Shorts": "Short positioning is crowding.",
-  "Wide Spread": "Spread is wide; execution cost is higher.",
-  "Thin Liquidity": "Book is thin; size will slip on fills.",
-  "High Volatility": "Realized volatility is elevated.",
-  "Basis Divergence": "Perp is trading off index (basis).",
-};
 
 type Driver = { label: string; value: string; tone: "up" | "down" | "flat" };
 
@@ -75,80 +74,22 @@ function sliceRange(points: SeriesPoint[], hours: number): SeriesPoint[] {
   return points.filter((p) => new Date(p.timestamp).getTime() >= cutoff);
 }
 
-function VenueComparison({ base, current }: { base: string; current: string }) {
-  const [peers, setPeers] = useState<MarketRow[]>([]);
-  useEffect(() => {
-    let alive = true;
-    api
-      .markets({ asset: base })
-      .then((rows) => {
-        if (alive) setPeers(rows.filter((r) => r.base_asset.toUpperCase() === base.toUpperCase()));
-      })
-      .catch(() => setPeers([]));
-    return () => {
-      alive = false;
-    };
-  }, [base]);
-
-  const summary = useMemo(() => {
-    if (peers.length < 2) return null;
-    const byInterest = [...peers].sort((a, b) => (b.interest_score ?? 0) - (a.interest_score ?? 0));
-    const leader = byInterest[0];
-    const cur = peers.find((p) => p.venue === current) ?? byInterest[0];
-    const other = byInterest.find((p) => p.venue !== leader.venue) ?? byInterest[1];
-    if (!other) return null;
-    const tighter = (leader.spread_bps ?? 1e9) < (other.spread_bps ?? 1e9);
-    return `${base} is most active on ${leader.venue}${
-      tighter ? `, with a tighter spread than ${other.venue}.` : ` versus ${other.venue}.`
-    }`;
-  }, [peers, base, current]);
-
-  if (peers.length < 2) return null;
-
+function ScoreChip({ label, value }: { label: string; value: number | null }) {
   return (
-    <section>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-        Same asset across exchanges
-      </h2>
-      {summary ? <p className="mb-3 text-sm text-ink/90">{summary}</p> : null}
-      <div className="overflow-hidden rounded-lg border border-edge">
-        <table className="w-full text-sm">
-          <thead className="bg-card text-xs uppercase tracking-wide text-muted">
-            <tr>
-              {["Exchange", "Score", "Spread", "OI", "Funding"].map((c) => (
-                <th key={c} className="px-3 py-2 text-left font-medium">
-                  {c}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[...peers]
-              .sort((a, b) => (b.interest_score ?? 0) - (a.interest_score ?? 0))
-              .map((p) => (
-                <tr
-                  key={p.market_id}
-                  className={`border-t border-edge ${p.venue === current ? "bg-mint/5" : ""}`}
-                >
-                  <td className="px-3 py-2 font-medium text-ink">{p.venue}</td>
-                  <td className={`px-3 py-2 font-semibold tabular-nums ${scoreColor(p.interest_score)}`}>
-                    {p.interest_score == null ? "·" : Math.round(p.interest_score)}
-                  </td>
-                  <td className="px-3 py-2 tabular-nums text-muted">{fmtNum(p.spread_bps, 2)}</td>
-                  <td className="px-3 py-2 tabular-nums text-muted">{fmtUsd(p.open_interest_usd)}</td>
-                  <td className="px-3 py-2 tabular-nums text-muted">{fmtFunding(p.funding_rate)}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <span className="text-[13px]">
+      <span className="text-muted">{label} </span>
+      <span className={`font-semibold tabular-nums ${scoreColor(value)}`}>
+        {value == null ? "·" : Math.round(value)}
+      </span>
+    </span>
   );
 }
 
 function MarketDetailView({ marketId }: { marketId: string }) {
   const [detail, setDetail] = useState<MarketDetail | null>(null);
   const [series, setSeries] = useState<Series | null>(null);
+  const [comparison, setComparison] = useState<VenueComparison | null>(null);
+  const [preview, setPreview] = useState<ExecutionPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<number>(24);
 
@@ -170,6 +111,10 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         if (alive) setError(e instanceof Error ? e.message : "Failed to load market");
       }
     })();
+    // Routing intelligence is best-effort: a failure here must not break the
+    // page (e.g. a market with no live cross-venue data yet).
+    api.venueComparison(marketId).then((c) => alive && setComparison(c)).catch(() => {});
+    api.executionPreview(marketId).then((p) => alive && setPreview(p)).catch(() => {});
     return () => {
       alive = false;
     };
@@ -191,11 +136,11 @@ function MarketDetailView({ marketId }: { marketId: string }) {
 
   const snap = (detail.latest_snapshot ?? {}) as Record<string, number | null>;
   const ob = (detail.latest_orderbook ?? {}) as Record<string, number | null>;
+  const scores = (detail.latest_scores ?? {}) as Record<string, number | null>;
   const tags = detail.status_tags.filter(Boolean);
   const driverChips = drivers(snap, ob);
   const change = snap.price_change_24h;
   const up = (change ?? 0) >= 0;
-  const watch = tags.filter((t) => t in RISK_FLAG_COPY);
 
   return (
     <div className="space-y-6">
@@ -203,7 +148,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         ← Feed
       </Link>
 
-      {/* Header: logo · ticker · price + 24h · score, over a live sparkline */}
+      {/* ---- 1. Intelligence summary: header + why-hot + scores ---- */}
       <div className="overflow-hidden rounded-2xl border border-edge bg-card">
         <div className="flex flex-wrap items-center gap-4 px-4 pt-4 sm:px-5">
           <TokenAvatar asset={detail.base_asset} size={44} />
@@ -215,12 +160,8 @@ function MarketDetailView({ marketId }: { marketId: string }) {
           </div>
 
           <div className="ml-auto text-right">
-            <div className="text-2xl font-bold tabular-nums text-ink">
-              {fmtPrice(snap.mark_price)}
-            </div>
-            <div
-              className={`text-sm font-medium tabular-nums ${up ? "text-emerald-400/90" : "text-rose-400/90"}`}
-            >
+            <div className="text-2xl font-bold tabular-nums text-ink">{fmtPrice(snap.mark_price)}</div>
+            <div className={`text-sm font-medium tabular-nums ${up ? "text-emerald-400/90" : "text-rose-400/90"}`}>
               {change == null ? "·" : fmtPct(change)} 24h
             </div>
           </div>
@@ -233,12 +174,23 @@ function MarketDetailView({ marketId }: { marketId: string }) {
           </div>
         </div>
 
+        {/* Why it's hot, in plain English. */}
+        {detail.explanation ? (
+          <p className="px-4 pt-3 text-[13px] leading-relaxed text-ink/85 sm:px-5">
+            {detail.explanation}
+          </p>
+        ) : null}
+
         <div className="mt-3 px-1">
           <Sparkline data={series?.price ?? []} up={up} />
         </div>
 
-        {/* Drivers + tags inline, no headings — numbers do the talking */}
+        {/* Drivers + scores + tags inline — numbers do the talking. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-edge px-4 py-3 sm:px-5">
+          <ScoreChip label="Quality" value={detail.quality_score} />
+          <ScoreChip label="Interest" value={detail.interest_score} />
+          {scores.risk_score != null ? <ScoreChip label="Risk score" value={scores.risk_score} /> : null}
+          <span className="hidden text-edge sm:inline">|</span>
           {driverChips.map((d) => (
             <span key={d.label} className="text-[13px] tabular-nums">
               <span className="text-muted">{d.label} </span>
@@ -253,22 +205,19 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         </div>
       </div>
 
-      {/* What to watch — only when there's something real to flag. */}
-      {watch.length ? (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
-          <span className="uppercase tracking-wide text-muted/60">Watch</span>
-          {watch.map((t) => (
-            <span key={t} className="rounded-md bg-white/[0.04] px-2 py-0.5">
-              {RISK_FLAG_COPY[t]}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      {/* ---- 2. Best venue ---- */}
+      <BestVenuePanel comparison={comparison} baseAsset={detail.base_asset} />
 
-      {/* Same asset across exchanges */}
-      <VenueComparison base={detail.base_asset} current={detail.venue} />
+      {/* ---- 3. Venue comparison ---- */}
+      <VenueComparisonTable
+        venues={comparison?.venues ?? []}
+        bestMarketId={comparison?.best_market_id ?? null}
+      />
 
-      {/* Charts + timeframe selector */}
+      {/* ---- 4. Execution preview ---- */}
+      <ExecutionPreviewPanel preview={preview} />
+
+      {/* ---- 5. Charts (below the routing surface) ---- */}
       <div className="space-y-3">
         <div className="flex items-center justify-end gap-1">
           {RANGES.map((r) => (
@@ -277,9 +226,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
               onClick={() => setRange(r.hours)}
               aria-pressed={range === r.hours}
               className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                range === r.hours
-                  ? "bg-accent/15 text-accent"
-                  : "text-muted hover:text-ink"
+                range === r.hours ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"
               }`}
             >
               {r.label}

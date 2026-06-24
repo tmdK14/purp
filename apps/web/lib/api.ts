@@ -1,4 +1,7 @@
 import type {
+  AssetVenues,
+  BestVenueEntry,
+  ExecutionPreview,
   MarketDetail,
   MarketFilters,
   MarketRow,
@@ -6,6 +9,7 @@ import type {
   Regime,
   SeriesPoint,
   Venue,
+  VenueComparison,
 } from "./types";
 
 export const API_BASE =
@@ -90,6 +94,17 @@ export const api = {
   priceVolume: (id: string) =>
     getJson<{ market_id: string; price: SeriesPoint[]; volume: SeriesPoint[] }>(
       `/markets/${encodeURIComponent(id)}/metrics`,
+    ),
+  // V2: trade routing / venue comparison.
+  venueComparison: (id: string) =>
+    getJson<VenueComparison>(`/markets/${encodeURIComponent(id)}/venue-comparison`),
+  executionPreview: (id: string) =>
+    getJson<ExecutionPreview>(`/markets/${encodeURIComponent(id)}/execution-preview`),
+  assetVenues: (baseAsset: string) =>
+    getJson<AssetVenues>(`/assets/${encodeURIComponent(baseAsset)}/venues`),
+  bestVenues: (assetClass?: string) =>
+    getJson<BestVenueEntry[]>(
+      `/markets/best-venues${assetClass ? `?asset_class=${encodeURIComponent(assetClass)}` : ""}`,
     ),
   collectOnce: () =>
     getJson<Record<string, unknown>>(`/jobs/collect-once`, { method: "POST" }),

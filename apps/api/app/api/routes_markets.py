@@ -7,11 +7,30 @@ from sqlmodel import Session, select
 
 from ..database import get_session
 from ..models import Market, MarketSnapshot, MetricScore, OrderbookSnapshot, Venue
-from ..schemas import MarketDetail, MarketTopRow, OpportunityCard, RegimeSummary
+from ..schemas import (
+    BestVenueEntry,
+    ExecutionPreviewResponse,
+    MarketDetail,
+    MarketTopRow,
+    OpportunityCard,
+    RegimeSummary,
+    TradeLinkResponse,
+    VenueComparisonResponse,
+)
 from ..services.queries import get_rows, market_public_id
 from ..services.opportunities import build_opportunities, build_regime
+from ..services.trade_links import resolve_trade_link
+from ..services.venue_comparison import (
+    best_venues_map,
+    build_execution_preview,
+    build_venue_comparison,
+)
 
 router = APIRouter(tags=["markets"])
+
+
+def _row_for_market(rows: list[dict], market_id: str) -> Optional[dict]:
+    return next((r for r in rows if r["market_id"] == market_id), None)
 
 _SORT_KEYS = {
     "quality": "quality_score",
@@ -194,6 +213,19 @@ def regime(session: Session = Depends(get_session)):
     return build_regime(get_rows(session))
 
 
+@router.get("/markets/best-venues", response_model=list[BestVenueEntry])
+def best_venues(
+    asset_class: Optional[str] = Query(None, description="crypto or pre_ipo"),
+    session: Session = Depends(get_session),
+):
+    """Best venue per base asset across the universe, for feed Trade-routing.
+
+    Declared before `/markets/{market_id}` so the literal path wins the match.
+    """
+    rows = get_rows(session)
+    return best_venues_map(rows, asset_class)
+
+
 @router.get("/markets/{market_id}", response_model=MarketDetail)
 def market_detail(market_id: str, session: Session = Depends(get_session)):
     market, venue = _resolve_market(session, market_id)
@@ -228,6 +260,43 @@ def market_detail(market_id: str, session: Session = Depends(get_session)):
         latest_snapshot=ms.model_dump() if ms else None,
         latest_orderbook=ob.model_dump() if ob else None,
         latest_scores=sc.model_dump() if sc else None,
+    )
+
+
+@router.get("/markets/{market_id}/venue-comparison", response_model=VenueComparisonResponse)
+def venue_comparison(market_id: str, session: Session = Depends(get_session)):
+    """Compare every venue carrying this market's asset and pick the best one."""
+    market, venue = _resolve_market(session, market_id)
+    public_id = market_public_id(venue.slug, market.symbol)
+    rows = get_rows(session)
+    return build_venue_comparison(rows, market.base_asset or market.symbol, public_id)
+
+
+@router.get("/markets/{market_id}/execution-preview", response_model=ExecutionPreviewResponse)
+def execution_preview(market_id: str, session: Session = Depends(get_session)):
+    """Pre-trade intelligence panel for one market (NOT an order ticket)."""
+    market, venue = _resolve_market(session, market_id)
+    public_id = market_public_id(venue.slug, market.symbol)
+    rows = get_rows(session)
+    row = _row_for_market(rows, public_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="no live data for this market yet")
+    return build_execution_preview(row)
+
+
+@router.get("/trade-links/{market_id}", response_model=TradeLinkResponse)
+def trade_link(market_id: str, session: Session = Depends(get_session)):
+    """Resolve the external venue link for a market (deep link or venue home)."""
+    market, venue = _resolve_market(session, market_id)
+    link = resolve_trade_link(venue.slug, market.symbol, market.base_asset)
+    return TradeLinkResponse(
+        market_id=market_public_id(venue.slug, market.symbol),
+        venue=venue.name,
+        venue_slug=venue.slug,
+        symbol=market.symbol,
+        trade_url=link["trade_url"],
+        is_deep_link=link["is_deep_link"],
+        venue_home=link["venue_home"],
     )
 
 

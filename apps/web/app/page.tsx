@@ -52,6 +52,9 @@ export default function Landing() {
         <h1 className="text-5xl font-black leading-[0.9] tracking-normal text-ink sm:text-7xl md:text-8xl">
           Everything perps.
         </h1>
+        <p className="mt-5 text-base font-medium tracking-tight text-muted sm:text-lg">
+          Discover. Compare. Execute.
+        </p>
         <div className="mt-9 flex items-center gap-3">
           <Link
             href="/feed"
