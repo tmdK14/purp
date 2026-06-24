@@ -214,6 +214,10 @@ async def collect_status_endpoint():
             "ok": last.get("ok"),
             "markets_seen": last.get("markets_seen"),
             "scored": last.get("scored"),
+            "venue_status": last.get("venue_status", {}),
+            "degraded": sorted(
+                v for v, s in (last.get("venue_status") or {}).items() if not s.get("ok")
+            ),
             "errors": last.get("errors"),
             "duration_seconds": last.get("duration_seconds"),
         }
