@@ -56,6 +56,20 @@ async def _retry(coro_factory, attempts: int = 3, base_delay: float = 0.75):
     raise last  # type: ignore[misc]
 
 
+async def _fetch(primary, fallback):
+    """Try the primary (proxied) call with retries; on persistent failure fall
+    back to a direct (no-proxy) call. This lets venues that don't actually need
+    the proxy self-heal when the proxy is down (e.g. expired creds -> 407),
+    instead of the whole feed freezing on a single point of failure.
+    """
+    try:
+        return await _retry(primary, attempts=2)
+    except Exception:  # noqa: BLE001
+        if fallback is None:
+            raise
+        return await _retry(fallback, attempts=2)
+
+
 def _upsert_venue(session: Session, slug: str, name: str, vtype: str, base_url: str) -> Venue:
     venue = session.exec(select(Venue).where(Venue.slug == slug)).first()
     if venue is None:
@@ -193,19 +207,27 @@ async def collect_once(include_orderbook: bool = True) -> dict:
     # Holds (market_db_id, symbol, venue_name, base_asset, ms, ob, completeness, prev_oi, prev_vol, prices)
     staged: list[tuple] = []
 
-    client_kwargs: dict = {"timeout": settings.http_timeout_seconds}
+    base_kwargs: dict = {"timeout": settings.http_timeout_seconds}
     proxy = _build_proxy_url()
-    if proxy:
-        client_kwargs["proxy"] = proxy
-    async with httpx.AsyncClient(**client_kwargs) as client:
+    proxied_kwargs = {**base_kwargs, "proxy": proxy} if proxy else base_kwargs
+    # A second, always-direct client backs the proxy: if the proxy fails, venues
+    # that don't need it fall back to a direct connection instead of going dark.
+    async with httpx.AsyncClient(**proxied_kwargs) as client, \
+            httpx.AsyncClient(**base_kwargs) as direct_client:
         adapters = get_adapters(settings.venue_list, client)
+        direct_adapters = (
+            get_adapters(settings.venue_list, direct_client) if proxy else [None] * len(adapters)
+        )
         if not adapters:
             errors.append("no adapters enabled")
 
-        for adapter in adapters:
+        for adapter, direct in zip(adapters, direct_adapters):
             used_fallback = False
             try:
-                nmarkets = await _retry(adapter.fetch_markets)
+                nmarkets = await _fetch(
+                    adapter.fetch_markets,
+                    getattr(direct, "fetch_markets", None),
+                )
                 if not nmarkets:
                     raise RuntimeError("no markets returned")
             except Exception as exc:  # noqa: BLE001
@@ -222,7 +244,10 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     snaps = FB.fallback_snapshots(adapter.venue_slug)
                 else:
                     ob_top_n = settings.orderbook_top_n if include_orderbook else None
-                    snaps = await _retry(lambda: adapter.fetch_snapshots(nmarkets, ob_top_n))
+                    snaps = await _fetch(
+                        lambda: adapter.fetch_snapshots(nmarkets, ob_top_n),
+                        (lambda: direct.fetch_snapshots(nmarkets, ob_top_n)) if direct else None,
+                    )
                     live = [s for s in snaps if not s.errors or s.errors != ["FALLBACK_MOCK_DATA"]]
                     if not any(s.mark_price for s in live):
                         raise RuntimeError("no live prices")

@@ -168,3 +168,56 @@ def test_fast_pass_skips_orderbook_writes(monkeypatch):
     with Session(engine) as s:
         assert len(s.exec(select(OrderbookSnapshot)).all()) == 1  # book now written
 
+
+class _ProxyFailAdapter(BasePerpAdapter):
+    venue_slug = "vv"
+    venue_name = "VV"
+    venue_type = "CEX"
+    base_url = ""
+
+    async def fetch_markets(self):
+        raise RuntimeError("407 Proxy Authentication Required")
+
+    async def fetch_snapshots(self, markets, orderbook_top_n=0):
+        raise RuntimeError("407 Proxy Authentication Required")
+
+
+class _DirectOkAdapter(BasePerpAdapter):
+    venue_slug = "vv"
+    venue_name = "VV"
+    venue_type = "CEX"
+    base_url = ""
+
+    async def fetch_markets(self):
+        return [NormalizedMarket("vv", "Z", "Z", "USD")]
+
+    async def fetch_snapshots(self, markets, orderbook_top_n=0):
+        return [
+            NormalizedSnapshot(
+                venue_slug="vv", symbol="Z", mark_price=10.0, volume_24h=1e6,
+                open_interest=5.0, open_interest_usd=50.0,
+            )
+        ]
+
+
+def test_direct_fallback_recovers_when_proxy_fails(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(J, "engine", engine)
+    monkeypatch.setattr(J, "_build_proxy_url", lambda: "http://proxy:9")  # proxy "configured"
+
+    # First get_adapters call = proxied (fails 407); second = direct (works).
+    seq = {"n": 0}
+
+    def fake_get_adapters(slugs, client):
+        seq["n"] += 1
+        return [_ProxyFailAdapter(client)] if seq["n"] == 1 else [_DirectOkAdapter(client)]
+
+    monkeypatch.setattr(J, "get_adapters", fake_get_adapters)
+
+    result = asyncio.run(J.collect_once(include_orderbook=False))
+
+    # The proxy failed but the direct fallback collected the venue anyway.
+    assert result["venue_status"].get("vv", {}).get("ok") is True
+    assert result["snapshots_written"] == 1
+
