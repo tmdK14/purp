@@ -70,8 +70,14 @@ class KrakenFuturesAdapter(BasePerpAdapter):
                 s.mark_price = safe_float(t.get("markPrice")) or safe_float(t.get("last"))
                 s.last_price = safe_float(t.get("last"))
                 s.index_price = safe_float(t.get("indexPrice"))
-                s.funding_rate = safe_float(t.get("fundingRate"))
-                s.funding_interval_hours = 8.0
+                # Kraken's `fundingRate` is ABSOLUTE (quote currency per contract),
+                # NOT a fraction — it scales with price, so the fractional rate is
+                # fundingRate / markPrice. Kraken funds HOURLY. Using the raw value
+                # at an 8h interval produced absurd APRs (e.g. ANTHROPIC ~-1234%).
+                abs_funding = safe_float(t.get("fundingRate"))
+                if abs_funding is not None and s.mark_price:
+                    s.funding_rate = abs_funding / s.mark_price
+                s.funding_interval_hours = 1.0
                 s.volume_24h = safe_float(t.get("volumeQuote"))  # 24h quote (USD) volume
                 s.open_interest = safe_float(t.get("openInterest"))
                 s.price_change_24h = safe_float(t.get("change24h"))  # already percent

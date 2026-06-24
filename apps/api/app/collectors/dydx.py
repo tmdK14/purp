@@ -55,7 +55,11 @@ class DydxAdapter(BasePerpAdapter):
             snap = NormalizedSnapshot(venue_slug=self.venue_slug, symbol=m.symbol)
             d = mkts.get(m.symbol, {})
             snap.mark_price = safe_float(d.get("oraclePrice"))
-            snap.index_price = snap.mark_price
+            # dYdX's indexer exposes only the oracle price — there is no independent
+            # mark vs index here. Setting index = mark fabricates a perfect 0 basis,
+            # which hands every dYdX market a flawless structure score and hides real
+            # basis. Leave index None so basis is simply unknown (dropped), not faked.
+            snap.index_price = None
             snap.last_price = snap.mark_price
             snap.volume_24h = safe_float(d.get("volume24H"))
             snap.funding_rate = safe_float(d.get("nextFundingRate"))

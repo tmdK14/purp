@@ -56,9 +56,15 @@ class LighterAdapter(BasePerpAdapter):
         by_sym = {d.get("symbol"): d for d in details}
         mid_by_sym = {d.get("symbol"): d.get("market_id") for d in details}
 
+        # The funding-rates endpoint is a CROSS-VENUE comparison: it returns a row
+        # per (symbol, exchange) for binance/bybit/hyperliquid/lighter. We must keep
+        # only Lighter's own rate — taking whatever row comes last would silently
+        # show another venue's funding as Lighter's.
         funding: dict[str, float | None] = {}
         try:
             for fr in (await self._get("/api/v1/funding-rates")).get("funding_rates", []):
+                if (fr.get("exchange") or "lighter") != "lighter":
+                    continue
                 funding[fr.get("symbol")] = safe_float(fr.get("rate"))
         except Exception:  # noqa: BLE001
             funding = {}
