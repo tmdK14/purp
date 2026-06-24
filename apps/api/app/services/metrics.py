@@ -42,12 +42,23 @@ def orderbook_imbalance(bid_depth: Optional[float], ask_depth: Optional[float]) 
     return bid_depth / total
 
 
+# Beyond this annualized funding magnitude (as a fraction; 100 = 10,000% APR) a
+# value is far more likely a venue normalization bug (e.g. a rate annualized
+# twice) than a real funding rate, so we treat it as missing rather than let it
+# top the feed and poison the interest score. Real funding — even in extreme
+# squeezes with capped rates — stays well below this.
+FUNDING_APR_SANITY_BOUND = 100.0
+
+
 def annualized_funding(
     funding_rate: Optional[float], funding_interval_hours: Optional[float]
 ) -> Optional[float]:
     if funding_rate is None or not funding_interval_hours:
         return None
-    return funding_rate * (24 / funding_interval_hours) * 365
+    annual = funding_rate * (24 / funding_interval_hours) * 365
+    if abs(annual) > FUNDING_APR_SANITY_BOUND:
+        return None  # implausible — drop rather than trust
+    return annual
 
 
 def pct_change(current: Optional[float], previous: Optional[float]) -> Optional[float]:

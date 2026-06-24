@@ -57,9 +57,17 @@ class VariationalAdapter(BasePerpAdapter):
             snap.index_price = snap.mark_price
             snap.last_price = snap.mark_price
             snap.volume_24h = safe_float(listing.get("volume_24h"))
-            snap.funding_rate = safe_float(listing.get("funding_rate"))
             interval_s = safe_float(listing.get("funding_interval_s"))
-            snap.funding_interval_hours = interval_s / 3600.0 if interval_s else 8.0
+            interval_hours = interval_s / 3600.0 if interval_s else 8.0
+            snap.funding_interval_hours = interval_hours
+            # Variational reports funding_rate ALREADY ANNUALIZED (a fraction:
+            # BTC 0.0237 = 2.37% APR). The rest of the system stores a PER-INTERVAL
+            # rate and annualizes it downstream, so convert here — otherwise the
+            # rate gets annualized twice (~1095x) and shows as e.g. -50,000% APR.
+            annual = safe_float(listing.get("funding_rate"))
+            if annual is not None:
+                periods_per_year = (24.0 / interval_hours) * 365.0
+                snap.funding_rate = annual / periods_per_year if periods_per_year else annual
 
             oi = listing.get("open_interest") or {}
             long_oi = safe_float(oi.get("long_open_interest")) or 0.0

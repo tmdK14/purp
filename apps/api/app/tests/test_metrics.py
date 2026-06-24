@@ -29,6 +29,14 @@ def test_annualized_funding():
     assert M.annualized_funding(0.0001, 0) is None
 
 
+def test_annualized_funding_rejects_implausible():
+    # A real rate (even high) passes through.
+    assert M.annualized_funding(0.0005, 8) is not None  # ~55% APR
+    # A double-annualized garbage rate (e.g. Variational's annual value misread as
+    # per-8h) blows past the sanity bound and is dropped to None.
+    assert M.annualized_funding(-0.4428, 8) is None  # would be ~-485x
+
+
 def test_pct_change():
     assert M.pct_change(110, 100) == 10.0
     assert M.pct_change(100, 0) is None
