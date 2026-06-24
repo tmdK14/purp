@@ -14,13 +14,19 @@ export default function HomePage() {
   const [bucket, setBucket] = useState("hot");
   const [opps, setOpps] = useState<Opportunity[]>([]);
   const [oppsLoading, setOppsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
 
   const loadFeed = useCallback(async (b: string, silent = false) => {
     if (!silent) setOppsLoading(true);
     try {
       setOpps(await api.opportunities(b, 50));
+      setFailed(false);
     } catch {
+      // Surface a connection failure as distinct from an empty bucket, and keep
+      // the last good rows on a silent blip rather than blanking the feed. The
+      // 30s poll keeps retrying, so a cold/restarting backend recovers on its own.
+      setFailed(true);
       if (!silent) setOpps([]);
     } finally {
       if (!silent) setOppsLoading(false);
@@ -92,6 +98,10 @@ export default function HomePage() {
         {oppsLoading && !opps.length ? (
           <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
             Reading the tape…
+          </div>
+        ) : failed && !opps.length ? (
+          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
+            Couldn’t reach the server. Reconnecting…
           </div>
         ) : shown.length ? (
           <>

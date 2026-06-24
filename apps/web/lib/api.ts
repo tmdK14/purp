@@ -11,15 +11,47 @@ import type {
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    cache: "no-store",
-    ...init,
-  });
-  if (!res.ok) {
-    throw new Error(`API ${path} failed: ${res.status} ${res.statusText}`);
+const DEFAULT_TIMEOUT_MS = 10000;
+const DEFAULT_RETRIES = 2; // total attempts = retries + 1
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Every request gets a hard timeout (AbortController) so a cold/slow backend can
+// never hang the UI indefinitely — without this the feed sat on "Reading the
+// tape…" forever during a backend restart. GETs are retried with backoff so a
+// transient blip (deploy window, cold start) self-heals; non-GET (collect
+// triggers) are not retried, to avoid firing a mutation twice.
+async function getJson<T>(
+  path: string,
+  init?: RequestInit,
+  opts?: { timeoutMs?: number; retries?: number },
+): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const retries = opts?.retries ?? (method === "GET" ? DEFAULT_RETRIES : 0);
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        cache: "no-store",
+        signal: ctrl.signal,
+        ...init,
+      });
+      if (!res.ok) {
+        throw new Error(`API ${path} failed: ${res.status} ${res.statusText}`);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) await sleep(250 * (attempt + 1));
+    } finally {
+      clearTimeout(timer);
+    }
   }
-  return res.json() as Promise<T>;
+  throw lastErr instanceof Error ? lastErr : new Error(`API ${path} failed`);
 }
 
 export function buildQuery(filters: MarketFilters): string {
