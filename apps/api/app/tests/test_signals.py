@@ -224,18 +224,42 @@ def test_ema_smoothing_blends_and_carries():
     assert J._ema(None, 50.0, 0.3) == 50.0  # missing new -> carry prev
 
 
+class _TwoBookAdapter(BasePerpAdapter):
+    """Two markets (so the cohort is rankable), top-of-book only on a full pass."""
+
+    venue_slug = "ob2"
+    venue_name = "OB2"
+    venue_type = "CEX"
+    base_url = ""
+
+    async def fetch_markets(self):
+        return [NormalizedMarket("ob2", "A", "A", "USD"), NormalizedMarket("ob2", "B", "B", "USD")]
+
+    async def fetch_snapshots(self, markets, orderbook_top_n=0):
+        out = []
+        for sym, px in (("A", 100.0), ("B", 200.0)):
+            s = NormalizedSnapshot(
+                venue_slug="ob2", symbol=sym, mark_price=px, volume_24h=1e6,
+                open_interest=10.0, open_interest_usd=px * 10,
+            )
+            if orderbook_top_n is not None:  # full pass fetches the book
+                s.best_bid, s.best_ask = px * 0.999, px * 1.001
+            out.append(s)
+        return out
+
+
 def test_fast_pass_score_uses_carried_forward_book(monkeypatch):
     """C1: a ticker-only pass must reuse the latest order book rather than nulling
     liquidity, so quality scores don't sawtooth between full and fast passes."""
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
-    monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_BookAdapter(client)])
+    monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_TwoBookAdapter(client)])
 
     # Full pass establishes a book + score.
     asyncio.run(J.collect_once(include_orderbook=True))
     with Session(engine) as s:
-        m = s.exec(select(Market)).first()
+        m = s.exec(select(Market).where(Market.symbol == "A")).first()
         full = s.exec(
             select(MetricScore)
             .where(MetricScore.market_id == m.id)
@@ -247,7 +271,7 @@ def test_fast_pass_score_uses_carried_forward_book(monkeypatch):
     # Fast pass has no fresh book; the carried-forward book must keep liquidity.
     asyncio.run(J.collect_once(include_orderbook=False))
     with Session(engine) as s:
-        m = s.exec(select(Market)).first()
+        m = s.exec(select(Market).where(Market.symbol == "A")).first()
         fast = s.exec(
             select(MetricScore)
             .where(MetricScore.market_id == m.id)

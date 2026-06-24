@@ -24,6 +24,10 @@ class NormalizedMarket:
     # "crypto" (default) or "pre_ipo" (private-company valuation perps). Lets the
     # feed and scoring segregate fundamentally different asset classes.
     asset_class: str = "crypto"
+    # Funding cadence, when the venue exposes it per-market (e.g. Bybit funds some
+    # pairs 4-hourly, others 8-hourly). Adapters that know it set it here so the
+    # snapshot annualizes funding correctly; None = let the snapshot default apply.
+    funding_interval_hours: Optional[float] = None
 
 
 @dataclass

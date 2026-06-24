@@ -45,12 +45,24 @@ def test_distorted_market_has_high_interest():
     assert scores[3].interest_score == max(s.interest_score for s in scores.values())
 
 
-def test_missing_data_reweights_not_crashes():
-    f = MarketFeatures(market_id=9, symbol="X", spread_bps=2.0, volume_24h=1e6)
+def test_single_market_cohort_is_unscored_not_fake_fifty():
+    # A 1-market cohort can't be percentile-ranked; emit None, not a neutral 50.
+    f = MarketFeatures(market_id=42, symbol="ONLY", spread_bps=2.0, volume_24h=1e6,
+                       annualized_funding=0.05, basis_bps=1.0, realized_vol=2.0)
     scores = score_universe([f])
     assert len(scores) == 1
+    assert scores[0].quality_score is None
+    assert scores[0].interest_score is None
+
+
+def test_missing_data_reweights_not_crashes():
+    # Two markets (so the cohort is rankable) where one has only partial data.
+    f = MarketFeatures(market_id=9, symbol="X", spread_bps=2.0, volume_24h=1e6)
+    g = MarketFeatures(market_id=10, symbol="Y", spread_bps=8.0, volume_24h=3e6)
+    scores = {s.market_id: s for s in score_universe([f, g])}
+    assert len(scores) == 2
     # Should still produce a quality score from available components.
-    assert scores[0].quality_score is not None
+    assert scores[9].quality_score is not None
 
 
 def test_tags_and_explanation_no_advice_language():

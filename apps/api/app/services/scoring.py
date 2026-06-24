@@ -66,9 +66,17 @@ def _weighted(parts: dict[str, tuple[Optional[float], float]]) -> Optional[float
     return M.clamp_score(sum(v * w for v, w in usable.values()) / total_w)
 
 
+# Cross-sectional percentiles need at least this many markets to mean anything —
+# a single-market cohort puts everything at the neutral 50th percentile, which
+# reads as a real score but isn't one. Below this we emit the market unscored.
+MIN_PERCENTILE_COHORT = 2
+
+
 def score_universe(features: list[MarketFeatures]) -> list[MarketScores]:
     if not features:
         return []
+    if len(features) < MIN_PERCENTILE_COHORT:
+        return [MarketScores(market_id=f.market_id, symbol=f.symbol) for f in features]
 
     spreads = [f.spread_bps for f in features]
     depth10 = [f.depth_10bps for f in features]

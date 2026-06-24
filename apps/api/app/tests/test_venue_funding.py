@@ -12,6 +12,7 @@ import asyncio
 import httpx
 
 from app.collectors.base import NormalizedMarket
+from app.collectors.bybit import BybitAdapter
 from app.collectors.kraken_futures import KrakenFuturesAdapter
 from app.collectors.lighter import LighterAdapter
 from app.services import metrics as M
@@ -54,6 +55,46 @@ def test_kraken_funding_is_relative_and_hourly():
     assert snap.funding_interval_hours == 1.0
     apr = M.annualized_funding(snap.funding_rate, snap.funding_interval_hours)
     assert apr is not None and -0.10 < apr < 0.0  # ~-5.5% APR, sane and negative
+
+
+def test_bybit_uses_reported_funding_interval():
+    # Most Bybit pairs fund every 4h (240 min), not 8h — assuming 8h halves the
+    # annualized funding for the majority of the board.
+    instruments = {
+        "retCode": 0,
+        "result": {
+            "list": [
+                {"symbol": "FOURUSDT", "status": "Trading", "quoteCoin": "USDT",
+                 "baseCoin": "FOUR", "settleCoin": "USDT", "fundingInterval": 240},
+                {"symbol": "EIGHTUSDT", "status": "Trading", "quoteCoin": "USDT",
+                 "baseCoin": "EIGHT", "settleCoin": "USDT", "fundingInterval": 480},
+            ]
+        },
+    }
+    tickers = {
+        "retCode": 0,
+        "result": {
+            "list": [
+                {"symbol": "FOURUSDT", "lastPrice": "10", "markPrice": "10",
+                 "fundingRate": "0.0001", "turnover24h": "1e6", "openInterest": "100"},
+                {"symbol": "EIGHTUSDT", "lastPrice": "10", "markPrice": "10",
+                 "fundingRate": "0.0001", "turnover24h": "1e6", "openInterest": "100"},
+            ]
+        },
+    }
+    adapter = _adapter(
+        BybitAdapter,
+        {"instruments-info": instruments, "tickers": tickers},
+    )
+    markets = asyncio.run(adapter.fetch_markets())
+    snaps = {s.symbol: s for s in asyncio.run(adapter.fetch_snapshots(markets, orderbook_top_n=None))}
+
+    assert snaps["FOURUSDT"].funding_interval_hours == 4.0
+    assert snaps["EIGHTUSDT"].funding_interval_hours == 8.0
+    # Same raw rate, half the interval => double the annualized funding.
+    four = M.annualized_funding(snaps["FOURUSDT"].funding_rate, 4.0)
+    eight = M.annualized_funding(snaps["EIGHTUSDT"].funding_rate, 8.0)
+    assert abs(four - 2 * eight) < 1e-9
 
 
 def test_lighter_uses_its_own_funding_not_another_venue():

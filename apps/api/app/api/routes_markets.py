@@ -58,8 +58,12 @@ def _filtered_sorted(
             return False
         if asset_class and r.get("asset_class", "crypto") != asset_class:
             return False
-        if asset and asset.upper() not in (r["base_asset"].upper() + r["symbol"].upper()):
-            return False
+        if asset:
+            a = asset.upper()
+            # Exact base/symbol match — a substring test made "ETH" also match
+            # WETH, ETHFI, STETH, etc. Use the feed's client-side search for fuzzy.
+            if a != r["base_asset"].upper() and a != r["symbol"].upper():
+                return False
         if min_quality is not None and (r["quality_score"] or 0) < min_quality:
             return False
         if min_interest is not None and (r["interest_score"] or 0) < min_interest:
@@ -107,6 +111,17 @@ def _to_top_row(r: dict, rank: int) -> MarketTopRow:
     )
 
 
+# Hard ceiling on a single /markets response. The screener is "every market", so
+# the default returns everything up to this bound; beyond it, callers must page
+# with limit/offset. Bounds payload size (and abuse) as the universe grows.
+_MARKETS_MAX_PAGE = 2000
+
+
+def _paginate(rows: list, limit: Optional[int], offset: int) -> list:
+    page_size = min(limit, _MARKETS_MAX_PAGE) if limit is not None else _MARKETS_MAX_PAGE
+    return rows[offset : offset + page_size]
+
+
 @router.get("/markets", response_model=list[MarketTopRow])
 def list_markets(
     venue: Optional[str] = None,
@@ -117,6 +132,8 @@ def list_markets(
     market_type: Optional[str] = Query(None, description="CEX or DEX"),
     hide_dead: bool = False,
     sort_by: str = "quality",
+    limit: Optional[int] = Query(None, ge=1, description=f"page size (max {_MARKETS_MAX_PAGE})"),
+    offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
 ):
     rows = get_rows(session)
@@ -131,7 +148,9 @@ def list_markets(
         sort_by=sort_by,
         asset_class=asset_class,
     )
-    return [_to_top_row(r, i + 1) for i, r in enumerate(rows)]
+    page = _paginate(rows, limit, offset)
+    # Rank reflects global position so paging stays consistent.
+    return [_to_top_row(r, offset + i + 1) for i, r in enumerate(page)]
 
 
 @router.get("/markets/top", response_model=list[MarketTopRow])

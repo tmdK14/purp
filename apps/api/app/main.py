@@ -37,7 +37,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_origin_regex=settings.cors_origin_regex,
-    allow_credentials=True,
+    # No cookie/session auth — reads are public and the admin endpoint takes a
+    # header token (never sent from the browser). Keeping credentials off avoids
+    # pairing credentialed requests with a broad preview-subdomain origin regex.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

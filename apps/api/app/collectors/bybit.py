@@ -39,6 +39,9 @@ class BybitAdapter(BasePerpAdapter):
                 continue
             if s.get("quoteCoin") != "USDT":
                 continue  # MVP: linear USDT perps only
+            # Bybit funds some pairs every 4h, others 8h (a few 1h) — read the real
+            # interval (minutes) so annualized funding isn't silently 2x off.
+            fi_min = safe_float(s.get("fundingInterval"))
             markets.append(
                 NormalizedMarket(
                     venue_slug=self.venue_slug,
@@ -47,6 +50,7 @@ class BybitAdapter(BasePerpAdapter):
                     quote_asset=s.get("quoteCoin", ""),
                     contract_type="linear",
                     margin_asset=s.get("settleCoin", ""),
+                    funding_interval_hours=(fi_min / 60.0) if fi_min else None,
                 )
             )
         return markets
@@ -71,7 +75,8 @@ class BybitAdapter(BasePerpAdapter):
             snap.mark_price = safe_float(t.get("markPrice"))
             snap.index_price = safe_float(t.get("indexPrice"))
             snap.funding_rate = safe_float(t.get("fundingRate"))
-            snap.funding_interval_hours = 8.0
+            # Use the venue-reported cadence (most Bybit pairs are 4h, not 8h).
+            snap.funding_interval_hours = m.funding_interval_hours or 8.0
             snap.volume_24h = safe_float(t.get("turnover24h"))
             snap.price_change_24h = (
                 safe_float(t.get("price24hPcnt"), 0.0) * 100
