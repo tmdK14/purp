@@ -1,14 +1,16 @@
 "use client";
 
-// Order ticket (V3). A pre-trade model, not an order. The trader sets side, size,
-// leverage and hold; the backend returns margin, slippage off the live book,
-// funding over the hold, a liquidation mark and clip-vs-OI. Routing only: the CTA
-// hands off to the venue's own book. No custody, no order placement.
+// Order ticket (V3). A pre-trade model, not an order. Targets the BEST venue for
+// the asset (so the headline, the pricing and the route all agree on one venue),
+// and returns margin, slippage off the live book, funding over the hold, a
+// liquidation mark and clip-vs-OI. Routing only: the CTA hands off to the venue's
+// own book. No custody, no order placement.
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { OrderPreview } from "@/lib/types";
 import { fmtNum, fmtPrice, fmtUsd } from "@/lib/format";
+import { scoreColor } from "./score-badge";
 import { TradeButton } from "./trade-button";
 
 const HOLD_PRESETS = [
@@ -53,11 +55,16 @@ export function OrderIntentPanel({
   venue,
   baseAsset,
   referencePrice,
+  reason,
+  execScore = null,
 }: {
   marketId: string;
   venue: string;
   baseAsset: string;
   referencePrice: number | null;
+  // Best-venue context for the header (when a cross-venue best exists).
+  reason?: string;
+  execScore?: number | null;
 }) {
   const [side, setSide] = useState<"long" | "short">("long");
   const [unit, setUnit] = useState<"usd" | "base">("usd");
@@ -70,13 +77,17 @@ export function OrderIntentPanel({
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
 
+  // Prefer the priced venue's own reference price for unit conversion; fall back
+  // to the page's price hint before the first quote returns.
+  const convPrice = preview?.reference_price ?? referencePrice;
+
   // Switching units converts the amount at the reference price so the position
   // stays roughly constant, instead of reading "10000" USD as 10000 coins.
   function switchUnit(next: "usd" | "base") {
     if (next === unit) return;
     const n = Number(size);
-    if (referencePrice && Number.isFinite(n) && n > 0) {
-      setSize(trimSize(next === "base" ? n / referencePrice : n * referencePrice));
+    if (convPrice && Number.isFinite(n) && n > 0) {
+      setSize(trimSize(next === "base" ? n / convPrice : n * convPrice));
     }
     setUnit(next);
   }
@@ -136,6 +147,26 @@ export function OrderIntentPanel({
           Model · no execution
         </span>
       </div>
+
+      {/* Best venue for the asset: headline, exec score, and the reason. Pricing
+          and the CTA below all target this venue, so there is one route, not two. */}
+      {reason ? (
+        <div className="mt-3 border-b border-edge pb-3">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-accent/80">
+              Best venue · {baseAsset}
+            </span>
+            <span className="flex items-baseline gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted/70">Exec</span>
+              <span className={`font-mono text-[14px] font-bold tabular-nums ${scoreColor(execScore)}`}>
+                {execScore == null ? "·" : Math.round(execScore)}
+              </span>
+            </span>
+          </div>
+          <div className="mt-0.5 text-[15px] font-bold leading-tight text-ink">{venue}</div>
+          <p className="mt-1 text-[12px] leading-relaxed text-ink/70">{reason}</p>
+        </div>
+      ) : null}
 
       {/* Side */}
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -213,20 +244,20 @@ export function OrderIntentPanel({
         </div>
       </div>
 
-      {/* Hold */}
+      {/* Hold: one segmented control, not four separate boxes */}
       <div className="mt-3">
         <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted/70">Hold</div>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="flex overflow-hidden rounded-lg border border-edge">
           {HOLD_PRESETS.map((h) => (
             <button
               key={h.label}
               onClick={() => setHoldingHours(h.hours)}
               aria-pressed={holdingHours === h.hours}
-              className={`rounded-md border py-1.5 font-mono text-[12px] font-medium transition-colors ${
+              className={`flex-1 py-1.5 font-mono text-[12px] font-medium transition-colors ${
                 holdingHours === h.hours
-                  ? "border-accent/40 bg-accent/10 text-accent"
-                  : "border-edge text-muted hover:text-ink"
-              }`}
+                  ? "bg-accent/10 text-accent"
+                  : "text-muted hover:text-ink"
+              } ${h.label !== "8h" ? "border-l border-edge" : ""}`}
             >
               {h.label}
             </button>
@@ -279,15 +310,11 @@ export function OrderIntentPanel({
         )}
       </div>
 
-      {/* Warnings */}
+      {/* Warnings: a quiet line, not a row of boxes */}
       {preview && preview.warnings.length > 0 ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {preview.warnings.map((w) => (
-            <span key={w} className="rounded border border-edge bg-panel/60 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-              {w}
-            </span>
-          ))}
-        </div>
+        <p className="mt-2 font-mono text-[10px] leading-relaxed text-muted">
+          {preview.warnings.join("   ·   ")}
+        </p>
       ) : null}
 
       {/* Handoff */}

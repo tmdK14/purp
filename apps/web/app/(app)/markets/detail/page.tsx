@@ -16,7 +16,6 @@ import { SCORE_TIP } from "@/components/feed-table";
 import { StatusTags } from "@/components/status-tags";
 import { TokenAvatar } from "@/components/token-avatar";
 import { ChartPanel } from "@/components/market-detail-chart";
-import { BestVenuePanel } from "@/components/best-venue-panel";
 import { VenueComparisonTable } from "@/components/venue-comparison-table";
 import { ExecutionPreviewPanel } from "@/components/execution-preview";
 import { OrderIntentPanel } from "@/components/order-intent-panel";
@@ -143,6 +142,10 @@ function MarketDetailView({ marketId }: { marketId: string }) {
   const fr = snap.funding_rate;
   const riskLevel = preview?.risk_level ?? null;
   const price = snap.mark_price ?? snap.last_price ?? null;
+  // The best venue to route this asset (when cross-venue data exists). The order
+  // ticket prices and routes against this so the rail names a single venue.
+  const best =
+    comparison?.venues.find((v) => v.market_id === comparison.best_market_id) ?? null;
 
   return (
     <div className="mx-auto max-w-[1600px] px-3 py-4 sm:px-4">
@@ -252,12 +255,13 @@ function MarketDetailView({ marketId }: { marketId: string }) {
 
         {/* Right: trade rail (sticky on desktop) */}
         <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
-          <BestVenuePanel comparison={comparison} baseAsset={detail.base_asset} />
           <OrderIntentPanel
-            marketId={detail.market_id}
-            venue={detail.venue}
+            marketId={best?.market_id ?? detail.market_id}
+            venue={best?.venue ?? detail.venue}
             baseAsset={detail.base_asset}
             referencePrice={price}
+            reason={best?.reason}
+            execScore={best?.execution_score ?? null}
           />
           <ExecutionPreviewPanel preview={preview} />
         </div>

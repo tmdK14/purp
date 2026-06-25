@@ -45,16 +45,9 @@ export function ExecutionPreviewPanel({ preview }: { preview: ExecutionPreview |
       </div>
 
       {preview.warnings.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {preview.warnings.map((w) => (
-            <span
-              key={w}
-              className="rounded border border-edge bg-panel/60 px-1.5 py-0.5 font-mono text-[10px] text-muted"
-            >
-              {w}
-            </span>
-          ))}
-        </div>
+        <p className="mt-3 border-t border-edge/60 pt-2 font-mono text-[10px] leading-relaxed text-muted">
+          {preview.warnings.join("   ·   ")}
+        </p>
       )}
     </section>
   );
