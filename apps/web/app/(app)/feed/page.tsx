@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import type { BestVenueEntry, Opportunity, Regime } from "@/lib/types";
+import type { Opportunity, Regime } from "@/lib/types";
 import { FeedTable } from "@/components/feed-table";
 import { FeedCards } from "@/components/feed-cards";
 import { RegimeStrip } from "@/components/regime-strip";
@@ -16,7 +16,6 @@ export default function HomePage() {
   const [oppsLoading, setOppsLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
-  const [bestVenues, setBestVenues] = useState<Map<string, BestVenueEntry>>(new Map());
 
   const loadFeed = useCallback(async (b: string, silent = false) => {
     if (!silent) setOppsLoading(true);
@@ -42,35 +41,22 @@ export default function HomePage() {
     }
   }, []);
 
-  // Best venue per asset, for the Trade action. Non-critical: on failure the
-  // feed simply routes each row to its own venue.
-  const loadBestVenues = useCallback(async () => {
-    try {
-      const list = await api.bestVenues("crypto");
-      setBestVenues(new Map(list.map((e) => [e.base_asset, e])));
-    } catch {
-      /* keep the last good map */
-    }
-  }, []);
-
   useEffect(() => {
     loadRegime();
-    loadBestVenues();
-  }, [loadRegime, loadBestVenues]);
+  }, [loadRegime]);
   useEffect(() => {
     loadFeed(bucket);
   }, [bucket, loadFeed]);
 
-  // Keep the feed live: silently refresh the active bucket + regime + routing on
-  // an interval (reads are cached server-side, so this is cheap).
+  // Keep the feed live: silently refresh the active bucket + regime on an
+  // interval (reads are cached server-side, so this is cheap).
   useEffect(() => {
     const id = setInterval(() => {
       loadFeed(bucket, true);
       loadRegime();
-      loadBestVenues();
     }, 30000);
     return () => clearInterval(id);
-  }, [bucket, loadFeed, loadRegime, loadBestVenues]);
+  }, [bucket, loadFeed, loadRegime]);
 
   // Client-side quick filter by symbol / asset (the feed is already small).
   const shown = useMemo(() => {
@@ -120,10 +106,10 @@ export default function HomePage() {
         ) : shown.length ? (
           <>
             <div className="hidden h-full sm:block">
-              <FeedTable rows={shown} bestVenues={bestVenues} />
+              <FeedTable rows={shown} />
             </div>
             <div className="h-full sm:hidden">
-              <FeedCards rows={shown} bestVenues={bestVenues} />
+              <FeedCards rows={shown} />
             </div>
           </>
         ) : (

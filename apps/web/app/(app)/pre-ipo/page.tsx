@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import type { BestVenueEntry, Opportunity } from "@/lib/types";
+import type { Opportunity } from "@/lib/types";
 import { FeedTable } from "@/components/feed-table";
 import { FeedCards } from "@/components/feed-cards";
 import { FreshnessBadge, freshestAge } from "@/components/freshness";
@@ -11,7 +11,6 @@ export default function PreIpoPage() {
   const [opps, setOpps] = useState<Opportunity[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [bestVenues, setBestVenues] = useState<Map<string, BestVenueEntry>>(new Map());
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -24,28 +23,17 @@ export default function PreIpoPage() {
     }
   }, []);
 
-  const loadBestVenues = useCallback(async () => {
-    try {
-      const list = await api.bestVenues("pre_ipo");
-      setBestVenues(new Map(list.map((e) => [e.base_asset, e])));
-    } catch {
-      /* keep the last good map */
-    }
-  }, []);
-
   useEffect(() => {
     load();
-    loadBestVenues();
-  }, [load, loadBestVenues]);
+  }, [load]);
 
   // Keep it live (reads are server-cached, so this is cheap).
   useEffect(() => {
     const id = setInterval(() => {
       load(true);
-      loadBestVenues();
     }, 30000);
     return () => clearInterval(id);
-  }, [load, loadBestVenues]);
+  }, [load]);
 
   const shown = useMemo(() => {
     const needle = q.trim().toUpperCase();
@@ -93,10 +81,10 @@ export default function PreIpoPage() {
         ) : shown.length ? (
           <>
             <div className="hidden h-full sm:block">
-              <FeedTable rows={shown} sortable labelBase bestVenues={bestVenues} />
+              <FeedTable rows={shown} sortable labelBase />
             </div>
             <div className="h-full sm:hidden">
-              <FeedCards rows={shown} labelBase bestVenues={bestVenues} />
+              <FeedCards rows={shown} labelBase />
             </div>
           </>
         ) : (
