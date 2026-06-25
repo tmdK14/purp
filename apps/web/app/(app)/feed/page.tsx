@@ -89,9 +89,16 @@ export default function HomePage() {
       <div className="shrink-0 pt-4">
         <RegimeStrip regime={regime} />
       </div>
-      <div className="shrink-0 pb-3 pt-4">
+      <div className="shrink-0 pt-4">
         <BucketTabs active={bucket} onChange={setBucket} />
       </div>
+      {bucket === "movers" ? (
+        <p className="shrink-0 pt-2 text-[12px] leading-snug text-muted">
+          Movers ranks markets by 1h price movement adjusted for liquidity, quality,
+          freshness, and volatility.
+        </p>
+      ) : null}
+      <div className="shrink-0 pb-3" />
 
       {/* Only the table scrolls */}
       <div className="min-h-0 flex-1">

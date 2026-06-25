@@ -178,8 +178,88 @@ _BUCKETS = {
 }
 
 # Minimum short-horizon price move (over the change window) to count as a Mover.
-# Below this is noise, not a move; the bucket then ranks by move magnitude.
+# Below this is noise, not a move; the bucket then ranks by adjusted score.
 MOVER_MIN_MOVE_PCT = 1.0
+
+
+def _vol_multiplier(vol_pct: Optional[float]) -> float:
+    """Volatility-normalization factor from the stored volatility percentile.
+
+    A chronically-choppy market (high percentile) is down-weighted so its
+    constant swings don't dominate Movers; a normally-calm market making a move
+    is rewarded. It is only down-weighted, never hidden (floor 0.75).
+    """
+    if vol_pct is None:
+        return 1.0
+    if vol_pct >= 80:
+        return 0.75  # always-volatile chop: slight haircut, still shown
+    if vol_pct <= 40:
+        return 1.10  # calm market breaking out: reward
+    return 1.0
+
+
+def adjusted_mover_score(row: dict) -> float:
+    """Rank Movers by 1h move adjusted for quality, liquidity, freshness,
+    volatility, and OI/volume confirmation — all from already-stored fields.
+
+    Score rises with a larger move on a cleaner, liquid, fresh, normally-calm
+    book, and when rising OI / active flow back the move.
+    """
+    pm = row.get("price_change_window")
+    if pm is None:
+        return 0.0
+    tags = row.get("status_tags") or []
+    q = min(max(row.get("quality_score") or 0, 0), 100)
+
+    mult = 0.5 + 0.5 * (q / 100)  # quality 0->0.5, 100->1.0
+    if "Thin Liquidity" in tags:
+        mult *= 0.5
+    if row.get("stale"):
+        mult *= 0.5  # frozen data isn't "moving now"
+    mult *= _vol_multiplier(row.get("volatility_score"))
+
+    oi_chg = row.get("oi_change_pct")
+    if oi_chg is not None and oi_chg >= 2:
+        mult *= 1.15  # positioning building behind the move
+    if "Strong Flow" in tags:
+        mult *= 1.10  # volume confirmation
+
+    return abs(pm) * mult
+
+
+def mover_labels(row: dict) -> list[str]:
+    """Plain-English badges describing the move's character (Movers only).
+
+    Note: the stored volatility percentile is realized vol that *includes* the
+    current move, so almost every mover reads as high-vol — it can't separate
+    "calm book that just broke out" from "always choppy". The clean/chop split
+    therefore keys off book quality (liquid, tight, quality = a real, tradeable
+    move) rather than vol alone; the vol percentile still tempers the *score*.
+    """
+    pm = row.get("price_change_window")
+    if pm is None or abs(pm) < MOVER_MIN_MOVE_PCT:
+        return []
+    vp = row.get("volatility_score")
+    q = row.get("quality_score") or 0
+    tags = row.get("status_tags") or []
+    thin = "Thin Liquidity" in tags
+    clean_book = q >= 60 and not thin and "Wide Spread" not in tags
+    extreme_vol = vp is not None and vp >= 80
+
+    labels: list[str] = []
+    if extreme_vol and not clean_book:
+        labels.append("High-Vol Chop")        # extreme vol on a junky/wide book
+    elif clean_book:
+        labels.append("Clean Breakout")        # decisive move on a liquid, tight book
+    else:
+        labels.append("Volatility-Adjusted Move")
+
+    oi_chg = row.get("oi_change_pct")
+    if oi_chg is not None and oi_chg >= 2:
+        labels.append("Confirmed by OI")
+    if "Strong Flow" in tags:
+        labels.append("Confirmed by Volume")
+    return labels
 
 
 def _bucket_keep(row: dict, bucket: str) -> bool:
@@ -237,7 +317,7 @@ def build_opportunities(
         if bucket == "clean":
             primary = lambda r: r.get("quality_score") or 0  # noqa: E731
         elif bucket == "movers":
-            primary = lambda r: abs(r.get("price_change_window") or 0)  # noqa: E731
+            primary = adjusted_mover_score
         else:
             primary = opportunity_score
 
@@ -278,6 +358,7 @@ def build_opportunities(
                 "main_reason": hot_reason(r),
                 "risk_summary": risk_summary(r),
                 "metric_pills": metric_pills(r),
+                "mover_labels": mover_labels(r),
                 "tags": [t for t in (r.get("status_tags") or []) if t and t != "Neutral"],
             }
         )

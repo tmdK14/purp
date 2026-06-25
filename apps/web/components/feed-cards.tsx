@@ -5,6 +5,7 @@ import type { Opportunity } from "@/lib/types";
 import { CHANGE_WINDOW_LABEL, fmtPct, fmtPrice } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
 import { SCORE_TIP } from "./feed-table";
+import { MoverLabels } from "./mover-label";
 
 // Dexscreener-style mobile feed: one tight card per market instead of a
 // horizontal-scroll table. Desktop keeps the dense table (FeedTable).
@@ -66,14 +67,18 @@ export function FeedCards({
                   {o.stale && (
                     <span
                       title="Stale. Source may be degraded."
-                      className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400/80"
+                      className="inline-block h-1.5 w-1.5 rounded-full bg-muted/70"
                     />
                   )}
                   {o.venue}
                 </span>
-                {o.metric_pills.slice(0, 2).map((p) => (
-                  <Pill key={p.label} label={p.label} value={p.value} />
-                ))}
+                {o.mover_labels?.length ? (
+                  <MoverLabels labels={o.mover_labels} max={1} />
+                ) : (
+                  o.metric_pills.slice(0, 2).map((p) => (
+                    <Pill key={p.label} label={p.label} value={p.value} />
+                  ))
+                )}
               </div>
               <span className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
                 <span className={chg(o.price_change_24h)}>{fmtPct(o.price_change_24h)}</span>

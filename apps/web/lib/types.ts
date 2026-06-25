@@ -75,6 +75,7 @@ export interface Opportunity {
   main_reason: string;
   risk_summary: string;
   metric_pills: MetricPill[];
+  mover_labels: string[];
   tags: string[];
 }
 

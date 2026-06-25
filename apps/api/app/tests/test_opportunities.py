@@ -5,7 +5,7 @@ never out-rank live data — even if the stale row's last score was higher.
 """
 from __future__ import annotations
 
-from app.services.opportunities import build_opportunities
+from app.services.opportunities import build_opportunities, mover_labels
 
 
 def _row(market_id: str, *, interest: float, quality: float, stale: bool, volume: float = 1e9) -> dict:
@@ -91,3 +91,33 @@ def test_movers_excludes_thin_illiquid():
     ]
     ids = [c["market_id"] for c in build_opportunities(rows, bucket="movers", limit=10)]
     assert ids == ["REAL"]  # a big move on a thin book is not a tradeable mover
+
+
+def test_adjusted_score_prefers_clean_breakout_over_bigger_chop():
+    # CHOP has the larger raw move but is chronically volatile; CLEAN is a smaller
+    # move on a calm, quality book — the volatility-adjusted score flips the order.
+    chop = _mover("CHOP", 6.0, volatility_score=95)
+    clean = _mover("CLEAN", 5.0, volatility_score=20, quality_score=80)
+    cards = build_opportunities([chop, clean], bucket="movers", limit=10)
+    ids = [c["market_id"] for c in cards]
+    assert ids[0] == "CLEAN"   # adjusted score wins over raw magnitude
+    assert "CHOP" in ids       # but high-vol markets are never hidden
+
+
+def test_mover_labels_classify_and_confirm():
+    clean = _mover("C", 5.0, volatility_score=20, quality_score=80,
+                   oi_change_pct=6, status_tags=["Hot", "Strong Flow"])
+    assert mover_labels(clean) == ["Clean Breakout", "Confirmed by OI", "Confirmed by Volume"]
+
+    # Extreme vol on a junky book (low quality) -> chop.
+    chop = _mover("H", 5.0, volatility_score=90, quality_score=45,
+                  oi_change_pct=0, status_tags=["Hot"])
+    assert mover_labels(chop)[0] == "High-Vol Chop"
+
+    # Mediocre book, not extreme vol -> neither clean nor chop.
+    mid = _mover("M", 5.0, volatility_score=60, quality_score=55,
+                 oi_change_pct=0, status_tags=["Hot"])
+    assert mover_labels(mid)[0] == "Volatility-Adjusted Move"
+
+    quiet = _mover("Q", 0.3, volatility_score=20)  # below the move floor
+    assert mover_labels(quiet) == []

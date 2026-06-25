@@ -183,6 +183,10 @@ def build_rows(session: Session) -> list[dict]:
                 "quality_score": round(sc.quality_score, 1) if sc and sc.quality_score is not None else None,
                 "interest_score": round(sc.interest_score, 1) if sc and sc.interest_score is not None else None,
                 "risk_score": round(sc.risk_score, 1) if sc and sc.risk_score is not None else None,
+                # Volatility percentile (0-100, high = habitually choppy). Already
+                # persisted by scoring; surfaced here to volatility-normalize the
+                # Movers ranking without a per-market raw-sigma column/migration.
+                "volatility_score": round(sc.volatility_score, 1) if sc and sc.volatility_score is not None else None,
                 # Liquidity composite + near-touch depth power the V2 execution
                 # score (venue comparison / routing); harmless to the V1 feeds.
                 "liquidity_score": round(sc.liquidity_score, 1) if sc and sc.liquidity_score is not None else None,
