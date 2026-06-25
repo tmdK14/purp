@@ -100,14 +100,16 @@ def windowed_prev_values(
     window_seconds: int,
     market_ids: Optional[list[int]] = None,
 ) -> dict[int, tuple]:
-    """Per market, the (open_interest, volume_24h) baseline for change signals.
+    """Per market, the (open_interest, volume_24h, mark_price) baseline for change
+    signals.
 
     The baseline is the most recent snapshot that is at least `window_seconds`
-    old, so OI/volume "change" reflects a fixed horizon (e.g. 1h) regardless of
-    how fast we collect. Markets without a snapshot that old are absent from the
+    old, so OI/volume/price "change" reflects a fixed horizon (e.g. 1h) regardless
+    of how fast we collect. Markets without a snapshot that old are absent from the
     result — callers must treat that as "no change yet" rather than fabricating a
     short-window delta. OI is returned in CONTRACT units (not USD) so the change
-    is a positioning signal that doesn't move just because price moved.
+    is a positioning signal that doesn't move just because price moved; mark_price
+    powers the short-horizon price-move (Movers) signal.
     """
     if window_seconds <= 0:
         return {}
@@ -120,6 +122,7 @@ def windowed_prev_values(
         MS.market_id.label("market_id"),
         MS.open_interest.label("open_interest"),
         MS.volume_24h.label("volume_24h"),
+        MS.mark_price.label("mark_price"),
         rn,
     ).where(MS.timestamp <= cutoff)
     if market_ids is not None:
@@ -129,7 +132,7 @@ def windowed_prev_values(
     sub = q.subquery()
     out: dict[int, tuple] = {}
     for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
-        out[row.market_id] = (row.open_interest, row.volume_24h)
+        out[row.market_id] = (row.open_interest, row.volume_24h, row.mark_price)
     return out
 
 
@@ -157,7 +160,8 @@ def build_rows(session: Session) -> list[dict]:
             continue
         ob = ob_latest.get(m.id)
         sc = sc_latest.get(m.id)
-        prev_oi = (ms_prev.get(m.id) or (None, None))[0]
+        prev_oi, _prev_vol, prev_price = ms_prev.get(m.id) or (None, None, None)
+        cur_price = ms.mark_price or ms.last_price
         age = _age_seconds(getattr(ms, "timestamp", None))
         # Stale once data is older than ~2.5 collection cycles (or 2 min floor):
         # a venue we skip on failure (see collect trust guard) ages its rows here.
@@ -186,8 +190,12 @@ def build_rows(session: Session) -> list[dict]:
                 "depth_10bps_ask": ob.depth_10bps_ask if ob else None,
                 "depth_50bps_bid": ob.depth_50bps_bid if ob else None,
                 "depth_50bps_ask": ob.depth_50bps_ask if ob else None,
-                "price": ms.mark_price or ms.last_price,
+                "price": cur_price,
                 "price_change_24h": ms.price_change_24h,
+                # Short-horizon price move over the change window (default 1h),
+                # computed from our own snapshots so it's consistent across venues
+                # whose 24h field resets at different times. Powers the Movers feed.
+                "price_change_window": M.pct_change(cur_price, prev_price),
                 "volume_24h": ms.volume_24h,
                 "open_interest": ms.open_interest,
                 "open_interest_usd": ms.open_interest_usd,

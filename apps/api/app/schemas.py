@@ -61,6 +61,8 @@ class OpportunityCard(BaseModel):
     # Dense-table metrics (mirror the screener row so the feed can render a
     # full Dexscreener-style table, not just summary cards).
     price_change_24h: Optional[float] = None
+    # Short-horizon price move over the change window (Movers signal).
+    price_change_window: Optional[float] = None
     volume_24h: Optional[float] = None
     open_interest_usd: Optional[float] = None
     oi_change_pct: Optional[float] = None

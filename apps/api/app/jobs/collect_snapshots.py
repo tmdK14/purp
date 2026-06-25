@@ -373,7 +373,7 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     markets_seen += 1
                     venue_markets += 1
 
-                    prev_oi, prev_vol = prev_map.get(market.id, (None, None))
+                    prev_oi, prev_vol, _prev_price = prev_map.get(market.id, (None, None, None))
                     prices = list(prices_map.get(market.id, []))
 
                     ms, ob = NORM.to_rows(snap, market.id)

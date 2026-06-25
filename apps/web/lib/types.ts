@@ -59,6 +59,7 @@ export interface Opportunity {
   asset_class: string;
   price: number | null;
   price_change_24h: number | null;
+  price_change_window: number | null;
   volume_24h: number | null;
   open_interest_usd: number | null;
   oi_change_pct: number | null;

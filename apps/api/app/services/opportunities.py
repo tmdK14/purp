@@ -64,10 +64,15 @@ def data_reliability(row: dict) -> float:
 # --- metric pills -----------------------------------------------------------
 def metric_pills(row: dict) -> list[dict]:
     pills: list[dict] = []
+    win = window_label(settings.change_window_seconds)
+    pm = row.get("price_change_window")
+    if pm is not None:
+        # Short-horizon price move: the headline Movers signal.
+        pills.append({"label": f"Px {win}", "value": _pct(pm)})
     oi_chg = row.get("oi_change_pct")
     if oi_chg is not None:
         # Label the horizon so a windowed change isn't misread as a 24h move.
-        pills.append({"label": f"OI {window_label(settings.change_window_seconds)}", "value": _pct(oi_chg)})
+        pills.append({"label": f"OI {win}", "value": _pct(oi_chg)})
     elif row.get("open_interest_usd") is not None:
         pills.append({"label": "OI", "value": _human_usd(row["open_interest_usd"])})
     if row.get("volume_24h") is not None:
@@ -89,6 +94,10 @@ def hot_reason(row: dict) -> str:
     tags = row.get("status_tags") or []
     parts: list[str] = []
 
+    pm = row.get("price_change_window")
+    if pm is not None and abs(pm) >= 1:
+        # Lead with the short-horizon price move so Movers read at a glance.
+        parts.append(f"px {window_label(settings.change_window_seconds)} {_pct(pm)}")
     oi_chg = row.get("oi_change_pct")
     if "OI Expansion" in tags or (oi_chg is not None and abs(oi_chg) >= 3):
         win = window_label(settings.change_window_seconds)
@@ -160,12 +169,17 @@ def opportunity_score(row: dict) -> float:
 
 _BUCKETS = {
     "hot",
+    "movers",
     "clean",
     "crowded_long",
     "crowded_short",
     "oi_expansion",
     "high_risk",
 }
+
+# Minimum short-horizon price move (over the change window) to count as a Mover.
+# Below this is noise, not a move; the bucket then ranks by move magnitude.
+MOVER_MIN_MOVE_PCT = 1.0
 
 
 def _bucket_keep(row: dict, bucket: str) -> bool:
@@ -175,6 +189,10 @@ def _bucket_keep(row: dict, bucket: str) -> bool:
     thin = "Thin Liquidity" in tags
     q = row.get("quality_score") or 0
 
+    if bucket == "movers":
+        # Real, recent price movement on a tradeable book — not illiquid pumps.
+        mv = row.get("price_change_window")
+        return mv is not None and abs(mv) >= MOVER_MIN_MOVE_PCT and not thin and q >= 50
     if bucket == "clean":
         return q >= 60 and ("Clean" in tags or q >= 75)
     if bucket == "crowded_long":
@@ -218,6 +236,8 @@ def build_opportunities(
         kept = [r for r in scored if _bucket_keep(r, bucket)]
         if bucket == "clean":
             primary = lambda r: r.get("quality_score") or 0  # noqa: E731
+        elif bucket == "movers":
+            primary = lambda r: abs(r.get("price_change_window") or 0)  # noqa: E731
         else:
             primary = opportunity_score
 
@@ -242,6 +262,7 @@ def build_opportunities(
                 "asset_class": r.get("asset_class", "crypto"),
                 "price": r.get("price"),
                 "price_change_24h": r.get("price_change_24h"),
+                "price_change_window": r.get("price_change_window"),
                 "volume_24h": r.get("volume_24h"),
                 "open_interest_usd": r.get("open_interest_usd"),
                 "oi_change_pct": r.get("oi_change_pct"),

@@ -2,6 +2,7 @@
 
 export const BUCKETS: { key: string; label: string }[] = [
   { key: "hot", label: "Hot" },
+  { key: "movers", label: "Movers" },
   { key: "clean", label: "Cleanest" },
   { key: "oi_expansion", label: "OI Expansion" },
   { key: "crowded_long", label: "Crowded Longs" },

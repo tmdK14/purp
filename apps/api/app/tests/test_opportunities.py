@@ -62,3 +62,32 @@ def test_stale_still_shown_when_nothing_is_fresh():
     only_stale = [_row("A", interest=80, quality=80, stale=True)]
     cards = build_opportunities(only_stale, bucket="hot", limit=10)
     assert [c["market_id"] for c in cards] == ["A"]
+
+
+def _mover(market_id: str, move: float, **over) -> dict:
+    r = _row(market_id, interest=60, quality=70, stale=False)
+    r["price_change_window"] = move
+    r.update(over)
+    return r
+
+
+def test_movers_bucket_ranks_by_move_magnitude():
+    rows = [
+        _mover("BIG", -8.0),   # biggest absolute move (down)
+        _mover("MID", 3.0),
+        _mover("SMALL", 0.4),  # below the noise floor -> excluded
+        _mover("FLAT", None),  # no windowed price -> excluded
+    ]
+    cards = build_opportunities(rows, bucket="movers", limit=10)
+    ids = [c["market_id"] for c in cards]
+    assert ids == ["BIG", "MID"]  # ranked by |move|, noise/None dropped
+    assert cards[0]["price_change_window"] == -8.0
+
+
+def test_movers_excludes_thin_illiquid():
+    rows = [
+        _mover("THIN", 12.0, status_tags=["Thin Liquidity"]),
+        _mover("REAL", 2.0),
+    ]
+    ids = [c["market_id"] for c in build_opportunities(rows, bucket="movers", limit=10)]
+    assert ids == ["REAL"]  # a big move on a thin book is not a tradeable mover

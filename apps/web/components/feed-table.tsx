@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Opportunity } from "@/lib/types";
-import { fmtFundingApr, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
+import { CHANGE_WINDOW_LABEL, fmtFundingApr, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
 import { scoreColor } from "./score-badge";
 
@@ -14,6 +14,7 @@ export const SCORE_TIP =
 type SortKey =
   | "price"
   | "price_change_24h"
+  | "price_change_window"
   | "volume_24h"
   | "open_interest_usd"
   | "annualized_funding"
@@ -103,6 +104,12 @@ export function FeedTable({
             <th className={TH}>Token</th>
             <SortTh k="price" label="Price" className="text-right" />
             <SortTh k="price_change_24h" label="24h" className="text-right" />
+            <SortTh
+              k="price_change_window"
+              label={CHANGE_WINDOW_LABEL}
+              className="text-right"
+              title={`Price move over the last ${CHANGE_WINDOW_LABEL} (drives the Movers bucket)`}
+            />
             <SortTh k="volume_24h" label="Volume" className="hidden text-right md:table-cell" />
             <SortTh
               k="open_interest_usd"
@@ -157,6 +164,9 @@ export function FeedTable({
               <td className={`${TD} text-right text-ink`}>{fmtPrice(o.price)}</td>
               <td className={`${TD} text-right ${chg(o.price_change_24h)}`}>
                 {fmtPct(o.price_change_24h)}
+              </td>
+              <td className={`${TD} text-right ${chg(o.price_change_window)}`}>
+                {o.price_change_window == null ? "·" : fmtPct(o.price_change_window)}
               </td>
               <td className={`${TD} hidden text-right text-muted md:table-cell`}>
                 {fmtUsd(o.volume_24h)}
