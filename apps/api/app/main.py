@@ -128,8 +128,9 @@ def _log_venue_status(result: dict, include_orderbook: bool) -> None:
 
 async def _run_collection(include_orderbook: bool = True) -> None:
     try:
-        _collect_state["last"] = await collect_once(include_orderbook=include_orderbook)
-        _log_venue_status(_collect_state["last"], include_orderbook)
+        result = await collect_once(include_orderbook=include_orderbook)
+        _collect_state["last"] = result
+        _log_venue_status(result, include_orderbook)
         # Warm the read cache so requests serve fresh data instantly. Pruning is
         # expensive (window deletes), so it only runs on the slower full pass.
         try:
@@ -137,6 +138,7 @@ async def _run_collection(include_orderbook: bool = True) -> None:
 
             from .database import engine
             from .services.queries import (
+                deactivate_stale_markets,
                 prune_snapshots,
                 prune_snapshots_by_age,
                 refresh_rows_cache,
@@ -148,6 +150,15 @@ async def _run_collection(include_orderbook: bool = True) -> None:
                     # guard against pathological per-market growth.
                     prune_snapshots_by_age(s, settings.snapshot_retention_days)
                     prune_snapshots(s, settings.snapshot_retention_per_market)
+                    # Drop delisted/halted markets that have gone quiet. Only when
+                    # this pass actually wrote data, so a total outage can't mass-
+                    # deactivate the universe (it would recover on the next pass).
+                    if result.get("snapshots_written", 0) > 0:
+                        n = deactivate_stale_markets(
+                            s, settings.inactive_market_after_hours * 3600
+                        )
+                        if n:
+                            print(f"[collect] deactivated {n} stale market(s)")
                 refresh_rows_cache(s)
         except Exception as exc:  # noqa: BLE001
             print(f"[collect] post-process warning: {exc}")

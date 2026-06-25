@@ -112,6 +112,18 @@ def _ensure_markets(session: Session, venue_id: int, nmarkets: list) -> dict[str
             m.symbol: m
             for m in session.exec(select(Market).where(Market.venue_id == venue_id)).all()
         }
+    # Reactivate any market the venue lists again after it was deactivated for
+    # going stale (see queries.deactivate_stale_markets) — relistings self-heal.
+    reactivate = [
+        existing[nm.symbol]
+        for nm in nmarkets
+        if nm.symbol in existing and not existing[nm.symbol].is_active
+    ]
+    if reactivate:
+        for m in reactivate:
+            m.is_active = True
+        session.add_all(reactivate)
+        session.commit()
     return existing
 
 

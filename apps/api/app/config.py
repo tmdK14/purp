@@ -92,6 +92,12 @@ class Settings(BaseSettings):
     # Hard per-market row cap, applied as a safety net alongside the age-based
     # prune (guards against pathological growth between deploys). 0 = no cap.
     snapshot_retention_per_market: int = 5000
+    # Deactivate a market once its newest snapshot is older than this. Delisted /
+    # halted instruments stop receiving snapshots but otherwise linger as active
+    # forever; this drops them from the universe. Generous so a venue blip never
+    # trips it, and markets reactivate automatically if the venue re-lists them.
+    # 0 = never deactivate.
+    inactive_market_after_hours: int = 24
 
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
     # datacenter IPs; set this to an exchange-reachable (residential) proxy when

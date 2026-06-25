@@ -16,6 +16,7 @@ from typing import Optional
 
 from sqlalchemy import func, text
 from sqlalchemy import select as sa_select
+from sqlalchemy import update as sa_update
 from sqlmodel import Session, select
 
 from ..models import (
@@ -274,3 +275,36 @@ def prune_snapshots(session: Session, keep_per_market: int) -> None:
             {"keep": keep_per_market},
         )
     session.commit()
+
+
+def deactivate_stale_markets(session: Session, older_than_seconds: int) -> int:
+    """Mark markets inactive once their newest snapshot is older than the cutoff.
+
+    Delisted / halted instruments stop receiving snapshots but otherwise linger as
+    active forever, ageing quietly in the universe. This drops them out. They are
+    reactivated automatically if a venue lists them again (see the collector's
+    `_ensure_markets`). Returns the number deactivated.
+    """
+    if older_than_seconds <= 0:
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=older_than_seconds)
+    latest = (
+        select(MarketSnapshot.market_id, func.max(MarketSnapshot.timestamp).label("mt"))
+        .group_by(MarketSnapshot.market_id)
+        .subquery()
+    )
+    stale_ids = [
+        row[0]
+        for row in session.execute(
+            sa_select(latest.c.market_id).where(latest.c.mt < cutoff)
+        ).all()
+    ]
+    if not stale_ids:
+        return 0
+    result = session.execute(
+        sa_update(Market)
+        .where(Market.id.in_(stale_ids), Market.is_active == True)  # noqa: E712
+        .values(is_active=False)
+    )
+    session.commit()
+    return result.rowcount or 0
