@@ -174,7 +174,7 @@ export function FeedTable({
                     <div className="flex items-center gap-1 text-[11px] text-muted">
                       {o.stale && (
                         <span
-                          title="Stale — source may be degraded"
+                          title="Stale. Source may be degraded."
                           className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400/80"
                         />
                       )}

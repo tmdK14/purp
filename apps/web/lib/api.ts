@@ -6,6 +6,8 @@ import type {
   MarketFilters,
   MarketRow,
   Opportunity,
+  OrderPreview,
+  OrderPreviewRequest,
   Regime,
   SeriesPoint,
   Venue,
@@ -100,6 +102,14 @@ export const api = {
     getJson<VenueComparison>(`/markets/${encodeURIComponent(id)}/venue-comparison`),
   executionPreview: (id: string) =>
     getJson<ExecutionPreview>(`/markets/${encodeURIComponent(id)}/execution-preview`),
+  // V3: order-intent preview. POST (no retry) so a bad input fails fast; the
+  // panel surfaces validation errors rather than silently retrying.
+  orderPreview: (id: string, body: OrderPreviewRequest) =>
+    getJson<OrderPreview>(`/markets/${encodeURIComponent(id)}/order-preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   assetVenues: (baseAsset: string) =>
     getJson<AssetVenues>(`/assets/${encodeURIComponent(baseAsset)}/venues`),
   bestVenues: (assetClass?: string) =>

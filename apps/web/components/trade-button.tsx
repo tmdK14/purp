@@ -55,7 +55,7 @@ export function TradeButton({
       rel="noopener noreferrer"
       title={
         stale
-          ? "Data is delayed for this venue — verify the market on the venue before trading."
+          ? "Data delayed for this venue. Confirm the market on the venue before trading."
           : `Open ${venue} in a new tab`
       }
       className={`${base} ${tone} ${className}`}

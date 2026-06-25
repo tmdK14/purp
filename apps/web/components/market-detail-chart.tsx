@@ -58,7 +58,7 @@ export function Sparkline({
 
 const EMPTY = (
   <div className="flex h-[180px] items-center justify-center rounded-lg border border-dashed border-edge text-center text-xs text-muted">
-    Not enough historical data yet. Run the collector for more snapshots.
+    Not enough history yet. Collector is still filling snapshots.
   </div>
 );
 
@@ -67,22 +67,31 @@ export function ChartPanel({
   data,
   color = "#a78bfa",
   area = false,
+  height = 180,
+  headerRight,
 }: {
   title: string;
   data: SeriesPoint[];
   color?: string;
   area?: boolean;
+  height?: number;
+  headerRight?: React.ReactNode;
 }) {
   const points = (data ?? []).filter((d) => d.value != null);
   return (
-    <div className="rounded-lg border border-edge bg-card p-3">
-      <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-        {title}
-      </div>
+    <div className="rounded-xl border border-edge bg-card p-3">
+      {(title || headerRight) && (
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-muted">
+            {title}
+          </span>
+          {headerRight}
+        </div>
+      )}
       {points.length < 2 ? (
         EMPTY
       ) : (
-        <ResponsiveContainer width="100%" height={180}>
+        <ResponsiveContainer width="100%" height={height}>
           {area ? (
             <AreaChart data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
               <defs>

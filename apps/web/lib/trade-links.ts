@@ -130,7 +130,7 @@ export function feedTradeTarget(
     url,
     label: isDeep ? "Trade" : "Open",
     title: row.stale
-      ? "Data delayed — verify on venue"
+      ? "Data delayed; confirm on venue"
       : isDeep
         ? `Trade ${row.symbol} on ${row.venue}`
         : `Open ${row.venue}`,

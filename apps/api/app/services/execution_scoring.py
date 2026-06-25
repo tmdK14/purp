@@ -81,7 +81,7 @@ def execution_confidence(row: dict, venue_count: Optional[int] = None) -> tuple[
         reasons.append("single venue")
     if not reasons:
         return False, ""
-    return True, "Verify before routing — " + ", ".join(reasons) + "."
+    return True, "Verify before routing. " + ", ".join(reasons) + "."
 
 
 def funding_sanity(annualized_funding: Optional[float]) -> Optional[float]:

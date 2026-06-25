@@ -206,6 +206,68 @@ class TradeLinkResponse(BaseModel):
     venue_home: Optional[str]
 
 
+class OrderPreviewRequest(BaseModel):
+    """Hypothetical order to estimate. No order is placed; nothing is stored."""
+
+    side: str  # "long" | "short" (descriptive label, not advice)
+    size_usd: Optional[float] = None
+    size_base: Optional[float] = None
+    leverage: float = 1.0
+    holding_hours: float = 8.0
+
+
+class SlippageEstimate(BaseModel):
+    slippage_bps: Optional[float]
+    slippage_usd: Optional[float]
+    beyond_book: bool = False
+    basis: str
+
+
+class FundingEstimate(BaseModel):
+    cost_usd: Optional[float]
+    annualized_funding: Optional[float]
+    holding_hours: float
+    basis: str
+
+
+class LiquidationEstimate(BaseModel):
+    liquidation_price: Optional[float]
+    distance_pct: Optional[float]
+    basis: str
+
+
+class OpenInterestContext(BaseModel):
+    notional_vs_oi_pct: Optional[float]
+    basis: str
+
+
+class OrderPreviewResponse(BaseModel):
+    market_id: str
+    symbol: str
+    venue: str
+    side: str
+    leverage: float
+    holding_hours: float
+    reference_price: Optional[float]
+    notional_usd: float
+    base_size: Optional[float]
+    margin_required_usd: float
+    estimated_entry_price: Optional[float]
+    slippage: SlippageEstimate
+    funding: FundingEstimate
+    liquidation: LiquidationEstimate
+    open_interest_context: OpenInterestContext
+    execution_score: Optional[float]
+    risk_level: str
+    stale: bool = False
+    low_confidence: bool = False
+    confidence_note: str = ""
+    warnings: list[str]
+    disclaimer: str
+    trade_url: Optional[str]
+    is_deep_link: bool = False
+
+
 class CollectResult(BaseModel):
     ok: bool
     venues: list[str]

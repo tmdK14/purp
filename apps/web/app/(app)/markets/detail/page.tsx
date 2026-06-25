@@ -15,10 +15,11 @@ import { scoreColor } from "@/components/score-badge";
 import { SCORE_TIP } from "@/components/feed-table";
 import { StatusTags } from "@/components/status-tags";
 import { TokenAvatar } from "@/components/token-avatar";
-import { ChartPanel, Sparkline } from "@/components/market-detail-chart";
+import { ChartPanel } from "@/components/market-detail-chart";
 import { BestVenuePanel } from "@/components/best-venue-panel";
 import { VenueComparisonTable } from "@/components/venue-comparison-table";
 import { ExecutionPreviewPanel } from "@/components/execution-preview";
+import { OrderIntentPanel } from "@/components/order-intent-panel";
 
 interface Series {
   price: SeriesPoint[];
@@ -27,40 +28,44 @@ interface Series {
   oi: SeriesPoint[];
 }
 
-type Driver = { label: string; value: string; tone: "up" | "down" | "flat" };
-
-// The "why it's hot" reasoning, as data chips instead of prose.
-function drivers(snap: Record<string, number | null>, ob: Record<string, number | null>): Driver[] {
-  const out: Driver[] = [];
-  if (snap.open_interest_usd != null)
-    out.push({ label: "OI", value: fmtUsd(snap.open_interest_usd), tone: "flat" });
-  if (snap.volume_24h != null)
-    out.push({ label: "Vol", value: fmtUsd(snap.volume_24h), tone: "flat" });
-  if (snap.funding_rate != null)
-    out.push({
-      label: "Funding",
-      value: fmtFunding(snap.funding_rate),
-      tone: snap.funding_rate >= 0 ? "up" : "down",
-    });
-  if (ob.spread_bps != null)
-    out.push({ label: "Spread", value: `${fmtNum(ob.spread_bps, 1)}bps`, tone: "flat" });
-  if (snap.basis_bps != null)
-    out.push({
-      label: "Basis",
-      value: `${fmtNum(snap.basis_bps, 1)}bps`,
-      tone: snap.basis_bps >= 0 ? "up" : "down",
-    });
-  return out;
+// One cell in the ticker stat strip: tiny label over a mono value, the way a
+// desk terminal stacks its top-bar fields.
+function Stat({
+  label,
+  value,
+  tone = "ink",
+}: {
+  label: string;
+  value: string;
+  tone?: "ink" | "up" | "down" | "muted";
+}) {
+  const color =
+    tone === "up"
+      ? "text-emerald-400"
+      : tone === "down"
+        ? "text-rose-400"
+        : tone === "muted"
+          ? "text-muted"
+          : "text-ink";
+  return (
+    <div className="flex flex-col gap-0.5 whitespace-nowrap px-3.5 py-2">
+      <span className="font-mono text-[10px] uppercase tracking-wider text-muted/70">{label}</span>
+      <span className={`font-mono text-[13px] font-medium tabular-nums ${color}`}>{value}</span>
+    </div>
+  );
 }
 
-const TONE: Record<string, string> = {
-  up: "text-emerald-400/90",
-  down: "text-rose-400/90",
-  flat: "text-ink",
-};
+function ScoreChip({ label, value, tip }: { label: string; value: number | null; tip?: string }) {
+  return (
+    <span className="flex flex-col items-end" title={tip}>
+      <span className="font-mono text-[9px] uppercase tracking-wider text-muted/70">{label}</span>
+      <span className={`font-mono text-[15px] font-semibold leading-none tabular-nums ${scoreColor(value)}`}>
+        {value == null ? "·" : Math.round(value)}
+      </span>
+    </span>
+  );
+}
 
-// Chart timeframes. History is bounded by snapshot retention (~a day), so the
-// useful windows are intraday; "All" shows everything collected.
 const RANGES: { label: string; hours: number }[] = [
   { label: "1H", hours: 1 },
   { label: "6H", hours: 6 },
@@ -74,16 +79,11 @@ function sliceRange(points: SeriesPoint[], hours: number): SeriesPoint[] {
   return points.filter((p) => new Date(p.timestamp).getTime() >= cutoff);
 }
 
-function ScoreChip({ label, value }: { label: string; value: number | null }) {
-  return (
-    <span className="text-[13px]">
-      <span className="text-muted">{label} </span>
-      <span className={`font-semibold tabular-nums ${scoreColor(value)}`}>
-        {value == null ? "·" : Math.round(value)}
-      </span>
-    </span>
-  );
-}
+const RISK_TONE: Record<string, "up" | "down" | "muted"> = {
+  Low: "up",
+  Medium: "muted",
+  High: "down",
+};
 
 function MarketDetailView({ marketId }: { marketId: string }) {
   const [detail, setDetail] = useState<MarketDetail | null>(null);
@@ -138,107 +138,137 @@ function MarketDetailView({ marketId }: { marketId: string }) {
   const ob = (detail.latest_orderbook ?? {}) as Record<string, number | null>;
   const scores = (detail.latest_scores ?? {}) as Record<string, number | null>;
   const tags = detail.status_tags.filter(Boolean);
-  const driverChips = drivers(snap, ob);
   const change = snap.price_change_24h;
   const up = (change ?? 0) >= 0;
+  const fr = snap.funding_rate;
+  const riskLevel = preview?.risk_level ?? null;
+  const price = snap.mark_price ?? snap.last_price ?? null;
 
   return (
-    <div className="space-y-6">
-      <Link href="/feed" className="text-sm text-muted hover:text-ink">
+    <div className="mx-auto max-w-[1600px] px-3 py-4 sm:px-4">
+      <Link href="/feed" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-ink">
         ← Feed
       </Link>
 
-      {/* ---- 1. Intelligence summary: header + why-hot + scores ---- */}
-      <div className="overflow-hidden rounded-2xl border border-edge bg-card">
-        <div className="flex flex-wrap items-center gap-4 px-4 pt-4 sm:px-5">
-          <TokenAvatar asset={detail.base_asset} size={44} />
+      {/* ---- Ticker header: identity + price + scores, then a stat strip ---- */}
+      <header className="mt-3 overflow-hidden rounded-xl border border-edge bg-card">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3.5">
+          <TokenAvatar asset={detail.base_asset} size={40} />
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold leading-none text-ink">{detail.base_asset}</h1>
-            <div className="mt-1 text-xs text-muted">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold leading-none text-ink">{detail.base_asset}</h1>
+              <span className="rounded border border-edge px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted">
+                Perp
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-[11px] text-muted">
               {detail.venue} · {detail.symbol}
             </div>
           </div>
 
-          <div className="ml-auto text-right">
-            <div className="text-2xl font-bold tabular-nums text-ink">{fmtPrice(snap.mark_price)}</div>
-            <div className={`text-sm font-medium tabular-nums ${up ? "text-emerald-400/90" : "text-rose-400/90"}`}>
-              {change == null ? "·" : fmtPct(change)} 24h
-            </div>
-          </div>
-
-          <div className="text-right" title={SCORE_TIP}>
-            <div className="cursor-help text-[10px] uppercase tracking-wide text-muted">Score</div>
-            <div className={`text-4xl font-bold leading-none tabular-nums ${scoreColor(detail.interest_score)}`}>
-              {detail.interest_score == null ? "·" : Math.round(detail.interest_score)}
-            </div>
-          </div>
-        </div>
-
-        {/* Why it's hot, in plain English. */}
-        {detail.explanation ? (
-          <p className="px-4 pt-3 text-[13px] leading-relaxed text-ink/85 sm:px-5">
-            {detail.explanation}
-          </p>
-        ) : null}
-
-        <div className="mt-3 px-1">
-          <Sparkline data={series?.price ?? []} up={up} />
-        </div>
-
-        {/* Drivers + scores + tags inline — numbers do the talking. */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-edge px-4 py-3 sm:px-5">
-          <ScoreChip label="Quality" value={detail.quality_score} />
-          <ScoreChip label="Interest" value={detail.interest_score} />
-          {scores.risk_score != null ? <ScoreChip label="Risk score" value={scores.risk_score} /> : null}
-          <span className="hidden text-edge sm:inline">|</span>
-          {driverChips.map((d) => (
-            <span key={d.label} className="text-[13px] tabular-nums">
-              <span className="text-muted">{d.label} </span>
-              <span className={TONE[d.tone]}>{d.value}</span>
+          <div className="flex items-baseline gap-2.5">
+            <span className="font-mono text-2xl font-bold leading-none tabular-nums text-ink">
+              {fmtPrice(price)}
             </span>
-          ))}
-          {tags.length ? (
-            <div className="ml-auto flex flex-wrap gap-1.5">
-              <StatusTags tags={tags} />
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${
+                up ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400"
+              }`}
+            >
+              {change == null ? "·" : fmtPct(change)}
+            </span>
+          </div>
+
+          <div className="ml-auto flex items-center gap-4">
+            <ScoreChip label="Quality" value={detail.quality_score} tip={SCORE_TIP} />
+            <ScoreChip label="Interest" value={detail.interest_score} tip={SCORE_TIP} />
+            {scores.risk_score != null ? <ScoreChip label="Risk" value={scores.risk_score} /> : null}
+          </div>
+        </div>
+
+        {/* Top-bar stat strip, horizontally scrollable on narrow screens. */}
+        <div className="flex divide-x divide-edge overflow-x-auto border-t border-edge">
+          <Stat label="Mark" value={fmtPrice(price)} />
+          <Stat label="24h" value={change == null ? "·" : fmtPct(change)} tone={up ? "up" : "down"} />
+          <Stat label="24h Vol" value={fmtUsd(snap.volume_24h)} />
+          <Stat label="Open Int" value={fmtUsd(snap.open_interest_usd)} />
+          <Stat
+            label="Funding"
+            value={fmtFunding(fr)}
+            tone={fr == null ? "muted" : fr >= 0 ? "up" : "down"}
+          />
+          <Stat label="Spread" value={ob.spread_bps == null ? "·" : `${fmtNum(ob.spread_bps, 2)} bps`} />
+          <Stat label="Basis" value={snap.basis_bps == null ? "·" : `${fmtNum(snap.basis_bps, 1)} bps`} />
+          {riskLevel ? <Stat label="Risk" value={riskLevel} tone={RISK_TONE[riskLevel] ?? "muted"} /> : null}
+        </div>
+      </header>
+
+      {/* ---- Body: chart column + sticky trade rail ---- */}
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_minmax(360px,400px)]">
+        {/* Left: charts + desk read */}
+        <div className="min-w-0 space-y-4">
+          <ChartPanel
+            title="Price"
+            data={sliceRange(series?.price ?? [], range)}
+            color="#ef5ca1"
+            area
+            height={300}
+            headerRight={
+              <div className="flex items-center gap-0.5 rounded-lg border border-edge p-0.5">
+                {RANGES.map((r) => (
+                  <button
+                    key={r.label}
+                    onClick={() => setRange(r.hours)}
+                    aria-pressed={range === r.hours}
+                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                      range === r.hours ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            }
+          />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <ChartPanel title="Open interest" data={sliceRange(series?.oi ?? [], range)} color="#34d399" area height={140} />
+            <ChartPanel title="Funding" data={sliceRange(series?.funding ?? [], range)} color="#a1a1aa" height={140} />
+            <ChartPanel title="Volume" data={sliceRange(series?.volume ?? [], range)} color="#38bdf8" area height={140} />
+          </div>
+
+          {detail.explanation ? (
+            <div className="rounded-xl border border-edge bg-card p-4">
+              <div className="mb-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">Desk read</div>
+              <p className="text-[13px] leading-relaxed text-ink/85">{detail.explanation}</p>
+              {tags.length ? (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <StatusTags tags={tags} />
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
+
+        {/* Right: trade rail (sticky on desktop) */}
+        <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+          <BestVenuePanel comparison={comparison} baseAsset={detail.base_asset} />
+          <OrderIntentPanel
+            marketId={detail.market_id}
+            venue={detail.venue}
+            baseAsset={detail.base_asset}
+            referencePrice={price}
+          />
+          <ExecutionPreviewPanel preview={preview} />
+        </div>
       </div>
 
-      {/* ---- 2. Best venue ---- */}
-      <BestVenuePanel comparison={comparison} baseAsset={detail.base_asset} />
-
-      {/* ---- 3. Venue comparison ---- */}
-      <VenueComparisonTable
-        venues={comparison?.venues ?? []}
-        bestMarketId={comparison?.best_market_id ?? null}
-      />
-
-      {/* ---- 4. Execution preview ---- */}
-      <ExecutionPreviewPanel preview={preview} />
-
-      {/* ---- 5. Charts (below the routing surface) ---- */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-end gap-1">
-          {RANGES.map((r) => (
-            <button
-              key={r.label}
-              onClick={() => setRange(r.hours)}
-              aria-pressed={range === r.hours}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                range === r.hours ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"
-              }`}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <ChartPanel title="Price" data={sliceRange(series?.price ?? [], range)} color="#a78bfa" area />
-          <ChartPanel title="Open interest" data={sliceRange(series?.oi ?? [], range)} color="#34d399" area />
-          <ChartPanel title="Funding" data={sliceRange(series?.funding ?? [], range)} color="#fbbf24" />
-          <ChartPanel title="Volume" data={sliceRange(series?.volume ?? [], range)} color="#38bdf8" area />
-        </div>
+      {/* ---- Cross-venue routing table (full width) ---- */}
+      <div className="mt-4">
+        <VenueComparisonTable
+          venues={comparison?.venues ?? []}
+          bestMarketId={comparison?.best_market_id ?? null}
+        />
       </div>
     </div>
   );
@@ -251,10 +281,8 @@ function DetailWithParams() {
 
 export default function MarketDetailPage() {
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-6">
-      <Suspense fallback={<div className="text-muted">Loading market…</div>}>
-        <DetailWithParams />
-      </Suspense>
-    </div>
+    <Suspense fallback={<div className="mx-auto max-w-[1600px] px-4 py-6 text-muted">Loading market…</div>}>
+      <DetailWithParams />
+    </Suspense>
   );
 }

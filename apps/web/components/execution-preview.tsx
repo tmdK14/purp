@@ -2,16 +2,14 @@
 
 import type { ExecutionPreview } from "@/lib/types";
 import { scoreColor } from "./score-badge";
-import { TradeButton } from "./trade-button";
 
-// Pre-trade intelligence panel — NOT an order ticket. Tells the trader what to
-// check (slippage / funding / liquidity / crowding) and surfaces honest
-// warnings before they route out to the venue.
-function Note({ label, value }: { label: string; value: string }) {
+// Read on the venue before the clip goes out: depth, funding, spread, crowding,
+// plus any flags. Reference panel, not an order ticket (that sits above it).
+function Line({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <div className="text-[11px] uppercase tracking-wide text-muted/70">{label}</div>
-      <div className="mt-0.5 text-[13px] leading-relaxed text-ink/85">{value}</div>
+    <div className="py-1.5">
+      <div className="font-mono text-[10px] uppercase tracking-wider text-muted/70">{label}</div>
+      <div className="mt-0.5 text-[12px] leading-snug text-ink/85">{value}</div>
     </div>
   );
 }
@@ -20,61 +18,44 @@ export function ExecutionPreviewPanel({ preview }: { preview: ExecutionPreview |
   if (!preview) return null;
 
   return (
-    <section className="rounded-2xl border border-edge bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
-          Execution preview
+    <section className="rounded-xl border border-edge bg-card p-3.5">
+      <div className="flex items-center justify-between">
+        <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Conditions
         </h2>
-        <div className="flex items-center gap-3 text-[11px] text-muted">
-          <span>
-            Exec Score{" "}
-            <span className={`font-semibold tabular-nums ${scoreColor(preview.execution_score)}`}>
-              {preview.execution_score == null ? "·" : Math.round(preview.execution_score)}
-            </span>
+        <span className="flex items-baseline gap-1">
+          <span className="font-mono text-[9px] uppercase tracking-wider text-muted/70">Exec</span>
+          <span className={`font-mono text-[14px] font-bold tabular-nums ${scoreColor(preview.execution_score)}`}>
+            {preview.execution_score == null ? "·" : Math.round(preview.execution_score)}
           </span>
-          <span>Risk {preview.risk_level}</span>
-        </div>
+        </span>
       </div>
 
       {preview.low_confidence ? (
-        <div className="mt-3 flex items-center gap-1.5 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-[12px] text-amber-300/90">
-          <span aria-hidden>⚠</span>
+        <div className="mt-2 rounded-md border-l-2 border-muted/40 bg-panel/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted">
           {preview.confidence_note || "Verify before routing."}
         </div>
       ) : null}
 
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Note label="Estimated slippage" value={preview.estimated_slippage_note} />
-        <Note label="Funding condition" value={preview.funding_note} />
-        <Note label="Liquidity condition" value={preview.liquidity_note} />
-        <Note label="Crowding" value={preview.crowding_note} />
+      <div className="mt-2 divide-y divide-edge/60">
+        <Line label="Depth / slippage" value={preview.estimated_slippage_note} />
+        <Line label="Funding" value={preview.funding_note} />
+        <Line label="Spread" value={preview.liquidity_note} />
+        <Line label="Crowding" value={preview.crowding_note} />
       </div>
 
       {preview.warnings.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className="text-[11px] uppercase tracking-wide text-amber-400/70">Warnings</span>
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {preview.warnings.map((w) => (
             <span
               key={w}
-              className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[12px] text-amber-300/90"
+              className="rounded border border-edge bg-panel/60 px-1.5 py-0.5 font-mono text-[10px] text-muted"
             >
               {w}
             </span>
           ))}
         </div>
       )}
-
-      <div className="mt-4 flex items-center gap-2">
-        <TradeButton
-          venue={preview.venue}
-          tradeUrl={preview.trade_url}
-          isDeepLink={preview.is_deep_link}
-          stale={preview.stale}
-        />
-        <span className="text-[11px] text-muted">
-          Purp routes you to the venue. It does not place orders or hold funds.
-        </span>
-      </div>
     </section>
   );
 }

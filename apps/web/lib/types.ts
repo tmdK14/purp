@@ -172,6 +172,67 @@ export interface ExecutionPreview {
   is_deep_link: boolean;
 }
 
+// ---- V3: order-intent preview (estimate only — no order placed) ----------
+export interface OrderPreviewRequest {
+  side: "long" | "short";
+  size_usd?: number;
+  size_base?: number;
+  leverage?: number;
+  holding_hours?: number;
+}
+
+export interface SlippageEstimate {
+  slippage_bps: number | null;
+  slippage_usd: number | null;
+  beyond_book: boolean;
+  basis: string;
+}
+
+export interface FundingEstimate {
+  cost_usd: number | null;
+  annualized_funding: number | null;
+  holding_hours: number;
+  basis: string;
+}
+
+export interface LiquidationEstimate {
+  liquidation_price: number | null;
+  distance_pct: number | null;
+  basis: string;
+}
+
+export interface OpenInterestContext {
+  notional_vs_oi_pct: number | null;
+  basis: string;
+}
+
+export interface OrderPreview {
+  market_id: string;
+  symbol: string;
+  venue: string;
+  side: "long" | "short";
+  leverage: number;
+  holding_hours: number;
+  reference_price: number | null;
+  notional_usd: number;
+  base_size: number | null;
+  margin_required_usd: number;
+  estimated_entry_price: number | null;
+  slippage: SlippageEstimate;
+  funding: FundingEstimate;
+  liquidation: LiquidationEstimate;
+  open_interest_context: OpenInterestContext;
+  execution_score: number | null;
+  risk_level: string;
+  stale: boolean;
+  low_confidence: boolean;
+  confidence_note: string;
+  warnings: string[];
+  disclaimer: string;
+  trade_url: string | null;
+  is_deep_link: boolean;
+}
+
 export interface MarketFilters {
   venue?: string;
   asset?: string;

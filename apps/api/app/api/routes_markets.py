@@ -13,12 +13,15 @@ from ..schemas import (
     MarketDetail,
     MarketTopRow,
     OpportunityCard,
+    OrderPreviewRequest,
+    OrderPreviewResponse,
     RegimeSummary,
     TradeLinkResponse,
     VenueComparisonResponse,
 )
 from ..services.queries import get_rows, market_public_id
 from ..services.opportunities import build_opportunities, build_regime
+from ..services.order_intent import build_order_preview
 from ..services.trade_links import resolve_trade_link
 from ..services.venue_comparison import (
     best_venues_map,
@@ -282,6 +285,34 @@ def execution_preview(market_id: str, session: Session = Depends(get_session)):
     if row is None:
         raise HTTPException(status_code=404, detail="no live data for this market yet")
     return build_execution_preview(row)
+
+
+@router.post("/markets/{market_id}/order-preview", response_model=OrderPreviewResponse)
+def order_preview(
+    market_id: str, req: OrderPreviewRequest, session: Session = Depends(get_session)
+):
+    """Estimate a hypothetical order's cost (slippage/funding/liq) — no order placed.
+
+    Pure calc over the cached row + order book; nothing is stored. Invalid inputs
+    (bad side, no/both sizes, leverage < 1) return 400.
+    """
+    market, venue = _resolve_market(session, market_id)
+    public_id = market_public_id(venue.slug, market.symbol)
+    rows = get_rows(session)
+    row = _row_for_market(rows, public_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="no live data for this market yet")
+    try:
+        return build_order_preview(
+            row,
+            req.side,
+            size_usd=req.size_usd,
+            size_base=req.size_base,
+            leverage=req.leverage,
+            holding_hours=req.holding_hours,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/trade-links/{market_id}", response_model=TradeLinkResponse)

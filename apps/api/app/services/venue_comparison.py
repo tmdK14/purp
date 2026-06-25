@@ -118,13 +118,13 @@ def build_venue_comparison(
     best = options[0] if options and options[0].get("execution_score") is not None else None
     if best is not None:
         summary = (
-            f"{best['venue']} is currently the cleanest venue for {base} based on "
-            "spread, depth, quality score, and funding sanity."
+            f"{best['venue']} has the cleanest book for {base} right now: best blend of "
+            "spread, depth, and funding across live venues."
         )
     elif options:
-        summary = f"Cross-venue execution data for {base} is limited right now; verify on the venue before trading."
+        summary = f"Cross-venue data for {base} is thin right now. Confirm on the venue."
     else:
-        summary = f"No live venues found for {base}."
+        summary = f"No live venues for {base}."
 
     return {
         "base_asset": base,
@@ -196,35 +196,35 @@ def _slippage_note(opt: dict) -> str:
     depth = total_depth(opt)
     spread = opt.get("spread_bps")
     if depth is None and spread is None:
-        return "Order book depth is unknown for this venue — verify liquidity on the venue."
+        return "Depth unknown on this venue. Check liquidity before sizing."
     if opt.get("depth_score") is not None and opt["depth_score"] >= 60:
-        return "Liquidity is strong within 10 bps based on current order book depth."
+        return "Deep within 10 bps on the current book; size absorbs cleanly."
     if opt.get("depth_score") is not None and opt["depth_score"] <= 33:
-        return "Near-touch depth is thin; larger size may slip. Check the book before sizing."
-    return "Order book depth is moderate within 10 bps; size accordingly."
+        return "Thin near-touch depth. Size will walk the book; scale in."
+    return "Moderate depth within 10 bps. Size accordingly."
 
 
 def _funding_note(opt: dict) -> str:
     afr = opt.get("annualized_funding")
     fr = opt.get("funding_rate")
     if afr is None and fr is None:
-        return "Funding is unknown for this venue."
+        return "Funding unknown on this venue."
     if afr is not None and abs(afr) >= 0.5:
         side = "positive" if (fr or 0) >= 0 else "negative"
-        return f"Funding is {side} and extreme — a crowding/cost signal to weigh before entry."
+        return f"Funding {side} and stretched. Crowding and carry cost to weigh."
     side = "positive" if (fr or 0) >= 0 else "negative"
-    return f"Funding is {side} but not extreme."
+    return f"Funding {side}, within normal range."
 
 
 def _liquidity_note(opt: dict) -> str:
     spread = opt.get("spread_bps")
     if spread is None:
-        return "Spread is unknown for this venue."
+        return "Spread unknown on this venue."
     if spread <= 5:
-        return "Spread is tight and order book depth is healthy."
+        return "Tight spread, healthy book."
     if spread >= 25:
-        return "Spread is wide; execution cost is higher here."
-    return "Spread is moderate."
+        return "Wide spread. Higher cost to cross here."
+    return "Moderate spread."
 
 
 def _crowding_note(opt: dict) -> str:
@@ -232,10 +232,10 @@ def _crowding_note(opt: dict) -> str:
     fr = opt.get("funding_rate")
     oi_chg = opt.get("oi_change_pct")
     if "Crowded Longs" in tags or (fr and fr > 0 and (oi_chg or 0) > 0):
-        return "Longs may be becoming crowded based on positive funding and rising OI."
+        return "Longs crowding: positive funding into rising OI."
     if "Crowded Shorts" in tags or (fr and fr < 0 and (oi_chg or 0) > 0):
-        return "Shorts may be becoming crowded based on negative funding and rising OI."
-    return "No strong crowding signal in funding or open interest right now."
+        return "Shorts crowding: negative funding into rising OI."
+    return "No crowding signal in funding or OI right now."
 
 
 def _warnings(opt: dict) -> list[str]:
@@ -256,7 +256,7 @@ def _warnings(opt: dict) -> list[str]:
     if "High Volatility" in tags:
         out.append("Volatility is elevated")
     if opt.get("stale"):
-        out.append("Data is delayed — verify on venue")
+        out.append("Data delayed; confirm on venue")
     return out
 
 

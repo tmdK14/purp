@@ -26,7 +26,7 @@ export function FreshnessBadge({
       className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted"
       title={
         delayed
-          ? "Data is older than the normal refresh window — a source may be degraded."
+          ? "Data is older than the normal refresh window. A source may be degraded."
           : "Data is current."
       }
     >

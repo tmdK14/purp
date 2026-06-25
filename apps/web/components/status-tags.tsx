@@ -1,18 +1,19 @@
-// Restrained, low-chroma pills: a small semantic palette (warm = hot,
-// green = clean, amber = caution, neutral = informational) instead of a
-// rainbow, so the feed stays calm. Brand pink is kept out of data tags on
-// purpose — it's reserved for chrome nuances (logo, focus, live cue).
+// Restrained, low-chroma pills on a near-black + pink brand. Only up/down keep a
+// hue (green = clean, rose = hot/risk); everything else is neutral grey so the
+// feed stays calm and nothing reads as yellow. Brand pink is kept out of data
+// tags on purpose: it is reserved for chrome (logo, focus, live cue).
 export const TAG_STYLES: Record<string, string> = {
   Hot: "bg-rose-500/10 text-rose-300/90",
   Clean: "bg-emerald-500/10 text-emerald-300/90",
   "Strong Flow": "bg-sky-500/10 text-sky-300/90",
   "OI Expansion": "bg-white/[0.05] text-zinc-300",
   "Basis Divergence": "bg-white/[0.05] text-zinc-300",
-  "Crowded Longs": "bg-amber-500/10 text-amber-300/90",
-  "Crowded Shorts": "bg-amber-500/10 text-amber-300/90",
-  "Thin Liquidity": "bg-amber-500/10 text-amber-300/90",
-  "Wide Spread": "bg-amber-500/10 text-amber-300/90",
-  "High Volatility": "bg-amber-500/10 text-amber-300/90",
+  // Caution signals: neutral grey, not amber (off-brand on this palette).
+  "Crowded Longs": "bg-white/[0.05] text-zinc-300",
+  "Crowded Shorts": "bg-white/[0.05] text-zinc-300",
+  "Thin Liquidity": "bg-white/[0.05] text-zinc-300",
+  "Wide Spread": "bg-white/[0.05] text-zinc-300",
+  "High Volatility": "bg-white/[0.05] text-zinc-300",
   "Dead Market": "bg-white/[0.05] text-zinc-500",
   Neutral: "bg-white/5 text-muted",
 };

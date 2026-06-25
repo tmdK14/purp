@@ -10,27 +10,27 @@ import { TradeButton } from "./trade-button";
 
 function ExecScore({ v }: { v: number | null }) {
   return (
-    <span className={`font-semibold tabular-nums ${scoreColor(v)}`}>
+    <span className={`font-mono font-semibold tabular-nums ${scoreColor(v)}`}>
       {v == null ? "·" : Math.round(v)}
     </span>
   );
 }
 
-// Amber marker shown next to a low-confidence execution score (thin/stale/single
+// Muted marker shown next to a low-confidence execution score (thin/stale/single
 // venue), so the number is never read as authoritative on its own.
 function ConfidenceFlag({ low, note }: { low: boolean; note: string }) {
   if (!low) return null;
   return (
     <span
       title={note || "Verify before routing."}
-      className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400/80 align-middle"
+      className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-muted/70 align-middle"
     />
   );
 }
 
 const RISK_TONE: Record<string, string> = {
   Low: "text-emerald-400/90",
-  Medium: "text-amber-400/90",
+  Medium: "text-muted",
   High: "text-rose-400/90",
   Unknown: "text-muted",
 };
@@ -47,11 +47,11 @@ export function VenueComparisonTable({
   if (venues.length < 2) {
     return (
       <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-          Venue comparison
+        <h2 className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Cross-venue routing
         </h2>
         <div className="rounded-xl border border-edge bg-card p-6 text-center text-sm text-muted">
-          No cross-venue comparison available yet for this asset.
+          Only one live venue for this asset. Nothing to compare yet.
         </div>
       </section>
     );
@@ -59,8 +59,8 @@ export function VenueComparisonTable({
 
   return (
     <section>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-        Venue comparison
+      <h2 className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
+        Cross-venue routing
       </h2>
 
       {/* Desktop table */}
@@ -85,8 +85,8 @@ export function VenueComparisonTable({
                   <span className="flex items-center gap-1.5 font-medium text-ink">
                     {v.stale && (
                       <span
-                        title="Stale — source may be degraded"
-                        className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400/80"
+                        title="Stale. Source may be degraded."
+                        className="inline-block h-1.5 w-1.5 rounded-full bg-muted/70"
                       />
                     )}
                     {v.venue}
@@ -97,14 +97,14 @@ export function VenueComparisonTable({
                     )}
                   </span>
                 </td>
-                <td className="px-3 py-2.5 tabular-nums">
+                <td className="px-3 py-2.5 font-mono tabular-nums">
                   <ExecScore v={v.execution_score} />
                   <ConfidenceFlag low={v.low_confidence} note={v.confidence_note} />
                 </td>
-                <td className="px-3 py-2.5 tabular-nums text-muted">{fmtNum(v.spread_bps, 2)}</td>
-                <td className="px-3 py-2.5 tabular-nums text-muted">{fmtFundingApr(v.annualized_funding)}</td>
-                <td className="px-3 py-2.5 tabular-nums text-muted">{fmtUsd(v.open_interest_usd)}</td>
-                <td className="px-3 py-2.5 tabular-nums text-muted">{fmtUsd(v.volume_24h)}</td>
+                <td className="px-3 py-2.5 font-mono tabular-nums text-muted">{fmtNum(v.spread_bps, 2)}</td>
+                <td className="px-3 py-2.5 font-mono tabular-nums text-muted">{fmtFundingApr(v.annualized_funding)}</td>
+                <td className="px-3 py-2.5 font-mono tabular-nums text-muted">{fmtUsd(v.open_interest_usd)}</td>
+                <td className="px-3 py-2.5 font-mono tabular-nums text-muted">{fmtUsd(v.volume_24h)}</td>
                 <td className={`px-3 py-2.5 ${RISK_TONE[v.risk_level] ?? "text-muted"}`}>{v.risk_level}</td>
                 <td className="px-3 py-2.5">
                   <TradeButton
@@ -131,7 +131,7 @@ export function VenueComparisonTable({
           >
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-medium text-ink">
-                {v.stale && <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400/80" />}
+                {v.stale && <span className="inline-block h-1.5 w-1.5 rounded-full bg-muted/70" />}
                 {v.venue}
                 {v.market_id === bestMarketId && (
                   <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-accent">
@@ -144,7 +144,7 @@ export function VenueComparisonTable({
                 <ConfidenceFlag low={v.low_confidence} note={v.confidence_note} />
               </span>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-y-1 text-[12px] tabular-nums text-muted">
+            <div className="mt-2 grid grid-cols-2 gap-y-1 font-mono text-[12px] tabular-nums text-muted">
               <span>Spread {fmtNum(v.spread_bps, 2)}</span>
               <span>Funding {fmtFundingApr(v.annualized_funding)}</span>
               <span>OI {fmtUsd(v.open_interest_usd)}</span>
