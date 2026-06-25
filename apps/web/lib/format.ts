@@ -45,6 +45,15 @@ export function fmtNum(v: number | null | undefined, digits = 2): string {
   return v.toFixed(digits);
 }
 
+// API timestamps are UTC but serialized naive (no trailing "Z"), which
+// `new Date(...)` would parse as LOCAL time — shifting every point by the
+// viewer's UTC offset and pushing recent data out of short chart windows.
+// Parse explicitly as UTC unless an offset is already present.
+export function parseApiTime(ts: string): number {
+  const hasTz = /[zZ]$|[+-]\d\d:?\d\d$/.test(ts);
+  return Date.parse(hasTz ? ts : `${ts}Z`);
+}
+
 // Compact "time since" for data-freshness display: 8s / 3m / 1.4h.
 export function fmtAge(seconds: number | null | undefined): string {
   if (seconds == null) return "—";

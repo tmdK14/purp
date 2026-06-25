@@ -10,7 +10,7 @@ import type {
   SeriesPoint,
   VenueComparison,
 } from "@/lib/types";
-import { fmtFunding, fmtNum, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
+import { fmtFunding, fmtNum, fmtPct, fmtPrice, fmtUsd, parseApiTime } from "@/lib/format";
 import { scoreColor } from "@/components/score-badge";
 import { SCORE_TIP } from "@/components/feed-table";
 import { StatusTags } from "@/components/status-tags";
@@ -75,7 +75,7 @@ const RANGES: { label: string; hours: number }[] = [
 function sliceRange(points: SeriesPoint[], hours: number): SeriesPoint[] {
   if (!isFinite(hours)) return points;
   const cutoff = Date.now() - hours * 3_600_000;
-  return points.filter((p) => new Date(p.timestamp).getTime() >= cutoff);
+  return points.filter((p) => parseApiTime(p.timestamp) >= cutoff);
 }
 
 const RISK_TONE: Record<string, "up" | "down" | "muted"> = {

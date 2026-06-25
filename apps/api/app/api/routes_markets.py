@@ -331,25 +331,32 @@ def trade_link(market_id: str, session: Session = Depends(get_session)):
     )
 
 
-def _series(session: Session, market_id: int, field: str, limit: int = 500) -> list[dict]:
+# Chart series must show the MOST RECENT `limit` points, then read left-to-right
+# in time. `ORDER BY ... ASC LIMIT n` returns the OLDEST n rows, which freezes the
+# charts on ancient history once a market has more than n snapshots (every recent
+# timeframe then looks empty). So take the newest n descending, then reverse to
+# ascending for plotting.
+def market_series(session: Session, market_id: int, limit: int = 500) -> list[MarketSnapshot]:
     rows = session.exec(
         select(MarketSnapshot)
         .where(MarketSnapshot.market_id == market_id)
-        .order_by(MarketSnapshot.timestamp.asc())
+        .order_by(MarketSnapshot.timestamp.desc())
         .limit(limit)
     ).all()
-    return [{"timestamp": r.timestamp, "value": getattr(r, field)} for r in rows]
+    return list(reversed(rows))
+
+
+def _series(session: Session, market_id: int, field: str, limit: int = 500) -> list[dict]:
+    return [
+        {"timestamp": r.timestamp, "value": getattr(r, field)}
+        for r in market_series(session, market_id, limit)
+    ]
 
 
 @router.get("/markets/{market_id}/metrics")
 def market_metrics(market_id: str, session: Session = Depends(get_session)):
     market, venue = _resolve_market(session, market_id)
-    snaps = session.exec(
-        select(MarketSnapshot)
-        .where(MarketSnapshot.market_id == market.id)
-        .order_by(MarketSnapshot.timestamp.asc())
-        .limit(500)
-    ).all()
+    snaps = market_series(session, market.id)
     return {
         "market_id": market_public_id(venue.slug, market.symbol),
         "price": [{"timestamp": s.timestamp, "value": s.mark_price} for s in snaps],
@@ -363,7 +370,7 @@ def market_score(market_id: str, session: Session = Depends(get_session)):
     rows = session.exec(
         select(MetricScore)
         .where(MetricScore.market_id == market.id)
-        .order_by(MetricScore.timestamp.asc())
+        .order_by(MetricScore.timestamp.desc())
         .limit(500)
     ).all()
     return [
@@ -372,7 +379,7 @@ def market_score(market_id: str, session: Session = Depends(get_session)):
             "quality_score": r.quality_score,
             "interest_score": r.interest_score,
         }
-        for r in rows
+        for r in reversed(rows)
     ]
 
 

@@ -13,9 +13,10 @@ import {
   YAxis,
 } from "recharts";
 import type { SeriesPoint } from "@/lib/types";
+import { parseApiTime } from "@/lib/format";
 
 function fmtTime(ts: string): string {
-  const d = new Date(ts);
+  const d = new Date(parseApiTime(ts));
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 

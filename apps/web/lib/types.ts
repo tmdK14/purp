@@ -124,21 +124,6 @@ export interface VenueExecutionOption {
   reason: string;
 }
 
-// Best venue per base asset, batch-resolved for the feed's Trade action.
-export interface BestVenueEntry {
-  base_asset: string;
-  market_id: string;
-  venue: string;
-  venue_slug: string;
-  symbol: string;
-  execution_score: number | null;
-  venue_count: number;
-  low_confidence: boolean;
-  confidence_note: string;
-  trade_url: string | null;
-  is_deep_link: boolean;
-}
-
 export interface VenueComparison {
   base_asset: string;
   selected_market_id: string | null;

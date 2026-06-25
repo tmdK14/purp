@@ -1,6 +1,5 @@
 import type {
   AssetVenues,
-  BestVenueEntry,
   ExecutionPreview,
   MarketDetail,
   MarketFilters,
@@ -112,10 +111,6 @@ export const api = {
     }),
   assetVenues: (baseAsset: string) =>
     getJson<AssetVenues>(`/assets/${encodeURIComponent(baseAsset)}/venues`),
-  bestVenues: (assetClass?: string) =>
-    getJson<BestVenueEntry[]>(
-      `/markets/best-venues${assetClass ? `?asset_class=${encodeURIComponent(assetClass)}` : ""}`,
-    ),
   collectOnce: () =>
     getJson<Record<string, unknown>>(`/jobs/collect-once`, { method: "POST" }),
   // Fire-and-forget: kicks off a background collection and returns immediately.
