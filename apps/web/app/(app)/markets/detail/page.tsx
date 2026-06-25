@@ -251,6 +251,13 @@ function MarketDetailView({ marketId }: { marketId: string }) {
               ) : null}
             </div>
           ) : null}
+
+          {/* Cross-venue routing lives under the charts so the left column keeps
+              pace with the (taller) trade rail instead of leaving dead space. */}
+          <VenueComparisonTable
+            venues={comparison?.venues ?? []}
+            bestMarketId={comparison?.best_market_id ?? null}
+          />
         </div>
 
         {/* Right: trade rail (sticky on desktop) */}
@@ -265,14 +272,6 @@ function MarketDetailView({ marketId }: { marketId: string }) {
           />
           <ExecutionPreviewPanel preview={preview} />
         </div>
-      </div>
-
-      {/* ---- Cross-venue routing table (full width) ---- */}
-      <div className="mt-4">
-        <VenueComparisonTable
-          venues={comparison?.venues ?? []}
-          bestMarketId={comparison?.best_market_id ?? null}
-        />
       </div>
     </div>
   );
