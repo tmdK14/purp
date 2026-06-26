@@ -6,7 +6,6 @@ import type { Opportunity } from "@/lib/types";
 import { CHANGE_WINDOW_LABEL, fmtFundingApr, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { TokenAvatar } from "./token-avatar";
 import { scoreColor } from "./score-badge";
-import { MoverLabels } from "./mover-label";
 
 // One sentence, plain numbers, no hype — shown on hover over the Score header.
 export const SCORE_TIP =
@@ -159,11 +158,6 @@ export function FeedTable({
                       )}
                       {o.venue}
                     </div>
-                    {o.mover_labels?.length ? (
-                      <div className="mt-1">
-                        <MoverLabels labels={o.mover_labels} />
-                      </div>
-                    ) : null}
                   </div>
                 </div>
               </td>

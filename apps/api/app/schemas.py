@@ -78,8 +78,6 @@ class OpportunityCard(BaseModel):
     main_reason: str
     risk_summary: str
     metric_pills: list[MetricPill]
-    # Movers character badges (Clean Breakout / High-Vol Chop / Confirmed by OI…).
-    mover_labels: list[str] = []
     tags: list[str]
 
 

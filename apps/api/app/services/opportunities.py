@@ -227,41 +227,6 @@ def adjusted_mover_score(row: dict) -> float:
     return abs(pm) * mult
 
 
-def mover_labels(row: dict) -> list[str]:
-    """Plain-English badges describing the move's character (Movers only).
-
-    Note: the stored volatility percentile is realized vol that *includes* the
-    current move, so almost every mover reads as high-vol — it can't separate
-    "calm book that just broke out" from "always choppy". The clean/chop split
-    therefore keys off book quality (liquid, tight, quality = a real, tradeable
-    move) rather than vol alone; the vol percentile still tempers the *score*.
-    """
-    pm = row.get("price_change_window")
-    if pm is None or abs(pm) < MOVER_MIN_MOVE_PCT:
-        return []
-    vp = row.get("volatility_score")
-    q = row.get("quality_score") or 0
-    tags = row.get("status_tags") or []
-    thin = "Thin Liquidity" in tags
-    clean_book = q >= 60 and not thin and "Wide Spread" not in tags
-    extreme_vol = vp is not None and vp >= 80
-
-    labels: list[str] = []
-    if extreme_vol and not clean_book:
-        labels.append("High-Vol Chop")        # extreme vol on a junky/wide book
-    elif clean_book:
-        labels.append("Clean Breakout")        # decisive move on a liquid, tight book
-    else:
-        labels.append("Volatility-Adjusted Move")
-
-    oi_chg = row.get("oi_change_pct")
-    if oi_chg is not None and oi_chg >= 2:
-        labels.append("Confirmed by OI")
-    if "Strong Flow" in tags:
-        labels.append("Confirmed by Volume")
-    return labels
-
-
 def _bucket_keep(row: dict, bucket: str) -> bool:
     tags = row.get("status_tags") or []
     if "Dead Market" in tags:
@@ -358,7 +323,6 @@ def build_opportunities(
                 "main_reason": hot_reason(r),
                 "risk_summary": risk_summary(r),
                 "metric_pills": metric_pills(r),
-                "mover_labels": mover_labels(r),
                 "tags": [t for t in (r.get("status_tags") or []) if t and t != "Neutral"],
             }
         )
