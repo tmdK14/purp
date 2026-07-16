@@ -8,9 +8,11 @@ from ..config import settings
 from ..database import get_session
 from ..models import PaperVault, StrategyFeeAccrual, StrategyListing
 from ..schemas import (
-    StrategyFeeRequest, StrategyListingCreateRequest, StrategyMarketplaceOut,
+    StrategyDetailOut, StrategyFeeRequest, StrategyListingCreateRequest,
+    StrategyMarketplaceOut,
 )
-from ..services.marketplace import fee_amount, strategy_metrics
+from ..services.marketplace import fee_amount, strategy_drivers, strategy_metrics
+from ..models import PaperVaultSnapshot
 
 router = APIRouter(prefix="/marketplace", tags=["marketplace"])
 
@@ -66,6 +68,21 @@ def strategy_detail(strategy_id: int, session: Session = Depends(get_session)):
     if listing is None:
         raise HTTPException(status_code=404, detail="strategy not found")
     return strategy_metrics(session, listing)
+
+
+@router.get("/strategies/{strategy_id}/detail", response_model=StrategyDetailOut)
+def strategy_full_detail(strategy_id: int, session: Session = Depends(get_session)):
+    listing = session.get(StrategyListing, strategy_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="strategy not found")
+    history = session.exec(select(PaperVaultSnapshot).where(
+        PaperVaultSnapshot.vault_id == listing.paper_vault_id
+    ).order_by(PaperVaultSnapshot.timestamp.asc())).all()
+    return {
+        "strategy": strategy_metrics(session, listing),
+        "history": history,
+        "drivers": strategy_drivers(session, listing),
+    }
 
 
 @router.post(

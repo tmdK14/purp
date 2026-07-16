@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 import { api } from "@/lib/api";
 import type { StrategyMarketplace } from "@/lib/types";
@@ -80,6 +81,12 @@ export default function VaultsPage() {
               <span>{strategy.contributing_wallets} contributing wallets</span>
             </div>
             <p className="mt-3 text-[11px] leading-4 text-muted/80">{strategy.disclaimer}</p>
+            <Link
+              href={`/vaults/detail?id=${strategy.strategy_id}`}
+              className="mt-4 inline-flex rounded-full border border-edge px-3 py-1.5 text-xs font-medium text-ink hover:border-accent/50 hover:text-accent"
+            >
+              View strategy
+            </Link>
           </article>
         ))}
       </div>

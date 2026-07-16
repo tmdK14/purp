@@ -25,6 +25,7 @@ contract PurpQueuedVault {
 
     address public owner;
     address public operator;
+    address public navReporter;
     address public guardian;
     address public executorBridge;
 
@@ -55,7 +56,7 @@ contract PurpQueuedVault {
     event AllocatedToExecutor(uint256 assets);
     event ReturnedFromExecutor(uint256 assets);
     event WindDownActivated(address indexed caller);
-    event RolesUpdated(address operator, address guardian, address executorBridge);
+    event RolesUpdated(address operator, address navReporter, address guardian, address executorBridge);
 
     error Unauthorized();
     error InvalidAddress();
@@ -78,6 +79,11 @@ contract PurpQueuedVault {
         _;
     }
 
+    modifier onlyNavReporter() {
+        if (msg.sender != navReporter) revert Unauthorized();
+        _;
+    }
+
     modifier nonReentrant() {
         if (locked != 1) revert Reentrancy();
         locked = 2;
@@ -92,13 +98,14 @@ contract PurpQueuedVault {
         uint8 decimals_,
         address owner_,
         address operator_,
+        address navReporter_,
         address guardian_,
         address executorBridge_,
         uint64 staleAfter_,
         uint16 maxNavChangeBps_
     ) {
         if (
-            asset_ == address(0) || owner_ == address(0) || operator_ == address(0)
+            asset_ == address(0) || owner_ == address(0) || operator_ == address(0) || navReporter_ == address(0)
                 || guardian_ == address(0) || executorBridge_ == address(0)
         ) revert InvalidAddress();
         if (staleAfter_ == 0 || maxNavChangeBps_ == 0 || maxNavChangeBps_ > 10_000) {
@@ -110,6 +117,7 @@ contract PurpQueuedVault {
         decimals = decimals_;
         owner = owner_;
         operator = operator_;
+        navReporter = navReporter_;
         guardian = guardian_;
         executorBridge = executorBridge_;
         staleAfter = staleAfter_;
@@ -186,7 +194,7 @@ contract PurpQueuedVault {
     }
 
     /// @notice Publish active assets excluding queued, unpriced deposits.
-    function publishNav(uint256 managedAssets) external onlyOperator {
+    function publishNav(uint256 managedAssets) external onlyNavReporter {
         uint256 nextPrice = totalSupply == 0 ? 1e18 : managedAssets * 1e18 / totalSupply;
         if (nextPrice == 0) revert InvalidAmount();
         if (epoch > 0) {
@@ -222,14 +230,15 @@ contract PurpQueuedVault {
         emit WindDownActivated(msg.sender);
     }
 
-    function setRoles(address operator_, address guardian_, address executorBridge_) external onlyOwner {
-        if (operator_ == address(0) || guardian_ == address(0) || executorBridge_ == address(0)) {
+    function setRoles(address operator_, address navReporter_, address guardian_, address executorBridge_) external onlyOwner {
+        if (operator_ == address(0) || navReporter_ == address(0) || guardian_ == address(0) || executorBridge_ == address(0)) {
             revert InvalidAddress();
         }
         operator = operator_;
+        navReporter = navReporter_;
         guardian = guardian_;
         executorBridge = executorBridge_;
-        emit RolesUpdated(operator_, guardian_, executorBridge_);
+        emit RolesUpdated(operator_, navReporter_, guardian_, executorBridge_);
     }
 
     function transferOwnership(address nextOwner) external onlyOwner {

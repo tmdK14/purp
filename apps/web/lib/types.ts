@@ -245,6 +245,7 @@ export interface StrategyMarketplace {
   observations: number;
   nav: number | null;
   return_pct: number;
+  gross_return_pct: number;
   hold_return_pct: number;
   vs_hold_pct: number;
   max_drawdown_pct: number;
@@ -259,8 +260,64 @@ export interface StrategyMarketplace {
     accrued_usd: number;
     accrued_by_type: Record<string, number>;
   };
+  modeled_costs: {
+    funding_usd: number;
+    execution_usd: number;
+    total_usd: number;
+  };
   minimum_allocation_usd: number;
   capacity_usd: number | null;
   featured: boolean;
   disclaimer: string;
+}
+
+export interface StrategyHistoryPoint {
+  timestamp: string;
+  price: number;
+  raw_verdict: number;
+  target_allocation: number;
+  effective_voices: number;
+  contributing_wallets: number;
+  nav: number;
+  gross_nav: number;
+  hold_nav: number;
+  turnover: number;
+  funding_cost_usd: number;
+  execution_cost_usd: number;
+}
+
+export interface StrategyDriver {
+  wallet_id: number;
+  address: string;
+  label: string;
+  side: "long" | "short";
+  notional_usd: number;
+  account_value_usd: number;
+  conviction: number;
+  skill_score: number;
+}
+
+export interface StrategyDetail {
+  strategy: StrategyMarketplace;
+  history: StrategyHistoryPoint[];
+  drivers: StrategyDriver[];
+}
+
+export interface AuthNonce { nonce: string; message: string; expires_at: string }
+export interface AuthSession { token: string; address: string; scopes: string[]; expires_at: string }
+export interface TradingAccount {
+  id: number; name: string; venue_slug: "hyperliquid" | "lighter"; owner_address: string;
+  agent_address: string; key_ref: string; venue_account_index: number | null;
+  venue_api_key_index: number | null; status: string; kill_switch: boolean;
+  max_notional_usd: number; max_leverage: number; max_daily_loss_usd: number;
+  builder_address: string; builder_fee_tenths_bps: number;
+  integrator_account_index: number | null; integrator_taker_fee: number; integrator_maker_fee: number;
+  live_execution_enabled: boolean;
+}
+export interface ExecutionIntent {
+  id: number; account_id: number; idempotency_key: string; plan_id: string; market_id: string;
+  coin: string; side: string; notional_usd: number; base_size: number | null;
+  limit_price: number | null; leverage: number; reduce_only: boolean; status: string;
+  venue_order_id: string; filled_size: number; average_fill_price: number | null;
+  fees_usd: number; last_synced_at: string | null; error: string; created_at: string;
 }

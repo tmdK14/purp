@@ -11,6 +11,7 @@ base units, dayNtlVlm = 24h notional volume, prevDayPx). Hyperliquid funds hourl
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 
 from .base import BasePerpAdapter, NormalizedMarket, NormalizedSnapshot, compute_depth, safe_float
 
@@ -75,6 +76,85 @@ class HyperliquidAdapter(BasePerpAdapter):
             "withdrawable_usd": safe_float(raw.get("withdrawable")),
             "positions": positions,
         }
+
+    async def fetch_wallet_cashflows(self, address: str, start_time_ms: int) -> list[dict]:
+        """Fetch new deposits/withdrawals/transfers with documented pagination."""
+        address = address.lower()
+        cursor = max(0, int(start_time_ms))
+        end = int(datetime.now(timezone.utc).timestamp() * 1000)
+        out: list[dict] = []
+        while cursor <= end:
+            page = await self._info({
+                "type": "userNonFundingLedgerUpdates",
+                "user": address,
+                "startTime": cursor,
+                "endTime": end,
+            })
+            if not page:
+                break
+            max_time = cursor
+            for update in page:
+                ts = int(update.get("time") or 0)
+                delta = update.get("delta") or {}
+                kind = delta.get("type", "unknown")
+                amount = 0.0
+                usdc = safe_float(delta.get("usdc"), 0.0) or 0.0
+                fee = safe_float(delta.get("fee"), 0.0) or 0.0
+                if kind == "deposit":
+                    amount = usdc
+                elif kind == "withdraw":
+                    amount = -(usdc + fee)
+                elif kind in {"internalTransfer", "subAccountTransfer"}:
+                    source = str(delta.get("user") or "").lower()
+                    destination = str(delta.get("destination") or "").lower()
+                    if destination == address:
+                        amount = usdc
+                    elif source == address:
+                        amount = -(usdc + fee)
+                if amount:
+                    event_id = str(update.get("hash") or f"{ts}:{kind}:{amount}:{len(out)}")
+                    out.append({
+                        "event_id": event_id,
+                        "timestamp": datetime.fromtimestamp(ts / 1000, tz=timezone.utc),
+                        "flow_type": kind,
+                        "amount_usd": amount,
+                        "metadata": delta,
+                    })
+                max_time = max(max_time, ts)
+            if len(page) < 500 or max_time <= cursor:
+                break
+            cursor = max_time + 1
+        return out
+
+    async def fetch_order_lifecycle(self, address: str, oid: str, start_time_ms: int) -> dict:
+        """Return authoritative order status plus fills matching one order id."""
+        status_payload = await self._info({"type": "orderStatus", "user": address, "oid": int(oid)})
+        order_wrapper = status_payload.get("order") or {}
+        status = order_wrapper.get("status") or status_payload.get("status") or "unknown"
+        if status_payload.get("status") == "unknownOid":
+            status = "unknown"
+        fills_raw = await self._info({
+            "type": "userFillsByTime", "user": address,
+            "startTime": max(0, int(start_time_ms)), "aggregateByTime": False,
+        })
+        fills = []
+        for wrapped in fills_raw or []:
+            fill = wrapped.get("fill", wrapped)
+            if str(fill.get("oid", "")) != str(oid):
+                continue
+            fills.append({
+                "venue_fill_id": str(fill.get("tid") or fill.get("hash") or f"{oid}:{fill.get('time')}:{fill.get('sz')}"),
+                "venue_order_id": str(oid),
+                "coin": str(fill.get("coin") or ""),
+                "side": "long" if fill.get("side") == "B" else "short",
+                "size": safe_float(fill.get("sz"), 0.0) or 0.0,
+                "price": safe_float(fill.get("px"), 0.0) or 0.0,
+                "fee_usd": safe_float(fill.get("fee"), 0.0) or 0.0,
+                "realized_pnl_usd": safe_float(fill.get("closedPnl"), 0.0) or 0.0,
+                "timestamp": datetime.fromtimestamp(int(fill.get("time") or 0) / 1000, tz=timezone.utc),
+                "raw": fill,
+            })
+        return {"status": status, "fills": fills, "raw_status": status_payload}
 
     async def fetch_snapshots(
         self, markets: list[NormalizedMarket], orderbook_top_n: int = 0

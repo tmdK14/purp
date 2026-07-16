@@ -460,6 +460,9 @@ class TradingAccountCreateRequest(BaseModel):
     max_daily_loss_usd: float = Field(gt=0)
     builder_address: str = ""
     builder_fee_tenths_bps: int = Field(default=0, ge=0, le=1000)
+    integrator_account_index: Optional[int] = Field(default=None, ge=0)
+    integrator_taker_fee: int = Field(default=0, ge=0, le=255)
+    integrator_maker_fee: int = Field(default=0, ge=0, le=255)
 
 
 class TradingAccountOut(BaseModel):
@@ -478,6 +481,9 @@ class TradingAccountOut(BaseModel):
     max_daily_loss_usd: float
     builder_address: str
     builder_fee_tenths_bps: int
+    integrator_account_index: Optional[int]
+    integrator_taker_fee: int
+    integrator_maker_fee: int
     live_execution_enabled: bool
 
 
@@ -503,8 +509,27 @@ class ExecutionIntentOut(BaseModel):
     reduce_only: bool
     status: str
     venue_order_id: str
+    filled_size: float
+    average_fill_price: Optional[float]
+    fees_usd: float
+    last_synced_at: Optional[datetime]
     error: str
     created_at: datetime
+
+
+class ExecutionFillOut(BaseModel):
+    id: int
+    intent_id: int
+    account_id: int
+    venue_fill_id: str
+    venue_order_id: str
+    coin: str
+    side: str
+    size: float
+    price: float
+    fee_usd: float
+    realized_pnl_usd: float
+    timestamp: datetime
 
 
 class KillSwitchRequest(BaseModel):
@@ -520,6 +545,35 @@ class ReconciliationOut(BaseModel):
     position_count: int
     drift_status: str
     details: dict
+
+
+class AuthNonceRequest(BaseModel):
+    address: str
+
+
+class AuthNonceOut(BaseModel):
+    nonce: str
+    message: str
+    expires_at: datetime
+
+
+class AuthVerifyRequest(BaseModel):
+    address: str
+    nonce: str
+    signature: str
+
+
+class AuthSessionOut(BaseModel):
+    token: str
+    address: str
+    scopes: list[str]
+    expires_at: datetime
+
+
+class AuthMeOut(BaseModel):
+    address: str
+    scopes: list[str]
+    expires_at: datetime
 
 
 # ---- Phase 4: marketplace --------------------------------------------------
@@ -561,6 +615,7 @@ class StrategyMarketplaceOut(BaseModel):
     observations: int
     nav: Optional[float]
     return_pct: float
+    gross_return_pct: float
     hold_return_pct: float
     vs_hold_pct: float
     max_drawdown_pct: float
@@ -569,10 +624,43 @@ class StrategyMarketplaceOut(BaseModel):
     effective_voices: float
     contributing_wallets: int
     fees: dict
+    modeled_costs: dict
     minimum_allocation_usd: float
     capacity_usd: Optional[float]
     featured: bool
     disclaimer: str
+
+
+class StrategyHistoryPoint(BaseModel):
+    timestamp: datetime
+    price: float
+    raw_verdict: float
+    target_allocation: float
+    effective_voices: float
+    contributing_wallets: int
+    nav: float
+    gross_nav: float
+    hold_nav: float
+    turnover: float
+    funding_cost_usd: float
+    execution_cost_usd: float
+
+
+class StrategyDriver(BaseModel):
+    wallet_id: int
+    address: str
+    label: str
+    side: str
+    notional_usd: float
+    account_value_usd: float
+    conviction: float
+    skill_score: float
+
+
+class StrategyDetailOut(BaseModel):
+    strategy: StrategyMarketplaceOut
+    history: list[StrategyHistoryPoint]
+    drivers: list[StrategyDriver]
 
 
 class CollectResult(BaseModel):

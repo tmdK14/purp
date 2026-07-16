@@ -1,12 +1,15 @@
 """Persistence orchestration for wallet observations and paper vault ticks."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
+
+from sqlalchemy import func
 
 from sqlmodel import Session, select
 
 from ..models import (
-    PaperVault, PaperVaultSnapshot, TrackedWallet, WalletCohort,
+    PaperVault, PaperVaultSnapshot, TrackedWallet, WalletCashflow, WalletCohort,
     WalletCohortMember, WalletPositionSnapshot, WalletScore, WalletSnapshot,
 )
 from .wallet_scoring import consensus_target, mark_paper_vault, score_wallet
@@ -32,6 +35,10 @@ def record_observation(session: Session, data: dict) -> TrackedWallet:
 
     ts = data.get("observed_at") or datetime.now(timezone.utc)
     net_deposits = data.get("net_deposits_usd")
+    if net_deposits is None:
+        net_deposits = session.exec(select(func.coalesce(func.sum(WalletCashflow.amount_usd), 0.0)).where(
+            WalletCashflow.wallet_id == wallet.id
+        )).one()
     adjusted = data["account_value_usd"] - net_deposits if net_deposits is not None else data["account_value_usd"]
     session.add(WalletSnapshot(
         wallet_id=wallet.id, timestamp=ts,
@@ -43,6 +50,28 @@ def record_observation(session: Session, data: dict) -> TrackedWallet:
         session.add(WalletPositionSnapshot(wallet_id=wallet.id, timestamp=ts, **position))
     session.commit()
     return wallet
+
+
+def record_cashflows(session: Session, wallet: TrackedWallet, cashflows: list[dict]) -> int:
+    existing = {
+        row.event_id for row in session.exec(select(WalletCashflow).where(
+            WalletCashflow.wallet_id == wallet.id
+        )).all()
+    }
+    added = 0
+    for flow in cashflows:
+        if flow["event_id"] in existing:
+            continue
+        session.add(WalletCashflow(
+            wallet_id=wallet.id, timestamp=flow["timestamp"], event_id=flow["event_id"],
+            flow_type=flow["flow_type"], amount_usd=flow["amount_usd"],
+            metadata_json=json.dumps(flow.get("metadata") or {}, separators=(",", ":"), default=str),
+        ))
+        existing.add(flow["event_id"])
+        added += 1
+    if added:
+        session.commit()
+    return added
 
 
 def refresh_wallet_score(session: Session, wallet: TrackedWallet, min_observations: int = 24) -> WalletScore:
@@ -70,7 +99,10 @@ def latest_scores(session: Session) -> dict[int, WalletScore]:
     return out
 
 
-def tick_paper_vault(session: Session, vault: PaperVault, price: float, observed_at=None) -> PaperVaultSnapshot:
+def tick_paper_vault(
+    session: Session, vault: PaperVault, price: float, observed_at=None,
+    *, annualized_funding: float | None = None, execution_cost_bps: float = 0.0,
+) -> PaperVaultSnapshot:
     cohort = session.get(WalletCohort, vault.cohort_id)
     if cohort is None:
         raise ValueError("vault cohort not found")
@@ -114,13 +146,34 @@ def tick_paper_vault(session: Session, vault: PaperVault, price: float, observed
         entry_threshold=vault.entry_threshold, exit_threshold=vault.exit_threshold,
         min_effective_voices=vault.min_effective_voices,
     )
-    marked = {"nav": 100.0, "hold_nav": 100.0, "turnover": abs(signal["target_allocation"])}
+    marked = {
+        "nav": 100.0, "gross_nav": 100.0, "hold_nav": 100.0,
+        "turnover": abs(signal["target_allocation"]), "funding_cost_usd": 0.0,
+        "execution_cost_usd": 0.0, "cost_model": "frictionless",
+    }
+    if not previous and execution_cost_bps > 0:
+        initial_cost = 100.0 * marked["turnover"] * execution_cost_bps / 10_000
+        marked.update(
+            nav=round(100.0 - initial_cost, 8),
+            execution_cost_usd=round(initial_cost, 8),
+            cost_model="funding_plus_spread_impact",
+        )
     if previous:
+        now = observed_at or datetime.now(timezone.utc)
+        previous_ts = previous.timestamp
+        if previous_ts.tzinfo is None:
+            previous_ts = previous_ts.replace(tzinfo=timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        elapsed_hours = max(0.0, (now - previous_ts).total_seconds() / 3600)
         marked = mark_paper_vault(
             previous_nav=previous.nav, previous_hold_nav=previous.hold_nav,
             previous_price=previous.price, current_price=price,
             previous_allocation=previous.target_allocation,
             target_allocation=signal["target_allocation"],
+            annualized_funding=annualized_funding,
+            elapsed_hours=elapsed_hours,
+            execution_cost_bps=execution_cost_bps,
         )
     snapshot = PaperVaultSnapshot(
         vault_id=vault.id, timestamp=observed_at or datetime.now(timezone.utc), price=price,

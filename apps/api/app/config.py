@@ -65,6 +65,23 @@ class Settings(BaseSettings):
     # variable containing a pre-approved venue agent key.
     execution_enabled: bool = False
     execution_network: str = "testnet"  # testnet | mainnet
+    execution_sync_interval_seconds: int = 15
+
+    # Wallet-signature sessions. Nonces and opaque session-token hashes live in
+    # the database; raw tokens are only returned once. The public mutation rate
+    # limit is deliberately conservative and can be raised behind an API gateway.
+    auth_domain: str = "purp.win"
+    auth_nonce_ttl_seconds: int = 300
+    auth_session_ttl_hours: int = 24
+    mutation_rate_limit_per_minute: int = 30
+
+    # Wallet intelligence loop. Seed addresses are explicit (no arbitrary wallet
+    # crawling); subsequent passes collect every active tracked wallet.
+    wallet_auto_collect: bool = True
+    wallet_collect_interval_seconds: int = 1800
+    wallet_seed_addresses: str = ""
+    wallet_min_observations: int = 24
+    wallet_default_cohort_slug: str = "hl-top-balanced"
 
     # Keep the screener pre-populated without a manual "Refresh data": run the
     # collector once on startup, then (if > 0) refresh every N seconds. With a
@@ -165,6 +182,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def wallet_seed_list(self) -> list[str]:
+        return [address.strip().lower() for address in self.wallet_seed_addresses.split(",") if address.strip()]
 
 
 settings = Settings()

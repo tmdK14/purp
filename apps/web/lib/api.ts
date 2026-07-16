@@ -10,8 +10,13 @@ import type {
   Regime,
   SeriesPoint,
   StrategyMarketplace,
+  StrategyDetail,
   Venue,
   VenueComparison,
+  AuthNonce,
+  AuthSession,
+  TradingAccount,
+  ExecutionIntent,
 } from "./types";
 
 export const API_BASE =
@@ -59,6 +64,11 @@ async function getJson<T>(
   }
   throw lastErr instanceof Error ? lastErr : new Error(`API ${path} failed`);
 }
+
+const authHeaders = (token: string) => ({
+  "Content-Type": "application/json",
+  Authorization: `Bearer ${token}`,
+});
 
 export function buildQuery(filters: MarketFilters): string {
   const params = new URLSearchParams();
@@ -120,4 +130,34 @@ export const api = {
   collectStatus: () =>
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
   strategies: () => getJson<StrategyMarketplace[]>("/marketplace/strategies?sort_by=featured"),
+  strategyDetail: (id: number) => getJson<StrategyDetail>(`/marketplace/strategies/${id}/detail`),
+  authNonce: (address: string) => getJson<AuthNonce>("/auth/nonce", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }),
+  }),
+  authVerify: (address: string, nonce: string, signature: string) => getJson<AuthSession>("/auth/verify", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ address, nonce, signature }),
+  }),
+  executionAccounts: (token: string) => getJson<TradingAccount[]>("/execution/accounts", {
+    headers: authHeaders(token),
+  }),
+  createExecutionAccount: (token: string, body: Record<string, unknown>) =>
+    getJson<TradingAccount>("/execution/accounts", {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }),
+  setKillSwitch: (token: string, accountId: number, enabled: boolean) =>
+    getJson<TradingAccount>(`/execution/accounts/${accountId}/kill-switch`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify({ enabled }),
+    }),
+  executionIntents: (token: string) => getJson<ExecutionIntent[]>("/execution/intents", {
+    headers: authHeaders(token),
+  }),
+  createExecutionIntent: (token: string, accountId: number, body: Record<string, unknown>) =>
+    getJson<ExecutionIntent>(`/execution/accounts/${accountId}/intents`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }),
+  syncExecutionIntent: (token: string, intentId: number) =>
+    getJson<ExecutionIntent>(`/execution/intents/${intentId}/sync`, {
+      method: "POST", headers: authHeaders(token),
+    }),
 };

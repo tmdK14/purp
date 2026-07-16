@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from ..models import PaperVault, PaperVaultSnapshot, StrategyFeeAccrual, StrategyListing
+from ..models import (
+    PaperVault, PaperVaultSnapshot, StrategyFeeAccrual, StrategyListing,
+    TrackedWallet, WalletCohortMember, WalletPositionSnapshot, WalletScore,
+    WalletSnapshot,
+)
+from .wallet_store import latest_scores
 
 
 def _max_drawdown(values: list[float]) -> float:
@@ -36,6 +41,9 @@ def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
     by_type = {}
     for fee in fees:
         by_type[fee.fee_type] = round(by_type.get(fee.fee_type, 0.0) + fee.amount_usd, 8)
+    funding_cost = sum(snapshot.funding_cost_usd for snapshot in snapshots)
+    execution_cost = sum(snapshot.execution_cost_usd for snapshot in snapshots)
+    modeled_cost = funding_cost + execution_cost
     return {
         "strategy_id": listing.id,
         "slug": listing.slug,
@@ -49,6 +57,7 @@ def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
         "observations": len(snapshots),
         "nav": latest.nav if latest else None,
         "return_pct": round(strategy_return, 4),
+        "gross_return_pct": round(strategy_return + (modeled_cost / start_nav * 100 if start_nav else 0), 4),
         "hold_return_pct": round(hold_return, 4),
         "vs_hold_pct": round(strategy_return - hold_return, 4),
         "max_drawdown_pct": round(_max_drawdown([s.nav for s in snapshots]) * 100, 4),
@@ -63,10 +72,15 @@ def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
             "accrued_usd": round(sum(f.amount_usd for f in fees), 8),
             "accrued_by_type": by_type,
         },
+        "modeled_costs": {
+            "funding_usd": round(funding_cost, 8),
+            "execution_usd": round(execution_cost, 8),
+            "total_usd": round(modeled_cost, 8),
+        },
         "minimum_allocation_usd": listing.minimum_allocation_usd,
         "capacity_usd": listing.capacity_usd,
         "featured": listing.featured,
-        "disclaimer": "Forward-recorded paper results before unrecorded funding and slippage." if listing.status == "paper" else "Live strategy results; review fees, drawdown, and venue risk.",
+        "disclaimer": "Forward-recorded paper results after modeled funding and spread/impact costs; no capital is deployed." if listing.status == "paper" else "Live strategy results; review fees, drawdown, and venue risk.",
     }
 
 
@@ -74,3 +88,39 @@ def fee_amount(basis_usd: float, rate_bps: float) -> float:
     if basis_usd < 0 or rate_bps < 0:
         raise ValueError("fee basis and rate must be non-negative")
     return round(basis_usd * rate_bps / 10_000.0, 8)
+
+
+def strategy_drivers(session: Session, listing: StrategyListing) -> list[dict]:
+    vault = session.get(PaperVault, listing.paper_vault_id)
+    if vault is None:
+        return []
+    scores = latest_scores(session)
+    members = session.exec(select(WalletCohortMember).where(
+        WalletCohortMember.cohort_id == vault.cohort_id,
+        WalletCohortMember.enabled == True,  # noqa: E712
+    )).all()
+    drivers = []
+    for member in members:
+        wallet = session.get(TrackedWallet, member.wallet_id)
+        score = scores.get(member.wallet_id)
+        account = session.exec(select(WalletSnapshot).where(
+            WalletSnapshot.wallet_id == member.wallet_id
+        ).order_by(WalletSnapshot.timestamp.desc())).first()
+        position = session.exec(select(WalletPositionSnapshot).where(
+            WalletPositionSnapshot.wallet_id == member.wallet_id,
+            WalletPositionSnapshot.coin == vault.coin,
+        ).order_by(WalletPositionSnapshot.timestamp.desc())).first()
+        if not wallet or not score or not account or not position or position.timestamp != account.timestamp:
+            continue
+        drivers.append({
+            "wallet_id": wallet.id,
+            "address": wallet.address,
+            "label": wallet.label,
+            "side": "long" if position.signed_size > 0 else "short",
+            "notional_usd": position.notional_usd,
+            "account_value_usd": account.account_value_usd,
+            "conviction": round(position.notional_usd / account.account_value_usd, 6) if account.account_value_usd else 0,
+            "skill_score": score.skill_score,
+        })
+    drivers.sort(key=lambda row: (-row["skill_score"], -row["notional_usd"]))
+    return drivers

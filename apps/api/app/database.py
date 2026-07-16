@@ -50,6 +50,21 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "agent_trading_accounts": {
         "venue_account_index": "INTEGER",
         "venue_api_key_index": "INTEGER",
+        "integrator_account_index": "INTEGER",
+        "integrator_taker_fee": "INTEGER DEFAULT 0",
+        "integrator_maker_fee": "INTEGER DEFAULT 0",
+    },
+    "execution_intents": {
+        "filled_size": "FLOAT DEFAULT 0.0",
+        "average_fill_price": "FLOAT",
+        "fees_usd": "FLOAT DEFAULT 0.0",
+        "last_synced_at": "TIMESTAMP",
+    },
+    "paper_vault_snapshots": {
+        "gross_nav": "FLOAT DEFAULT 100.0",
+        "funding_cost_usd": "FLOAT DEFAULT 0.0",
+        "execution_cost_usd": "FLOAT DEFAULT 0.0",
+        "cost_model": "VARCHAR DEFAULT 'frictionless'",
     },
 }
 

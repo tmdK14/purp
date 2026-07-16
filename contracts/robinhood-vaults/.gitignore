@@ -1,3 +1,8 @@
 build/
 out/
+node_modules/
+hh-cache/
+hh-artifacts/
+deployments/
+.env
 cache/

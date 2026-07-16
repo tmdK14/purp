@@ -8,18 +8,21 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import (
-    routes_agents, routes_alerts, routes_assets, routes_execution, routes_marketplace,
+    routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_marketplace,
     routes_markets, routes_venues, routes_wallets,
 )
 from .config import settings
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
+from .jobs.wallet_intelligence import collect_wallet_intelligence_once
+from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .schemas import CollectResult
 
 
@@ -27,14 +30,48 @@ from .schemas import CollectResult
 async def lifespan(app: FastAPI):
     init_db()
     task = asyncio.create_task(_auto_collect_loop()) if settings.auto_collect else None
+    wallet_task = (
+        asyncio.create_task(_wallet_intelligence_loop())
+        if settings.wallet_auto_collect and settings.wallet_collect_interval_seconds > 0
+        else None
+    )
+    execution_task = (
+        asyncio.create_task(_execution_sync_loop())
+        if settings.execution_enabled and settings.execution_sync_interval_seconds > 0
+        else None
+    )
     try:
         yield
     finally:
         if task:
             task.cancel()
+        if wallet_task:
+            wallet_task.cancel()
+        if execution_task:
+            execution_task.cancel()
 
 
 app = FastAPI(title="purp.win API", version="0.1.0", lifespan=lifespan)
+
+_mutation_windows: dict[str, deque[float]] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def mutation_rate_limit(request, call_next):  # noqa: ANN001
+    """Small single-process safety net; production should also rate-limit at the edge."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "")
+        client_ip = forwarded.split(",", 1)[0].strip() or (request.client.host if request.client else "unknown")
+        key = f"{client_ip}:{request.url.path}"
+        now = time.monotonic()
+        window = _mutation_windows[key]
+        while window and window[0] < now - 60:
+            window.popleft()
+        if len(window) >= settings.mutation_rate_limit_per_minute:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=429, content={"detail": "mutation rate limit exceeded"})
+        window.append(now)
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,
@@ -53,6 +90,7 @@ app.include_router(routes_markets.router)
 app.include_router(routes_assets.router)
 app.include_router(routes_alerts.router)
 app.include_router(routes_agents.router)
+app.include_router(routes_auth.router)
 app.include_router(routes_wallets.router)
 app.include_router(routes_execution.router)
 app.include_router(routes_marketplace.router)
@@ -111,6 +149,26 @@ async def collect_once_endpoint():
         errors=result["errors"],
         duration_seconds=result["duration_seconds"],
     )
+
+
+@app.post(
+    "/jobs/wallet-intelligence-once",
+    tags=["jobs"],
+    dependencies=[Depends(require_admin)],
+)
+async def wallet_intelligence_once_endpoint():
+    """Run wallet observations, scoring, cohort maintenance and paper ticks now."""
+    return await collect_wallet_intelligence_once()
+
+
+@app.post(
+    "/jobs/execution-sync-once",
+    tags=["jobs"],
+    dependencies=[Depends(require_admin)],
+)
+async def execution_sync_once_endpoint():
+    """Synchronize all nonterminal live order intents now."""
+    return await sync_open_execution_intents_once()
 
 
 # In-memory status for the fire-and-forget collector. Single-process only, which
@@ -201,6 +259,30 @@ async def _auto_collect_loop() -> None:
         if tick <= 0:
             return
         await asyncio.sleep(tick)
+
+
+async def _wallet_intelligence_loop() -> None:
+    while True:
+        try:
+            result = await collect_wallet_intelligence_once()
+            print(
+                f"[wallets] observed={result['wallets_observed']} "
+                f"cashflows={result['cashflows_recorded']} vault_ticks={result['vaults_ticked']}"
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[wallets] loop warning: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(settings.wallet_collect_interval_seconds)
+
+
+async def _execution_sync_loop() -> None:
+    while True:
+        try:
+            result = await sync_open_execution_intents_once()
+            if result["synced"] or result["failed"]:
+                print(f"[execution] synced={result['synced']} failed={result['failed']}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[execution] loop warning: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(settings.execution_sync_interval_seconds)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

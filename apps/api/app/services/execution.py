@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from sqlmodel import Session, select
 
 from ..config import settings
-from ..models import AgentTradingAccount, ExecutionIntent
+from ..models import AgentTradingAccount, ExecutionFill, ExecutionIntent, PositionReconciliation
 from .agent_intelligence import build_agent_plan
 
 
@@ -31,6 +31,16 @@ class HyperliquidExecutor:
             raise ExecutionUnavailable("install requirements-execution.txt to enable Hyperliquid signing") from exc
 
         url = constants.MAINNET_API_URL if settings.execution_network == "mainnet" else constants.TESTNET_API_URL
+        if account.builder_address and account.builder_fee_tenths_bps > 0:
+            import requests
+            approval = requests.post(
+                url + "/info",
+                json={"type": "maxBuilderFee", "user": account.owner_address, "builder": account.builder_address},
+                timeout=10,
+            )
+            approval.raise_for_status()
+            if int(approval.json()) < account.builder_fee_tenths_bps:
+                raise ExecutionUnavailable("Hyperliquid builder fee exceeds user approval")
         wallet = Account.from_key(secret)
         exchange = Exchange(wallet, url, account_address=account.owner_address)
         builder = None
@@ -88,10 +98,27 @@ class LighterExecutor:
                 api_private_keys={account.venue_api_key_index: secret},
                 account_index=account.venue_account_index,
             )
+            api_client = lighter.ApiClient(configuration=lighter.Configuration(host=base_url))
             try:
-                tx, tx_hash, err = await client.create_order(
+                if account.integrator_account_index is not None and (
+                    account.integrator_taker_fee or account.integrator_maker_fee
+                ):
+                    accounts = await lighter.AccountApi(api_client).account(
+                        by="index", value=str(account.venue_account_index), active_only=False
+                    )
+                    approved = next((item for item in (accounts.accounts[0].approved_integrators or [])
+                                     if item.account_index == account.integrator_account_index), None)
+                    now_ms = int(time.time() * 1000)
+                    if approved is None or approved.approval_expiry <= now_ms:
+                        raise ExecutionUnavailable("Lighter integrator is not approved or approval expired")
+                    if account.integrator_taker_fee > approved.max_perps_taker_fee:
+                        raise ExecutionUnavailable("Lighter taker integrator fee exceeds user approval")
+                    if account.integrator_maker_fee > approved.max_perps_maker_fee:
+                        raise ExecutionUnavailable("Lighter maker integrator fee exceeds user approval")
+                client_order_id = int(time.time_ns() % (2**63 - 1))
+                tx, response, err = await client.create_order(
                     market_index=int(market["market_id"]),
-                    client_order_index=int(time.time_ns() % (2**63 - 1)),
+                    client_order_index=client_order_id,
                     base_amount=base_amount,
                     price=price,
                     is_ask=intent.side == "short",
@@ -100,11 +127,18 @@ class LighterExecutor:
                     reduce_only=intent.reduce_only,
                     order_expiry=client.DEFAULT_IOC_EXPIRY,
                     api_key_index=account.venue_api_key_index,
+                    integrator_account_index=account.integrator_account_index or 0,
+                    integrator_taker_fee=account.integrator_taker_fee,
+                    integrator_maker_fee=account.integrator_maker_fee,
                 )
                 if err:
                     return {"status": "error", "error": str(err)}
-                return {"status": "ok", "tx": tx, "tx_hash": str(tx_hash)}
+                return {
+                    "status": "ok", "tx": tx.model_dump() if hasattr(tx, "model_dump") else str(tx),
+                    "tx_hash": response.tx_hash, "order_id": str(client_order_id),
+                }
             finally:
+                await api_client.close()
                 close = getattr(client, "close", None)
                 if close:
                     result = close()
@@ -115,6 +149,8 @@ class LighterExecutor:
 
 
 def _extract_order_id(response: dict) -> str:
+    if response.get("order_id"):
+        return str(response["order_id"])
     try:
         statuses = response["response"]["data"]["statuses"]
         status = statuses[0]
@@ -152,6 +188,17 @@ def create_execution_intent(
     extra_blockers = []
     if notional > account.max_notional_usd:
         extra_blockers.append("account_notional_limit")
+    latest_rec = session.exec(select(PositionReconciliation).where(
+        PositionReconciliation.account_id == account.id
+    ).order_by(PositionReconciliation.timestamp.desc())).first()
+    pending = session.exec(select(ExecutionIntent).where(
+        ExecutionIntent.account_id == account.id,
+        ExecutionIntent.status.in_(["created", "submitted", "open", "partially_filled"]),
+    )).all()
+    reserved_notional = sum(item.notional_usd for item in pending)
+    current_exposure = max(latest_rec.total_notional_usd if latest_rec else 0.0, reserved_notional)
+    if not reduce_only and current_exposure + notional > account.max_notional_usd:
+        extra_blockers.append("portfolio_notional_limit")
     if account.status != "active":
         extra_blockers.append("account_not_active")
     if account.kill_switch:
@@ -198,6 +245,165 @@ def create_execution_intent(
         intent.status = "submit_failed"
         intent.error = f"{type(exc).__name__}: {exc}"
     intent.updated_at = datetime.now(timezone.utc)
+    session.add(intent)
+    session.commit()
+    session.refresh(intent)
+    return intent
+
+
+_TERMINAL_REJECTIONS = {
+    "canceled", "rejected", "marginCanceled", "vaultWithdrawalCanceled",
+    "openInterestCapCanceled", "selfTradeCanceled", "reduceOnlyCanceled",
+    "siblingFilledCanceled", "delistedCanceled", "liquidatedCanceled",
+    "scheduledCancel", "tickRejected", "minTradeNtlRejected", "perpMarginRejected",
+    "reduceOnlyRejected", "badAloPxRejected", "iocCancelRejected", "badTriggerPxRejected",
+    "marketOrderNoLiquidityRejected", "positionIncreaseAtOpenInterestCapRejected",
+    "positionFlipAtOpenInterestCapRejected", "tooAggressiveAtOpenInterestCapRejected",
+    "openInterestIncreaseRejected", "insufficientSpotBalanceRejected", "oracleRejected",
+    "perpMaxPositionRejected",
+}
+
+
+async def sync_hyperliquid_intent(session: Session, intent: ExecutionIntent, adapter) -> ExecutionIntent:
+    if not intent.venue_order_id:
+        return intent
+    account = session.get(AgentTradingAccount, intent.account_id)
+    if account is None or account.venue_slug != "hyperliquid":
+        return intent
+    start_ms = int(intent.created_at.timestamp() * 1000) - 60_000
+    lifecycle = await adapter.fetch_order_lifecycle(account.owner_address, intent.venue_order_id, start_ms)
+    for item in lifecycle["fills"]:
+        exists = session.exec(select(ExecutionFill).where(
+            ExecutionFill.account_id == account.id,
+            ExecutionFill.venue_fill_id == item["venue_fill_id"],
+        )).first()
+        if exists:
+            continue
+        session.add(ExecutionFill(
+            intent_id=intent.id, account_id=account.id,
+            venue_fill_id=item["venue_fill_id"], venue_order_id=item["venue_order_id"],
+            coin=item["coin"], side=item["side"], size=item["size"], price=item["price"],
+            fee_usd=item["fee_usd"], realized_pnl_usd=item["realized_pnl_usd"],
+            timestamp=item["timestamp"], raw_json=json.dumps(item["raw"], separators=(",", ":"), default=str),
+        ))
+    session.flush()
+    fills = session.exec(select(ExecutionFill).where(ExecutionFill.intent_id == intent.id)).all()
+    intent.filled_size = sum(fill.size for fill in fills)
+    intent.fees_usd = sum(fill.fee_usd for fill in fills)
+    intent.average_fill_price = (
+        sum(fill.size * fill.price for fill in fills) / intent.filled_size if intent.filled_size else None
+    )
+    venue_status = lifecycle["status"]
+    if venue_status == "filled":
+        intent.status = "filled"
+    elif venue_status == "open":
+        intent.status = "partially_filled" if intent.filled_size else "open"
+    elif venue_status in _TERMINAL_REJECTIONS:
+        intent.status = "partially_filled_canceled" if intent.filled_size else "canceled"
+        intent.error = venue_status
+    intent.response_json = json.dumps(lifecycle["raw_status"], separators=(",", ":"), default=str)
+    intent.last_synced_at = datetime.now(timezone.utc)
+    intent.updated_at = intent.last_synced_at
+    session.add(intent)
+    session.commit()
+    session.refresh(intent)
+    return intent
+
+
+async def fetch_lighter_lifecycle(account: AgentTradingAccount, intent: ExecutionIntent) -> dict:
+    """Read an authenticated Lighter order and its trades through the official SDK."""
+    secret = os.getenv(account.key_ref)
+    if not secret or account.venue_account_index is None or account.venue_api_key_index is None:
+        raise ExecutionUnavailable("Lighter execution credentials are not configured")
+    try:
+        import lighter
+    except ImportError as exc:
+        raise ExecutionUnavailable("install requirements-execution.txt to enable Lighter sync") from exc
+    base_url = (
+        "https://mainnet.zklighter.elliot.ai" if settings.execution_network == "mainnet"
+        else "https://testnet.zklighter.elliot.ai"
+    )
+    signer = lighter.SignerClient(
+        url=base_url, api_private_keys={account.venue_api_key_index: secret},
+        account_index=account.venue_account_index,
+    )
+    api_client = lighter.ApiClient(configuration=lighter.Configuration(host=base_url))
+    try:
+        auth, error = signer.create_auth_token_with_expiry(api_key_index=account.venue_api_key_index)
+        if error:
+            raise ExecutionUnavailable(f"Lighter auth token failed: {error}")
+        order_api = lighter.OrderApi(api_client)
+        active = await order_api.account_active_orders(
+            authorization=auth, account_index=account.venue_account_index, market_type="perp"
+        )
+        orders = list(active.orders)
+        if not any(str(item.client_order_index) == intent.venue_order_id for item in orders):
+            inactive = await order_api.account_inactive_orders(
+                authorization=auth, account_index=account.venue_account_index,
+                limit=100, market_type="perp",
+            )
+            orders.extend(inactive.orders)
+        order = next((item for item in orders if str(item.client_order_index) == intent.venue_order_id), None)
+        if order is None:
+            return {"status": "unknown", "fills": [], "raw_status": {"status": "unknown"}}
+        trades_response = await order_api.trades(
+            sort_by="timestamp", sort_dir="desc", limit=100, authorization=auth,
+            account_index=account.venue_account_index, order_index=order.order_index,
+            market_type="perp",
+        )
+        fills = []
+        for trade in trades_response.trades:
+            is_ask = trade.ask_account_id == account.venue_account_index
+            fee_units = trade.maker_fee if trade.is_maker_ask == is_ask else trade.taker_fee
+            fills.append({
+                "venue_fill_id": str(trade.trade_id_str), "venue_order_id": intent.venue_order_id,
+                "coin": intent.coin, "side": "short" if is_ask else "long",
+                "size": float(trade.size), "price": float(trade.price),
+                "fee_usd": float(fee_units or 0) / 1_000_000,
+                "realized_pnl_usd": float(trade.ask_account_pnl if is_ask else trade.bid_account_pnl),
+                "timestamp": datetime.fromtimestamp(trade.timestamp / 1000, tz=timezone.utc),
+                "raw": trade.model_dump(),
+            })
+        return {"status": str(order.status).lower(), "fills": fills, "raw_status": order.model_dump()}
+    finally:
+        await signer.close()
+        await api_client.close()
+
+
+async def sync_lighter_intent(session: Session, intent: ExecutionIntent) -> ExecutionIntent:
+    account = session.get(AgentTradingAccount, intent.account_id)
+    if account is None or account.venue_slug != "lighter":
+        return intent
+    lifecycle = await fetch_lighter_lifecycle(account, intent)
+    for item in lifecycle["fills"]:
+        exists = session.exec(select(ExecutionFill).where(
+            ExecutionFill.account_id == account.id,
+            ExecutionFill.venue_fill_id == item["venue_fill_id"],
+        )).first()
+        if not exists:
+            session.add(ExecutionFill(
+                intent_id=intent.id, account_id=account.id, venue_fill_id=item["venue_fill_id"],
+                venue_order_id=item["venue_order_id"], coin=item["coin"], side=item["side"],
+                size=item["size"], price=item["price"], fee_usd=item["fee_usd"],
+                realized_pnl_usd=item["realized_pnl_usd"], timestamp=item["timestamp"],
+                raw_json=json.dumps(item["raw"], separators=(",", ":"), default=str),
+            ))
+    session.flush()
+    fills = session.exec(select(ExecutionFill).where(ExecutionFill.intent_id == intent.id)).all()
+    intent.filled_size = sum(fill.size for fill in fills)
+    intent.fees_usd = sum(fill.fee_usd for fill in fills)
+    intent.average_fill_price = sum(f.size * f.price for f in fills) / intent.filled_size if intent.filled_size else None
+    status = lifecycle["status"]
+    if "fill" in status and not any(word in status for word in ("partial", "open")):
+        intent.status = "filled"
+    elif "open" in status or "pending" in status:
+        intent.status = "partially_filled" if intent.filled_size else "open"
+    elif status != "unknown":
+        intent.status = "partially_filled_canceled" if intent.filled_size else "canceled"
+        intent.error = status
+    intent.response_json = json.dumps(lifecycle["raw_status"], separators=(",", ":"), default=str)
+    intent.last_synced_at = datetime.now(timezone.utc)
+    intent.updated_at = intent.last_synced_at
     session.add(intent)
     session.commit()
     session.refresh(intent)

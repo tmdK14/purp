@@ -163,6 +163,19 @@ class WalletSnapshot(SQLModel, table=True):
     withdrawable_usd: Optional[float] = None
 
 
+class WalletCashflow(SQLModel, table=True):
+    __tablename__ = "wallet_cashflows"
+    __table_args__ = (Index("ix_wallet_cashflow_event", "wallet_id", "event_id", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    timestamp: datetime = Field(index=True)
+    event_id: str
+    flow_type: str
+    amount_usd: float  # positive into the trading account, negative out
+    metadata_json: str = "{}"
+
+
 class WalletPositionSnapshot(SQLModel, table=True):
     __tablename__ = "wallet_position_snapshots"
     __table_args__ = (Index("ix_wallet_position_wallet_coin_ts", "wallet_id", "coin", "timestamp"),)
@@ -250,6 +263,10 @@ class PaperVaultSnapshot(SQLModel, table=True):
     nav: float = 100.0
     hold_nav: float = 100.0
     turnover: float = 0.0
+    gross_nav: float = 100.0
+    funding_cost_usd: float = 0.0
+    execution_cost_usd: float = 0.0
+    cost_model: str = "frictionless"
     paper: bool = True
 
 
@@ -274,6 +291,9 @@ class AgentTradingAccount(SQLModel, table=True):
     max_daily_loss_usd: float
     builder_address: str = ""
     builder_fee_tenths_bps: int = 0
+    integrator_account_index: Optional[int] = None
+    integrator_taker_fee: int = 0
+    integrator_maker_fee: int = 0
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -295,10 +315,33 @@ class ExecutionIntent(SQLModel, table=True):
     reduce_only: bool = False
     status: str = "created"
     venue_order_id: str = ""
+    filled_size: float = 0.0
+    average_fill_price: Optional[float] = None
+    fees_usd: float = 0.0
+    last_synced_at: Optional[datetime] = None
     response_json: str = "{}"
     error: str = ""
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ExecutionFill(SQLModel, table=True):
+    __tablename__ = "execution_fills"
+    __table_args__ = (Index("ix_execution_fill_event", "account_id", "venue_fill_id", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    intent_id: int = Field(foreign_key="execution_intents.id", index=True)
+    account_id: int = Field(foreign_key="agent_trading_accounts.id", index=True)
+    venue_fill_id: str
+    venue_order_id: str = Field(index=True)
+    coin: str = Field(index=True)
+    side: str
+    size: float
+    price: float
+    fee_usd: float = 0.0
+    realized_pnl_usd: float = 0.0
+    timestamp: datetime = Field(index=True)
+    raw_json: str = "{}"
 
 
 class PositionReconciliation(SQLModel, table=True):
@@ -312,6 +355,48 @@ class PositionReconciliation(SQLModel, table=True):
     position_count: int = 0
     drift_status: str = "unknown"
     details_json: str = "{}"
+
+
+# ---- Wallet authentication, authorization, and immutable audit trail -------
+
+
+class AuthNonce(SQLModel, table=True):
+    __tablename__ = "auth_nonces"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    address: str = Field(index=True)
+    nonce_hash: str = Field(index=True, unique=True)
+    message: str
+    expires_at: datetime = Field(index=True)
+    used_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class UserSession(SQLModel, table=True):
+    __tablename__ = "user_sessions"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    address: str = Field(index=True)
+    token_hash: str = Field(index=True, unique=True)
+    scopes: str = "account:read,account:trade"
+    expires_at: datetime = Field(index=True)
+    revoked_at: Optional[datetime] = None
+    last_seen_at: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AuditEvent(SQLModel, table=True):
+    __tablename__ = "audit_events"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    actor_address: str = Field(default="", index=True)
+    action: str = Field(index=True)
+    resource_type: str = ""
+    resource_id: str = ""
+    outcome: str = "success"
+    request_id: str = ""
+    metadata_json: str = "{}"
 
 
 # ---- Phase 4: strategy marketplace and transparent fees --------------------
