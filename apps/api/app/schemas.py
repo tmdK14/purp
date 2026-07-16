@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class VenueOut(BaseModel):
@@ -268,6 +268,311 @@ class OrderPreviewResponse(BaseModel):
     disclaimer: str
     trade_url: Optional[str]
     is_deep_link: bool = False
+
+
+# ---- Phase 1: stable contracts for autonomous clients -----------------------
+
+
+class AgentCapabilitiesResponse(BaseModel):
+    api_version: str
+    mode: str
+    live_execution: bool
+    capabilities: list[str]
+    safety_invariants: list[str]
+    endpoints: dict[str, str]
+
+
+class AgentMarketContext(BaseModel):
+    rank: int
+    market_id: str
+    base_asset: str
+    symbol: str
+    venue: str
+    venue_slug: str
+    price: Optional[float]
+    quality_score: Optional[float]
+    interest_score: Optional[float]
+    risk_score: Optional[float]
+    execution_score: Optional[float]
+    risk_level: str
+    stale: bool = False
+    low_confidence: bool = False
+    confidence_note: str = ""
+    main_reason: str
+    risk_summary: str
+    warnings: list[str]
+
+
+class AgentPlanRequest(BaseModel):
+    """Capital and policy supplied by an autonomous client; no order is placed."""
+
+    side: str
+    account_equity_usd: float = Field(gt=0)
+    signal_confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    requested_leverage: float = Field(default=1.0, ge=1.0, le=100.0)
+    max_leverage: float = Field(default=3.0, ge=1.0, le=100.0)
+    max_position_pct: float = Field(default=0.10, gt=0.0, le=1.0)
+    risk_budget_pct: float = Field(default=0.01, gt=0.0, le=0.25)
+    stop_distance_pct: float = Field(default=0.05, gt=0.0, le=1.0)
+    holding_hours: float = Field(default=8.0, gt=0.0, le=8760.0)
+    max_slippage_bps: float = Field(default=30.0, gt=0.0, le=10000.0)
+    max_abs_annualized_funding: float = Field(default=1.0, ge=0.0)
+    min_execution_score: float = Field(default=40.0, ge=0.0, le=100.0)
+    require_fresh: bool = True
+    reject_low_confidence: bool = True
+
+
+class AgentSizing(BaseModel):
+    account_equity_usd: float
+    confidence_multiplier: float
+    position_cap_usd: float
+    risk_cap_usd: float
+    proposed_notional_usd: float
+    proposed_margin_usd: float
+    requested_leverage: float
+    binding_constraint: str
+
+
+class AgentPolicyCheck(BaseModel):
+    name: str
+    passed: bool
+    observed: Optional[str] = None
+    limit: Optional[str] = None
+    reason: str
+
+
+class AgentMonitorSpec(BaseModel):
+    market_id: str
+    target_notional_usd: float
+    max_loss_usd: float
+    max_data_age_seconds: float
+    max_slippage_bps: float
+    max_abs_annualized_funding: float
+    reevaluate_on: list[str]
+
+
+class AgentPlanResponse(BaseModel):
+    plan_id: str
+    created_at: datetime
+    market_id: str
+    side: str
+    status: str
+    approved: bool
+    sizing: AgentSizing
+    preview: OrderPreviewResponse
+    checks: list[AgentPolicyCheck]
+    blocking_reasons: list[str]
+    warnings: list[str]
+    monitor: AgentMonitorSpec
+    execution: dict
+
+
+# ---- Phase 2: wallet intelligence and paper vaults -------------------------
+
+
+class WalletPositionObservation(BaseModel):
+    coin: str
+    signed_size: float
+    notional_usd: float = Field(ge=0)
+    entry_price: Optional[float] = None
+    mark_price: Optional[float] = None
+    leverage: Optional[float] = None
+    liquidation_price: Optional[float] = None
+    unrealized_pnl_usd: Optional[float] = None
+
+
+class WalletObservationRequest(BaseModel):
+    venue_slug: str = "hyperliquid"
+    address: str
+    label: str = ""
+    account_value_usd: float = Field(gt=0)
+    net_deposits_usd: Optional[float] = None
+    total_notional_usd: float = Field(default=0, ge=0)
+    margin_used_usd: Optional[float] = None
+    withdrawable_usd: Optional[float] = None
+    positions: list[WalletPositionObservation] = Field(default_factory=list)
+    observed_at: Optional[datetime] = None
+
+
+class WalletLeaderboardEntry(BaseModel):
+    wallet_id: int
+    venue_slug: str
+    address: str
+    label: str
+    observations: int
+    return_pct: Optional[float]
+    max_drawdown_pct: Optional[float]
+    consistency_score: Optional[float]
+    risk_adjusted_score: Optional[float]
+    longevity_days: float
+    skill_score: float
+    eligible: bool
+    reason: str
+
+
+class CohortCreateRequest(BaseModel):
+    slug: str
+    name: str
+    description: str = ""
+    wallet_ids: list[int]
+    min_skill_score: float = Field(default=50.0, ge=0, le=100)
+    min_observations: int = Field(default=24, ge=2)
+
+
+class PaperVaultCreateRequest(BaseModel):
+    slug: str
+    name: str
+    coin: str
+    cohort_id: int
+    entry_threshold: float = Field(default=0.12, ge=0, le=1)
+    exit_threshold: float = Field(default=0.08, ge=0, le=1)
+    min_effective_voices: float = Field(default=3.0, ge=1)
+
+
+class PaperVaultTickRequest(BaseModel):
+    price: float = Field(gt=0)
+    observed_at: Optional[datetime] = None
+
+
+class PaperVaultOut(BaseModel):
+    id: int
+    slug: str
+    name: str
+    coin: str
+    cohort_id: int
+    created_at: datetime
+    latest: Optional[dict] = None
+
+
+# ---- Phase 3: guarded execution -------------------------------------------
+
+
+class TradingAccountCreateRequest(BaseModel):
+    name: str
+    venue_slug: str = "hyperliquid"
+    owner_address: str
+    agent_address: str = ""
+    key_ref: str
+    venue_account_index: Optional[int] = Field(default=None, ge=0)
+    venue_api_key_index: Optional[int] = Field(default=None, ge=0, le=254)
+    max_notional_usd: float = Field(gt=0)
+    max_leverage: float = Field(default=3.0, ge=1, le=100)
+    max_daily_loss_usd: float = Field(gt=0)
+    builder_address: str = ""
+    builder_fee_tenths_bps: int = Field(default=0, ge=0, le=1000)
+
+
+class TradingAccountOut(BaseModel):
+    id: int
+    name: str
+    venue_slug: str
+    owner_address: str
+    agent_address: str
+    key_ref: str
+    venue_account_index: Optional[int]
+    venue_api_key_index: Optional[int]
+    status: str
+    kill_switch: bool
+    max_notional_usd: float
+    max_leverage: float
+    max_daily_loss_usd: float
+    builder_address: str
+    builder_fee_tenths_bps: int
+    live_execution_enabled: bool
+
+
+class ExecutePlanRequest(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    market_id: str
+    policy: AgentPlanRequest
+    reduce_only: bool = False
+
+
+class ExecutionIntentOut(BaseModel):
+    id: int
+    account_id: int
+    idempotency_key: str
+    plan_id: str
+    market_id: str
+    coin: str
+    side: str
+    notional_usd: float
+    base_size: Optional[float]
+    limit_price: Optional[float]
+    leverage: float
+    reduce_only: bool
+    status: str
+    venue_order_id: str
+    error: str
+    created_at: datetime
+
+
+class KillSwitchRequest(BaseModel):
+    enabled: bool
+
+
+class ReconciliationOut(BaseModel):
+    id: int
+    account_id: int
+    timestamp: datetime
+    account_value_usd: float
+    total_notional_usd: float
+    position_count: int
+    drift_status: str
+    details: dict
+
+
+# ---- Phase 4: marketplace --------------------------------------------------
+
+
+class StrategyListingCreateRequest(BaseModel):
+    slug: str
+    name: str
+    description: str = ""
+    paper_vault_id: int
+    status: str = "paper"
+    risk_tier: str = "balanced"
+    management_fee_bps_annual: float = Field(default=0, ge=0)
+    performance_fee_bps: float = Field(default=1000, ge=0, le=10000)
+    execution_fee_bps: float = Field(default=0, ge=0, le=1000)
+    minimum_allocation_usd: float = Field(default=100, ge=0)
+    capacity_usd: Optional[float] = Field(default=None, gt=0)
+    featured: bool = False
+
+
+class StrategyFeeRequest(BaseModel):
+    fee_type: str
+    basis_usd: float = Field(ge=0)
+    rate_bps: float = Field(ge=0, le=10000)
+    venue: str = ""
+    reference: str = ""
+
+
+class StrategyMarketplaceOut(BaseModel):
+    strategy_id: int
+    slug: str
+    name: str
+    description: str
+    status: str
+    paper: bool
+    risk_tier: str
+    coin: str
+    track_days: float
+    observations: int
+    nav: Optional[float]
+    return_pct: float
+    hold_return_pct: float
+    vs_hold_pct: float
+    max_drawdown_pct: float
+    turnover: float
+    current_allocation: float
+    effective_voices: float
+    contributing_wallets: int
+    fees: dict
+    minimum_allocation_usd: float
+    capacity_usd: Optional[float]
+    featured: bool
+    disclaimer: str
 
 
 class CollectResult(BaseModel):

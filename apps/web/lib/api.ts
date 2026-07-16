@@ -9,6 +9,7 @@ import type {
   OrderPreviewRequest,
   Regime,
   SeriesPoint,
+  StrategyMarketplace,
   Venue,
   VenueComparison,
 } from "./types";
@@ -118,4 +119,5 @@ export const api = {
     getJson<{ started: boolean; running: boolean }>(`/jobs/collect`, { method: "POST" }),
   collectStatus: () =>
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
+  strategies: () => getJson<StrategyMarketplace[]>("/marketplace/strategies?sort_by=featured"),
 };

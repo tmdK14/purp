@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     admin_token: str = ""
     manual_collect_cooldown_seconds: int = 60
 
+    # Live execution is an explicit deployment opt-in. Keys are never persisted;
+    # trading accounts store only the name of a PURP_EXECUTION_KEY_* environment
+    # variable containing a pre-approved venue agent key.
+    execution_enabled: bool = False
+    execution_network: str = "testnet"  # testnet | mainnet
+
     # Keep the screener pre-populated without a manual "Refresh data": run the
     # collector once on startup, then (if > 0) refresh every N seconds. With a
     # persistent DB each pass appends to history rather than rebuilding from scratch.

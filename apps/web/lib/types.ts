@@ -231,3 +231,36 @@ export interface MarketFilters {
   // of the selected tags). Not sent to the API.
   tags?: string[];
 }
+
+export interface StrategyMarketplace {
+  strategy_id: number;
+  slug: string;
+  name: string;
+  description: string;
+  status: "paper" | "guarded_live" | "paused" | "closed";
+  paper: boolean;
+  risk_tier: string;
+  coin: string;
+  track_days: number;
+  observations: number;
+  nav: number | null;
+  return_pct: number;
+  hold_return_pct: number;
+  vs_hold_pct: number;
+  max_drawdown_pct: number;
+  turnover: number;
+  current_allocation: number;
+  effective_voices: number;
+  contributing_wallets: number;
+  fees: {
+    management_fee_bps_annual: number;
+    performance_fee_bps: number;
+    execution_fee_bps: number;
+    accrued_usd: number;
+    accrued_by_type: Record<string, number>;
+  };
+  minimum_allocation_usd: number;
+  capacity_usd: number | null;
+  featured: boolean;
+  disclaimer: string;
+}

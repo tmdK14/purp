@@ -130,3 +130,222 @@ class MarketAlert(SQLModel, table=True):
     severity: str = "info"  # info | warning | critical
     message: str = ""
     metadata_json: str = "{}"
+
+
+# ---- Phase 2: observed wallets and forward-only paper vaults ---------------
+
+
+class TrackedWallet(SQLModel, table=True):
+    __tablename__ = "tracked_wallets"
+    __table_args__ = (Index("ix_wallet_venue_address", "venue_slug", "address", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    venue_slug: str = Field(index=True)
+    address: str = Field(index=True)
+    label: str = ""
+    is_active: bool = True
+    first_observed_at: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class WalletSnapshot(SQLModel, table=True):
+    __tablename__ = "wallet_snapshots"
+    __table_args__ = (Index("ix_wallet_snapshot_wallet_ts", "wallet_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    account_value_usd: float
+    net_deposits_usd: Optional[float] = None
+    adjusted_equity_usd: Optional[float] = None
+    total_notional_usd: float = 0.0
+    margin_used_usd: Optional[float] = None
+    withdrawable_usd: Optional[float] = None
+
+
+class WalletPositionSnapshot(SQLModel, table=True):
+    __tablename__ = "wallet_position_snapshots"
+    __table_args__ = (Index("ix_wallet_position_wallet_coin_ts", "wallet_id", "coin", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    coin: str = Field(index=True)
+    signed_size: float
+    notional_usd: float
+    entry_price: Optional[float] = None
+    mark_price: Optional[float] = None
+    leverage: Optional[float] = None
+    liquidation_price: Optional[float] = None
+    unrealized_pnl_usd: Optional[float] = None
+
+
+class WalletScore(SQLModel, table=True):
+    __tablename__ = "wallet_scores"
+    __table_args__ = (Index("ix_wallet_score_wallet_ts", "wallet_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    observations: int = 0
+    return_pct: Optional[float] = None
+    max_drawdown_pct: Optional[float] = None
+    consistency_score: Optional[float] = None
+    risk_adjusted_score: Optional[float] = None
+    longevity_days: float = 0.0
+    skill_score: float = 0.0
+    eligible: bool = False
+    reason: str = ""
+
+
+class WalletCohort(SQLModel, table=True):
+    __tablename__ = "wallet_cohorts"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    slug: str = Field(index=True, unique=True)
+    name: str
+    description: str = ""
+    min_skill_score: float = 50.0
+    min_observations: int = 24
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class WalletCohortMember(SQLModel, table=True):
+    __tablename__ = "wallet_cohort_members"
+    __table_args__ = (Index("ix_cohort_wallet", "cohort_id", "wallet_id", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    cohort_id: int = Field(foreign_key="wallet_cohorts.id", index=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    enabled: bool = True
+    added_at: datetime = Field(default_factory=utcnow)
+
+
+class PaperVault(SQLModel, table=True):
+    __tablename__ = "paper_vaults"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    slug: str = Field(index=True, unique=True)
+    name: str
+    coin: str = Field(index=True)
+    cohort_id: int = Field(foreign_key="wallet_cohorts.id", index=True)
+    entry_threshold: float = 0.12
+    exit_threshold: float = 0.08
+    min_effective_voices: float = 3.0
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class PaperVaultSnapshot(SQLModel, table=True):
+    __tablename__ = "paper_vault_snapshots"
+    __table_args__ = (Index("ix_paper_vault_ts", "vault_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: int = Field(foreign_key="paper_vaults.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    price: float
+    raw_verdict: float
+    target_allocation: float
+    effective_voices: float
+    contributing_wallets: int
+    nav: float = 100.0
+    hold_nav: float = 100.0
+    turnover: float = 0.0
+    paper: bool = True
+
+
+# ---- Phase 3: guarded user-owned execution control plane -------------------
+
+
+class AgentTradingAccount(SQLModel, table=True):
+    __tablename__ = "agent_trading_accounts"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    venue_slug: str = Field(index=True)
+    owner_address: str = Field(index=True)
+    agent_address: str = ""
+    key_ref: str  # environment variable name only; never secret material
+    venue_account_index: Optional[int] = None
+    venue_api_key_index: Optional[int] = None
+    status: str = "active"
+    kill_switch: bool = False
+    max_notional_usd: float
+    max_leverage: float = 3.0
+    max_daily_loss_usd: float
+    builder_address: str = ""
+    builder_fee_tenths_bps: int = 0
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ExecutionIntent(SQLModel, table=True):
+    __tablename__ = "execution_intents"
+    __table_args__ = (Index("ix_execution_idempotency", "account_id", "idempotency_key", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    account_id: int = Field(foreign_key="agent_trading_accounts.id", index=True)
+    idempotency_key: str
+    plan_id: str
+    market_id: str
+    coin: str
+    side: str
+    notional_usd: float
+    base_size: Optional[float] = None
+    limit_price: Optional[float] = None
+    leverage: float = 1.0
+    reduce_only: bool = False
+    status: str = "created"
+    venue_order_id: str = ""
+    response_json: str = "{}"
+    error: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class PositionReconciliation(SQLModel, table=True):
+    __tablename__ = "position_reconciliations"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    account_id: int = Field(foreign_key="agent_trading_accounts.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    account_value_usd: float = 0.0
+    total_notional_usd: float = 0.0
+    position_count: int = 0
+    drift_status: str = "unknown"
+    details_json: str = "{}"
+
+
+# ---- Phase 4: strategy marketplace and transparent fees --------------------
+
+
+class StrategyListing(SQLModel, table=True):
+    __tablename__ = "strategy_listings"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    slug: str = Field(index=True, unique=True)
+    name: str
+    description: str = ""
+    paper_vault_id: int = Field(foreign_key="paper_vaults.id", index=True)
+    status: str = "paper"  # paper | guarded_live | paused | closed
+    risk_tier: str = "balanced"
+    management_fee_bps_annual: float = 0.0
+    performance_fee_bps: float = 1000.0
+    execution_fee_bps: float = 0.0
+    minimum_allocation_usd: float = 100.0
+    capacity_usd: Optional[float] = None
+    featured: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class StrategyFeeAccrual(SQLModel, table=True):
+    __tablename__ = "strategy_fee_accruals"
+    __table_args__ = (Index("ix_strategy_fee_ts", "strategy_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    strategy_id: int = Field(foreign_key="strategy_listings.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    fee_type: str  # execution | performance | management | referral
+    basis_usd: float
+    rate_bps: float
+    amount_usd: float
+    venue: str = ""
+    reference: str = ""

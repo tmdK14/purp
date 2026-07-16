@@ -335,6 +335,30 @@ See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
 | GET | `/markets/{id}/funding` | funding-rate history |
 | GET | `/markets/{id}/open-interest` | OI (USD) history |
 | GET | `/markets/{id}/orderbook` | recent order-book snapshots |
+| GET | `/agent/capabilities` | **(agent phase 1)** discover the typed autonomous-client contract and safety invariants |
+| GET | `/agent/markets` | **(agent phase 1)** machine-readable opportunity feed with execution confidence and warnings |
+| POST | `/agent/markets/{id}/plan` | **(agent phase 1)** deterministic sizing + policy validation + monitoring contract; never places an order |
+| POST | `/wallets/hyperliquid/{address}/collect` | **(agent phase 2, admin)** append a public wallet/account-position observation |
+| GET | `/wallets/leaderboard` | **(agent phase 2)** forward-observed wallet skill leaderboard |
+| POST | `/cohorts` | **(agent phase 2, admin)** define a wallet cohort |
+| POST | `/paper-vaults` | **(agent phase 2, admin)** create a forward-only consensus paper vault |
+| POST | `/paper-vaults/{id}/tick` | **(agent phase 2, admin)** mark and rebalance a paper vault without lookahead |
+| GET | `/paper-vaults` | **(agent phase 2)** public paper-vault state and performance |
+| POST | `/execution/accounts` | **(agent phase 3, admin)** register a pre-approved user agent account by external secret reference |
+| POST | `/execution/accounts/{id}/intents` | **(agent phase 3, admin)** revalidate and idempotently submit an IOC intent when live execution is enabled |
+| POST | `/execution/accounts/{id}/kill-switch` | **(agent phase 3, admin)** stop or resume new execution for one account |
+| POST | `/execution/accounts/{id}/reconcile` | **(agent phase 3, admin)** compare public venue state and auto-stop on daily-loss breach |
+| GET | `/execution/intents` | **(agent phase 3)** auditable execution-intent history |
+| POST | `/marketplace/strategies` | **(agent phase 4, admin)** publish a paper/live strategy with an explicit fee schedule |
+| GET | `/marketplace/strategies` | **(agent phase 4)** comparable strategy returns, benchmark, drawdown, turnover, voices, and fees |
+| POST | `/marketplace/strategies/{id}/fees` | **(agent phase 4, admin)** append an execution/performance/management/referral fee accrual |
+
+Phase 5 adds optional Hyperliquid and Lighter signer dependencies in
+`apps/api/requirements-execution.txt`. Live sending remains disabled unless
+`PURP_EXECUTION_ENABLED=true`; Lighter accounts additionally require their
+account index and API-key index. The testnet-first, unaudited Robinhood Chain
+queued-vault scaffold lives in `contracts/robinhood-vaults/` and is never
+deployed by the application automatically.
 | GET | `/markets/best-venues` | **(v2)** best venue per base asset across the universe (powers feed Trade-routing); `asset_class` |
 | GET | `/markets/{id}/venue-comparison` | **(v2)** same-asset venues ranked by Execution Score, with best venue + trade links |
 | GET | `/markets/{id}/execution-preview` | **(v2)** pre-trade intelligence panel (slippage/funding/liquidity/crowding notes + warnings) |

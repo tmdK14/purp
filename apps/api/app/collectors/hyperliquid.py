@@ -47,6 +47,35 @@ class HyperliquidAdapter(BasePerpAdapter):
             )
         return markets
 
+    async def fetch_wallet_state(self, address: str) -> dict:
+        """Return normalized public clearinghouse state for one wallet."""
+        raw = await self._info({"type": "clearinghouseState", "user": address})
+        summary = raw.get("marginSummary") or {}
+        positions = []
+        for wrapped in raw.get("assetPositions") or []:
+            pos = wrapped.get("position") or {}
+            size = safe_float(pos.get("szi"), 0.0) or 0.0
+            if size == 0:
+                continue
+            mark = safe_float(pos.get("positionValue"))
+            positions.append({
+                "coin": pos.get("coin", ""),
+                "signed_size": size,
+                "notional_usd": abs(mark or 0.0),
+                "entry_price": safe_float(pos.get("entryPx")),
+                "leverage": safe_float((pos.get("leverage") or {}).get("value")),
+                "liquidation_price": safe_float(pos.get("liquidationPx")),
+                "unrealized_pnl_usd": safe_float(pos.get("unrealizedPnl")),
+            })
+        return {
+            "address": address.lower(),
+            "account_value_usd": safe_float(summary.get("accountValue"), 0.0) or 0.0,
+            "total_notional_usd": safe_float(summary.get("totalNtlPos"), 0.0) or 0.0,
+            "margin_used_usd": safe_float(summary.get("totalMarginUsed")),
+            "withdrawable_usd": safe_float(raw.get("withdrawable")),
+            "positions": positions,
+        }
+
     async def fetch_snapshots(
         self, markets: list[NormalizedMarket], orderbook_top_n: int = 0
     ) -> list[NormalizedSnapshot]:

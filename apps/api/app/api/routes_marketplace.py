@@ -1,0 +1,90 @@
+"""Public strategy marketplace and guarded fee-ledger administration."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from sqlmodel import Session, select
+
+from ..config import settings
+from ..database import get_session
+from ..models import PaperVault, StrategyFeeAccrual, StrategyListing
+from ..schemas import (
+    StrategyFeeRequest, StrategyListingCreateRequest, StrategyMarketplaceOut,
+)
+from ..services.marketplace import fee_amount, strategy_metrics
+
+router = APIRouter(prefix="/marketplace", tags=["marketplace"])
+
+
+def require_marketplace_admin(x_admin_token: str | None = Header(default=None)) -> None:
+    if not settings.admin_token:
+        raise HTTPException(status_code=503, detail="admin endpoint disabled")
+    if x_admin_token != settings.admin_token:
+        raise HTTPException(status_code=403, detail="invalid admin token")
+
+
+@router.post("/strategies", dependencies=[Depends(require_marketplace_admin)])
+def create_listing(req: StrategyListingCreateRequest, session: Session = Depends(get_session)):
+    if session.get(PaperVault, req.paper_vault_id) is None:
+        raise HTTPException(status_code=400, detail="paper vault not found")
+    if session.exec(select(StrategyListing).where(StrategyListing.slug == req.slug)).first():
+        raise HTTPException(status_code=409, detail="strategy slug already exists")
+    if req.status not in {"paper", "guarded_live", "paused", "closed"}:
+        raise HTTPException(status_code=400, detail="invalid strategy status")
+    listing = StrategyListing(**req.model_dump())
+    session.add(listing)
+    session.commit()
+    session.refresh(listing)
+    return strategy_metrics(session, listing)
+
+
+@router.get("/strategies", response_model=list[StrategyMarketplaceOut])
+def list_strategies(
+    status: str | None = None,
+    featured: bool | None = None,
+    sort_by: str = Query("return", description="return|drawdown|track_record|featured"),
+    session: Session = Depends(get_session),
+):
+    listings = session.exec(select(StrategyListing)).all()
+    if status:
+        listings = [listing for listing in listings if listing.status == status]
+    if featured is not None:
+        listings = [listing for listing in listings if listing.featured == featured]
+    rows = [strategy_metrics(session, listing) for listing in listings]
+    keys = {
+        "return": lambda row: -row["return_pct"],
+        "drawdown": lambda row: row["max_drawdown_pct"],
+        "track_record": lambda row: -row["track_days"],
+        "featured": lambda row: (not row["featured"], -row["return_pct"]),
+    }
+    rows.sort(key=keys.get(sort_by, keys["return"]))
+    return rows
+
+
+@router.get("/strategies/{strategy_id}", response_model=StrategyMarketplaceOut)
+def strategy_detail(strategy_id: int, session: Session = Depends(get_session)):
+    listing = session.get(StrategyListing, strategy_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="strategy not found")
+    return strategy_metrics(session, listing)
+
+
+@router.post(
+    "/strategies/{strategy_id}/fees",
+    dependencies=[Depends(require_marketplace_admin)],
+)
+def record_fee(strategy_id: int, req: StrategyFeeRequest, session: Session = Depends(get_session)):
+    listing = session.get(StrategyListing, strategy_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="strategy not found")
+    if req.fee_type not in {"execution", "performance", "management", "referral"}:
+        raise HTTPException(status_code=400, detail="invalid fee type")
+    fee = StrategyFeeAccrual(
+        strategy_id=strategy_id, fee_type=req.fee_type,
+        basis_usd=req.basis_usd, rate_bps=req.rate_bps,
+        amount_usd=fee_amount(req.basis_usd, req.rate_bps),
+        venue=req.venue, reference=req.reference,
+    )
+    session.add(fee)
+    session.commit()
+    session.refresh(fee)
+    return fee

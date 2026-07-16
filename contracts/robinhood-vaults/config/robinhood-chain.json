@@ -1,0 +1,20 @@
+{
+  "mainnet": {
+    "chainId": 4663,
+    "rpc": "https://rpc.mainnet.chain.robinhood.com",
+    "explorer": "https://robinhoodchain.blockscout.com",
+    "canonicalAsset": {
+      "symbol": "USDG",
+      "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"
+    }
+  },
+  "testnet": {
+    "chainId": 46630,
+    "rpc": "https://rpc.testnet.chain.robinhood.com",
+    "explorer": "https://explorer.testnet.chain.robinhood.com",
+    "canonicalAsset": {
+      "symbol": "SET_AT_DEPLOYMENT",
+      "address": null
+    }
+  }
+}

@@ -47,6 +47,10 @@ if _is_sqlite:
 # stand-in for a full migration tool; graduate to Alembic if schema churn grows.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "markets": {"asset_class": "VARCHAR DEFAULT 'crypto'"},
+    "agent_trading_accounts": {
+        "venue_account_index": "INTEGER",
+        "venue_api_key_index": "INTEGER",
+    },
 }
 
 
