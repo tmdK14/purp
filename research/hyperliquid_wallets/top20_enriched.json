@@ -1,0 +1,3311 @@
+[
+  {
+    "address": "0x0266a2451f715276eab4d1a0d6abece0b475af5f",
+    "display_name": null,
+    "account_value": 2382917.673643,
+    "pnl_1d": 1451.829942,
+    "pnl_7d": 10235.555955,
+    "pnl_30d": 24869.715169,
+    "all_time_pnl": 2555566.063643,
+    "roi_1d": 0.0009753788,
+    "roi_7d": 0.0069173446,
+    "roi_30d": 0.016975217,
+    "lifetime_roi": 1.6435528571,
+    "volume_30d": 149781681.09,
+    "volume_all_time": 6090395937.410001,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-01T22:12:00.393000+00:00",
+    "history_days": 806.5312604166667,
+    "pnl_90d": 1.00000761449337e-06,
+    "pnl_1y": 154537.59589800006,
+    "sharpe_like": 5.308237197624718,
+    "max_drawdown_usd_proxy": 2735.1091400000005,
+    "max_drawdown_pct_proxy": 0.03567291153772484,
+    "largest_observed_interval_loss": -2121.6542460000055,
+    "positive_month_ratio": 0.5925925925925926,
+    "observed_months": 27,
+    "pnl_history_points": 64,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2025-08-30T04:53:38.750000+00:00",
+    "fills_per_day": 6.668187186481372,
+    "closing_pnl_events": 1171,
+    "realizing_fill_win_rate": 0.5414175918018788,
+    "average_winner_usd": 60.37239422280757,
+    "average_loser_usd": -75.93218502227188,
+    "largest_winning_fill_usd": 1786.605648,
+    "largest_losing_fill_usd": -1945.192822,
+    "profit_factor_fill_proxy": 0.938701418497956,
+    "top_win_concentration": 0.046676796859713925,
+    "fees_paid_observed": 1608.78760496,
+    "taker_ratio": 0.4975,
+    "long_notional_pct": 0.4975118401923999,
+    "short_notional_pct": 0.5024881598076001,
+    "median_completed_position_hours": 376.69338944444445,
+    "completed_position_cycles": 2,
+    "preferred_markets": [
+      "HYPE",
+      "kBONK",
+      "ETH",
+      "SUI",
+      "ADA"
+    ],
+    "market_concentration_pct": 0.1816009738319976,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "swing/position; balanced",
+    "score_profitability": 3.3,
+    "score_consistency": 16.4,
+    "score_risk_management": 17.9,
+    "score_longevity": 15.0,
+    "score_transparency": 1,
+    "score_actionability": 10.1,
+    "overall_score": 63.7,
+    "rank": 5,
+    "conviction_score": 78.7,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 1559.886732,
+    "funding_paid_usd_observed": 1306.320244,
+    "funding_received_usd_observed": 2866.206976,
+    "ledger_observations": 25,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 0.0,
+    "external_cashflow_events_observed": 0,
+    "top_transfer_counterparties": [
+      [
+        "0x1643e9aba4fcfb4e8c1a887090239e34f488cad6",
+        7
+      ],
+      [
+        "0x44f481f406d178c278346c5f94d8ac19438f7edd",
+        3
+      ],
+      [
+        "0xc18c09572a71d080f356c5cad32f7479c1ae9339",
+        3
+      ],
+      [
+        "0xe377e2f11c745c294ad65686635217ec765059f2",
+        2
+      ],
+      [
+        "0x9d2e6b40c700af564d5ebba7ab91045eb664d52c",
+        1
+      ],
+      [
+        "0x50d1551782a04bcc94c68da64291d2132e7483ca",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x9e8b1e51c642f4c8b87c6ba11c53d516a218afc4",
+    "display_name": null,
+    "account_value": 11687708.624856,
+    "pnl_1d": 607762.492172,
+    "pnl_7d": 1610682.840745,
+    "pnl_30d": 3996108.487916,
+    "all_time_pnl": 25134782.614856,
+    "roi_1d": 0.0580358943,
+    "roi_7d": 0.1700959134,
+    "roi_30d": 0.5641163983,
+    "lifetime_roi": 72.8952721659,
+    "volume_30d": 122554657.37,
+    "volume_all_time": 8817845434.14,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-01T23:24:00.404000+00:00",
+    "history_days": 806.4810710995371,
+    "pnl_90d": 6076386.022927001,
+    "pnl_1y": 11160565.595676001,
+    "sharpe_like": 2.0250817170953854,
+    "max_drawdown_usd_proxy": 5181600.714340001,
+    "max_drawdown_pct_proxy": 1.1841412669763507,
+    "largest_observed_interval_loss": -2504884.922258001,
+    "positive_month_ratio": 0.6666666666666666,
+    "observed_months": 27,
+    "pnl_history_points": 81,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-05-18T12:41:00.542000+00:00",
+    "fills_per_day": 38.44100108633423,
+    "closing_pnl_events": 1013,
+    "realizing_fill_win_rate": 0.49555774925962487,
+    "average_winner_usd": 13648.722535162098,
+    "average_loser_usd": -9974.583880681015,
+    "largest_winning_fill_usd": 136908.822223,
+    "largest_losing_fill_usd": -102345.5693550001,
+    "profit_factor_fill_proxy": 1.3442499693253611,
+    "top_win_concentration": 0.019981850813760197,
+    "fees_paid_observed": 93489.358535,
+    "taker_ratio": 0.9975,
+    "long_notional_pct": 0.4911478217136993,
+    "short_notional_pct": 0.5088521782863006,
+    "median_completed_position_hours": 10.767634444444445,
+    "completed_position_cycles": 41,
+    "preferred_markets": [
+      "xyz:CL",
+      "xyz:SILVER",
+      "xyz:BRENTOIL",
+      "BTC",
+      "xyz:GOLD"
+    ],
+    "market_concentration_pct": 0.5174383586219029,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "intraday/multi-hour; balanced",
+    "score_profitability": 17.3,
+    "score_consistency": 15.9,
+    "score_risk_management": 8.2,
+    "score_longevity": 15.0,
+    "score_transparency": 1,
+    "score_actionability": 10.1,
+    "overall_score": 67.6,
+    "rank": 1,
+    "conviction_score": 77.13,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": -612145.482432,
+    "funding_paid_usd_observed": 1044216.889664,
+    "funding_received_usd_observed": 432071.40723199997,
+    "ledger_observations": 22,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -6512493.1,
+    "external_cashflow_events_observed": 14,
+    "top_transfer_counterparties": [
+      [
+        "0x2000000000000000000000000000000000000000",
+        2
+      ],
+      [
+        "0x9d2e6b40c700af564d5ebba7ab91045eb664d52c",
+        1
+      ],
+      [
+        "0x2222222222222222222222222222222222222222",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x6bb971430554e3af58fbd469bce46ab2359a2d23",
+    "display_name": null,
+    "account_value": 5296401.264325,
+    "pnl_1d": 738152.321301,
+    "pnl_7d": 2197252.055529,
+    "pnl_30d": 3740153.523295,
+    "all_time_pnl": 6359144.934325,
+    "roi_1d": 0.3484857504,
+    "roi_7d": 0.6037042576,
+    "roi_30d": 1.2898388379,
+    "lifetime_roi": 1.9625888399,
+    "volume_30d": 70449618.79,
+    "volume_all_time": 206332568.82,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2026-03-25T22:16:00.113000+00:00",
+    "history_days": 113.52832540509259,
+    "pnl_90d": 4828236.906934,
+    "pnl_1y": 6161102.186934,
+    "sharpe_like": 4.382781501853973,
+    "max_drawdown_usd_proxy": 1164760.2139020003,
+    "max_drawdown_pct_proxy": 0.3926598276114886,
+    "largest_observed_interval_loss": -961760.82173,
+    "positive_month_ratio": 1.0,
+    "observed_months": 5,
+    "pnl_history_points": 38,
+    "current_account_value": 107682.272729,
+    "current_unrealized_pnl": 169969.568277,
+    "current_notional": 211794.025212,
+    "current_margin_used": 70598.008404,
+    "current_margin_usage_pct": 0.6556140264764971,
+    "current_effective_leverage": 1.9668420794294916,
+    "current_avg_configured_leverage": 3.0,
+    "current_max_configured_leverage": 3.0,
+    "current_positions": [
+      {
+        "coin": "PURR",
+        "size": -2972214.0,
+        "notional": 211794.025212,
+        "leverage": 3.0,
+        "unrealized_pnl": 169969.568277,
+        "liquidation_price": 1.3756532289
+      }
+    ],
+    "fills_observed": 672,
+    "fills_capped": false,
+    "fill_history_start": "2026-03-23T05:42:29.847000+00:00",
+    "fills_per_day": 7.069277739715699,
+    "closing_pnl_events": 267,
+    "realizing_fill_win_rate": 0.7191011235955056,
+    "average_winner_usd": 1180.6128616771348,
+    "average_loser_usd": -148.03660308,
+    "largest_winning_fill_usd": 22269.65852,
+    "largest_losing_fill_usd": -5059.99933,
+    "profit_factor_fill_proxy": 20.416362325337584,
+    "top_win_concentration": 0.09824372455751387,
+    "fees_paid_observed": 493.62525193,
+    "taker_ratio": 0.17261904761904762,
+    "long_notional_pct": 0.5941231086557336,
+    "short_notional_pct": 0.4058768913442664,
+    "median_completed_position_hours": null,
+    "completed_position_cycles": 0,
+    "preferred_markets": [
+      "xyz:SKHX",
+      "xyz:CL",
+      "xyz:BRENTOIL",
+      "PURR",
+      "@230"
+    ],
+    "market_concentration_pct": 0.6692565287890005,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "active/undetermined; balanced",
+    "score_profitability": 13.0,
+    "score_consistency": 19.3,
+    "score_risk_management": 14.4,
+    "score_longevity": 2.3,
+    "score_transparency": 1,
+    "score_actionability": 11.2,
+    "overall_score": 61.2,
+    "rank": 11,
+    "conviction_score": 76.2,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 181793.892228,
+    "funding_paid_usd_observed": 225697.920792,
+    "funding_received_usd_observed": 407491.81302,
+    "ledger_observations": 50,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -5655531.163389001,
+    "external_cashflow_events_observed": 36,
+    "top_transfer_counterparties": [
+      [
+        "0x6b9e773128f453f5c2c60935ee2de2cbc5390a24",
+        12
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x8bae3527e5a33fa0cf184f37bc112d071463ab6d",
+    "display_name": null,
+    "account_value": 4075248.072196,
+    "pnl_1d": -126662.903353,
+    "pnl_7d": 412718.753141,
+    "pnl_30d": 982929.444639,
+    "all_time_pnl": 9631654.038119,
+    "roi_1d": -0.1771985836,
+    "roi_7d": 0.1793104012,
+    "roi_30d": 0.5676786055,
+    "lifetime_roi": 19.2633466029,
+    "volume_30d": 32503842.99,
+    "volume_all_time": 286621516.47,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-07-16T22:46:00.028000+00:00",
+    "history_days": 365.50748997685184,
+    "pnl_90d": 1747922.5969640007,
+    "pnl_1y": 9714183.956448,
+    "sharpe_like": 3.4438600283697016,
+    "max_drawdown_usd_proxy": 492634.3108799998,
+    "max_drawdown_pct_proxy": 0.3780055532328336,
+    "largest_observed_interval_loss": -294899.7823269982,
+    "positive_month_ratio": 0.8461538461538461,
+    "observed_months": 13,
+    "pnl_history_points": 66,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "style_proxy": "active/undetermined; balanced",
+    "score_profitability": 12.4,
+    "score_consistency": 15.6,
+    "score_risk_management": 14.5,
+    "score_longevity": 7.5,
+    "score_transparency": 1,
+    "score_actionability": 9.2,
+    "overall_score": 60.1,
+    "rank": 13,
+    "conviction_score": 75.1,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 28681.900901,
+    "funding_paid_usd_observed": 19319.593636,
+    "funding_received_usd_observed": 48001.494537,
+    "ledger_observations": 13,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -3551000.0,
+    "external_cashflow_events_observed": 6,
+    "top_transfer_counterparties": [
+      [
+        "0x2000000000000000000000000000000000000000",
+        3
+      ]
+    ]
+  },
+  {
+    "address": "0xaf0fdd39e5d92499b0ed9f68693da99c0ec1e92e",
+    "display_name": null,
+    "account_value": 10796793.524784,
+    "pnl_1d": -174958.277711,
+    "pnl_7d": -131751.035375,
+    "pnl_30d": 1399039.046055,
+    "all_time_pnl": 22038272.104784,
+    "roi_1d": -0.078752364,
+    "roi_7d": -0.0604801311,
+    "roi_30d": 0.4070789059,
+    "lifetime_roi": 4.5343001073,
+    "volume_30d": 89288443.76,
+    "volume_all_time": 768741667.4899999,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-01T23:22:00.419000+00:00",
+    "history_days": 806.4825782407407,
+    "pnl_90d": 2392314.8156640003,
+    "pnl_1y": 5412520.394122001,
+    "sharpe_like": 1.4869673300059354,
+    "max_drawdown_usd_proxy": 1213745.4400459998,
+    "max_drawdown_pct_proxy": 0.7511487392142114,
+    "largest_observed_interval_loss": -1041945.5232569999,
+    "positive_month_ratio": 0.5555555555555556,
+    "observed_months": 27,
+    "pnl_history_points": 89,
+    "current_account_value": 1653477.875122,
+    "current_unrealized_pnl": 58502.535528,
+    "current_notional": 7634303.11926,
+    "current_margin_used": 451764.574412,
+    "current_margin_usage_pct": 0.2732208160805702,
+    "current_effective_leverage": 4.617118398815413,
+    "current_avg_configured_leverage": 19.31241968746863,
+    "current_max_configured_leverage": 30.0,
+    "current_positions": [
+      {
+        "coin": "BTC",
+        "size": -6.97152,
+        "notional": 440620.97856,
+        "leverage": 30.0,
+        "unrealized_pnl": 9291.870025,
+        "liquidation_price": 502187.766576933
+      },
+      {
+        "coin": "ETH",
+        "size": 1866.3304,
+        "notional": 3430128.64216,
+        "leverage": 20.0,
+        "unrealized_pnl": 36391.605422,
+        "liquidation_price": 143.7285707563
+      },
+      {
+        "coin": "SOL",
+        "size": 40000.0,
+        "notional": 2992120.0,
+        "leverage": 20.0,
+        "unrealized_pnl": 50969.96637,
+        "liquidation_price": null
+      },
+      {
+        "coin": "NEAR",
+        "size": 199999.6,
+        "notional": 383219.23356,
+        "leverage": 10.0,
+        "unrealized_pnl": -7399.229029,
+        "liquidation_price": null
+      },
+      {
+        "coin": "JTO",
+        "size": 420069.0,
+        "notional": 235247.04138,
+        "leverage": 5.0,
+        "unrealized_pnl": -34531.42268,
+        "liquidation_price": null
+      },
+      {
+        "coin": "HYPE",
+        "size": 1842.1,
+        "notional": 110909.1568,
+        "leverage": 5.0,
+        "unrealized_pnl": 2694.46622,
+        "liquidation_price": null
+      },
+      {
+        "coin": "LIT",
+        "size": 18969.0,
+        "notional": 42058.0668,
+        "leverage": 5.0,
+        "unrealized_pnl": 1085.2792,
+        "liquidation_price": null
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-06-17T21:41:09.634000+00:00",
+    "fills_per_day": 67.85106797225635,
+    "closing_pnl_events": 729,
+    "realizing_fill_win_rate": 0.9423868312757202,
+    "average_winner_usd": 1221.3414320210918,
+    "average_loser_usd": -1212.0493843364286,
+    "largest_winning_fill_usd": 16068.8003,
+    "largest_losing_fill_usd": -4301.079552,
+    "profit_factor_fill_proxy": 16.482543153019936,
+    "top_win_concentration": 0.019150919304723513,
+    "fees_paid_observed": 2213.4928477493,
+    "taker_ratio": 0.0045,
+    "long_notional_pct": 0.5866461100174293,
+    "short_notional_pct": 0.41335388998257083,
+    "median_completed_position_hours": 86.2093425,
+    "completed_position_cycles": 5,
+    "preferred_markets": [
+      "BTC",
+      "HYPE",
+      "SOL",
+      "LIT",
+      "@107"
+    ],
+    "market_concentration_pct": 0.43132464941359044,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "swing/position; balanced",
+    "score_profitability": 15.5,
+    "score_consistency": 14.1,
+    "score_risk_management": 8.4,
+    "score_longevity": 15.0,
+    "score_transparency": 1,
+    "score_actionability": 9.5,
+    "overall_score": 63.5,
+    "rank": 6,
+    "conviction_score": 74.49,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 20180.253259,
+    "funding_paid_usd_observed": 69337.773918,
+    "funding_received_usd_observed": 89518.027177,
+    "ledger_observations": 484,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -15835489.224169007,
+    "external_cashflow_events_observed": 106,
+    "top_transfer_counterparties": [
+      [
+        "0x2222222222222222222222222222222222222222",
+        64
+      ],
+      [
+        "0x6b9e773128f453f5c2c60935ee2de2cbc5390a24",
+        27
+      ],
+      [
+        "0x2000000000000000000000000000000000000000",
+        26
+      ],
+      [
+        "0x20000000000000000000000000000000000000c5",
+        13
+      ],
+      [
+        "0x2000000000000000000000000000000000000168",
+        12
+      ],
+      [
+        "0x200000000000000000000000000000000000010c",
+        11
+      ],
+      [
+        "0xf791966a40d8e8fe6aab62e6c970fb267adc12ba",
+        7
+      ],
+      [
+        "0x200000000000000000000000000000000000007c",
+        7
+      ]
+    ]
+  },
+  {
+    "address": "0xc5ed4501500fcbfb2b88fb7f0aa52f834ed44346",
+    "display_name": null,
+    "account_value": 731071.9285880001,
+    "pnl_1d": 1369.894616,
+    "pnl_7d": 1106.715235,
+    "pnl_30d": 56896.730341,
+    "all_time_pnl": 3589447.6985879997,
+    "roi_1d": 0.0042341752,
+    "roi_7d": 0.0034180349,
+    "roi_30d": 0.1500274847,
+    "lifetime_roi": 1.4812008266,
+    "volume_30d": 1172698271.57,
+    "volume_all_time": 20705675051.79,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-01T23:28:00.352000+00:00",
+    "history_days": 806.4783586342593,
+    "pnl_90d": 237330.49124400003,
+    "pnl_1y": 496918.03090500005,
+    "sharpe_like": 4.579645211035271,
+    "max_drawdown_usd_proxy": 15406.200874000002,
+    "max_drawdown_pct_proxy": 0.5452113208686211,
+    "largest_observed_interval_loss": -6834.927528,
+    "positive_month_ratio": 0.6666666666666666,
+    "observed_months": 27,
+    "pnl_history_points": 77,
+    "current_account_value": 9250.603861,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": 0.0,
+    "current_effective_leverage": 0.0,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "style_proxy": "active/undetermined; balanced",
+    "score_profitability": 5.2,
+    "score_consistency": 14.4,
+    "score_risk_management": 14.5,
+    "score_longevity": 15.0,
+    "score_transparency": 1,
+    "score_actionability": 8.4,
+    "overall_score": 58.5,
+    "rank": 20,
+    "conviction_score": 73.14,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 877.3793000000001,
+    "funding_paid_usd_observed": 454.53475099999997,
+    "funding_received_usd_observed": 1331.914051,
+    "ledger_observations": 611,
+    "ledger_sample_capped": true,
+    "net_external_cashflow_observed": -1967307.911188,
+    "external_cashflow_events_observed": 38,
+    "top_transfer_counterparties": [
+      [
+        "0x062557d1d483320494542d3a86307b8c5fff3072",
+        231
+      ],
+      [
+        "0x22046b8d7334ac32365c571d719201b31ad00f9a",
+        54
+      ],
+      [
+        "0x0a93507f5b0c017a323b0f33d3765d4f5da42c73",
+        41
+      ],
+      [
+        "0x2afe745dfd735e24aae8ac39969140dd0511496b",
+        33
+      ],
+      [
+        "0x427872156f097f906bb8e49afdf54683581c30e8",
+        27
+      ],
+      [
+        "0x906d32d4bd086daf0d516b9fd103feca720e179f",
+        27
+      ],
+      [
+        "0x2e52616d590c4d9c085e984a969bdda51f9c71ad",
+        21
+      ],
+      [
+        "0x8bfdeb532f424d61f1226f90a1825a7038ed01af",
+        13
+      ]
+    ]
+  },
+  {
+    "address": "0x2fcb6898d5a0623de19c3691904927685014c4d8",
+    "display_name": null,
+    "account_value": 4866439.532366,
+    "pnl_1d": 63066.950707,
+    "pnl_7d": 122233.025273,
+    "pnl_30d": 731947.640002,
+    "all_time_pnl": 4758958.072366,
+    "roi_1d": 0.0271488153,
+    "roi_7d": 0.0539935908,
+    "roi_30d": 0.3158415576,
+    "lifetime_roi": 1.9048712419,
+    "volume_30d": 1545184.45,
+    "volume_all_time": 266882050.6,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-03-19T22:26:00.067000+00:00",
+    "history_days": 484.5215678935185,
+    "pnl_90d": 1084927.965382,
+    "pnl_1y": 5305228.2450210005,
+    "sharpe_like": 1.6314663739453992,
+    "max_drawdown_usd_proxy": 1090066.070501,
+    "max_drawdown_pct_proxy": 0.42938574504725713,
+    "largest_observed_interval_loss": -874780.4839999999,
+    "positive_month_ratio": 0.5882352941176471,
+    "observed_months": 17,
+    "pnl_history_points": 74,
+    "current_account_value": 626007.189115,
+    "current_unrealized_pnl": 409555.749978,
+    "current_notional": 546726.989014,
+    "current_margin_used": 67309.858908,
+    "current_margin_usage_pct": 0.10752250146385285,
+    "current_effective_leverage": 0.8733557673465698,
+    "current_avg_configured_leverage": 9.173578331805329,
+    "current_max_configured_leverage": 10.0,
+    "current_positions": [
+      {
+        "coin": "BCH",
+        "size": -20.0,
+        "notional": 4451.2,
+        "leverage": 10.0,
+        "unrealized_pnl": 8148.8,
+        "liquidation_price": 118413.0004752857
+      },
+      {
+        "coin": "WLD",
+        "size": -1090000.0,
+        "notional": 416478.1,
+        "leverage": 10.0,
+        "unrealized_pnl": 183653.467287,
+        "liquidation_price": 2.5507219353
+      },
+      {
+        "coin": "UNI",
+        "size": -1000.0,
+        "notional": 3505.7,
+        "leverage": 10.0,
+        "unrealized_pnl": 4777.9,
+        "liquidation_price": 2367.3145095057
+      },
+      {
+        "coin": "ZRO",
+        "size": -3500.0,
+        "notional": 2763.635,
+        "leverage": 5.0,
+        "unrealized_pnl": 5668.256129,
+        "liquidation_price": 645.4647398652
+      },
+      {
+        "coin": "NEAR",
+        "size": -22819.1,
+        "notional": 43737.36897,
+        "leverage": 10.0,
+        "unrealized_pnl": 12295.852098,
+        "liquidation_price": 105.505746435
+      },
+      {
+        "coin": "ORDI",
+        "size": -1100.0,
+        "notional": 4006.97,
+        "leverage": 3.0,
+        "unrealized_pnl": 4452.870557,
+        "liquidation_price": 1937.6680895953
+      },
+      {
+        "coin": "ZEN",
+        "size": -1000.0,
+        "notional": 4187.4,
+        "leverage": 5.0,
+        "unrealized_pnl": 20120.576211,
+        "liquidation_price": 2260.5503545282
+      },
+      {
+        "coin": "FIL",
+        "size": -7000.0,
+        "notional": 5378.45,
+        "leverage": 5.0,
+        "unrealized_pnl": 17303.807507,
+        "liquidation_price": 323.1059149326
+      },
+      {
+        "coin": "kLUNC",
+        "size": -29000.0,
+        "notional": 1684.842,
+        "leverage": 3.0,
+        "unrealized_pnl": -416.257254,
+        "liquidation_price": 73.4176817433
+      },
+      {
+        "coin": "STRK",
+        "size": -170000.0,
+        "notional": 4715.8,
+        "leverage": 5.0,
+        "unrealized_pnl": 35005.021073,
+        "liquidation_price": 13.3004632619
+      },
+      {
+        "coin": "TNSR",
+        "size": -90777.7,
+        "notional": 2952.090804,
+        "leverage": 3.0,
+        "unrealized_pnl": 11273.871192,
+        "liquidation_price": 23.4680986559
+      },
+      {
+        "coin": "XLM",
+        "size": -25000.0,
+        "notional": 4598.25,
+        "leverage": 5.0,
+        "unrealized_pnl": 1151.5,
+        "liquidation_price": 90.4384481811
+      },
+      {
+        "coin": "VIRTUAL",
+        "size": -3000.0,
+        "notional": 1866.75,
+        "leverage": 5.0,
+        "unrealized_pnl": 2462.25,
+        "liquidation_price": 752.7432348427
+      },
+      {
+        "coin": "TRUMP",
+        "size": -2000.0,
+        "notional": 3084.4,
+        "leverage": 10.0,
+        "unrealized_pnl": 13576.612579,
+        "liquidation_price": 1183.4466047529
+      },
+      {
+        "coin": "MELANIA",
+        "size": -100000.0,
+        "notional": 7789.0,
+        "leverage": 3.0,
+        "unrealized_pnl": 11529.846145,
+        "liquidation_price": 21.3521692855
+      },
+      {
+        "coin": "ANIME",
+        "size": -502714.0,
+        "notional": 1337.21924,
+        "leverage": 3.0,
+        "unrealized_pnl": 3258.189267,
+        "liquidation_price": 4.2345451843
+      },
+      {
+        "coin": "VVV",
+        "size": -499.0,
+        "notional": 5163.153,
+        "leverage": 3.0,
+        "unrealized_pnl": -263.66925,
+        "liquidation_price": 4273.729622355
+      },
+      {
+        "coin": "BERA",
+        "size": -17000.0,
+        "notional": 3159.79,
+        "leverage": 5.0,
+        "unrealized_pnl": 13286.293966,
+        "liquidation_price": 132.9131026193
+      },
+      {
+        "coin": "AVNT",
+        "size": -20000.0,
+        "notional": 1794.12,
+        "leverage": 5.0,
+        "unrealized_pnl": 6405.88,
+        "liquidation_price": 112.9078537264
+      },
+      {
+        "coin": "STBL",
+        "size": -160000.0,
+        "notional": 3288.64,
+        "leverage": 3.0,
+        "unrealized_pnl": 11404.76,
+        "liquidation_price": 13.3169785535
+      },
+      {
+        "coin": "0G",
+        "size": -10000.0,
+        "notional": 1803.1,
+        "leverage": 3.0,
+        "unrealized_pnl": 9612.399992,
+        "liquidation_price": 212.9231028555
+      },
+      {
+        "coin": "ZEC",
+        "size": -1.0,
+        "notional": 536.04,
+        "leverage": 10.0,
+        "unrealized_pnl": 35.105944,
+        "liquidation_price": 2364344.849505714
+      },
+      {
+        "coin": "MET",
+        "size": -50000.0,
+        "notional": 6667.75,
+        "leverage": 3.0,
+        "unrealized_pnl": 15988.85,
+        "liquidation_price": 42.6819135711
+      },
+      {
+        "coin": "ICP",
+        "size": -1000.0,
+        "notional": 2129.6,
+        "leverage": 5.0,
+        "unrealized_pnl": 4940.4,
+        "liquidation_price": 2258.4925545282
+      },
+      {
+        "coin": "FOGO",
+        "size": -200000.0,
+        "notional": 1793.0,
+        "leverage": 3.0,
+        "unrealized_pnl": 5970.3,
+        "liquidation_price": 10.6461046428
+      },
+      {
+        "coin": "DASH",
+        "size": -170.0,
+        "notional": 5762.32,
+        "leverage": 5.0,
+        "unrealized_pnl": 1600.743812,
+        "liquidation_price": 13306.6192619305
+      },
+      {
+        "coin": "CHIP",
+        "size": -70000.0,
+        "notional": 2092.3,
+        "leverage": 3.0,
+        "unrealized_pnl": 6312.122723,
+        "liquidation_price": 30.4217175508
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-05-06T07:45:50.785000+00:00",
+    "fills_per_day": 35.881504113481796,
+    "closing_pnl_events": 853,
+    "realizing_fill_win_rate": 0.6049237983587339,
+    "average_winner_usd": 748.3337989282945,
+    "average_loser_usd": -614.5177394569733,
+    "largest_winning_fill_usd": 36311.1,
+    "largest_losing_fill_usd": -28360.198529,
+    "profit_factor_fill_proxy": 1.8645787795328714,
+    "top_win_concentration": 0.09403604238908925,
+    "fees_paid_observed": 5323.752422,
+    "taker_ratio": 0.0855,
+    "long_notional_pct": 0.5071842208895222,
+    "short_notional_pct": 0.49281577911047775,
+    "median_completed_position_hours": 70.29891305555556,
+    "completed_position_cycles": 14,
+    "preferred_markets": [
+      "BTC",
+      "xyz:SILVER",
+      "xyz:CL",
+      "WLD",
+      "NEAR"
+    ],
+    "market_concentration_pct": 0.7523364720613284,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "swing/position; balanced",
+    "score_profitability": 9.4,
+    "score_consistency": 14.3,
+    "score_risk_management": 14.9,
+    "score_longevity": 10.0,
+    "score_transparency": 1,
+    "score_actionability": 8.0,
+    "overall_score": 57.6,
+    "rank": 24,
+    "conviction_score": 72.6,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 18874.104473,
+    "funding_paid_usd_observed": 17683.875437,
+    "funding_received_usd_observed": 36557.97991,
+    "ledger_observations": 17,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -3479121.9299999997,
+    "external_cashflow_events_observed": 6,
+    "top_transfer_counterparties": [
+      [
+        "0x8dafbe89302656a7df43c470e9ebcb4c540835c0",
+        2
+      ],
+      [
+        "0x36715f6408819492c27c1a1538156af9a2bfe963",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0xc926ddba8b7617dbc65712f20cf8e1b58b8598d3",
+    "display_name": null,
+    "account_value": 12658855.357804002,
+    "pnl_1d": 458552.086824,
+    "pnl_7d": 330182.526436,
+    "pnl_30d": 1805631.701827,
+    "all_time_pnl": 10979928.847804,
+    "roi_1d": 0.0636315687,
+    "roi_7d": 0.0450163099,
+    "roi_30d": 0.3071179499,
+    "lifetime_roi": 0.8598576571,
+    "volume_30d": 6202092200.889999,
+    "volume_all_time": 73152357351.72,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-10-09T22:14:00.068000+00:00",
+    "history_days": 645.529707037037,
+    "pnl_90d": 895024.5639289999,
+    "pnl_1y": 6865818.41999,
+    "sharpe_like": 1.5208905908570782,
+    "max_drawdown_usd_proxy": 1535587.435505,
+    "max_drawdown_pct_proxy": 0.7427632885592224,
+    "largest_observed_interval_loss": -753313.0446639997,
+    "positive_month_ratio": 0.5,
+    "observed_months": 22,
+    "pnl_history_points": 95,
+    "current_account_value": 29246.444553,
+    "current_unrealized_pnl": -404.88012,
+    "current_notional": 12969.40528,
+    "current_margin_used": 1296.940528,
+    "current_margin_usage_pct": 0.04434523744073241,
+    "current_effective_leverage": 0.4434523744073241,
+    "current_avg_configured_leverage": 10.0,
+    "current_max_configured_leverage": 10.0,
+    "current_positions": [
+      {
+        "coin": "HYPE",
+        "size": 215.41,
+        "notional": 12969.40528,
+        "leverage": 10.0,
+        "unrealized_pnl": -404.88012,
+        "liquidation_price": null
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-06-26T14:21:38.153000+00:00",
+    "fills_per_day": 109.59016083655584,
+    "closing_pnl_events": 885,
+    "realizing_fill_win_rate": 0.5502824858757062,
+    "average_winner_usd": 40.058783124476385,
+    "average_loser_usd": -62.5575383641206,
+    "largest_winning_fill_usd": 5564.27009894,
+    "largest_losing_fill_usd": -2145.44985268,
+    "profit_factor_fill_proxy": 0.7835450849633526,
+    "top_win_concentration": 0.285220994285962,
+    "fees_paid_observed": 15.285526,
+    "taker_ratio": 0.0615,
+    "long_notional_pct": 0.47115972553454655,
+    "short_notional_pct": 0.5288402744654533,
+    "median_completed_position_hours": 4.816286111111111,
+    "completed_position_cycles": 16,
+    "preferred_markets": [
+      "HYPE",
+      "#6681",
+      "#6600",
+      "#6590",
+      "#6651"
+    ],
+    "market_concentration_pct": 0.31117796410487564,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 14.2,
+    "score_consistency": 12.4,
+    "score_risk_management": 12.2,
+    "score_longevity": 13.3,
+    "score_transparency": 1,
+    "score_actionability": 10.0,
+    "overall_score": 63.1,
+    "rank": 7,
+    "conviction_score": 72.16,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 5493.819232,
+    "funding_paid_usd_observed": 14989.474046,
+    "funding_received_usd_observed": 20483.293278,
+    "ledger_observations": 195,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 1600000.0,
+    "external_cashflow_events_observed": 8,
+    "top_transfer_counterparties": [
+      [
+        "0x25773676902085225ae5751075e4161369334897",
+        23
+      ],
+      [
+        "0x50e8fb14d6c9ffef37f64222f46a0d9aed694264",
+        15
+      ],
+      [
+        "0x80123ab57c9bc0c452d6c18f92a653a4ee2e7585",
+        10
+      ],
+      [
+        "0x2000000000000000000000000000000000000168",
+        7
+      ],
+      [
+        "0x8b6a730af2405c9f3f79e59a25115ba2d7c27d42",
+        4
+      ],
+      [
+        "0xf5ae09e6cb71ea7811a652755c2942b8ee45838c",
+        4
+      ],
+      [
+        "0x2222222222222222222222222222222222222222",
+        2
+      ],
+      [
+        "0x382bf59b250a3167a8b86862c2c56cd870353e39",
+        2
+      ]
+    ]
+  },
+  {
+    "address": "0x288ed4efc8fbd1e42a06fe083ea942d20c90b336",
+    "display_name": null,
+    "account_value": 1984017.126699,
+    "pnl_1d": -27086.774184,
+    "pnl_7d": 42526.531893,
+    "pnl_30d": 724000.33372,
+    "all_time_pnl": 2070264.446699,
+    "roi_1d": -0.01346861,
+    "roi_7d": 0.0219040628,
+    "roi_30d": 0.5484781236,
+    "lifetime_roi": 9.2527609,
+    "volume_30d": 83345544.28,
+    "volume_all_time": 120060869.75,
+    "role": "unqueried",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-01-08T21:34:00.018000+00:00",
+    "history_days": 554.5575226504629,
+    "pnl_90d": 509323.69464200013,
+    "pnl_1y": 1517838.2431,
+    "sharpe_like": 1.462415385066094,
+    "max_drawdown_usd_proxy": 386803.6037679999,
+    "max_drawdown_pct_proxy": 0.5242713072869528,
+    "largest_observed_interval_loss": -307397.2612360001,
+    "positive_month_ratio": 0.7368421052631579,
+    "observed_months": 19,
+    "pnl_history_points": 90,
+    "current_account_value": 541621.693554,
+    "current_unrealized_pnl": 223860.05089,
+    "current_notional": 1322287.43598,
+    "current_margin_used": 460301.518357,
+    "current_margin_usage_pct": 0.8498579799058726,
+    "current_effective_leverage": 2.441348734212337,
+    "current_avg_configured_leverage": 4.78962408443227,
+    "current_max_configured_leverage": 5.0,
+    "current_positions": [
+      {
+        "coin": "HBAR",
+        "size": -1793491.0,
+        "notional": 118901.279336,
+        "leverage": 5.0,
+        "unrealized_pnl": 16492.812412,
+        "liquidation_price": 0.4576524052
+      },
+      {
+        "coin": "XLM",
+        "size": -2820591.0,
+        "notional": 518692.581945,
+        "leverage": 5.0,
+        "unrealized_pnl": 60350.4518,
+        "liquidation_price": 0.4327414972
+      },
+      {
+        "coin": "VVV",
+        "size": -2000.0,
+        "notional": 20690.0,
+        "leverage": 3.0,
+        "unrealized_pnl": 1800.0,
+        "liquidation_price": 341.2379755281
+      },
+      {
+        "coin": "WLFI",
+        "size": -9582943.0,
+        "notional": 545604.859705,
+        "leverage": 5.0,
+        "unrealized_pnl": 24236.902954,
+        "liquidation_price": 0.1301791162
+      },
+      {
+        "coin": "HEMI",
+        "size": -18881027.0,
+        "notional": 81868.133072,
+        "leverage": 3.0,
+        "unrealized_pnl": 48218.530248,
+        "liquidation_price": 0.0393863154
+      },
+      {
+        "coin": "CASHCAT",
+        "size": -632882.0,
+        "notional": 36530.581922,
+        "leverage": 3.0,
+        "unrealized_pnl": 72761.353476,
+        "liquidation_price": 0.3060913342
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-07-05T05:52:19.012000+00:00",
+    "fills_per_day": 171.27103385092394,
+    "closing_pnl_events": 538,
+    "realizing_fill_win_rate": 0.9907063197026023,
+    "average_winner_usd": 1162.643377120075,
+    "average_loser_usd": -33088.1773552,
+    "largest_winning_fill_usd": 31370.12702,
+    "largest_losing_fill_usd": -54255.77782,
+    "profit_factor_fill_proxy": 3.7456818086573285,
+    "top_win_concentration": 0.050622378434242284,
+    "fees_paid_observed": 49437.179026,
+    "taker_ratio": 0.007,
+    "long_notional_pct": 0.45045083886227744,
+    "short_notional_pct": 0.5495491611377226,
+    "median_completed_position_hours": 20.325875555555555,
+    "completed_position_cycles": 7,
+    "preferred_markets": [
+      "ETH",
+      "BTC",
+      "xyz:HOOD",
+      "WLFI",
+      "CASHCAT"
+    ],
+    "market_concentration_pct": 0.49426226018332525,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 6.1,
+    "score_consistency": 15.2,
+    "score_risk_management": 12.6,
+    "score_longevity": 11.4,
+    "score_transparency": 1,
+    "score_actionability": 9.5,
+    "overall_score": 55.8,
+    "rank": 33,
+    "conviction_score": 70.61,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 30662.033165,
+    "funding_paid_usd_observed": 4411.859682,
+    "funding_received_usd_observed": 35073.892847,
+    "ledger_observations": 333,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -250000.0,
+    "external_cashflow_events_observed": 5,
+    "top_transfer_counterparties": [
+      [
+        "0x2000000000000000000000000000000000000000",
+        2
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0xcb02837caaee310c178501855b63bf7f4f4b1f8b",
+    "display_name": null,
+    "account_value": 1423766.199017,
+    "pnl_1d": 8181.074389,
+    "pnl_7d": 26201.777275,
+    "pnl_30d": 63512.426703,
+    "all_time_pnl": 1370571.419017,
+    "roi_1d": 0.0074103067,
+    "roi_7d": 0.0241270395,
+    "roi_30d": 0.0605640722,
+    "lifetime_roi": 17.8453081722,
+    "volume_30d": 19733620.0,
+    "volume_all_time": 559656406.03,
+    "role": "unqueried",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-09-03T21:06:00.049000+00:00",
+    "history_days": 316.57711350694444,
+    "pnl_90d": 232191.06248600013,
+    "pnl_1y": 1101296.21286,
+    "sharpe_like": 2.2657522922070936,
+    "max_drawdown_usd_proxy": 8029.636973000015,
+    "max_drawdown_pct_proxy": 0.031100569474771533,
+    "largest_observed_interval_loss": -8029.636973000015,
+    "positive_month_ratio": 1.0,
+    "observed_months": 11,
+    "pnl_history_points": 52,
+    "current_account_value": 111503.16104,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": 0.0,
+    "current_effective_leverage": 0.0,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-06-19T10:43:40.089000+00:00",
+    "fills_per_day": 71.5071198952348,
+    "closing_pnl_events": 1209,
+    "realizing_fill_win_rate": 0.7990074441687345,
+    "average_winner_usd": 90.81989426945134,
+    "average_loser_usd": -80.50582726781893,
+    "largest_winning_fill_usd": 4516.625334,
+    "largest_losing_fill_usd": -2697.129618,
+    "profit_factor_fill_proxy": 4.484608416625181,
+    "top_win_concentration": 0.05148206372030142,
+    "fees_paid_observed": 4795.4883120800005,
+    "taker_ratio": 0.156,
+    "long_notional_pct": 0.49275066823149233,
+    "short_notional_pct": 0.5072493317685076,
+    "median_completed_position_hours": 0.019453055555555557,
+    "completed_position_cycles": 127,
+    "preferred_markets": [
+      "xyz:SKHY",
+      "xyz:MU",
+      "xyz:SPCX",
+      "xyz:SKHX",
+      "SUI"
+    ],
+    "market_concentration_pct": 0.14310305220622857,
+    "liquidation_tagged_fills": 1,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 2.0,
+    "score_consistency": 18.8,
+    "score_risk_management": 16.7,
+    "score_longevity": 6.5,
+    "score_transparency": 1,
+    "score_actionability": 10.5,
+    "overall_score": 55.5,
+    "rank": 35,
+    "conviction_score": 70.5,
+    "funding_observations": 279,
+    "funding_sample_capped": false,
+    "funding_net_usd_observed": -1426.067266,
+    "funding_paid_usd_observed": 2651.545715,
+    "funding_received_usd_observed": 1225.478449,
+    "ledger_observations": 352,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 54693.106273,
+    "external_cashflow_events_observed": 13,
+    "top_transfer_counterparties": [
+      [
+        "0x062557d1d483320494542d3a86307b8c5fff3072",
+        161
+      ],
+      [
+        "0xf90e052bbdcf99d8e8a9076372b9a225a2132f89",
+        2
+      ],
+      [
+        "0x2222222222222222222222222222222222222222",
+        2
+      ],
+      [
+        "0x9baa56cb8e4ebedae6122d25ebee63a34e05e174",
+        1
+      ],
+      [
+        "0x1719039d794f9b8c4b2d3d7c3a54323418f7c463",
+        1
+      ],
+      [
+        "0xec1d6e518a7c122137362285f7ef432174073dab",
+        1
+      ],
+      [
+        "0x584da94c719230856ff0348aab0b3436fb8b851a",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x2d23b731e5f04996a2dfdbe434c7d922afdb5e00",
+    "display_name": "thank you JEFF",
+    "account_value": 8745795.123147,
+    "pnl_1d": 217918.378874,
+    "pnl_7d": 1035131.008557,
+    "pnl_30d": 4294263.11904,
+    "all_time_pnl": 21606430.053147,
+    "roi_1d": 0.2041034439,
+    "roi_7d": 0.2784142678,
+    "roi_30d": 1.0245865347,
+    "lifetime_roi": 3.2624600892,
+    "volume_30d": 200593349.85,
+    "volume_all_time": 2775137729.7200003,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-01T22:08:00.362000+00:00",
+    "history_days": 806.5338601967593,
+    "pnl_90d": -0.00014600000577047467,
+    "pnl_1y": 445962.60502300004,
+    "sharpe_like": 1.154741115067577,
+    "max_drawdown_usd_proxy": 25025.247565999976,
+    "max_drawdown_pct_proxy": 0.9516124318371636,
+    "largest_observed_interval_loss": -20230.227607999987,
+    "positive_month_ratio": 0.2222222222222222,
+    "observed_months": 27,
+    "pnl_history_points": 75,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "style_proxy": "not classified (fills not collected)",
+    "score_profitability": 17.0,
+    "score_consistency": 8.0,
+    "score_risk_management": 8.7,
+    "score_longevity": 15.0,
+    "score_transparency": 4,
+    "score_actionability": 10.5,
+    "overall_score": 63.1,
+    "rank": 8,
+    "conviction_score": 70.49,
+    "funding_observations": 130,
+    "funding_sample_capped": false,
+    "funding_net_usd_observed": 6131.90443,
+    "funding_paid_usd_observed": 180.955149,
+    "funding_received_usd_observed": 6312.859579,
+    "ledger_observations": 183,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -3818540.3577199997,
+    "external_cashflow_events_observed": 15,
+    "top_transfer_counterparties": [
+      [
+        "0xbac243b4db986f01f47d83cada109f1c05d462d8",
+        79
+      ],
+      [
+        "0xdd28322a35966769701fce080ecc880a3f8ada89",
+        10
+      ],
+      [
+        "0x9c2a2a966ed8e47f0c8b7e2ec2b91424f229f6a8",
+        8
+      ],
+      [
+        "0x782b3978d7148a1c6fbfae1bfd6e1079d15d8b2a",
+        8
+      ],
+      [
+        "0x2222222222222222222222222222222222222222",
+        7
+      ],
+      [
+        "0x849c3c22a07c3654590183ff4fe2ddec580cc56f",
+        6
+      ],
+      [
+        "0xba2e34f4ccf3001b513a121f5c6ab8479385bdc5",
+        6
+      ],
+      [
+        "0x200000000000000000000000000000000000010c",
+        4
+      ]
+    ]
+  },
+  {
+    "address": "0xab5e6f394951c28ab1873007e373202689cdbec3",
+    "display_name": null,
+    "account_value": 3701134.223276,
+    "pnl_1d": 0.0,
+    "pnl_7d": 1031.766587,
+    "pnl_30d": 4657.35732,
+    "all_time_pnl": 2951072.483276,
+    "roi_1d": 0.0,
+    "roi_7d": 0.0002788947,
+    "roi_30d": 0.0012601558,
+    "lifetime_roi": 1.5133225901,
+    "volume_30d": 15349433.29,
+    "volume_all_time": 554359553.84,
+    "role": "unqueried",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-10-22T22:10:00.064000+00:00",
+    "history_days": 267.5326860300926,
+    "pnl_90d": -100575.91943600029,
+    "pnl_1y": 2950835.908974,
+    "sharpe_like": 1.9593914559416914,
+    "max_drawdown_usd_proxy": 324018.39486799994,
+    "max_drawdown_pct_proxy": 0.08786674762086583,
+    "largest_observed_interval_loss": -188014.50596700003,
+    "positive_month_ratio": 0.8,
+    "observed_months": 10,
+    "pnl_history_points": 47,
+    "current_account_value": 3700515.648974,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": 0.0,
+    "current_effective_leverage": 0.0,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-06-25T01:06:43.825000+00:00",
+    "fills_per_day": 102.5029490418761,
+    "closing_pnl_events": 1896,
+    "realizing_fill_win_rate": 0.6656118143459916,
+    "average_winner_usd": 19.497684373217115,
+    "average_loser_usd": -12.46681475867508,
+    "largest_winning_fill_usd": 3230.542676,
+    "largest_losing_fill_usd": -532.132432,
+    "profit_factor_fill_proxy": 3.113132650593514,
+    "top_win_concentration": 0.1312904363769078,
+    "fees_paid_observed": 906.250643,
+    "taker_ratio": 0.1255,
+    "long_notional_pct": 0.49602811221052473,
+    "short_notional_pct": 0.5039718877894753,
+    "median_completed_position_hours": 0.03423152777777778,
+    "completed_position_cycles": 66,
+    "preferred_markets": [
+      "JUP",
+      "WLD",
+      "ENA",
+      "FET"
+    ],
+    "market_concentration_pct": 0.4055363400993898,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 4.0,
+    "score_consistency": 16.2,
+    "score_risk_management": 19.1,
+    "score_longevity": 5.5,
+    "score_transparency": 1,
+    "score_actionability": 8.9,
+    "overall_score": 54.8,
+    "rank": 43,
+    "conviction_score": 69.8,
+    "funding_observations": 331,
+    "funding_sample_capped": false,
+    "funding_net_usd_observed": 93598.39301,
+    "funding_paid_usd_observed": 27850.918619,
+    "funding_received_usd_observed": 121449.311629,
+    "ledger_observations": 6,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 750062.74,
+    "external_cashflow_events_observed": 3,
+    "top_transfer_counterparties": [
+      [
+        "0x5bf26001e812ef0a4fcead9c2ca4887b92d7733a",
+        2
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x523852be2db1a76a0e088ecbff32e849544054e5",
+    "display_name": "perpfumbler",
+    "account_value": 5947547.947745,
+    "pnl_1d": 86930.655708,
+    "pnl_7d": 194092.442932,
+    "pnl_30d": 391469.36752,
+    "all_time_pnl": 8785213.597745,
+    "roi_1d": 0.1204479281,
+    "roi_7d": 0.315820173,
+    "roi_30d": 0.5039057392,
+    "lifetime_roi": 2097.2739690196,
+    "volume_30d": 189918043.13,
+    "volume_all_time": 2971757203.45,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-01T23:50:00.179000+00:00",
+    "history_days": 806.4630259143519,
+    "pnl_90d": 961812.589879,
+    "pnl_1y": 1166221.572895,
+    "sharpe_like": 1.399658732013309,
+    "max_drawdown_usd_proxy": 466589.91608299996,
+    "max_drawdown_pct_proxy": 1.4153358515543857,
+    "largest_observed_interval_loss": -346414.447472,
+    "positive_month_ratio": 0.5555555555555556,
+    "observed_months": 27,
+    "pnl_history_points": 104,
+    "current_account_value": 352451.210857,
+    "current_unrealized_pnl": 18777.316,
+    "current_notional": 550026.1914,
+    "current_margin_used": 209478.87108,
+    "current_margin_usage_pct": 0.5943485640768357,
+    "current_effective_leverage": 1.560573987141619,
+    "current_avg_configured_leverage": 3.0,
+    "current_max_configured_leverage": 3.0,
+    "current_positions": [
+      {
+        "coin": "LIT",
+        "size": -248106.0,
+        "notional": 550026.1914,
+        "leverage": 3.0,
+        "unrealized_pnl": 18777.316,
+        "liquidation_price": 2.7829199927
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-06-22T14:40:15.451000+00:00",
+    "fills_per_day": 82.14953367370332,
+    "closing_pnl_events": 774,
+    "realizing_fill_win_rate": 0.5671834625322998,
+    "average_winner_usd": 1342.7770549908887,
+    "average_loser_usd": -884.3300037164179,
+    "largest_winning_fill_usd": 23867.56742,
+    "largest_losing_fill_usd": -34987.460154,
+    "profit_factor_fill_proxy": 1.9897992583092254,
+    "top_win_concentration": 0.04048924944256934,
+    "fees_paid_observed": 25799.323272,
+    "taker_ratio": 0.7545,
+    "long_notional_pct": 0.49419108552354096,
+    "short_notional_pct": 0.505808914476459,
+    "median_completed_position_hours": 2.0195391666666667,
+    "completed_position_cycles": 94,
+    "preferred_markets": [
+      "xyz:CL",
+      "BTC",
+      "HYPE",
+      "xyz:GOLD",
+      "xyz:SP500"
+    ],
+    "market_concentration_pct": 0.16127011934347038,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 10.2,
+    "score_consistency": 13.8,
+    "score_risk_management": 8.6,
+    "score_longevity": 15.0,
+    "score_transparency": 4,
+    "score_actionability": 10.5,
+    "overall_score": 62.1,
+    "rank": 9,
+    "conviction_score": 69.78,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": -30443.272766000002,
+    "funding_paid_usd_observed": 54179.460874,
+    "funding_received_usd_observed": 23736.188108,
+    "ledger_observations": 54,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -829248.59,
+    "external_cashflow_events_observed": 14,
+    "top_transfer_counterparties": [
+      [
+        "0x7ea00d3cdf8cddfcb353884c54c34c32013c1202",
+        2
+      ],
+      [
+        "0x2000000000000000000000000000000000000000",
+        2
+      ],
+      [
+        "0x7851cb6e2e9bccce43db2707d691af0f59662590",
+        1
+      ],
+      [
+        "0xcf834c72b6ecdcbbb12c72e39ce0a32570ef8caf",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x2d99fe0f36c1aebd28a1a2c0e82e8ca13c2ea351",
+    "display_name": null,
+    "account_value": 7512380.53655,
+    "pnl_1d": 0.0,
+    "pnl_7d": 27979.12426,
+    "pnl_30d": 77893.69659,
+    "all_time_pnl": 10326222.30655,
+    "roi_1d": 0.0,
+    "roi_7d": 0.0036410285,
+    "roi_30d": 0.0101669164,
+    "lifetime_roi": 1.1877356909,
+    "volume_30d": 4557709.79,
+    "volume_all_time": 393049224.96,
+    "role": "unqueried",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-09-24T21:40:00.078000+00:00",
+    "history_days": 295.55339366898147,
+    "pnl_90d": 1914383.5158270001,
+    "pnl_1y": 10326220.22,
+    "sharpe_like": 2.262538146285054,
+    "max_drawdown_usd_proxy": 1133374.5585689992,
+    "max_drawdown_pct_proxy": 0.13837820422396482,
+    "largest_observed_interval_loss": -1133374.5585689992,
+    "positive_month_ratio": 0.6363636363636364,
+    "observed_months": 11,
+    "pnl_history_points": 55,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "style_proxy": "active/undetermined; balanced",
+    "score_profitability": 9.3,
+    "score_consistency": 13.3,
+    "score_risk_management": 16.9,
+    "score_longevity": 6.1,
+    "score_transparency": 1,
+    "score_actionability": 8.1,
+    "overall_score": 54.6,
+    "rank": 45,
+    "conviction_score": 69.6,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": -517513.308672,
+    "funding_paid_usd_observed": 636535.738014,
+    "funding_received_usd_observed": 119022.429342,
+    "ledger_observations": 33,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 1414159.2884029988,
+    "external_cashflow_events_observed": 24,
+    "top_transfer_counterparties": [
+      [
+        "0x4dbeeca99a38af60992560238e12d60fbfc212b3",
+        4
+      ],
+      [
+        "0x2000000000000000000000000000000000000000",
+        2
+      ]
+    ]
+  },
+  {
+    "address": "0x023a3d058020fb76cca98f01b3c48c8938a22355",
+    "display_name": "Auros",
+    "account_value": 35745623.631625,
+    "pnl_1d": 1697817.864163,
+    "pnl_7d": 405747.887684,
+    "pnl_30d": 2873944.231297,
+    "all_time_pnl": 64686927.001624994,
+    "roi_1d": 0.0708927791,
+    "roi_7d": 0.0158627201,
+    "roi_30d": 0.1182123303,
+    "lifetime_roi": 1.6173850007,
+    "volume_30d": 2109313477.96,
+    "volume_all_time": 236014694675.52,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-05-29T21:18:00.151000+00:00",
+    "history_days": 778.5685740277778,
+    "pnl_90d": 796167.932791993,
+    "pnl_1y": 33113447.395804998,
+    "sharpe_like": 1.3831735166425325,
+    "max_drawdown_usd_proxy": 8481440.692191005,
+    "max_drawdown_pct_proxy": 0.5744867055697925,
+    "largest_observed_interval_loss": -5745980.904103998,
+    "positive_month_ratio": 0.6296296296296297,
+    "observed_months": 27,
+    "pnl_history_points": 75,
+    "current_account_value": 14194616.021558,
+    "current_unrealized_pnl": 403991.250658,
+    "current_notional": 68169753.847818,
+    "current_margin_used": 5478838.981791,
+    "current_margin_usage_pct": 0.38598007677488716,
+    "current_effective_leverage": 4.802507777898715,
+    "current_avg_configured_leverage": 20.796208038125435,
+    "current_max_configured_leverage": 40.0,
+    "current_positions": [
+      {
+        "coin": "BTC",
+        "size": -227.05659,
+        "notional": 14350203.54459,
+        "leverage": 40.0,
+        "unrealized_pnl": 50170.875372,
+        "liquidation_price": 114090.4994805214
+      },
+      {
+        "coin": "ETH",
+        "size": -12191.1756,
+        "notional": 22404942.51768,
+        "leverage": 25.0,
+        "unrealized_pnl": -112546.945302,
+        "liquidation_price": 2778.6308811457
+      },
+      {
+        "coin": "ATOM",
+        "size": 140827.11,
+        "notional": 211592.732775,
+        "leverage": 5.0,
+        "unrealized_pnl": -62207.273534,
+        "liquidation_price": null
+      },
+      {
+        "coin": "DYDX",
+        "size": 23473.6,
+        "notional": 2962.603056,
+        "leverage": 5.0,
+        "unrealized_pnl": -151.225453,
+        "liquidation_price": null
+      },
+      {
+        "coin": "SOL",
+        "size": -20003.15,
+        "notional": 1496275.6263,
+        "leverage": 20.0,
+        "unrealized_pnl": 20335.565948,
+        "liquidation_price": 645.4063333097
+      },
+      {
+        "coin": "AVAX",
+        "size": -285.03,
+        "notional": 1851.55488,
+        "leverage": 10.0,
+        "unrealized_pnl": -11.002158,
+        "liquidation_price": 39097.5563281192
+      },
+      {
+        "coin": "BNB",
+        "size": 1982.584,
+        "notional": 1118673.022,
+        "leverage": 10.0,
+        "unrealized_pnl": -30435.870395,
+        "liquidation_price": null
+      },
+      {
+        "coin": "APE",
+        "size": 2149.3,
+        "notional": 318.139386,
+        "leverage": 5.0,
+        "unrealized_pnl": 29.301248,
+        "liquidation_price": null
+      },
+      {
+        "coin": "OP",
+        "size": 2121589.5,
+        "notional": 206854.97625,
+        "leverage": 5.0,
+        "unrealized_pnl": -61009.873147,
+        "liquidation_price": null
+      },
+      {
+        "coin": "LTC",
+        "size": -99.45,
+        "notional": 4431.39255,
+        "leverage": 10.0,
+        "unrealized_pnl": -46.467689,
+        "liquidation_price": 112082.0142571476
+      },
+      {
+        "coin": "ARB",
+        "size": -1693335.2,
+        "notional": 153365.369064,
+        "leverage": 10.0,
+        "unrealized_pnl": 2820.731544,
+        "liquidation_price": 6.447880227
+      },
+      {
+        "coin": "DOGE",
+        "size": 4550527.0,
+        "notional": 327569.686095,
+        "leverage": 10.0,
+        "unrealized_pnl": -21276.342588,
+        "liquidation_price": null
+      },
+      {
+        "coin": "INJ",
+        "size": 42184.2,
+        "notional": 208069.34808,
+        "leverage": 5.0,
+        "unrealized_pnl": 2115.374987,
+        "liquidation_price": null
+      },
+      {
+        "coin": "SUI",
+        "size": 108058.9,
+        "notional": 79519.463921,
+        "leverage": 10.0,
+        "unrealized_pnl": -1239.466358,
+        "liquidation_price": null
+      },
+      {
+        "coin": "kPEPE",
+        "size": -207783347.0,
+        "notional": 568703.020739,
+        "leverage": 10.0,
+        "unrealized_pnl": 1769.659061,
+        "liquidation_price": 0.0563607629
+      },
+      {
+        "coin": "CRV",
+        "size": -901429.6,
+        "notional": 192193.805016,
+        "leverage": 3.0,
+        "unrealized_pnl": -18681.669813,
+        "liquidation_price": 12.5737148307
+      },
+      {
+        "coin": "LDO",
+        "size": -1494215.5,
+        "notional": 560181.39095,
+        "leverage": 5.0,
+        "unrealized_pnl": -116529.599456,
+        "liquidation_price": 7.4927920989
+      },
+      {
+        "coin": "LINK",
+        "size": -119427.4,
+        "notional": 978934.45506,
+        "leverage": 10.0,
+        "unrealized_pnl": -18784.727882,
+        "liquidation_price": 101.4931195051
+      },
+      {
+        "coin": "STX",
+        "size": 134945.1,
+        "notional": 22271.339304,
+        "leverage": 5.0,
+        "unrealized_pnl": -534.373467,
+        "liquidation_price": null
+      },
+      {
+        "coin": "XRP",
+        "size": 834878.0,
+        "notional": 907762.8494,
+        "leverage": 20.0,
+        "unrealized_pnl": 915.447266,
+        "liquidation_price": null
+      },
+      {
+        "coin": "BCH",
+        "size": 2006.629,
+        "notional": 446495.01879,
+        "leverage": 10.0,
+        "unrealized_pnl": -22756.132319,
+        "liquidation_price": null
+      },
+      {
+        "coin": "APT",
+        "size": 383527.4,
+        "notional": 232034.077,
+        "leverage": 10.0,
+        "unrealized_pnl": -19361.390956,
+        "liquidation_price": null
+      },
+      {
+        "coin": "AAVE",
+        "size": -18620.9,
+        "notional": 1689809.4332,
+        "leverage": 10.0,
+        "unrealized_pnl": 31176.180158,
+        "liquidation_price": 689.1146162926
+      },
+      {
+        "coin": "COMP",
+        "size": -0.7,
+        "notional": 12.0435,
+        "leverage": 3.0,
+        "unrealized_pnl": 0.6524,
+        "liquidation_price": 15193823.921350649
+      },
+      {
+        "coin": "WLD",
+        "size": -563.3,
+        "notional": 215.203132,
+        "leverage": 3.0,
+        "unrealized_pnl": 81.796416,
+        "liquidation_price": 19780.4724453315
+      },
+      {
+        "coin": "TRX",
+        "size": 4406701.0,
+        "notional": 1418781.45396,
+        "leverage": 10.0,
+        "unrealized_pnl": 2939.693036,
+        "liquidation_price": null
+      },
+      {
+        "coin": "kSHIB",
+        "size": -35232085.0,
+        "notional": 145649.43939,
+        "leverage": 10.0,
+        "unrealized_pnl": 8574.007511,
+        "liquidation_price": 0.3096909351
+      },
+      {
+        "coin": "UNI",
+        "size": -124338.6,
+        "notional": 436067.90406,
+        "leverage": 10.0,
+        "unrealized_pnl": 10589.129842,
+        "liquidation_price": 93.118249919
+      },
+      {
+        "coin": "RUNE",
+        "size": -48695.0,
+        "notional": 20338.9276,
+        "leverage": 5.0,
+        "unrealized_pnl": 85.626567,
+        "liquidation_price": 218.8315767337
+      },
+      {
+        "coin": "ZRO",
+        "size": 45767.1,
+        "notional": 36129.921753,
+        "leverage": 3.0,
+        "unrealized_pnl": -1780.364607,
+        "liquidation_price": null
+      },
+      {
+        "coin": "DOT",
+        "size": 372330.7,
+        "notional": 319418.784223,
+        "leverage": 10.0,
+        "unrealized_pnl": -9810.130317,
+        "liquidation_price": null
+      },
+      {
+        "coin": "BANANA",
+        "size": -11.6,
+        "notional": 39.00152,
+        "leverage": 3.0,
+        "unrealized_pnl": 1.10896,
+        "liquidation_price": 864478.5719233744
+      },
+      {
+        "coin": "TRB",
+        "size": 3219.16,
+        "notional": 47505.14412,
+        "leverage": 3.0,
+        "unrealized_pnl": -1859.83988,
+        "liquidation_price": null
+      },
+      {
+        "coin": "BLUR",
+        "size": -64914.0,
+        "notional": 1022.135844,
+        "leverage": 3.0,
+        "unrealized_pnl": 3.746113,
+        "liquidation_price": 154.4957107656
+      },
+      {
+        "coin": "ADA",
+        "size": 707076.0,
+        "notional": 113860.44828,
+        "leverage": 10.0,
+        "unrealized_pnl": 235.486502,
+        "liquidation_price": null
+      },
+      {
+        "coin": "MINA",
+        "size": 15759.0,
+        "notional": 725.512842,
+        "leverage": 3.0,
+        "unrealized_pnl": 36.08811,
+        "liquidation_price": null
+      },
+      {
+        "coin": "PENDLE",
+        "size": -112799.0,
+        "notional": 173473.5821,
+        "leverage": 5.0,
+        "unrealized_pnl": 4050.093915,
+        "liquidation_price": 95.8265435292
+      },
+      {
+        "coin": "FET",
+        "size": -2474151.0,
+        "notional": 393934.32222,
+        "leverage": 5.0,
+        "unrealized_pnl": 64775.713547,
+        "liquidation_price": 4.457932852
+      },
+      {
+        "coin": "NEAR",
+        "size": -816874.0,
+        "notional": 1565212.2714,
+        "leverage": 10.0,
+        "unrealized_pnl": 66317.768618,
+        "liquidation_price": 15.5560553974
+      },
+      {
+        "coin": "ORDI",
+        "size": 522.03,
+        "notional": 1901.598681,
+        "leverage": 3.0,
+        "unrealized_pnl": 12.637337,
+        "liquidation_price": null
+      },
+      {
+        "coin": "NEO",
+        "size": 39433.68,
+        "notional": 76564.433088,
+        "leverage": 5.0,
+        "unrealized_pnl": -19837.245882,
+        "liquidation_price": null
+      },
+      {
+        "coin": "FIL",
+        "size": 402099.8,
+        "notional": 308985.549314,
+        "leverage": 5.0,
+        "unrealized_pnl": -1446.019877,
+        "liquidation_price": null
+      },
+      {
+        "coin": "IMX",
+        "size": -82785.1,
+        "notional": 10697.490622,
+        "leverage": 5.0,
+        "unrealized_pnl": 3081.891034,
+        "liquidation_price": 128.6023957459
+      },
+      {
+        "coin": "kBONK",
+        "size": 512915.0,
+        "notional": 1681.33537,
+        "leverage": 10.0,
+        "unrealized_pnl": -656.832491,
+        "liquidation_price": null
+      },
+      {
+        "coin": "JUP",
+        "size": -2334364.0,
+        "notional": 451232.5612,
+        "leverage": 10.0,
+        "unrealized_pnl": 63743.575635,
+        "liquidation_price": 4.7990588991
+      },
+      {
+        "coin": "kLUNC",
+        "size": -98081.0,
+        "notional": 5698.5061,
+        "leverage": 3.0,
+        "unrealized_pnl": 711.254396,
+        "liquidation_price": 102.2992316442
+      },
+      {
+        "coin": "GALA",
+        "size": 402815.0,
+        "notional": 818.117265,
+        "leverage": 3.0,
+        "unrealized_pnl": 0.246305,
+        "liquidation_price": null
+      },
+      {
+        "coin": "WIF",
+        "size": -956321.0,
+        "notional": 146919.59523,
+        "leverage": 5.0,
+        "unrealized_pnl": 18304.856943,
+        "liquidation_price": 11.2750679915
+      },
+      {
+        "coin": "CAKE",
+        "size": 55.8,
+        "notional": 77.41134,
+        "leverage": 3.0,
+        "unrealized_pnl": 0.951665,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ENS",
+        "size": -36.58,
+        "notional": 163.391886,
+        "leverage": 5.0,
+        "unrealized_pnl": 56.467232,
+        "liquidation_price": 290755.2786585814
+      },
+      {
+        "coin": "ETC",
+        "size": 18287.95,
+        "notional": 126927.516975,
+        "leverage": 5.0,
+        "unrealized_pnl": -10238.261335,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ONDO",
+        "size": -2066866.0,
+        "notional": 785140.38742,
+        "leverage": 10.0,
+        "unrealized_pnl": -36239.631059,
+        "liquidation_price": 5.5743722746
+      },
+      {
+        "coin": "W",
+        "size": -13337365.0,
+        "notional": 125237.85735,
+        "leverage": 5.0,
+        "unrealized_pnl": 5600.628539,
+        "liquidation_price": 0.8068237286
+      },
+      {
+        "coin": "STRK",
+        "size": -4283744.5,
+        "notional": 118916.74732,
+        "leverage": 5.0,
+        "unrealized_pnl": 9850.94614,
+        "liquidation_price": 2.5105562315
+      },
+      {
+        "coin": "TAO",
+        "size": -6087.737,
+        "notional": 1172985.16516,
+        "leverage": 5.0,
+        "unrealized_pnl": 117958.31513,
+        "liquidation_price": 1939.743761369
+      },
+      {
+        "coin": "AR",
+        "size": -95388.19,
+        "notional": 185043.549781,
+        "leverage": 5.0,
+        "unrealized_pnl": 15857.32261,
+        "liquidation_price": 113.4386578803
+      },
+      {
+        "coin": "kFLOKI",
+        "size": 588156.0,
+        "notional": 12710.05116,
+        "leverage": 5.0,
+        "unrealized_pnl": -586.728344,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ETHFI",
+        "size": -487.8,
+        "notional": 207.451584,
+        "leverage": 3.0,
+        "unrealized_pnl": 0.458532,
+        "liquidation_price": 21803.7559512691
+      },
+      {
+        "coin": "ENA",
+        "size": -4261996.0,
+        "notional": 346602.562704,
+        "leverage": 10.0,
+        "unrealized_pnl": 4330.243512,
+        "liquidation_price": 2.695621368
+      },
+      {
+        "coin": "MNT",
+        "size": 26089.9,
+        "notional": 11431.289685,
+        "leverage": 3.0,
+        "unrealized_pnl": -2251.871913,
+        "liquidation_price": null
+      },
+      {
+        "coin": "SAGA",
+        "size": -28418.0,
+        "notional": 352.09902,
+        "leverage": 3.0,
+        "unrealized_pnl": 29.053049,
+        "liquidation_price": 352.8842470199
+      },
+      {
+        "coin": "HBAR",
+        "size": 360160.0,
+        "notional": 23877.16736,
+        "leverage": 5.0,
+        "unrealized_pnl": -502.363178,
+        "liquidation_price": null
+      },
+      {
+        "coin": "POPCAT",
+        "size": -69234.0,
+        "notional": 3028.364394,
+        "leverage": 3.0,
+        "unrealized_pnl": 436.160164,
+        "liquidation_price": 144.8846057889
+      },
+      {
+        "coin": "TURBO",
+        "size": 2593433.0,
+        "notional": 2149.955957,
+        "leverage": 3.0,
+        "unrealized_pnl": -236.84815,
+        "liquidation_price": null
+      },
+      {
+        "coin": "IO",
+        "size": -16175.0,
+        "notional": 2451.8065,
+        "leverage": 3.0,
+        "unrealized_pnl": 357.130906,
+        "liquidation_price": 620.1152543611
+      },
+      {
+        "coin": "RENDER",
+        "size": 94108.4,
+        "notional": 138659.31656,
+        "leverage": 5.0,
+        "unrealized_pnl": -24098.537347,
+        "liquidation_price": null
+      },
+      {
+        "coin": "MOODENG",
+        "size": -258511.0,
+        "notional": 9675.808219,
+        "leverage": 3.0,
+        "unrealized_pnl": 1218.385209,
+        "liquidation_price": 38.8284763163
+      },
+      {
+        "coin": "GRASS",
+        "size": 3993.9,
+        "notional": 1484.652447,
+        "leverage": 3.0,
+        "unrealized_pnl": 62.549774,
+        "liquidation_price": null
+      },
+      {
+        "coin": "PNUT",
+        "size": 17935.5,
+        "notional": 747.372285,
+        "leverage": 3.0,
+        "unrealized_pnl": -119.142925,
+        "liquidation_price": null
+      },
+      {
+        "coin": "XLM",
+        "size": 988710.0,
+        "notional": 181818.82545,
+        "leverage": 5.0,
+        "unrealized_pnl": -11291.398834,
+        "liquidation_price": null
+      },
+      {
+        "coin": "SAND",
+        "size": 2022983.0,
+        "notional": 95895.463149,
+        "leverage": 5.0,
+        "unrealized_pnl": -32012.267906,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ALGO",
+        "size": 761076.0,
+        "notional": 62996.543748,
+        "leverage": 5.0,
+        "unrealized_pnl": -1065.038744,
+        "liquidation_price": null
+      },
+      {
+        "coin": "HYPE",
+        "size": -45448.81,
+        "notional": 2736381.95248,
+        "leverage": 10.0,
+        "unrealized_pnl": 213526.935698,
+        "liquidation_price": 305.3656823535
+      },
+      {
+        "coin": "VIRTUAL",
+        "size": -469003.4,
+        "notional": 291795.155344,
+        "leverage": 5.0,
+        "unrealized_pnl": -13288.028436,
+        "liquidation_price": 23.2993190599
+      },
+      {
+        "coin": "PENGU",
+        "size": -17579920.0,
+        "notional": 108011.02848,
+        "leverage": 5.0,
+        "unrealized_pnl": 6661.937188,
+        "liquidation_price": 0.6111333686
+      },
+      {
+        "coin": "FARTCOIN",
+        "size": 1158531.3,
+        "notional": 155834.045163,
+        "leverage": 10.0,
+        "unrealized_pnl": 860.146215,
+        "liquidation_price": null
+      },
+      {
+        "coin": "SPX",
+        "size": -26995.8,
+        "notional": 9357.824112,
+        "leverage": 5.0,
+        "unrealized_pnl": -309.87865,
+        "liquidation_price": 394.3214324286
+      },
+      {
+        "coin": "S",
+        "size": -2672613.0,
+        "notional": 68336.041797,
+        "leverage": 5.0,
+        "unrealized_pnl": -1262.843025,
+        "liquidation_price": 4.0050694744
+      },
+      {
+        "coin": "TRUMP",
+        "size": 760.3,
+        "notional": 1172.53466,
+        "leverage": 10.0,
+        "unrealized_pnl": -351.267347,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ANIME",
+        "size": 2881429.0,
+        "notional": 7658.838282,
+        "leverage": 3.0,
+        "unrealized_pnl": -343.234893,
+        "liquidation_price": null
+      },
+      {
+        "coin": "VVV",
+        "size": 101.13,
+        "notional": 1045.27968,
+        "leverage": 3.0,
+        "unrealized_pnl": -375.39456,
+        "liquidation_price": null
+      },
+      {
+        "coin": "KAITO",
+        "size": -1081.0,
+        "notional": 963.05209,
+        "leverage": 5.0,
+        "unrealized_pnl": -332.82909,
+        "liquidation_price": 9839.6186434186
+      },
+      {
+        "coin": "PAXG",
+        "size": 231.188,
+        "notional": 922324.526,
+        "leverage": 5.0,
+        "unrealized_pnl": -32463.071489,
+        "liquidation_price": null
+      },
+      {
+        "coin": "BABY",
+        "size": -348219.0,
+        "notional": 4458.247857,
+        "leverage": 3.0,
+        "unrealized_pnl": 178.925414,
+        "liquidation_price": 28.8105206225
+      },
+      {
+        "coin": "SOPH",
+        "size": -38391.0,
+        "notional": 175.254915,
+        "leverage": 3.0,
+        "unrealized_pnl": 65.341482,
+        "liquidation_price": 261.2093378059
+      },
+      {
+        "coin": "RESOLV",
+        "size": -35158.0,
+        "notional": 756.77595,
+        "leverage": 3.0,
+        "unrealized_pnl": -61.70229,
+        "liquidation_price": 285.2457252614
+      },
+      {
+        "coin": "PUMP",
+        "size": -1560355677.0,
+        "notional": 2552741.887572,
+        "leverage": 10.0,
+        "unrealized_pnl": -50825.50311,
+        "liquidation_price": 0.0087767597
+      },
+      {
+        "coin": "XPL",
+        "size": -31318742.0,
+        "notional": 2719876.14899,
+        "leverage": 5.0,
+        "unrealized_pnl": 360051.635446,
+        "liquidation_price": 0.4268458086
+      },
+      {
+        "coin": "WLFI",
+        "size": 96647.0,
+        "notional": 5502.596945,
+        "leverage": 3.0,
+        "unrealized_pnl": -85.720095,
+        "liquidation_price": null
+      },
+      {
+        "coin": "SKY",
+        "size": -610877.0,
+        "notional": 36463.859007,
+        "leverage": 3.0,
+        "unrealized_pnl": 1403.898038,
+        "liquidation_price": 16.4752909208
+      },
+      {
+        "coin": "ASTER",
+        "size": -930736.0,
+        "notional": 574422.33712,
+        "leverage": 5.0,
+        "unrealized_pnl": 18160.998937,
+        "liquidation_price": 12.0443251777
+      },
+      {
+        "coin": "AVNT",
+        "size": -22602.0,
+        "notional": 2026.427514,
+        "leverage": 3.0,
+        "unrealized_pnl": 513.639076,
+        "liquidation_price": 470.6526470648
+      },
+      {
+        "coin": "2Z",
+        "size": 5377.0,
+        "notional": 351.677308,
+        "leverage": 3.0,
+        "unrealized_pnl": 2.763778,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ZEC",
+        "size": -3584.25,
+        "notional": 1920441.15,
+        "leverage": 10.0,
+        "unrealized_pnl": -10949.500027,
+        "liquidation_price": 3644.4349795142
+      },
+      {
+        "coin": "MON",
+        "size": -34837.0,
+        "notional": 754.360398,
+        "leverage": 3.0,
+        "unrealized_pnl": 243.340692,
+        "liquidation_price": 305.3196044964
+      },
+      {
+        "coin": "STABLE",
+        "size": -7518836.0,
+        "notional": 262332.18804,
+        "leverage": 3.0,
+        "unrealized_pnl": 6200.81384,
+        "liquidation_price": 1.3685954343
+      },
+      {
+        "coin": "LIT",
+        "size": -87716.0,
+        "notional": 194457.6004,
+        "leverage": 3.0,
+        "unrealized_pnl": 27283.137283,
+        "liquidation_price": 123.4680366392
+      },
+      {
+        "coin": "XMR",
+        "size": -722.372,
+        "notional": 235406.58736,
+        "leverage": 3.0,
+        "unrealized_pnl": 11493.820334,
+        "liquidation_price": 15049.1315953629
+      },
+      {
+        "coin": "GRAM",
+        "size": -69410.0,
+        "notional": 106225.064,
+        "leverage": 3.0,
+        "unrealized_pnl": -1039.347678,
+        "liquidation_price": 154.7599735693
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-07-17T08:07:52.790000+00:00",
+    "fills_per_day": 16954.795160465655,
+    "closing_pnl_events": 952,
+    "realizing_fill_win_rate": 0.47794117647058826,
+    "average_winner_usd": 32.68702615824176,
+    "average_loser_usd": -10.797332968832999,
+    "largest_winning_fill_usd": 821.981864,
+    "largest_losing_fill_usd": -414.082848,
+    "profit_factor_fill_proxy": 2.771493881306099,
+    "top_win_concentration": 0.05526821370983729,
+    "fees_paid_observed": -19.4420130207,
+    "taker_ratio": 0.145,
+    "long_notional_pct": 0.4254679040463231,
+    "short_notional_pct": 0.5745320959536768,
+    "median_completed_position_hours": null,
+    "completed_position_cycles": 0,
+    "preferred_markets": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "HYPE",
+      "STABLE"
+    ],
+    "market_concentration_pct": 0.47300538330639424,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 18.0,
+    "score_consistency": 14.2,
+    "score_risk_management": 10.1,
+    "score_longevity": 15.0,
+    "score_transparency": 4,
+    "score_actionability": 4.0,
+    "overall_score": 65.3,
+    "rank": 4,
+    "conviction_score": 69.58,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 222352.162866,
+    "funding_paid_usd_observed": 11426.941976,
+    "funding_received_usd_observed": 233779.104842,
+    "ledger_observations": 2000,
+    "ledger_sample_capped": true,
+    "net_external_cashflow_observed": 7610719.440840009,
+    "external_cashflow_events_observed": 1614,
+    "top_transfer_counterparties": [
+      [
+        "0x8bee7340304a051b16cecee05fb8c999db3b65ed",
+        175
+      ],
+      [
+        "0xebe163781f141102c6ba2220bb13481b9f4b538c",
+        115
+      ],
+      [
+        "0x2222222222222222222222222222222222222222",
+        5
+      ],
+      [
+        "0x20000000000000000000000000000000000000f6",
+        4
+      ],
+      [
+        "0x156fdf14cdb80c9623b5eb06a164a799aa719119",
+        2
+      ],
+      [
+        "0x0d0707963952f2fba59dd06f2b425ace40b492fe",
+        2
+      ],
+      [
+        "0x2000000000000000000000000000000000000145",
+        2
+      ],
+      [
+        "0x200000000000000000000000000000000000013d",
+        2
+      ]
+    ]
+  },
+  {
+    "address": "0x399965e15d4e61ec3529cc98b7f7ebb93b733336",
+    "display_name": null,
+    "account_value": 14833208.973397998,
+    "pnl_1d": -5080.640433,
+    "pnl_7d": 126156.492102,
+    "pnl_30d": 898726.0833699999,
+    "all_time_pnl": 9315168.400359001,
+    "roi_1d": -0.0006130849,
+    "roi_7d": 0.0131763315,
+    "roi_30d": 0.0776956536,
+    "lifetime_roi": 0.8260442971,
+    "volume_30d": 22925240474.71,
+    "volume_all_time": 200073907760.45996,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2024-06-26T22:30:00.143000+00:00",
+    "history_days": 750.5185943055556,
+    "pnl_90d": 413426.00833999994,
+    "pnl_1y": 698449.0025249999,
+    "sharpe_like": 3.8773041504006853,
+    "max_drawdown_usd_proxy": 5760.737115999997,
+    "max_drawdown_pct_proxy": 0.1063904819065216,
+    "largest_observed_interval_loss": -5760.737115999997,
+    "positive_month_ratio": 0.8076923076923077,
+    "observed_months": 26,
+    "pnl_history_points": 71,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-07-17T10:30:59.290000+00:00",
+    "fills_per_day": 48000.0,
+    "closing_pnl_events": 1181,
+    "realizing_fill_win_rate": 0.5520745131244708,
+    "average_winner_usd": 1.006073548696319,
+    "average_loser_usd": -1.042535686483932,
+    "largest_winning_fill_usd": 27.67104,
+    "largest_losing_fill_usd": -21.01924,
+    "profit_factor_fill_proxy": 1.1894076420088089,
+    "top_win_concentration": 0.04218403858621225,
+    "fees_paid_observed": 10.214445851799999,
+    "taker_ratio": 0.168,
+    "long_notional_pct": 0.49680420125484964,
+    "short_notional_pct": 0.5031957987451504,
+    "median_completed_position_hours": null,
+    "completed_position_cycles": 0,
+    "preferred_markets": [
+      "xyz:SPCX",
+      "xyz:SKHY",
+      "xyz:EWY",
+      "xyz:NBIS",
+      "xyz:SMSN"
+    ],
+    "market_concentration_pct": 0.5853212900948581,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 11.9,
+    "score_consistency": 17.9,
+    "score_risk_management": 17.2,
+    "score_longevity": 15.0,
+    "score_transparency": 1,
+    "score_actionability": 3.4,
+    "overall_score": 66.4,
+    "rank": 2,
+    "conviction_score": 69.47,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 20.733904,
+    "funding_paid_usd_observed": 86.843723,
+    "funding_received_usd_observed": 107.577627,
+    "ledger_observations": 2000,
+    "ledger_sample_capped": true,
+    "net_external_cashflow_observed": 609041.23001,
+    "external_cashflow_events_observed": 15,
+    "top_transfer_counterparties": [
+      [
+        "0xcde682fc64f38967b71cfd00803d4ba3d60e49d1",
+        129
+      ],
+      [
+        "0xaf68caebaa151dd592112a07e2344b3950e13561",
+        122
+      ],
+      [
+        "0xe90bf24e807df04f1513d50002d78bfc22ee84d9",
+        121
+      ],
+      [
+        "0x847bd1ef4fede0fe191129894d63044843f4d473",
+        119
+      ],
+      [
+        "0x67f7aa8fb95c47e6ea9c517b623e0701cbf9d9ba",
+        114
+      ],
+      [
+        "0xbb160cb61e694570f9d570f9fcde7c61dd2143ad",
+        103
+      ],
+      [
+        "0xfbb64f9fb18aa6bcf9fe1a2097b3b79435008113",
+        102
+      ],
+      [
+        "0xa62b923a112d50d03e1e096bbd53422490dac104",
+        100
+      ]
+    ]
+  },
+  {
+    "address": "0xd8c5228c515db3043dfa0c8cd6f22450ee9a99b0",
+    "display_name": null,
+    "account_value": 17990250.805641,
+    "pnl_1d": 1035841.654692,
+    "pnl_7d": 425810.368074,
+    "pnl_30d": 1885892.927977,
+    "all_time_pnl": 5947375.015641,
+    "roi_1d": 0.0717355602,
+    "roi_7d": 0.027685975,
+    "roi_30d": 0.1366531205,
+    "lifetime_roi": 0.4166907288,
+    "volume_30d": 129758798.99,
+    "volume_all_time": 453706359.55,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-10-22T22:28:00.107000+00:00",
+    "history_days": 267.5200264930556,
+    "pnl_90d": 3873428.0060540005,
+    "pnl_1y": 5625685.172911,
+    "sharpe_like": 2.066168661363978,
+    "max_drawdown_usd_proxy": 1321081.5143440003,
+    "max_drawdown_pct_proxy": 0.1026793040966658,
+    "largest_observed_interval_loss": -727334.174274,
+    "positive_month_ratio": 0.5,
+    "observed_months": 10,
+    "pnl_history_points": 46,
+    "current_account_value": 0.0,
+    "current_unrealized_pnl": 0,
+    "current_notional": 0.0,
+    "current_margin_used": 0.0,
+    "current_margin_usage_pct": null,
+    "current_effective_leverage": null,
+    "current_avg_configured_leverage": null,
+    "current_max_configured_leverage": null,
+    "current_positions": [],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-07-08T17:43:50.597000+00:00",
+    "fills_per_day": 229.82437268320274,
+    "closing_pnl_events": 961,
+    "realizing_fill_win_rate": 0.8470343392299687,
+    "average_winner_usd": 417.4163444336609,
+    "average_loser_usd": -149.77050804081634,
+    "largest_winning_fill_usd": 4611.299704,
+    "largest_losing_fill_usd": -2598.2188,
+    "profit_factor_fill_proxy": 15.432995073264808,
+    "top_win_concentration": 0.013571551346503815,
+    "fees_paid_observed": 3342.145982,
+    "taker_ratio": 0.7515,
+    "long_notional_pct": 0.39313800726804854,
+    "short_notional_pct": 0.6068619927319514,
+    "median_completed_position_hours": null,
+    "completed_position_cycles": 0,
+    "preferred_markets": [
+      "xyz:XYZ100",
+      "xyz:NVDA",
+      "xyz:SP500",
+      "xyz:SILVER",
+      "xyz:GOLD"
+    ],
+    "market_concentration_pct": 0.47773477196036035,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; balanced",
+    "score_profitability": 12.2,
+    "score_consistency": 14.6,
+    "score_risk_management": 17.2,
+    "score_longevity": 5.5,
+    "score_transparency": 1,
+    "score_actionability": 7.5,
+    "overall_score": 58.0,
+    "rank": 21,
+    "conviction_score": 69.0,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 516368.613806,
+    "funding_paid_usd_observed": 155873.099532,
+    "funding_received_usd_observed": 672241.713338,
+    "ledger_observations": 66,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 12260302.277634,
+    "external_cashflow_events_observed": 22,
+    "top_transfer_counterparties": [
+      [
+        "0x2000000000000000000000000000000000000000",
+        7
+      ],
+      [
+        "0x584da94c719230856ff0348aab0b3436fb8b851a",
+        1
+      ],
+      [
+        "0x6b9e773128f453f5c2c60935ee2de2cbc5390a24",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0x1e771e1b95c86491299d6e2a5c3b3842d03b552e",
+    "display_name": null,
+    "account_value": 5594207.271388,
+    "pnl_1d": 165011.456205,
+    "pnl_7d": 348375.947716,
+    "pnl_30d": 932739.826433,
+    "all_time_pnl": 4684765.161388,
+    "roi_1d": 0.1765446214,
+    "roi_7d": 0.2622838296,
+    "roi_30d": 0.8797394706,
+    "lifetime_roi": 5.1512516408,
+    "volume_30d": 8939734.98,
+    "volume_all_time": 178964453.55,
+    "role": "unqueried",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2025-01-22T20:54:00.091000+00:00",
+    "history_days": 540.5853129282408,
+    "pnl_90d": 231288.50104500027,
+    "pnl_1y": 1131090.954893,
+    "sharpe_like": 1.0457878553931081,
+    "max_drawdown_usd_proxy": 1107092.0974709997,
+    "max_drawdown_pct_proxy": 0.5562885149409417,
+    "largest_observed_interval_loss": -728214.1178649999,
+    "positive_month_ratio": 0.7368421052631579,
+    "observed_months": 19,
+    "pnl_history_points": 84,
+    "current_account_value": 434131.106507,
+    "current_unrealized_pnl": -1275974.515729,
+    "current_notional": 1849187.6441,
+    "current_margin_used": 402093.49441,
+    "current_margin_usage_pct": 0.9262029105567365,
+    "current_effective_leverage": 4.259514272032897,
+    "current_avg_configured_leverage": 5.287754313196798,
+    "current_max_configured_leverage": 10.0,
+    "current_positions": [
+      {
+        "coin": "DOGE",
+        "size": -765060.0,
+        "notional": 55072.8441,
+        "leverage": 10.0,
+        "unrealized_pnl": 145464.10937,
+        "liquidation_price": 4.095131418
+      },
+      {
+        "coin": "TIA",
+        "size": 70000.0,
+        "notional": 26837.3,
+        "leverage": 5.0,
+        "unrealized_pnl": 2882.43531,
+        "liquidation_price": null
+      },
+      {
+        "coin": "kBONK",
+        "size": 20000000.0,
+        "notional": 65560.0,
+        "leverage": 10.0,
+        "unrealized_pnl": -159857.466766,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ENA",
+        "size": 150000.0,
+        "notional": 12198.9,
+        "leverage": 10.0,
+        "unrealized_pnl": -33774.11994,
+        "liquidation_price": null
+      },
+      {
+        "coin": "HYPE",
+        "size": -23750.0,
+        "notional": 1429940.0,
+        "leverage": 4.0,
+        "unrealized_pnl": -537876.249941,
+        "liquidation_price": 189.8058273071
+      },
+      {
+        "coin": "XPL",
+        "size": 1600000.0,
+        "notional": 138969.6,
+        "leverage": 10.0,
+        "unrealized_pnl": -690234.9222,
+        "liquidation_price": null
+      },
+      {
+        "coin": "ZEC",
+        "size": -225.0,
+        "notional": 120609.0,
+        "leverage": 10.0,
+        "unrealized_pnl": -2578.301562,
+        "liquidation_price": 14215.8106601989
+      }
+    ],
+    "style_proxy": "active/undetermined; balanced",
+    "score_profitability": 9.8,
+    "score_consistency": 11.9,
+    "score_risk_management": 10.7,
+    "score_longevity": 11.1,
+    "score_transparency": 1,
+    "score_actionability": 8.8,
+    "overall_score": 53.3,
+    "rank": 61,
+    "conviction_score": 67.85,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 25923.867221,
+    "funding_paid_usd_observed": 14846.472844,
+    "funding_received_usd_observed": 40770.340065,
+    "ledger_observations": 22,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 8272.11,
+    "external_cashflow_events_observed": 1,
+    "top_transfer_counterparties": [
+      [
+        "0x7851cb6e2e9bccce43db2707d691af0f59662590",
+        1
+      ],
+      [
+        "0x36715f6408819492c27c1a1538156af9a2bfe963",
+        1
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0xfe7ce058edc7cfcde9ef8262ba51f8d4796ab7ae",
+    "display_name": null,
+    "account_value": 17932872.134652,
+    "pnl_1d": 2033395.298602,
+    "pnl_7d": 4940407.730139,
+    "pnl_30d": 7049700.255068,
+    "all_time_pnl": 10722009.694652,
+    "roi_1d": 0.1329530736,
+    "roi_7d": 0.2423304415,
+    "roi_30d": 0.3856978877,
+    "lifetime_roi": 0.3645595503,
+    "volume_30d": 217648925.18,
+    "volume_all_time": 349920222.55,
+    "role": "user",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2026-05-27T22:44:00.035000+00:00",
+    "history_days": 50.50888186342593,
+    "pnl_90d": 10410503.773997,
+    "pnl_1y": 10410503.773997,
+    "sharpe_like": 2.4898322897335166,
+    "max_drawdown_usd_proxy": 3375390.3836789997,
+    "max_drawdown_pct_proxy": 0.2179811767579883,
+    "largest_observed_interval_loss": -3375390.3836789997,
+    "positive_month_ratio": 1.0,
+    "observed_months": 3,
+    "pnl_history_points": 43,
+    "current_account_value": 5876027.518051,
+    "current_unrealized_pnl": 2177276.612963,
+    "current_notional": 17867219.627974,
+    "current_margin_used": 2221522.084857,
+    "current_margin_usage_pct": 0.3780652963303087,
+    "current_effective_leverage": 3.0406970649961007,
+    "current_avg_configured_leverage": 8.905295511068955,
+    "current_max_configured_leverage": 20.0,
+    "current_positions": [
+      {
+        "coin": "ETH",
+        "size": -138.0486,
+        "notional": 253705.71708,
+        "leverage": 20.0,
+        "unrealized_pnl": -6208.27413,
+        "liquidation_price": 35688.730277747
+      },
+      {
+        "coin": "kPEPE",
+        "size": -126851308.0,
+        "notional": 347192.029996,
+        "leverage": 10.0,
+        "unrealized_pnl": -14949.683918,
+        "liquidation_price": 0.0385234433
+      },
+      {
+        "coin": "AAVE",
+        "size": -20.78,
+        "notional": 1885.74344,
+        "leverage": 10.0,
+        "unrealized_pnl": 47.944446,
+        "liquidation_price": 218548.743518218
+      },
+      {
+        "coin": "WLD",
+        "size": -799345.8,
+        "notional": 305342.102142,
+        "leverage": 10.0,
+        "unrealized_pnl": 24020.652427,
+        "liquidation_price": 6.0610805099
+      },
+      {
+        "coin": "ZRO",
+        "size": -189671.6,
+        "notional": 149757.108496,
+        "leverage": 5.0,
+        "unrealized_pnl": 63762.615059,
+        "liquidation_price": 23.6354348711
+      },
+      {
+        "coin": "NEAR",
+        "size": -4104066.9,
+        "notional": 7863802.58709,
+        "leverage": 10.0,
+        "unrealized_pnl": 1938772.332899,
+        "liquidation_price": 3.0222118782
+      },
+      {
+        "coin": "HYPE",
+        "size": -1695.6,
+        "notional": 102088.6848,
+        "leverage": 10.0,
+        "unrealized_pnl": 12660.30984,
+        "liquidation_price": 2737.4651047821
+      },
+      {
+        "coin": "PUMP",
+        "size": -497277645.0,
+        "notional": 813546.22722,
+        "leverage": 10.0,
+        "unrealized_pnl": 40823.545598,
+        "liquidation_price": 0.0107648181
+      },
+      {
+        "coin": "XPL",
+        "size": -1240559.0,
+        "notional": 107737.586914,
+        "leverage": 10.0,
+        "unrealized_pnl": 33199.869536,
+        "liquidation_price": 3.6857720596
+      },
+      {
+        "coin": "ZEC",
+        "size": -6861.63,
+        "notional": 3676461.354,
+        "leverage": 10.0,
+        "unrealized_pnl": -550930.1766,
+        "liquidation_price": 1197.3858253605
+      },
+      {
+        "coin": "MEGA",
+        "size": -600566.0,
+        "notional": 26920.37095,
+        "leverage": 3.0,
+        "unrealized_pnl": 3098.024654,
+        "liquidation_price": 6.8477433007
+      },
+      {
+        "coin": "LIT",
+        "size": -84491.0,
+        "notional": 187324.9961,
+        "leverage": 5.0,
+        "unrealized_pnl": 19662.8504,
+        "liquidation_price": 53.5031972197
+      },
+      {
+        "coin": "AZTEC",
+        "size": -2459630.0,
+        "notional": 32626.99195,
+        "leverage": 3.0,
+        "unrealized_pnl": 30017.543696,
+        "liquidation_price": 1.6743284251
+      },
+      {
+        "coin": "GRAM",
+        "size": -2613497.0,
+        "notional": 3998828.127796,
+        "leverage": 5.0,
+        "unrealized_pnl": 583299.059056,
+        "liquidation_price": 3.188081627
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-07-16T15:42:00.758000+00:00",
+    "fills_per_day": 2493.242454453489,
+    "closing_pnl_events": 1581,
+    "realizing_fill_win_rate": 0.9905123339658444,
+    "average_winner_usd": 373.3500484131545,
+    "average_loser_usd": -277.14048,
+    "largest_winning_fill_usd": 26387.2,
+    "largest_losing_fill_usd": -510.0609,
+    "profit_factor_fill_proxy": 140.64255447032974,
+    "top_win_concentration": 0.04513207893926369,
+    "fees_paid_observed": 433.630232,
+    "taker_ratio": 0.7545,
+    "long_notional_pct": 0.6547664612135751,
+    "short_notional_pct": 0.3452335387864248,
+    "median_completed_position_hours": null,
+    "completed_position_cycles": 0,
+    "preferred_markets": [
+      "xyz:MRVL",
+      "xyz:ZHIPU",
+      "GRAM",
+      "xyz:GOOGL",
+      "xyz:SKHX"
+    ],
+    "market_concentration_pct": 0.21566716746588177,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; long-biased",
+    "score_profitability": 15.6,
+    "score_consistency": 19.0,
+    "score_risk_management": 15.2,
+    "score_longevity": 1.0,
+    "score_transparency": 1,
+    "score_actionability": 6.9,
+    "overall_score": 58.7,
+    "rank": 17,
+    "conviction_score": 66.91,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 211626.885431,
+    "funding_paid_usd_observed": 8083.666357,
+    "funding_received_usd_observed": 219710.551788,
+    "ledger_observations": 180,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": -22600001.0,
+    "external_cashflow_events_observed": 20,
+    "top_transfer_counterparties": [
+      [
+        "0x6b9e773128f453f5c2c60935ee2de2cbc5390a24",
+        44
+      ],
+      [
+        "0x2000000000000000000000000000000000000000",
+        11
+      ],
+      [
+        "0x2222222222222222222222222222222222222222",
+        6
+      ],
+      [
+        "0x207700bd207df757825f9193ef9c648c1c65e06a",
+        1
+      ]
+    ]
+  },
+  {
+    "address": "0xf822fa0fd364c573fcdb7009fcf47601bc8be01a",
+    "display_name": null,
+    "account_value": 61937337.19753,
+    "pnl_1d": 5691585.179278,
+    "pnl_7d": 5991841.877866,
+    "pnl_30d": 8257862.61694,
+    "all_time_pnl": 11936044.94753,
+    "roi_1d": 0.1011932666,
+    "roi_7d": 0.1071034271,
+    "roi_30d": 0.1538365023,
+    "lifetime_roi": 0.2387147294,
+    "volume_30d": 169214043.69,
+    "volume_all_time": 300082992.72,
+    "role": "unqueried",
+    "source_snapshot_utc": "2026-07-17T10:56:38.493558+00:00",
+    "history_start": "2026-03-11T21:36:00.088000+00:00",
+    "history_days": 127.55610813657407,
+    "pnl_90d": 12133289.374844,
+    "pnl_1y": 12133289.976908,
+    "sharpe_like": 2.9985727990376816,
+    "max_drawdown_usd_proxy": 11324961.880252,
+    "max_drawdown_pct_proxy": 0.3509220756889074,
+    "largest_observed_interval_loss": -7556696.406900001,
+    "positive_month_ratio": 0.8,
+    "observed_months": 5,
+    "pnl_history_points": 35,
+    "current_account_value": 62133561.376908,
+    "current_unrealized_pnl": 2013381.9613079997,
+    "current_notional": 142798570.25425,
+    "current_margin_used": 47599523.418082,
+    "current_margin_usage_pct": 0.7660839385873737,
+    "current_effective_leverage": 2.2982518157621854,
+    "current_avg_configured_leverage": 3.0,
+    "current_max_configured_leverage": 3.0,
+    "current_positions": [
+      {
+        "coin": "BTC",
+        "size": -853.20628,
+        "notional": 53924343.30856,
+        "leverage": 3.0,
+        "unrealized_pnl": -824406.017679,
+        "liquidation_price": 129232.1514863894
+      },
+      {
+        "coin": "ETH",
+        "size": -17151.1434,
+        "notional": 31520371.34052,
+        "leverage": 3.0,
+        "unrealized_pnl": -1874936.502208,
+        "liquidation_price": 5098.4044662355
+      },
+      {
+        "coin": "SOL",
+        "size": -147686.15,
+        "notional": 11047367.07845,
+        "leverage": 3.0,
+        "unrealized_pnl": 250500.558351,
+        "liquidation_price": 451.6176111659
+      },
+      {
+        "coin": "HYPE",
+        "size": -729482.59,
+        "notional": 43920687.77872,
+        "leverage": 3.0,
+        "unrealized_pnl": 4340905.395528,
+        "liquidation_price": 131.2939468297
+      },
+      {
+        "coin": "PAXG",
+        "size": -598.005,
+        "notional": 2385800.748,
+        "leverage": 3.0,
+        "unrealized_pnl": 121318.527316,
+        "liquidation_price": 90751.2136215158
+      }
+    ],
+    "fills_observed": 2000,
+    "fills_capped": true,
+    "fill_history_start": "2026-07-14T11:19:24.981000+00:00",
+    "fills_per_day": 670.2717954069818,
+    "closing_pnl_events": 926,
+    "realizing_fill_win_rate": 0.7516198704103672,
+    "average_winner_usd": 14.122784155172415,
+    "average_loser_usd": -24.35821054347826,
+    "largest_winning_fill_usd": 251.10162,
+    "largest_losing_fill_usd": -404.023654,
+    "profit_factor_fill_proxy": 1.7545120092239945,
+    "top_win_concentration": 0.02554582621182657,
+    "fees_paid_observed": 189.747637,
+    "taker_ratio": 0.0,
+    "long_notional_pct": 0.2732811923873263,
+    "short_notional_pct": 0.7267188076126738,
+    "median_completed_position_hours": null,
+    "completed_position_cycles": 0,
+    "preferred_markets": [
+      "BTC",
+      "SOL",
+      "HYPE",
+      "ETH"
+    ],
+    "market_concentration_pct": 0.5543436835710667,
+    "liquidation_tagged_fills": 0,
+    "style_proxy": "high-frequency/scalping; short-biased",
+    "score_profitability": 16.3,
+    "score_consistency": 17.7,
+    "score_risk_management": 14.5,
+    "score_longevity": 2.6,
+    "score_transparency": 1,
+    "score_actionability": 3.9,
+    "overall_score": 55.9,
+    "rank": 31,
+    "conviction_score": 66.39,
+    "funding_observations": 500,
+    "funding_sample_capped": true,
+    "funding_net_usd_observed": 621296.180674,
+    "funding_paid_usd_observed": 31819.877329,
+    "funding_received_usd_observed": 653116.058003,
+    "ledger_observations": 27,
+    "ledger_sample_capped": false,
+    "net_external_cashflow_observed": 50001271.4,
+    "external_cashflow_events_observed": 22,
+    "top_transfer_counterparties": [
+      [
+        "0x8dafbe89302656a7df43c470e9ebcb4c540835c0",
+        2
+      ],
+      [
+        "0x574bafce69d9411f662a433896e74e4f153096fa",
+        1
+      ],
+      [
+        "0x6146154b2543b152bf295e4e530f7d32f6605797",
+        1
+      ]
+    ]
+  }
+]
