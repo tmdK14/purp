@@ -1,18 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { api } from "@/lib/api";
 import type { StrategyMarketplace } from "@/lib/types";
+import { TokenAvatar } from "@/components/token-avatar";
 
-const pct = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
-const tone = (value: number) => (value > 0 ? "text-emerald-400" : value < 0 ? "text-rose-400" : "text-muted");
+const pct = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+const tone = (v: number) => (v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-muted");
+
+type SortKey = "return_pct" | "vs_hold_pct" | "contributing_wallets" | "track_days";
+
+const TH = "whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4";
+const TD = "whitespace-nowrap px-3 py-2.5 tabular-nums first:pl-4 last:pr-4";
+
+// The strategy name is "{coin} Smart Money"; strip the ticker so the secondary
+// label carries the descriptor, not a repeat of the symbol beside it.
+function subLabel(name: string, coin: string) {
+  const trimmed = name.replace(new RegExp(`^${coin}\\s*`), "").trim();
+  return trimmed || name;
+}
 
 export default function VaultsPage() {
+  const router = useRouter();
   const [strategies, setStrategies] = useState<StrategyMarketplace[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("vs_hold_pct");
+  const [dir, setDir] = useState<"asc" | "desc">("desc");
 
   useEffect(() => {
     api
@@ -22,8 +38,22 @@ export default function VaultsPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const sorted = useMemo(() => {
+    return [...strategies].sort((a, b) =>
+      dir === "asc" ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey],
+    );
+  }, [strategies, sortKey, dir]);
+
+  function toggle(key: SortKey) {
+    if (key === sortKey) setDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(key);
+      setDir("desc");
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-8">
+    <div className="mx-auto max-w-[1000px] px-4 py-8">
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold leading-none text-ink">Vaults</h1>
@@ -42,69 +72,84 @@ export default function VaultsPage() {
         <State text="No vaults listed yet. They appear once the cohort covers a coin." />
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {strategies.map((strategy) => (
-          <article key={strategy.strategy_id} className="rounded-2xl border border-edge bg-panel p-5 shadow-sm">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-bold text-accent">{strategy.coin}</span>
-                  <span className="rounded-full border border-edge px-2 py-0.5 text-[10px] uppercase tracking-wider text-muted">
-                    {strategy.status.replace("_", " ")}
-                  </span>
-                </div>
-                <h2 className="mt-2 text-xl font-semibold text-ink">{strategy.name}</h2>
-                <p className="mt-1 text-sm leading-5 text-muted">{strategy.description}</p>
-              </div>
-              <div className="text-right">
-                <div className={`font-mono text-2xl font-bold tabular-nums ${tone(strategy.return_pct)}`}>
-                  {pct(strategy.return_pct)}
-                </div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-muted/70">since listing</div>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-edge bg-edge sm:grid-cols-6">
-              <Metric label="Vs hold" value={pct(strategy.vs_hold_pct)} valueClass={tone(strategy.vs_hold_pct)} />
-              {/* Drawdown is never negative, so pct() would sign a flat vault "+0.0%"
-                  in red — a loss reading on a vault that has not lost anything. */}
-              <Metric
-                label="Drawdown"
-                value={strategy.max_drawdown_pct > 0 ? `-${strategy.max_drawdown_pct.toFixed(1)}%` : "0.0%"}
-                valueClass={strategy.max_drawdown_pct > 0 ? "text-rose-400" : "text-muted"}
-              />
-              <Metric label="Allocation" value={`${Math.abs(strategy.current_allocation * 100).toFixed(0)}% ${strategy.current_allocation > 0 ? "long" : strategy.current_allocation < 0 ? "short" : "cash"}`} />
-              <Metric label="Voices" value={strategy.effective_voices.toFixed(1)} />
-              <Metric label="Days" value={strategy.track_days.toFixed(0)} />
-              <Metric label="Turnover" value={`${strategy.turnover.toFixed(1)}×`} />
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-edge pt-4 text-xs text-muted">
-              <span className="font-mono">
-                {(strategy.fees.execution_fee_bps / 100).toFixed(2)}% execution · {(strategy.fees.performance_fee_bps / 100).toFixed(1)}% performance
-              </span>
-              <span className="font-mono">{strategy.contributing_wallets} wallets voting</span>
-            </div>
-            <p className="mt-3 text-[11px] leading-4 text-muted/80">{strategy.disclaimer}</p>
-            <Link
-              href={`/vaults/detail?id=${strategy.strategy_id}`}
-              className="mt-4 inline-flex rounded-full border border-edge px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted hover:border-accent/50 hover:text-accent"
-            >
-              Open vault →
-            </Link>
-          </article>
-        ))}
-      </div>
+      {sorted.length ? (
+        <div className="overflow-x-auto rounded-xl border border-edge bg-card">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-edge font-mono text-[10px] uppercase tracking-wider text-muted/70">
+              <tr>
+                <th className={TH}>Vault</th>
+                <th className={`${TH} text-center`}>Call</th>
+                <th className={`${TH} text-right`}>Allocation</th>
+                <SortTh label="Pros" k="contributing_wallets" sortKey={sortKey} dir={dir} onClick={toggle} />
+                <SortTh label="PnL" k="return_pct" sortKey={sortKey} dir={dir} onClick={toggle} />
+                <SortTh label="Vs hold" k="vs_hold_pct" sortKey={sortKey} dir={dir} onClick={toggle} />
+                <SortTh label="Days" k="track_days" sortKey={sortKey} dir={dir} onClick={toggle} />
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((s) => {
+                const side = s.current_allocation > 0 ? "long" : s.current_allocation < 0 ? "short" : "flat";
+                const exposure = Math.abs(s.current_allocation) * 100;
+                return (
+                  <tr
+                    key={s.strategy_id}
+                    onClick={() => router.push(`/vaults/detail?id=${s.strategy_id}`)}
+                    className="cursor-pointer border-b border-edge/70 last:border-0 hover:bg-white/[0.025]"
+                  >
+                    <td className={TD}>
+                      <div className="flex items-center gap-2.5">
+                        <TokenAvatar asset={s.coin} />
+                        <div className="min-w-0 leading-tight">
+                          <div className="font-semibold text-ink">{s.coin}</div>
+                          <div className="truncate text-[11px] text-muted">{subLabel(s.name, s.coin)}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={`${TD} text-center`}>
+                      <span
+                        className={`font-mono text-[11px] uppercase tracking-wider ${
+                          side === "long" ? "text-emerald-400" : side === "short" ? "text-rose-400" : "text-muted"
+                        }`}
+                      >
+                        {side}
+                      </span>
+                    </td>
+                    <td className={`${TD} text-right ${side === "flat" ? "text-muted" : "text-ink"}`}>
+                      {side === "flat" ? "in cash" : `${exposure.toFixed(0)}%`}
+                    </td>
+                    <td className={`${TD} text-right text-muted`}>{s.contributing_wallets}</td>
+                    <td className={`${TD} text-right ${tone(s.return_pct)}`}>{pct(s.return_pct)}</td>
+                    <td className={`${TD} text-right ${tone(s.vs_hold_pct)}`}>{pct(s.vs_hold_pct)}</td>
+                    <td className={`${TD} text-right text-muted`}>{s.track_days.toFixed(0)}d</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function Metric({ label, value, valueClass = "text-ink" }: { label: string; value: string; valueClass?: string }) {
+function SortTh({
+  label, k, sortKey, dir, onClick,
+}: {
+  label: string;
+  k: SortKey;
+  sortKey: SortKey;
+  dir: "asc" | "desc";
+  onClick: (k: SortKey) => void;
+}) {
+  const on = k === sortKey;
   return (
-    <div className="bg-card px-3 py-3">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted/70">{label}</div>
-      <div className={`mt-1 font-mono text-sm font-semibold tabular-nums ${valueClass}`}>{value}</div>
-    </div>
+    <th
+      onClick={() => onClick(k)}
+      className={`${TH} cursor-pointer select-none text-right hover:text-ink ${on ? "text-ink" : ""}`}
+    >
+      {label}
+      {on ? <span className="ml-1">{dir === "desc" ? "↓" : "↑"}</span> : null}
+    </th>
   );
 }
 
