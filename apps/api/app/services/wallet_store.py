@@ -100,6 +100,43 @@ def latest_scores(session: Session) -> dict[int, WalletScore]:
     return out
 
 
+def purge_presignal_vault_history(session: Session) -> dict:
+    """Drop vault snapshots recorded before any wallet had ever been observed.
+
+    A vault with no cohort behind it marks flat on every tick, and the
+    marketplace reports that as beating hold with zero drawdown — performance no
+    strategy produced. Those rows record an outage, not a decision, and left in
+    place they inflate vs_hold and suppress max_drawdown for the life of the
+    vault. The cutoff is the first wallet observation rather than a vault list,
+    because that is the moment a consensus could first exist at all.
+
+    Refuses to run before that observation exists: every snapshot would qualify,
+    and the same gap would immediately re-accrue.
+    """
+    first_observation = session.exec(select(func.min(WalletSnapshot.timestamp))).one()
+    if first_observation is None:
+        return {
+            "ok": False,
+            "reason": "no wallet observations yet; seed wallets before purging",
+            "deleted": 0,
+        }
+    stale = session.exec(select(PaperVaultSnapshot).where(
+        PaperVaultSnapshot.timestamp < first_observation
+    )).all()
+    affected = sorted({row.vault_id for row in stale})
+    for row in stale:
+        session.delete(row)
+    session.commit()
+    remaining = session.exec(select(func.count(PaperVaultSnapshot.id))).one()
+    return {
+        "ok": True,
+        "first_observation": first_observation,
+        "deleted": len(stale),
+        "vaults_affected": affected,
+        "snapshots_remaining": remaining,
+    }
+
+
 def eligible_cohort_positions(
     session: Session, cohort: WalletCohort, *, max_votes: int | None = None,
 ) -> dict[str, list[dict]]:

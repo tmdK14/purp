@@ -176,6 +176,27 @@ async def retention_once_endpoint():
     return await _run_janitor_once()
 
 
+@app.post(
+    "/jobs/purge-presignal-vault-history",
+    tags=["jobs"],
+    dependencies=[Depends(require_admin)],
+)
+def purge_presignal_vault_history_endpoint():
+    """One-time: drop vault marks recorded before the first wallet was observed.
+
+    Kept off any timer. It is a correction for the window when vaults ticked with
+    no cohort seeded, not routine maintenance — once the cutoff has passed there
+    is nothing left for it to remove.
+    """
+    from sqlmodel import Session
+
+    from .database import engine
+    from .services.wallet_store import purge_presignal_vault_history
+
+    with Session(engine) as session:
+        return purge_presignal_vault_history(session)
+
+
 @app.get("/jobs/storage", tags=["jobs"], dependencies=[Depends(require_admin)])
 async def storage_endpoint():
     """Bytes on disk, total and per table — i.e. what the volume is billed for."""
