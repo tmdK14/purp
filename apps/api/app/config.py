@@ -13,6 +13,27 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def resolve_seed_path(raw: str, here: Path) -> Path:
+    """Locate a relative seed file from whichever root the app was deployed under.
+
+    Development runs from the repo, where this module sits five directories deep;
+    the container copies `app` under WORKDIR and it sits three. Walking the
+    ancestors finds the file either way. Indexing a fixed level instead worked
+    locally and raised IndexError in the image — and because the wallet loop logs
+    and swallows exceptions, that surfaced only as a cohort that never seeded.
+    """
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    for base in here.parents:
+        candidate = base / path
+        if candidate.exists():
+            return candidate
+    # Nothing matched; hand back the API-root guess so the caller reports it
+    # missing rather than raising here.
+    return (here.parents[1] if len(here.parents) > 1 else here.parent) / path
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PURP_", extra="ignore")
 
@@ -235,19 +256,7 @@ class Settings(BaseSettings):
         """
         raw = list(self.wallet_seed_addresses.split(","))
         if self.wallet_seed_file:
-            path = Path(self.wallet_seed_file)
-            if not path.is_absolute():
-                # Resolve against the API root first, then the repo root. The
-                # backend deploys with apps/api as its root, so only the former
-                # exists in production; the latter keeps repo-relative paths
-                # working for local runs and scripts.
-                here = Path(__file__).resolve()
-                for base in (here.parents[1], here.parents[3]):
-                    if (base / path).exists():
-                        path = base / path
-                        break
-                else:
-                    path = here.parents[1] / path
+            path = resolve_seed_path(self.wallet_seed_file, Path(__file__).resolve())
             try:
                 for line in path.read_text(encoding="utf-8").splitlines():
                     line = line.split("#", 1)[0]

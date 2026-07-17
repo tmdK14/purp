@@ -3,10 +3,43 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.config import Settings
+from app.config import Settings, resolve_seed_path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 RESEARCH_SEEDS = "app/data/vault_seeds.txt"
+
+
+def test_seed_path_does_not_assume_repo_depth():
+    """The container copies `app` under WORKDIR, so config.py lands at
+    /app/app/config.py with only three parents. Indexing a fixed level raised
+    IndexError there, and the wallet loop logs and swallows exceptions — so the
+    only symptom was a cohort that silently never seeded. Depth must not matter."""
+    resolved = resolve_seed_path("app/data/vault_seeds.txt", Path("/app/app/config.py"))
+    assert resolved.name == "vault_seeds.txt"
+
+
+def test_seed_path_finds_the_file_in_the_container_layout(tmp_path):
+    workdir = tmp_path / "app"
+    (workdir / "app" / "data").mkdir(parents=True)
+    seed = workdir / "app" / "data" / "vault_seeds.txt"
+    seed.write_text("0x" + "1" * 40 + "\n", encoding="utf-8")
+    here = workdir / "app" / "config.py"
+    assert resolve_seed_path("app/data/vault_seeds.txt", here) == seed
+
+
+def test_seed_path_finds_the_file_from_a_repo_checkout(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "apps" / "api" / "app" / "data").mkdir(parents=True)
+    seed = repo / "apps" / "api" / "app" / "data" / "vault_seeds.txt"
+    seed.write_text("0x" + "2" * 40 + "\n", encoding="utf-8")
+    here = repo / "apps" / "api" / "app" / "config.py"
+    assert resolve_seed_path("app/data/vault_seeds.txt", here) == seed
+
+
+def test_an_absolute_seed_path_is_used_as_given(tmp_path):
+    seed = tmp_path / "seeds.txt"
+    seed.write_text("0x" + "3" * 40 + "\n", encoding="utf-8")
+    assert resolve_seed_path(str(seed), Path("/app/app/config.py")) == seed
 
 
 def _seeds(monkeypatch, **env) -> list[str]:
