@@ -7,6 +7,7 @@ plugins that populate a normalized data layer.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -80,8 +81,19 @@ class Settings(BaseSettings):
     wallet_auto_collect: bool = True
     wallet_collect_interval_seconds: int = 1800
     wallet_seed_addresses: str = ""
+    # Newline- or comma-delimited addresses, '#' comments allowed. Relative paths
+    # resolve from the repository root. Merged with wallet_seed_addresses.
+    wallet_seed_file: str = ""
     wallet_min_observations: int = 24
     wallet_default_cohort_slug: str = "hl-top-balanced"
+    # How many positions a single wallet may vote with, strongest conviction
+    # first. Breadth is not conviction: an unbounded wallet running a basis book
+    # across 169 coins outvotes a focused trader 169 to 2, at ~1% of equity per
+    # leg. Capping the footprint makes a wallet speak with its real views.
+    wallet_max_votes: int = 3
+    # Paper vault slots. Coins are chosen by feed potential among those the cohort
+    # covers, and slots fill as coverage appears rather than all at once.
+    vault_max_count: int = 10
 
     # Keep the screener pre-populated without a manual "Refresh data": run the
     # collector once on startup, then (if > 0) refresh every N seconds. With a
@@ -214,7 +226,42 @@ class Settings(BaseSettings):
 
     @property
     def wallet_seed_list(self) -> list[str]:
-        return [address.strip().lower() for address in self.wallet_seed_addresses.split(",") if address.strip()]
+        """Seed addresses from the env var and the seed file, in that order.
+
+        The file exists because a curated set runs to dozens of addresses, which
+        is unreviewable as one env string and loses the provenance of how the set
+        was chosen. Both sources stay explicit — neither discovers a wallet on its
+        own. Order is preserved and duplicates collapse to the first sighting.
+        """
+        raw = list(self.wallet_seed_addresses.split(","))
+        if self.wallet_seed_file:
+            path = Path(self.wallet_seed_file)
+            if not path.is_absolute():
+                # Resolve against the API root first, then the repo root. The
+                # backend deploys with apps/api as its root, so only the former
+                # exists in production; the latter keeps repo-relative paths
+                # working for local runs and scripts.
+                here = Path(__file__).resolve()
+                for base in (here.parents[1], here.parents[3]):
+                    if (base / path).exists():
+                        path = base / path
+                        break
+                else:
+                    path = here.parents[1] / path
+            try:
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    line = line.split("#", 1)[0]
+                    raw.extend(line.split(","))
+            except OSError:
+                # A missing or unreadable seed file must not take the API down;
+                # the job reports a zero-wallet pass, which is the visible signal.
+                pass
+        seen: dict[str, None] = {}
+        for address in raw:
+            address = address.strip().lower()
+            if address:
+                seen.setdefault(address, None)
+        return list(seen)
 
 
 settings = Settings()

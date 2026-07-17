@@ -8,6 +8,7 @@ from sqlalchemy import func
 
 from sqlmodel import Session, select
 
+from ..config import settings
 from ..models import (
     PaperVault, PaperVaultSnapshot, TrackedWallet, WalletCashflow, WalletCohort,
     WalletCohortMember, WalletPositionSnapshot, WalletScore, WalletSnapshot,
@@ -99,19 +100,28 @@ def latest_scores(session: Session) -> dict[int, WalletScore]:
     return out
 
 
-def tick_paper_vault(
-    session: Session, vault: PaperVault, price: float, observed_at=None,
-    *, annualized_funding: float | None = None, execution_cost_bps: float = 0.0,
-) -> PaperVaultSnapshot:
-    cohort = session.get(WalletCohort, vault.cohort_id)
-    if cohort is None:
-        raise ValueError("vault cohort not found")
+def eligible_cohort_positions(
+    session: Session, cohort: WalletCohort, *, max_votes: int | None = None,
+) -> dict[str, list[dict]]:
+    """Latest positions per coin from cohort members that clear the skill gates.
+
+    Each wallet votes with at most `max_votes` positions, highest conviction
+    first, because breadth is not conviction. Left uncapped, a wallet running a
+    market-neutral basis book short across 169 coins at ~1% of equity per leg
+    casts 169 near-full votes — the weighting only spans 1.0x to 1.75x on
+    conviction — and drowns out a focused trader holding two 50%-of-equity views.
+
+    Built once per collection pass and shared by every vault: resolving this
+    per vault re-read each member's account and position rows N times over.
+    """
+    if max_votes is None:
+        max_votes = settings.wallet_max_votes
     members = session.exec(select(WalletCohortMember).where(
-        WalletCohortMember.cohort_id == vault.cohort_id,
+        WalletCohortMember.cohort_id == cohort.id,
         WalletCohortMember.enabled == True,  # noqa: E712
     )).all()
     scores = latest_scores(session)
-    positions = []
+    by_coin: dict[str, list[dict]] = {}
     for member in members:
         score = scores.get(member.wallet_id)
         if (
@@ -123,19 +133,37 @@ def tick_paper_vault(
         account = session.exec(select(WalletSnapshot).where(
             WalletSnapshot.wallet_id == member.wallet_id
         ).order_by(WalletSnapshot.timestamp.desc())).first()
-        position = session.exec(select(WalletPositionSnapshot).where(
+        if account is None:
+            continue
+        # Reading only the newest observation's positions is what makes a coin
+        # absent from it mean "flat" — an older open position must never be
+        # carried forward indefinitely.
+        positions = session.exec(select(WalletPositionSnapshot).where(
             WalletPositionSnapshot.wallet_id == member.wallet_id,
-            WalletPositionSnapshot.coin == vault.coin,
-        ).order_by(WalletPositionSnapshot.timestamp.desc())).first()
-        # A missing coin in the latest wallet observation means the wallet is
-        # flat. Never carry an older open position forward indefinitely.
-        if account and position and position.timestamp == account.timestamp:
-            positions.append({
+            WalletPositionSnapshot.timestamp == account.timestamp,
+        )).all()
+        # Equity is fixed per wallet, so ranking on notional ranks on conviction.
+        positions = sorted(positions, key=lambda item: -abs(item.notional_usd))[:max_votes]
+        for position in positions:
+            by_coin.setdefault(position.coin, []).append({
                 "skill_score": score.skill_score,
                 "account_value_usd": account.account_value_usd,
                 "notional_usd": position.notional_usd,
                 "signed_size": position.signed_size,
             })
+    return by_coin
+
+
+def tick_paper_vault(
+    session: Session, vault: PaperVault, price: float, observed_at=None,
+    *, annualized_funding: float | None = None, execution_cost_bps: float = 0.0,
+    positions: list[dict] | None = None,
+) -> PaperVaultSnapshot:
+    cohort = session.get(WalletCohort, vault.cohort_id)
+    if cohort is None:
+        raise ValueError("vault cohort not found")
+    if positions is None:
+        positions = eligible_cohort_positions(session, cohort).get(vault.coin, [])
 
     previous = session.exec(select(PaperVaultSnapshot).where(
         PaperVaultSnapshot.vault_id == vault.id

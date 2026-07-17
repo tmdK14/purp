@@ -14,12 +14,13 @@ from ..models import (
     WalletSnapshot,
 )
 from ..services.queries import get_rows
-from ..services.wallet_store import (
-    latest_scores, record_cashflows, record_observation, refresh_wallet_score,
-    tick_paper_vault,
+from ..services.vault_selection import (
+    execution_cost_bps, rank_candidate_coins, route_venue,
 )
-
-DEFAULT_VAULT_COINS = ("BTC", "ETH", "SOL")
+from ..services.wallet_store import (
+    eligible_cohort_positions, latest_scores, record_cashflows, record_observation,
+    refresh_wallet_score, tick_paper_vault,
+)
 
 
 def _seed_wallets(session: Session) -> int:
@@ -85,10 +86,28 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
     return cohort
 
 
-def ensure_default_vaults(session: Session, cohort: WalletCohort) -> list[PaperVault]:
-    existing = {vault.coin: vault for vault in session.exec(select(PaperVault)).all()}
-    for coin in DEFAULT_VAULT_COINS:
-        if coin in existing:
+def sync_vault_universe(
+    session: Session, cohort: WalletCohort, rows: list[dict],
+) -> tuple[list[PaperVault], list[dict]]:
+    """Fill empty vault slots with the best-covered coins, up to the cap.
+
+    Vaults are only ever added. A vault's NAV is forward-recorded from the day it
+    was listed, so retiring one whose coverage dipped would destroy a real track
+    record and let the surviving set flatter itself by survivorship. A vault that
+    loses its cohort simply marks flat until the wallets come back.
+    """
+    existing = list(session.exec(select(PaperVault)).all())
+    held = {vault.coin for vault in existing}
+    open_slots = settings.vault_max_count - len(existing)
+    ranked = rank_candidate_coins(session, cohort, rows)
+    listed = {listing.paper_vault_id for listing in session.exec(select(StrategyListing)).all()}
+
+    created = []
+    for candidate in ranked:
+        if open_slots <= 0:
+            break
+        coin = candidate["coin"]
+        if coin in held:
             continue
         vault = PaperVault(
             slug=f"{coin.lower()}-smart-money",
@@ -99,19 +118,20 @@ def ensure_default_vaults(session: Session, cohort: WalletCohort) -> list[PaperV
         session.add(vault)
         session.commit()
         session.refresh(vault)
-        existing[coin] = vault
-    return [existing[coin] for coin in DEFAULT_VAULT_COINS]
+        created.append(vault)
+        held.add(coin)
+        open_slots -= 1
 
-
-def ensure_default_listings(session: Session, vaults: list[PaperVault]) -> None:
-    listed = {listing.paper_vault_id for listing in session.exec(select(StrategyListing)).all()}
-    for vault in vaults:
+    for vault in existing + created:
         if vault.id in listed:
             continue
         session.add(StrategyListing(
             slug=vault.slug,
             name=vault.name,
-            description=f"Skill-weighted {vault.coin} positioning from forward-observed Hyperliquid wallets.",
+            description=(
+                f"Skill-weighted {vault.coin} positioning from forward-observed "
+                "Hyperliquid wallets, routed to the venue with the best modeled execution."
+            ),
             paper_vault_id=vault.id,
             status="paper",
             risk_tier="balanced",
@@ -120,6 +140,7 @@ def ensure_default_listings(session: Session, vaults: list[PaperVault]) -> None:
             featured=True,
         ))
     session.commit()
+    return existing + created, ranked
 
 
 async def collect_wallet_intelligence_once() -> dict:
@@ -160,30 +181,36 @@ async def collect_wallet_intelligence_once() -> dict:
 
     with Session(engine) as session:
         cohort = maintain_default_cohort(session)
-        vaults = ensure_default_vaults(session, cohort)
-        ensure_default_listings(session, vaults)
         rows = get_rows(session)
+        vaults, ranked = sync_vault_universe(session, cohort, rows)
+        # Resolved once for the whole pass; every vault reads the same cohort state.
+        coverage = eligible_cohort_positions(session, cohort)
         ticks = 0
+        skipped = []
         for vault in vaults:
-            candidates = [row for row in rows if row.get("base_asset") == vault.coin and row.get("price")]
-            candidates.sort(key=lambda row: (row.get("venue_slug") != "hyperliquid", row.get("stale", False)))
-            if candidates:
-                row = candidates[0]
-                # Half-spread crosses the touch; two extra bps model modest impact.
-                execution_cost_bps = max(0.0, float(row.get("spread_bps") or 0) / 2 + 2.0)
-                tick_paper_vault(
-                    session, vault, float(row["price"]),
-                    annualized_funding=row.get("annualized_funding"),
-                    execution_cost_bps=execution_cost_bps,
-                )
-                ticks += 1
+            row = route_venue(rows, vault.coin)
+            if row is None:
+                # No venue we can price and trust: skip rather than mark the vault
+                # against a stale price, which would fabricate a return.
+                skipped.append(vault.coin)
+                continue
+            tick_paper_vault(
+                session, vault, float(row["price"]),
+                annualized_funding=row.get("annualized_funding"),
+                execution_cost_bps=execution_cost_bps(row) or 0.0,
+                positions=coverage.get(vault.coin, []),
+            )
+            ticks += 1
 
     return {
         "ok": not errors,
         "seeded": seeded,
         "wallets_observed": observed,
         "cashflows_recorded": cashflows,
+        "vaults_live": len(vaults),
         "vaults_ticked": ticks,
+        "vaults_unpriced": skipped,
+        "covered_coins": len(ranked),
         "errors": errors,
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
     }

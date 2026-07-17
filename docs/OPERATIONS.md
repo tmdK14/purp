@@ -49,6 +49,45 @@ and runs independently of collection health.
 5. Start `apps/web`, open `/vaults` and `/execution`, and sign the EIP-191 login
    challenge with the wallet that owns the venue account.
 
+## Paper vault universe
+
+Vaults copy the consensus of tracked wallets, so they cannot trade until
+`PURP_WALLET_SEED_FILE` or `PURP_WALLET_SEED_ADDRESSES` is set. With neither,
+every vault marks flat at NAV 100 forever and `/marketplace/strategies` looks
+alive while recording nothing — check `tracked_wallets` first when a vault never
+leaves cash. The shipped seed file holds 76 wallets, built by
+`research/hyperliquid_wallets/build_vault_seeds.py` from the ranked top 100 minus
+market makers, whose position at a 30-minute snapshot is inventory, not a view.
+
+`PURP_WALLET_MAX_VOTES` (default 3) caps how many positions one wallet votes
+with. This is load-bearing, not a tuning knob: the seeded set contains wallets
+running market-neutral basis books — one is short 169 coins at roughly 1% of
+equity per leg — and the consensus weighting only spans 1.0x to 1.75x on
+conviction. Uncapped, those books cast 91% of all votes and every vault tracks
+hedge legs rather than views. Capped at 3, honest coverage is about 6 coins.
+
+Note what the vaults cannot see: a short perp against spot held elsewhere is
+market-neutral for its owner but reads as bearish here, and copying it takes the
+funding while carrying the delta the original trader hedged away. Perp positions
+alone cannot distinguish the two.
+
+Expect a cold start of roughly `PURP_WALLET_MIN_OBSERVATIONS ×
+PURP_WALLET_COLLECT_INTERVAL_SECONDS` (default 24 × 1800s ≈ 12h) before any
+wallet clears eligibility, and longer before a coin has the three effective
+voices a position needs. `vaults_live` and `covered_coins` in the
+`/jobs/wallet-intelligence-once` response show the fill progress.
+
+Slots (`PURP_VAULT_MAX_COUNT`, default 10) fill with the best-covered coins as
+wallets qualify, ranked by cohort breadth and conviction first, then feed
+interest and execution cost. Coins the cohort does not hold are never listed no
+matter how hot the feed reads. Each vault marks against whichever venue offers
+the cheapest modeled crossing for its coin, re-evaluated every tick.
+
+Vaults are added but never retired: a track record is forward-recorded from the
+listing date, so dropping a vault whose coverage dipped would both destroy real
+history and let the survivors flatter themselves. Seed a wide wallet set before
+the first pass — coins covered later compete only for the slots still open.
+
 ## Testnet execution activation
 
 - Use venue agent/API keys with trading permission only; never withdrawal rights.
