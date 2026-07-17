@@ -54,16 +54,8 @@ export default function VaultsPage() {
 
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-8">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold leading-none text-ink">Vaults</h1>
-          <div className="mt-1 font-mono text-[11px] text-muted">
-            Wallet consensus · forward-recorded · paper
-          </div>
-        </div>
-        <span className="rounded border border-amber-400/25 bg-amber-400/5 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-amber-300">
-          No deposits
-        </span>
+      <header className="mb-5">
+        <h1 className="text-xl font-bold leading-none text-ink">Vaults</h1>
       </header>
 
       {loading ? <State text="Reading the record…" /> : null}
