@@ -622,6 +622,9 @@ class StrategyMarketplaceOut(BaseModel):
     turnover: float
     current_allocation: float
     effective_voices: float
+    # The bar effective_voices must clear for the vault to hold anything at all;
+    # without it the voice count on its own does not say whether it acted.
+    min_effective_voices: float
     contributing_wallets: int
     fees: dict
     modeled_costs: dict

@@ -252,6 +252,7 @@ export interface StrategyMarketplace {
   turnover: number;
   current_allocation: number;
   effective_voices: number;
+  min_effective_voices: number;
   contributing_wallets: number;
   fees: {
     management_fee_bps_annual: number;

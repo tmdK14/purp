@@ -64,6 +64,7 @@ def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
         "turnover": round(sum(s.turnover for s in snapshots), 6),
         "current_allocation": latest.target_allocation if latest else 0.0,
         "effective_voices": latest.effective_voices if latest else 0.0,
+        "min_effective_voices": vault.min_effective_voices if vault else 3.0,
         "contributing_wallets": latest.contributing_wallets if latest else 0,
         "fees": {
             "management_fee_bps_annual": listing.management_fee_bps_annual,
