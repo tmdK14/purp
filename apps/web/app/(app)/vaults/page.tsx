@@ -15,13 +15,6 @@ type SortKey = "return_pct" | "vs_hold_pct" | "contributing_wallets" | "track_da
 const TH = "whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4";
 const TD = "whitespace-nowrap px-3 py-2.5 tabular-nums first:pl-4 last:pr-4";
 
-// The strategy name is "{coin} Smart Money"; strip the ticker so the secondary
-// label carries the descriptor, not a repeat of the symbol beside it.
-function subLabel(name: string, coin: string) {
-  const trimmed = name.replace(new RegExp(`^${coin}\\s*`), "").trim();
-  return trimmed || name;
-}
-
 export default function VaultsPage() {
   const router = useRouter();
   const [strategies, setStrategies] = useState<StrategyMarketplace[]>([]);
@@ -91,10 +84,7 @@ export default function VaultsPage() {
                     <td className={TD}>
                       <div className="flex items-center gap-2.5">
                         <TokenAvatar asset={s.coin} />
-                        <div className="min-w-0 leading-tight">
-                          <div className="font-semibold text-ink">{s.coin}</div>
-                          <div className="truncate text-[11px] text-muted">{subLabel(s.name, s.coin)}</div>
-                        </div>
+                        <span className="font-semibold text-ink">{s.coin}</span>
                       </div>
                     </td>
                     <td className={`${TD} text-center`}>
