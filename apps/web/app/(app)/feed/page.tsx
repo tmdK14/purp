@@ -1,17 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import type { Opportunity, Regime } from "@/lib/types";
 import { FeedTable } from "@/components/feed-table";
 import { FeedCards } from "@/components/feed-cards";
 import { RegimeStrip } from "@/components/regime-strip";
-import { BucketTabs } from "@/components/bucket-tabs";
+import { BucketTabs, BUCKETS } from "@/components/bucket-tabs";
 import { FreshnessBadge, freshestAge } from "@/components/freshness";
 
-export default function HomePage() {
+function FeedContent() {
+  // Honor ?bucket= so the old /pre-ipo URL can land directly on its tab.
+  const requested = useSearchParams().get("bucket");
+  const initial = BUCKETS.some((b) => b.key === requested) ? (requested as string) : "hot";
   const [regime, setRegime] = useState<Regime | null>(null);
-  const [bucket, setBucket] = useState("hot");
+  const [bucket, setBucket] = useState(initial);
   const [opps, setOpps] = useState<Opportunity[]>([]);
   const [oppsLoading, setOppsLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -20,7 +24,9 @@ export default function HomePage() {
   const loadFeed = useCallback(async (b: string, silent = false) => {
     if (!silent) setOppsLoading(true);
     try {
-      setOpps(await api.opportunities(b, 50));
+      // Pre-IPO is an asset class, not a ranking bucket: the server keeps it
+      // segregated from crypto and ranks it by raw activity on its own path.
+      setOpps(b === "pre_ipo" ? await api.opportunities("hot", 50, "pre_ipo") : await api.opportunities(b, 50));
       setFailed(false);
     } catch {
       // Surface a connection failure as distinct from an empty bucket, and keep
@@ -77,7 +83,7 @@ export default function HomePage() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search token / exchange"
+          placeholder={bucket === "pre_ipo" ? "Search company / venue" : "Search token / exchange"}
           className="min-w-0 flex-1 rounded-lg border border-edge bg-card px-3 py-1.5 text-sm text-ink outline-none placeholder:text-muted/70 focus:border-accent/50 sm:max-w-xs"
         />
         <FreshnessBadge
@@ -105,21 +111,42 @@ export default function HomePage() {
           </div>
         ) : shown.length ? (
           <>
+            {/* Pre-IPO rows label by company (base asset) and sort client-side,
+                matching how the standalone page presented them. */}
             <div className="hidden h-full sm:block">
-              <FeedTable rows={shown} />
+              <FeedTable rows={shown} sortable={bucket === "pre_ipo"} labelBase={bucket === "pre_ipo"} />
             </div>
             <div className="h-full sm:hidden">
-              <FeedCards rows={shown} />
+              <FeedCards rows={shown} labelBase={bucket === "pre_ipo"} />
             </div>
           </>
         ) : (
           <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
             {q
               ? `Nothing matches “${q}” in this bucket.`
-              : "No opportunities in this bucket right now. Try another tab."}
+              : bucket === "pre_ipo"
+                ? "No pre-IPO markets available right now."
+                : "No opportunities in this bucket right now. Try another tab."}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+export default function HomePage() {
+  // useSearchParams requires a Suspense boundary in the app router.
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-10">
+          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
+            Reading the tape…
+          </div>
+        </div>
+      }
+    >
+      <FeedContent />
+    </Suspense>
   );
 }

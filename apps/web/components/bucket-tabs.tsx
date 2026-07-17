@@ -8,6 +8,9 @@ export const BUCKETS: { key: string; label: string }[] = [
   { key: "crowded_long", label: "Crowded Longs" },
   { key: "crowded_short", label: "Crowded Shorts" },
   { key: "high_risk", label: "High Risk" },
+  // Not a ranking bucket: swaps the dataset to the pre-IPO asset class, which
+  // ranks by raw activity server-side and never mixes with the crypto feed.
+  { key: "pre_ipo", label: "Pre-IPO" },
 ];
 
 export function BucketTabs({
