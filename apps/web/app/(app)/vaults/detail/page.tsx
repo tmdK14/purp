@@ -18,7 +18,7 @@ import {
 
 import { api } from "@/lib/api";
 import { parseApiTime } from "@/lib/format";
-import type { StrategyDetail, StrategyHistoryPoint } from "@/lib/types";
+import type { StrategyCandles, StrategyDetail, StrategyHistoryPoint } from "@/lib/types";
 
 type Range = "1D" | "7D" | "30D" | "All";
 
@@ -79,6 +79,26 @@ function withEntry(history: StrategyHistoryPoint[]) {
   });
 }
 
+// The vault's average entry is derived on our own snapshot timeline; the price
+// chart runs on the (denser) candle timeline. Map the entry in effect at each
+// candle by a step lookup, so the overlay stays correct against real OHLC.
+type EntryMark = { ts: number; entry: number | null };
+
+function entryMarks(entered: { timestamp: string; entry: number | null }[]): EntryMark[] {
+  return entered
+    .map((p) => ({ ts: parseApiTime(p.timestamp), entry: p.entry }))
+    .sort((a, b) => a.ts - b.ts);
+}
+
+function entryAt(marks: EntryMark[], ts: number): number | null {
+  let value: number | null = null;
+  for (const m of marks) {
+    if (m.ts <= ts) value = m.entry;
+    else break;
+  }
+  return value;
+}
+
 function pnlOver(history: StrategyHistoryPoint[], hours: number | null): number | null {
   if (history.length < 2) return null;
   const last = history[history.length - 1];
@@ -97,6 +117,7 @@ function pnlOver(history: StrategyHistoryPoint[], hours: number | null): number 
 function DetailContent() {
   const id = Number(useSearchParams().get("id"));
   const [detail, setDetail] = useState<StrategyDetail | null>(null);
+  const [candles, setCandles] = useState<StrategyCandles | null>(null);
   const [error, setError] = useState(false);
   const [priceRange, setPriceRange] = useState<Range>("7D");
   const [navRange, setNavRange] = useState<Range>("All");
@@ -104,9 +125,38 @@ function DetailContent() {
   useEffect(() => {
     if (!Number.isFinite(id) || id <= 0) return;
     api.strategyDetail(id).then(setDetail).catch(() => setError(true));
+    // Real OHLC for the price chart; a coin Hyperliquid lists returns candles,
+    // otherwise the API falls back to our tick prices. A failure here just leaves
+    // the price panel empty — it never blocks the rest of the page.
+    api.strategyCandles(id, 30).then(setCandles).catch(() => {});
   }, [id]);
 
   const entered = useMemo(() => withEntry(detail?.history ?? []), [detail]);
+
+  // Price chart runs on real candles (falling back to our tick prices server-side),
+  // with the entry overlay stepped onto the candle timeline. Declared with the
+  // other hooks, before any early return, so hook order stays stable.
+  const priceRows = useMemo(() => {
+    const cs = candles?.candles ?? [];
+    if (!cs.length) return [] as { label: string; price: number; entry: number | null }[];
+    const marks = entryMarks(entered);
+    const hours = RANGE_HOURS[priceRange];
+    const lastTs = parseApiTime(cs[cs.length - 1].timestamp);
+    const intraday = priceRange === "1D";
+    return cs
+      .filter((c) => hours === null || parseApiTime(c.timestamp) >= lastTs - hours * 3600_000)
+      .map((c) => {
+        const ts = parseApiTime(c.timestamp);
+        return {
+          label: intraday
+            ? new Date(ts).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+            : new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+          price: c.close,
+          entry: entryAt(marks, ts),
+        };
+      });
+  }, [candles, entered, priceRange]);
+
   const clip = (range: Range) => {
     const hours = RANGE_HOURS[range];
     let rows = entered;
@@ -146,7 +196,9 @@ function DetailContent() {
   const cohortNotional = detail.drivers.reduce((sum, d) => sum + d.notional_usd, 0);
   const acting = s.effective_voices >= s.min_effective_voices;
 
-  const priceRows = clip(priceRange);
+  const spotPrice = candles?.candles.length
+    ? candles.candles[candles.candles.length - 1].close
+    : latest?.price ?? null;
   const priceChange =
     priceRows.length > 1 && priceRows[0].price > 0
       ? (priceRows[priceRows.length - 1].price / priceRows[0].price - 1) * 100
@@ -220,7 +272,7 @@ function DetailContent() {
       >
         <div className="mb-2 flex items-baseline gap-2.5">
           <span className="font-mono text-lg font-bold tabular-nums text-ink">
-            {latest ? price(latest.price) : "—"}
+            {spotPrice !== null ? price(spotPrice) : "—"}
           </span>
           {priceChange !== null ? (
             <span className={`font-mono text-xs tabular-nums ${tone(priceChange)}`}>{pct(priceChange)}</span>
@@ -246,7 +298,8 @@ function DetailContent() {
           </LineChart>
         </Chart>
         <Caption>
-          {priceRange} · entry = average entry of the open position, restepped on rebalances · paper
+          {priceRange} · {candles?.source === "hyperliquid" ? "Hyperliquid candles" : "recorded prices"} ·
+          entry = average entry of the open position, restepped on rebalances
         </Caption>
       </Panel>
 
@@ -397,7 +450,7 @@ function RangeTabs({ value, onChange, options }: { value: Range; onChange: (r: R
 function Chart({
   rows, empty, height = 200, children,
 }: {
-  rows: StrategyHistoryPoint[]; empty: string; height?: number; children: React.ReactElement;
+  rows: unknown[]; empty: string; height?: number; children: React.ReactElement;
 }) {
   if (rows.length < 2) {
     return (

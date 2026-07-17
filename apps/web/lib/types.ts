@@ -304,6 +304,21 @@ export interface StrategyDetail {
   drivers: StrategyDriver[];
 }
 
+export interface CandlePoint {
+  timestamp: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface StrategyCandles {
+  coin: string;
+  interval: string;
+  source: "hyperliquid" | "snapshot";
+  candles: CandlePoint[];
+}
+
 export interface AuthNonce { nonce: string; message: string; expires_at: string }
 export interface AuthSession { token: string; address: string; scopes: string[]; expires_at: string }
 export interface TradingAccount {

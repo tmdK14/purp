@@ -27,6 +27,29 @@ class HyperliquidAdapter(BasePerpAdapter):
         resp.raise_for_status()
         return resp.json()
 
+    async def fetch_candles(
+        self, coin: str, interval: str, start_ms: int, end_ms: int
+    ) -> list[dict]:
+        """Public OHLC candles for one coin. Empty when the coin isn't listed here."""
+        raw = await self._info({
+            "type": "candleSnapshot",
+            "req": {"coin": coin, "interval": interval, "startTime": start_ms, "endTime": end_ms},
+        })
+        out: list[dict] = []
+        for c in raw or []:
+            close = safe_float(c.get("c"))
+            if close is None:
+                continue
+            out.append({
+                "timestamp": datetime.fromtimestamp(int(c["t"]) / 1000, tz=timezone.utc),
+                "open": safe_float(c.get("o")) or close,
+                "high": safe_float(c.get("h")) or close,
+                "low": safe_float(c.get("l")) or close,
+                "close": close,
+            })
+        out.sort(key=lambda item: item["timestamp"])
+        return out
+
     async def fetch_markets(self) -> list[NormalizedMarket]:
         meta = await self._info({"type": "meta"})
         markets: list[NormalizedMarket] = []

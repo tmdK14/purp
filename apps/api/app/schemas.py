@@ -666,6 +666,23 @@ class StrategyDetailOut(BaseModel):
     drivers: list[StrategyDriver]
 
 
+class CandlePoint(BaseModel):
+    timestamp: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+
+
+class StrategyCandlesOut(BaseModel):
+    coin: str
+    interval: str
+    # "hyperliquid" when real OHLC was fetched, "snapshot" when we fell back to
+    # our own recorded tick prices for a coin Hyperliquid doesn't list.
+    source: str
+    candles: list[CandlePoint]
+
+
 class CollectResult(BaseModel):
     ok: bool
     venues: list[str]

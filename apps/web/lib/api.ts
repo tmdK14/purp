@@ -11,6 +11,7 @@ import type {
   SeriesPoint,
   StrategyMarketplace,
   StrategyDetail,
+  StrategyCandles,
   Venue,
   VenueComparison,
   AuthNonce,
@@ -131,6 +132,8 @@ export const api = {
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
   strategies: () => getJson<StrategyMarketplace[]>("/marketplace/strategies?sort_by=featured"),
   strategyDetail: (id: number) => getJson<StrategyDetail>(`/marketplace/strategies/${id}/detail`),
+  strategyCandles: (id: number, days = 7, interval = "1h") =>
+    getJson<StrategyCandles>(`/marketplace/strategies/${id}/candles?days=${days}&interval=${interval}`),
   authNonce: (address: string) => getJson<AuthNonce>("/auth/nonce", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }),
   }),

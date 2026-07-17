@@ -8,10 +8,11 @@ from ..config import settings
 from ..database import get_session
 from ..models import PaperVault, StrategyFeeAccrual, StrategyListing
 from ..schemas import (
-    StrategyDetailOut, StrategyFeeRequest, StrategyListingCreateRequest,
-    StrategyMarketplaceOut,
+    StrategyCandlesOut, StrategyDetailOut, StrategyFeeRequest,
+    StrategyListingCreateRequest, StrategyMarketplaceOut,
 )
 from ..services.marketplace import fee_amount, strategy_drivers, strategy_metrics
+from ..services.vault_candles import strategy_candles
 from ..models import PaperVaultSnapshot
 
 router = APIRouter(prefix="/marketplace", tags=["marketplace"])
@@ -83,6 +84,20 @@ def strategy_full_detail(strategy_id: int, session: Session = Depends(get_sessio
         "history": history,
         "drivers": strategy_drivers(session, listing),
     }
+
+
+@router.get("/strategies/{strategy_id}/candles", response_model=StrategyCandlesOut)
+async def strategy_candle_series(
+    strategy_id: int,
+    interval: str = Query("1h", pattern="^(15m|1h|4h|1d)$"),
+    days: int = Query(7, ge=1, le=90),
+    session: Session = Depends(get_session),
+):
+    """OHLC for the vault's coin — real Hyperliquid candles, else our tick prices."""
+    listing = session.get(StrategyListing, strategy_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="strategy not found")
+    return await strategy_candles(session, listing, interval=interval, days=days)
 
 
 @router.post(
