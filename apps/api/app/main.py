@@ -29,6 +29,11 @@ from .schemas import CollectResult
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    janitor_task = (
+        asyncio.create_task(_janitor_loop())
+        if settings.retention_interval_seconds > 0
+        else None
+    )
     task = asyncio.create_task(_auto_collect_loop()) if settings.auto_collect else None
     wallet_task = (
         asyncio.create_task(_wallet_intelligence_loop())
@@ -43,6 +48,8 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        if janitor_task:
+            janitor_task.cancel()
         if task:
             task.cancel()
         if wallet_task:
@@ -112,6 +119,14 @@ def venue_health():
         "venue_status": last.get("venue_status", {}),
         "last_collection_at": _collect_state.get("finished_at"),
         "data_age_seconds": cache_age_seconds(),
+        # Surfaced because a storage failure is invisible in venue_status — a full
+        # volume presents as every venue looking fine while nothing is written.
+        "last_collect_ok": last.get("ok"),
+        "last_collect_errors": last.get("errors") or [],
+        "janitor": {
+            "last_run_at": _janitor_state.get("finished_at"),
+            "last": _janitor_state.get("last"),
+        },
     }
 
 
@@ -149,6 +164,16 @@ async def collect_once_endpoint():
         errors=result["errors"],
         duration_seconds=result["duration_seconds"],
     )
+
+
+@app.post(
+    "/jobs/retention-once",
+    tags=["jobs"],
+    dependencies=[Depends(require_admin)],
+)
+async def retention_once_endpoint():
+    """Force a retention pass now (ops escape hatch for a filling volume)."""
+    return await _run_janitor_once()
 
 
 @app.post(
@@ -196,34 +221,28 @@ async def _run_collection(include_orderbook: bool = True) -> None:
         result = await collect_once(include_orderbook=include_orderbook)
         _collect_state["last"] = result
         _log_venue_status(result, include_orderbook)
-        # Warm the read cache so requests serve fresh data instantly. Pruning is
-        # expensive (window deletes), so it only runs on the slower full pass.
+        # Warm the read cache so requests serve fresh data instantly.
+        #
+        # Retention deliberately does NOT run here. It used to, and that coupling
+        # deadlocked production: a full volume made collect_once raise, so the
+        # prune that would have freed the volume never ran. The janitor loop owns
+        # retention now and runs whether or not collection is healthy.
         try:
             from sqlmodel import Session
 
             from .database import engine
-            from .services.queries import (
-                deactivate_stale_markets,
-                prune_snapshots,
-                prune_snapshots_by_age,
-                refresh_rows_cache,
-            )
+            from .services.queries import deactivate_stale_markets, refresh_rows_cache
 
             with Session(engine) as s:
-                if include_orderbook:
-                    # Age-based retention is primary; the row cap is a secondary
-                    # guard against pathological per-market growth.
-                    prune_snapshots_by_age(s, settings.snapshot_retention_days)
-                    prune_snapshots(s, settings.snapshot_retention_per_market)
-                    # Drop delisted/halted markets that have gone quiet. Only when
-                    # this pass actually wrote data, so a total outage can't mass-
-                    # deactivate the universe (it would recover on the next pass).
-                    if result.get("snapshots_written", 0) > 0:
-                        n = deactivate_stale_markets(
-                            s, settings.inactive_market_after_hours * 3600
-                        )
-                        if n:
-                            print(f"[collect] deactivated {n} stale market(s)")
+                # Drop delisted/halted markets that have gone quiet. Only when
+                # this pass actually wrote data, so a total outage can't mass-
+                # deactivate the universe (it would recover on the next pass).
+                if include_orderbook and result.get("snapshots_written", 0) > 0:
+                    n = deactivate_stale_markets(
+                        s, settings.inactive_market_after_hours * 3600
+                    )
+                    if n:
+                        print(f"[collect] deactivated {n} stale market(s)")
                 refresh_rows_cache(s)
         except Exception as exc:  # noqa: BLE001
             print(f"[collect] post-process warning: {exc}")
@@ -242,6 +261,14 @@ async def _auto_collect_loop() -> None:
     first pass is full so a fresh deploy is immediately complete. Guards on
     _collect_state so it never overlaps a manual "Refresh data" run.
     """
+    # Let the first janitor pass free space before the first write attempt, so a
+    # deploy onto a full volume recovers on boot instead of failing every pass.
+    if settings.retention_interval_seconds > 0:
+        try:
+            await asyncio.wait_for(_janitor_ready.wait(), timeout=_JANITOR_WAIT_TIMEOUT)
+        except asyncio.TimeoutError:
+            print("[collect] janitor still running; starting collection anyway")
+
     fast = settings.fast_collect_interval_seconds
     full = settings.collect_interval_seconds
     # First pass is fast (tickers only) so the feed populates within seconds on a
@@ -259,6 +286,69 @@ async def _auto_collect_loop() -> None:
         if tick <= 0:
             return
         await asyncio.sleep(tick)
+
+
+_janitor_state: dict = {"last": None, "finished_at": None}
+
+# Set once the first retention pass has finished. The collector waits on this so
+# that a deploy landing on a full volume prunes before it tries to write.
+_janitor_ready = asyncio.Event()
+
+# Upper bound on that wait, so a slow or stuck janitor can never be the reason the
+# feed has no data. Collection proceeds regardless once this elapses.
+_JANITOR_WAIT_TIMEOUT = 180.0
+
+
+async def _run_janitor_once() -> dict:
+    """One retention pass, off the event loop (the DELETEs are blocking)."""
+    from sqlmodel import Session
+
+    from .database import engine
+    from .services.retention import run_retention
+
+    def _work() -> dict:
+        with Session(engine) as s:
+            return run_retention(
+                s,
+                engine,
+                keep_days=settings.snapshot_retention_days,
+                keep_per_market=settings.snapshot_retention_per_market,
+                alert_keep_hours=settings.alert_retention_hours,
+                do_vacuum=settings.vacuum_after_prune,
+            )
+
+    stats = await asyncio.to_thread(_work)
+    _janitor_state["last"] = stats
+    _janitor_state["finished_at"] = time.time()
+    total = stats["alerts"] + stats["aged"] + stats["capped"]
+    if total or stats["errors"]:
+        tail = f" | ERRORS: {'; '.join(stats['errors'])}" if stats["errors"] else ""
+        print(
+            f"[janitor] pruned {total} row(s) "
+            f"(alerts={stats['alerts']} aged={stats['aged']} capped={stats['capped']}) "
+            f"vacuumed={stats['vacuumed']}{tail}"
+        )
+    return stats
+
+
+async def _janitor_loop() -> None:
+    """Keep storage bounded, always.
+
+    Runs once at startup BEFORE any collection: if a deploy comes up against a
+    volume that is already full, this is what frees it so the collector can write
+    again. Then repeats on its own cadence, independent of collection health — a
+    failing collector must never be able to stop retention.
+    """
+    while True:
+        try:
+            await _run_janitor_once()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[janitor] loop warning: {type(exc).__name__}: {exc}")
+        finally:
+            # Release the collector even if the pass failed: a broken janitor must
+            # not also mean a frozen feed.
+            _janitor_ready.set()
+        await asyncio.sleep(settings.retention_interval_seconds)
 
 
 async def _wallet_intelligence_loop() -> None:

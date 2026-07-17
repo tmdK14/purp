@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import func
@@ -187,6 +187,23 @@ def _latest_metric_scores(session: Session, market_ids: list[int]) -> dict[int, 
     for row in session.execute(sa_select(sub).where(sub.c.rn == 1)).all():
         out[row.market_id] = (row.quality_score, row.interest_score)
     return out
+
+
+def _standing_alert_keys(session: Session, market_ids: list[int], within_seconds: int) -> set:
+    """(market_id, alert_type) pairs already alerted inside the dedupe window.
+
+    One query for the whole universe — an existence check per market per tag would
+    add thousands of round-trips to every pass.
+    """
+    if not market_ids or within_seconds <= 0:
+        return set()
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=within_seconds)
+    rows = session.execute(
+        sa_select(MarketAlert.market_id, MarketAlert.alert_type).where(
+            MarketAlert.market_id.in_(market_ids), MarketAlert.timestamp >= cutoff
+        )
+    ).all()
+    return {(r.market_id, r.alert_type) for r in rows}
 
 
 def _ema(new, prev, alpha: float):
@@ -444,6 +461,9 @@ async def collect_once(include_orderbook: bool = True) -> dict:
         # so they don't flicker as the percentile cohort shifts each pass. Done
         # BEFORE tags/explanation so the "Hot" tag and copy match the shown score.
         prev_scores = _latest_metric_scores(session, [sc.market_id for sc in scores])
+        standing = _standing_alert_keys(
+            session, [sc.market_id for sc in scores], settings.alert_dedupe_seconds
+        )
         alpha = settings.score_smoothing_alpha
         for sc in scores:
             pq, pi = prev_scores.get(sc.market_id, (None, None))
@@ -470,9 +490,11 @@ async def collect_once(include_orderbook: bool = True) -> dict:
             session.add(row)
             scored += 1
 
-            # Simple alerting derived from tags.
+            # Simple alerting derived from tags. Only fires on a newly-raised tag:
+            # a standing condition re-inserted every pass is write amplification,
+            # not an alert (see settings.alert_dedupe_seconds).
             for tag, sev in (("Hot", "info"), ("Basis Divergence", "warning"), ("Thin Liquidity", "warning")):
-                if tag in tags:
+                if tag in tags and (sc.market_id, tag) not in standing:
                     session.add(
                         MarketAlert(
                             market_id=sc.market_id,
@@ -482,6 +504,7 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                             metadata_json="{}",
                         )
                     )
+                    standing.add((sc.market_id, tag))
         session.commit()
 
     return {

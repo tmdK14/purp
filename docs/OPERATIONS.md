@@ -1,5 +1,42 @@
 # Purp operations and launch gates
 
+## Runbook: the feed is stale / "Delayed" badge
+
+**Check storage first.** A full database volume is the failure mode that has
+actually taken the feed down, and it is deceptive: every venue reports healthy,
+`/health` returns `ok`, and the UI keeps serving the last good rows behind a
+"Delayed · Nh" badge. Nothing in the venue status hints at the real cause.
+
+```bash
+curl -s https://<api-host>/health/venues        # last_collect_ok, last_collect_errors, janitor
+curl -s https://<api-host>/jobs/collect/status  # full error text from the last pass
+```
+
+`(psycopg2.errors.DiskFull) ... No space left on device` in `last_collect_errors`
+means the volume is full. Then:
+
+1. The janitor should self-heal it — it runs at startup before the first write and
+   every `PURP_RETENTION_INTERVAL_SECONDS`. Check the `janitor` block in
+   `/health/venues` for what it pruned and any per-stage errors.
+2. Force a pass: `curl -XPOST -H "X-Admin-Token: $T" https://<api-host>/jobs/retention-once`.
+3. If the volume is so full that even chunked `DELETE`s cannot write WAL, the
+   janitor cannot recover it from inside. Grow the volume in the host provider
+   (Railway → service → Volume → resize), let the janitor prune, and it will
+   return to steady state.
+
+Steady state is bounded by `PURP_SNAPSHOT_RETENTION_*` and
+`PURP_ALERT_RETENTION_HOURS`; see `.env.example` for the sizing arithmetic before
+raising any of them.
+
+**History (2026-07-17):** the feed froze for ~20h. `market_alerts` had no retention
+at all and grew ~1.7M rows/day until the volume filled. Retention then ran *inside*
+the collector's post-process block, so once `collect_once` started raising DiskFull
+the prune that would have freed the space never ran — a self-perpetuating wedge.
+Separately `prune_snapshots` had always failed on Postgres (unaliased subquery in
+`FROM`), so the row cap never once ran in production; the tests only exercise
+SQLite, which accepts that syntax. Retention now lives in `services/retention.py`
+and runs independently of collection health.
+
 ## Local functional smoke test
 
 1. Start PostgreSQL (recommended) or accept the local SQLite default.

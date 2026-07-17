@@ -244,49 +244,8 @@ def cache_age_seconds() -> Optional[float]:
     return time.time() - _cache["built_at"]
 
 
-_TIMESERIES_TABLES = (
-    "market_snapshots",
-    "orderbook_snapshots",
-    "metric_scores",
-    "trade_flow_snapshots",
-)
-
-
-# ---------------------------------------------------------------------------
-# Retention. Primary control is age-based (keep N days of history); a per-market
-# row cap runs as a secondary safety net against pathological growth.
-# ---------------------------------------------------------------------------
-def prune_snapshots_by_age(session: Session, keep_days: int) -> None:
-    if keep_days <= 0:
-        return  # keep everything
-    cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)
-    for table in _TIMESERIES_TABLES:
-        session.execute(
-            text(f"DELETE FROM {table} WHERE timestamp < :cutoff"),
-            {"cutoff": cutoff},
-        )
-    session.commit()
-
-
-def prune_snapshots(session: Session, keep_per_market: int) -> None:
-    if keep_per_market <= 0:
-        return
-    for table in ("market_snapshots", "orderbook_snapshots", "metric_scores"):
-        session.execute(
-            text(
-                f"""
-                DELETE FROM {table} WHERE id IN (
-                    SELECT id FROM (
-                        SELECT id, ROW_NUMBER() OVER (
-                            PARTITION BY market_id ORDER BY timestamp DESC
-                        ) AS rn FROM {table}
-                    ) WHERE rn > :keep
-                )
-                """
-            ),
-            {"keep": keep_per_market},
-        )
-    session.commit()
+# Retention lives in services/retention.py — it must run independently of a
+# healthy collection, so it is not reachable from this module's hot read path.
 
 
 def deactivate_stale_markets(session: Session, older_than_seconds: int) -> int:

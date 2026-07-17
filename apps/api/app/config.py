@@ -109,12 +109,41 @@ class Settings(BaseSettings):
     # Keep in sync with the frontend CHANGE_WINDOW_LABEL.
     change_window_seconds: int = 3600  # 1h
 
-    # Time-series retention: keep this many days of snapshots per market. With a
-    # persistent Postgres this bounds chart depth (and storage). 0 = keep forever.
-    snapshot_retention_days: int = 7
-    # Hard per-market row cap, applied as a safety net alongside the age-based
-    # prune (guards against pathological growth between deploys). 0 = no cap.
-    snapshot_retention_per_market: int = 5000
+    # Time-series retention: keep this many days of snapshots per market. 0 = keep
+    # forever (never do this in production — see below).
+    #
+    # Sizing: at the 30s fast cadence each market writes ~2,880 market_snapshots
+    # AND ~2,880 metric_scores per day. Across ~1,900 markets that is ~11M rows/day.
+    # The old 7-day value implied ~80M rows (tens of GB) and filled the production
+    # volume, which froze the feed for ~20h. It bought nothing: every chart endpoint
+    # reads at most the last 500 rows per market (~4h at this cadence), so days 1-7
+    # of that history were never served to anyone. 2 days is already ~10x the
+    # deepest read.
+    snapshot_retention_days: int = 2
+    # Hard per-market row cap, alongside the age prune. At the 30s cadence this is
+    # the control that actually binds (1,500 rows ~= 12.5h), and it keeps a single
+    # hyperactive market from crowding out the rest. 3x the deepest chart read.
+    # 0 = no cap.
+    snapshot_retention_per_market: int = 1500
+    # market_alerts is derived, append-only, and re-emitted every pass for every
+    # tagged market (~1.7M rows/day here). It was excluded from retention entirely,
+    # which is what actually filled the disk. Only the newest ~100 rows are ever
+    # read, so hours — not days — is the right unit. 0 = keep forever.
+    alert_retention_hours: int = 12
+    # Don't re-emit an alert that is already standing. A tag like "Thin Liquidity"
+    # persists for hours, but every pass used to insert a fresh row for it — ~100x
+    # write amplification, and it broke the feature too: /alerts returns the newest
+    # 100 rows, which meant 100 copies of the same pass instead of a history. An
+    # alert now fires when it is newly raised, then stays quiet for this long.
+    alert_dedupe_seconds: int = 3600
+    # Janitor cadence. Runs independently of collection (a failing collector must
+    # never stop retention) and once at startup before the first write. 0 disables.
+    retention_interval_seconds: int = 900
+    # VACUUM after pruning. On Postgres a DELETE only marks tuples dead — without
+    # this the volume keeps filling even as rows are pruned. Plain VACUUM, not FULL
+    # (FULL needs ~2x the table size free, which is precisely what a full disk
+    # lacks).
+    vacuum_after_prune: bool = True
     # Deactivate a market once its newest snapshot is older than this. Delisted /
     # halted instruments stop receiving snapshots but otherwise linger as active
     # forever; this drops them from the universe. Generous so a venue blip never
