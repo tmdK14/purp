@@ -144,6 +144,61 @@ def vacuum(engine) -> None:  # noqa: ANN001
             conn.execute(text(f"VACUUM (ANALYZE) {table}"))
 
 
+def database_size(engine) -> dict:  # noqa: ANN001
+    """Total and per-table bytes on disk.
+
+    Railway bills volumes on bytes *used*, not provisioned, so this is the number
+    that shows up on the invoice — and it is the one plain VACUUM does not move.
+    """
+    if engine.dialect.name != "postgresql":
+        return {"total_bytes": None, "tables": {}}
+    with engine.connect() as conn:
+        total = conn.execute(text("SELECT pg_database_size(current_database())")).scalar()
+        rows = conn.execute(
+            text(
+                """
+                SELECT relname, pg_total_relation_size(relid) AS bytes
+                FROM pg_stat_user_tables ORDER BY bytes DESC
+                """
+            )
+        ).all()
+    return {"total_bytes": total, "tables": {r.relname: r.bytes for r in rows}}
+
+
+def vacuum_full(engine, tables: tuple[str, ...] | None = None) -> dict:  # noqa: ANN001
+    """Rewrite tables to hand dead space back to the OS. One-time reclaim.
+
+    Deliberately NOT part of the janitor loop. VACUUM FULL takes an ACCESS
+    EXCLUSIVE lock for the duration of the rewrite — every read and write against
+    that table blocks until it finishes — so it belongs in a maintenance window,
+    not on a 15-minute timer.
+
+    It also needs roughly the table's own size in free space to build the new copy,
+    which is why this cannot be the tool that rescues a volume that is already full.
+    Prune first, confirm headroom, then call this.
+    """
+    if engine.dialect.name != "postgresql":
+        return {"skipped": "vacuum full is postgres-only", "reclaimed_bytes": 0}
+    targets = tables or (*_AGE_PRUNED, "market_alerts")
+    before = database_size(engine)
+    errors: list[str] = []
+    with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
+        for table in targets:
+            try:
+                conn.execute(text(f"VACUUM (FULL, ANALYZE) {table}"))
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{table}: {type(exc).__name__}: {exc}")
+    after = database_size(engine)
+    reclaimed = (before["total_bytes"] or 0) - (after["total_bytes"] or 0)
+    return {
+        "before_bytes": before["total_bytes"],
+        "after_bytes": after["total_bytes"],
+        "reclaimed_bytes": reclaimed,
+        "tables": after["tables"],
+        "errors": errors,
+    }
+
+
 def run_retention(
     session: Session,
     engine,  # noqa: ANN001

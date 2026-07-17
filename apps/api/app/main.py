@@ -176,6 +176,46 @@ async def retention_once_endpoint():
     return await _run_janitor_once()
 
 
+@app.get("/jobs/storage", tags=["jobs"], dependencies=[Depends(require_admin)])
+async def storage_endpoint():
+    """Bytes on disk, total and per table — i.e. what the volume is billed for."""
+    from .database import engine
+    from .services.retention import database_size
+
+    def _work() -> dict:
+        size = database_size(engine)
+        total = size["total_bytes"]
+        return {
+            "total_bytes": total,
+            "total_human": None if total is None else f"{total / 1e9:.2f} GB",
+            "tables": {
+                name: f"{b / 1e6:.1f} MB" for name, b in list(size["tables"].items())[:12]
+            },
+        }
+
+    return await asyncio.to_thread(_work)
+
+
+@app.post("/jobs/vacuum-full", tags=["jobs"], dependencies=[Depends(require_admin)])
+async def vacuum_full_endpoint():
+    """Return dead space to the OS (lowers billed volume usage).
+
+    Blocking and lock-heavy: VACUUM FULL holds an ACCESS EXCLUSIVE lock per table,
+    so the feed stalls while it runs. Intended as a deliberate one-time reclaim
+    after a bloat incident, which is why it is a manual endpoint and not on the
+    janitor's timer.
+    """
+    from .database import engine
+    from .services.retention import vacuum_full
+
+    result = await asyncio.to_thread(vacuum_full, engine)
+    print(
+        f"[vacuum-full] reclaimed {result.get('reclaimed_bytes', 0) / 1e9:.2f} GB "
+        f"({result.get('before_bytes')} -> {result.get('after_bytes')})"
+    )
+    return result
+
+
 @app.post(
     "/jobs/wallet-intelligence-once",
     tags=["jobs"],
