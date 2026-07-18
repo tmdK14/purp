@@ -325,10 +325,6 @@ function DetailContent() {
             />
           </ComposedChart>
         </Chart>
-        <Caption>
-          {priceRange} · {candles?.source === "hyperliquid" ? "Hyperliquid candles" : "recorded prices"} ·
-          entry = average entry of the open position, restepped on rebalances
-        </Caption>
       </Panel>
 
       <Panel title="Positioning over time">
@@ -371,9 +367,6 @@ function DetailContent() {
             <Line type="monotone" dataKey="hold_nav" stroke="#82828c" strokeWidth={1.5} dot={false} name="Hold" />
           </LineChart>
         </Chart>
-        <Caption>
-          {s.paper ? "paper" : "live"} · after modeled funding and spread/impact · since listing
-        </Caption>
       </Panel>
 
       <Panel title="Who's driving it">
@@ -421,12 +414,6 @@ function DetailContent() {
         </dl>
       </Panel>
 
-      <p className="mt-5 text-[13px] leading-relaxed text-muted">
-        Follows a curated cohort of forward-observed Hyperliquid traders&apos; net positioning on {s.coin},
-        weighted by each wallet&apos;s measured skill and how much of its own book it has committed — at 1×,
-        no leverage. Sits in cash when fewer than {s.min_effective_voices.toFixed(0)} real voices agree.
-      </p>
-      <p className="mt-3 text-[11px] leading-4 text-muted/80">{s.disclaimer}</p>
     </Shell>
   );
 }
