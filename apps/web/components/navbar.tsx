@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ShimmerButton } from "@/components/shimmer-button";
 import { cn } from "@/lib/utils";
 
 /** The one navbar, used by the app shell and the marketing landing alike.
@@ -27,11 +28,22 @@ function Navbar({ className }: { className?: string }) {
           <Link href="/screener" className="hover:text-ink">
             Screener
           </Link>
-          <Link
-            href="/vaults"
-            className="rounded-full px-2.5 py-1 text-accent ring-1 ring-accent/20 shadow-[0_0_10px_-3px_rgba(239,92,161,0.5)] transition-shadow hover:shadow-[0_0_14px_-2px_rgba(239,92,161,0.7)]"
-          >
-            Agent Vaults
+          {/* The shimmer control is a <button>, so the anchor carries the
+              navigation and the button is taken out of the tab order and hidden
+              from assistive tech — one control, not two nested ones. */}
+          <Link href="/vaults" aria-label="Agent Vaults" className="inline-flex">
+            <ShimmerButton
+              tabIndex={-1}
+              aria-hidden="true"
+              shimmerColor="#ef5ca1"
+              shimmerDuration="3s"
+              background="rgba(18,18,20,1)"
+              // dark:text-black ships in the component and this app is always
+              // dark — left alone the label goes black on a near-black pill.
+              className="px-3.5 py-1.5 text-sm font-medium text-ink dark:text-ink"
+            >
+              Agent Vaults
+            </ShimmerButton>
           </Link>
           {/* Execution is hidden for now; the route still resolves. Pre-IPO lives
               in the Feed as a tab (see feed/page.tsx). */}
