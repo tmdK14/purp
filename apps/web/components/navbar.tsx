@@ -37,14 +37,10 @@ function Navbar({ className }: { className?: string }) {
               aria-hidden="true"
               shimmerColor="#ef5ca1"
               shimmerDuration="3s"
-              // --cut is the gap the backdrop leaves around the spark, i.e. the
-              // literal thickness of the sweep. The 0.05em default is sub-pixel
-              // at this text size and reads as nothing once blurred.
-              shimmerSize="0.2em"
-              // card on panel: the same "barely lifted off the background" the
-              // rest of the chrome uses, with a hairline edge border rather than
-              // the component's white/10.
-              background="rgba(18,18,20,1)"
+              // Panel, not card: the pill sits flush with the navbar background
+              // instead of reading as a raised grey chip, with only the hairline
+              // edge border and the sweep to define it.
+              background="rgba(10,10,11,1)"
               // dark:text-black ships in the component and this app is always
               // dark — left alone the label goes black on a near-black pill.
               className="border-edge px-3.5 py-1.5 text-sm font-normal text-muted transition-colors hover:text-ink dark:text-muted dark:hover:text-ink"
