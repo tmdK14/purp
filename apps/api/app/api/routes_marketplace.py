@@ -72,10 +72,13 @@ def strategy_detail(strategy_id: int, session: Session = Depends(get_session)):
 
 
 # Detail is expensive (metrics + drivers + full history) but only changes when a
-# vault ticks, every ~30 min. A short response cache keeps repeat and concurrent
-# loads instant and shields the endpoint from background-job contention on a small
-# database — the same reason the market rows and candles are cached.
-_DETAIL_TTL = 30.0
+# vault ticks, every ~30 min. A response cache keeps loads instant and shields the
+# endpoint from background-job contention on a small database — same reason the
+# market rows and candles are cached. TTL is minutes, not seconds: the data barely
+# changes within a tick cycle, and a warm cache is what keeps a cold miss (which
+# can run into tens of seconds while a collection/janitor pass competes for the DB)
+# from ever reaching a user.
+_DETAIL_TTL = 300.0
 _detail_cache: dict[int, tuple[float, dict]] = {}
 
 _HISTORY_FIELDS = (

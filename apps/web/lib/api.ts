@@ -131,7 +131,11 @@ export const api = {
   collectStatus: () =>
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
   strategies: () => getJson<StrategyMarketplace[]>("/marketplace/strategies?sort_by=featured"),
-  strategyDetail: (id: number) => getJson<StrategyDetail>(`/marketplace/strategies/${id}/detail`),
+  // Detail is heavy on a cold cache and the DB is small; give it far more than the
+  // default 10s so a slow-but-alive backend loads instead of aborting as "server
+  // down". The response is cached server-side, so this only bites the rare cold miss.
+  strategyDetail: (id: number) =>
+    getJson<StrategyDetail>(`/marketplace/strategies/${id}/detail`, undefined, { timeoutMs: 30000 }),
   strategyCandles: (id: number, days = 7, interval = "1h") =>
     getJson<StrategyCandles>(`/marketplace/strategies/${id}/candles?days=${days}&interval=${interval}`),
   authNonce: (address: string) => getJson<AuthNonce>("/auth/nonce", {
