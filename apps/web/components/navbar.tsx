@@ -12,16 +12,18 @@ import { cn } from "@/lib/utils";
 function Navbar({ className }: { className?: string }) {
   return (
     <header className={cn("border-b border-edge bg-panel", className)}>
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3">
-        <Link href="/" className="flex items-center gap-2.5 text-ink">
+      {/* gap- is load-bearing at narrow widths: justify-between alone lets the
+          wordmark and the first link touch once the row runs out of room. */}
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-3 py-3 sm:gap-6 sm:px-4">
+        <Link href="/" className="flex shrink-0 items-center gap-2 text-ink sm:gap-2.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/cat.svg" alt="" className="h-6 w-auto" />
-          <span className="text-lg font-semibold tracking-tight">
+          <img src="/cat.svg" alt="" className="h-5 w-auto sm:h-6" />
+          <span className="text-base font-semibold tracking-tight sm:text-lg">
             <span className="text-accent">purp</span>
             <span className="text-white">.win</span>
           </span>
         </Link>
-        <nav className="flex items-center gap-6 text-sm text-muted">
+        <nav className="flex items-center gap-3 text-sm text-muted sm:gap-6">
           <Link href="/feed" className="hover:text-ink">
             Feed
           </Link>
@@ -43,7 +45,7 @@ function Navbar({ className }: { className?: string }) {
               background="rgba(10,10,11,1)"
               // dark:text-black ships in the component and this app is always
               // dark — left alone the label goes black on a near-black pill.
-              className="border-edge px-3.5 py-1.5 text-sm font-normal text-muted transition-colors hover:text-ink dark:text-muted dark:hover:text-ink"
+              className="border-edge px-3 py-1.5 text-sm font-normal text-muted transition-colors hover:text-ink dark:text-muted dark:hover:text-ink sm:px-3.5"
             >
               Agent Vaults
             </ShimmerButton>

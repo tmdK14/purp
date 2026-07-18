@@ -13,8 +13,17 @@ const tone = (v: number) => (v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400
 
 type SortKey = "return_pct" | "vs_hold_pct" | "contributing_wallets" | "track_days";
 
-const TH = "whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4";
-const TD = "whitespace-nowrap px-3 py-2.5 tabular-nums first:pl-4 last:pr-4";
+const TH =
+  "whitespace-nowrap px-2 py-2 font-medium first:pl-3 last:pr-3 sm:px-3 sm:first:pl-4 sm:last:pr-4";
+const TD =
+  "whitespace-nowrap px-2 py-2.5 tabular-nums first:pl-3 last:pr-3 sm:px-3 sm:first:pl-4 sm:last:pr-4";
+
+// Seven columns will not fit a phone, so the secondary ones drop away by width.
+// What survives everywhere is the vault, its call, and the two return numbers —
+// enough to scan the list without sideways scrolling.
+const COL_ALLOCATION = "hidden sm:table-cell";
+const COL_PROS = "hidden md:table-cell";
+const COL_DAYS = "hidden md:table-cell";
 
 export default function VaultsPage() {
   const router = useRouter();
@@ -65,11 +74,11 @@ export default function VaultsPage() {
               <tr>
                 <th className={TH}>Vault</th>
                 <th className={`${TH} text-center`}>Call</th>
-                <th className={`${TH} text-right`}>Allocation</th>
-                <SortTh label="Pros" k="contributing_wallets" sortKey={sortKey} dir={dir} onClick={toggle} />
+                <th className={`${TH} text-right ${COL_ALLOCATION}`}>Allocation</th>
+                <SortTh label="Pros" k="contributing_wallets" sortKey={sortKey} dir={dir} onClick={toggle} className={COL_PROS} />
                 <SortTh label="PnL" k="return_pct" sortKey={sortKey} dir={dir} onClick={toggle} />
                 <SortTh label="Vs hold" k="vs_hold_pct" sortKey={sortKey} dir={dir} onClick={toggle} />
-                <SortTh label="Days" k="track_days" sortKey={sortKey} dir={dir} onClick={toggle} />
+                <SortTh label="Days" k="track_days" sortKey={sortKey} dir={dir} onClick={toggle} className={COL_DAYS} />
               </tr>
             </thead>
             <tbody>
@@ -97,13 +106,13 @@ export default function VaultsPage() {
                         {side}
                       </span>
                     </td>
-                    <td className={`${TD} text-right ${side === "flat" ? "text-muted" : "text-ink"}`}>
+                    <td className={`${TD} text-right ${COL_ALLOCATION} ${side === "flat" ? "text-muted" : "text-ink"}`}>
                       {side === "flat" ? "in cash" : `${exposure.toFixed(0)}%`}
                     </td>
-                    <td className={`${TD} text-right text-muted`}>{s.contributing_wallets}</td>
+                    <td className={`${TD} text-right text-muted ${COL_PROS}`}>{s.contributing_wallets}</td>
                     <td className={`${TD} text-right ${tone(s.return_pct)}`}>{pct(s.return_pct)}</td>
                     <td className={`${TD} text-right ${tone(s.vs_hold_pct)}`}>{pct(s.vs_hold_pct)}</td>
-                    <td className={`${TD} text-right text-muted`}>{s.track_days.toFixed(0)}d</td>
+                    <td className={`${TD} text-right text-muted ${COL_DAYS}`}>{s.track_days.toFixed(0)}d</td>
                   </tr>
                 );
               })}
@@ -116,19 +125,20 @@ export default function VaultsPage() {
 }
 
 function SortTh({
-  label, k, sortKey, dir, onClick,
+  label, k, sortKey, dir, onClick, className = "",
 }: {
   label: string;
   k: SortKey;
   sortKey: SortKey;
   dir: "asc" | "desc";
   onClick: (k: SortKey) => void;
+  className?: string;
 }) {
   const on = k === sortKey;
   return (
     <th
       onClick={() => onClick(k)}
-      className={`${TH} cursor-pointer select-none text-right hover:text-ink ${on ? "text-ink" : ""}`}
+      className={`${TH} cursor-pointer select-none text-right hover:text-ink ${on ? "text-ink" : ""} ${className}`}
     >
       {label}
       {on ? <span className="ml-1">{dir === "desc" ? "↓" : "↑"}</span> : null}
