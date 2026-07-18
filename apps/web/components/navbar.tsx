@@ -37,6 +37,10 @@ function Navbar({ className }: { className?: string }) {
               aria-hidden="true"
               shimmerColor="#ef5ca1"
               shimmerDuration="3s"
+              // --cut is the gap the backdrop leaves around the spark, i.e. the
+              // literal thickness of the sweep. The 0.05em default is sub-pixel
+              // at this text size and reads as nothing once blurred.
+              shimmerSize="0.2em"
               // card on panel: the same "barely lifted off the background" the
               // rest of the chrome uses, with a hairline edge border rather than
               // the component's white/10.
