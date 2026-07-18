@@ -1,6 +1,7 @@
 """Comparable strategy performance and fee disclosure helpers."""
 from __future__ import annotations
 
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ..models import (
@@ -100,17 +101,31 @@ def strategy_drivers(session: Session, listing: StrategyListing) -> list[dict]:
         WalletCohortMember.cohort_id == vault.cohort_id,
         WalletCohortMember.enabled == True,  # noqa: E712
     )).all()
+    wallet_ids = [m.wallet_id for m in members]
+    if not wallet_ids:
+        return []
+
+    # Resolve wallets, latest account snapshot, and latest position on this coin in
+    # a few set-based queries instead of three per member — the per-member version
+    # ran ~N round-trips and was the bulk of the vault-detail latency.
+    wallets = {
+        w.id: w for w in session.exec(
+            select(TrackedWallet).where(TrackedWallet.id.in_(wallet_ids))
+        ).all()
+    }
+    accounts = _latest_per_wallet(session, WalletSnapshot, wallet_ids)
+    positions = _latest_per_wallet(
+        session, WalletPositionSnapshot, wallet_ids, coin=vault.coin
+    )
+
     drivers = []
     for member in members:
-        wallet = session.get(TrackedWallet, member.wallet_id)
+        wallet = wallets.get(member.wallet_id)
         score = scores.get(member.wallet_id)
-        account = session.exec(select(WalletSnapshot).where(
-            WalletSnapshot.wallet_id == member.wallet_id
-        ).order_by(WalletSnapshot.timestamp.desc())).first()
-        position = session.exec(select(WalletPositionSnapshot).where(
-            WalletPositionSnapshot.wallet_id == member.wallet_id,
-            WalletPositionSnapshot.coin == vault.coin,
-        ).order_by(WalletPositionSnapshot.timestamp.desc())).first()
+        account = accounts.get(member.wallet_id)
+        position = positions.get(member.wallet_id)
+        # A position from an older observation than the latest account snapshot
+        # means the wallet is no longer holding this coin — skip it.
         if not wallet or not score or not account or not position or position.timestamp != account.timestamp:
             continue
         drivers.append({
@@ -125,3 +140,23 @@ def strategy_drivers(session: Session, listing: StrategyListing) -> list[dict]:
         })
     drivers.sort(key=lambda row: (-row["skill_score"], -row["notional_usd"]))
     return drivers
+
+
+def _latest_per_wallet(session: Session, model, wallet_ids: list[int], *, coin: str | None = None) -> dict:
+    """Newest row of `model` per wallet (optionally filtered to one coin), in one query."""
+    conditions = [model.wallet_id.in_(wallet_ids)]
+    if coin is not None:
+        conditions.append(model.coin == coin)
+    newest = (
+        select(model.wallet_id, func.max(model.timestamp).label("mt"))
+        .where(*conditions)
+        .group_by(model.wallet_id)
+        .subquery()
+    )
+    stmt = select(model).join(
+        newest, (model.wallet_id == newest.c.wallet_id) & (model.timestamp == newest.c.mt)
+    )
+    out: dict = {}
+    for row in session.exec(stmt).all():
+        out.setdefault(row.wallet_id, row)
+    return out

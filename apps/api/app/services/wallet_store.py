@@ -93,10 +93,25 @@ def refresh_wallet_score(session: Session, wallet: TrackedWallet, min_observatio
 
 
 def latest_scores(session: Session) -> dict[int, WalletScore]:
-    scores = session.exec(select(WalletScore).order_by(WalletScore.timestamp.desc())).all()
-    out = {}
-    for score in scores:
-        out.setdefault(score.wallet_id, score)
+    """The most recent score per wallet.
+
+    Fetches one row per wallet via a max-timestamp join rather than loading every
+    score ever written and deduping in Python — the scores table grows by one row
+    per wallet on every collection pass and is never pruned, so the naive scan
+    turned this hot path (leaderboard, vault detail, every tick) into seconds.
+    """
+    newest = (
+        select(WalletScore.wallet_id, func.max(WalletScore.timestamp).label("mt"))
+        .group_by(WalletScore.wallet_id)
+        .subquery()
+    )
+    stmt = select(WalletScore).join(
+        newest,
+        (WalletScore.wallet_id == newest.c.wallet_id) & (WalletScore.timestamp == newest.c.mt),
+    )
+    out: dict[int, WalletScore] = {}
+    for score in session.exec(stmt).all():
+        out.setdefault(score.wallet_id, score)  # ties collapse harmlessly
     return out
 
 
