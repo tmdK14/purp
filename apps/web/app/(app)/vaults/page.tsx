@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import type { StrategyMarketplace } from "@/lib/types";
 import { TokenAvatar } from "@/components/token-avatar";
+import { Loading } from "@/components/loading";
 
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
 const tone = (v: number) => (v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-muted");
@@ -51,7 +52,7 @@ export default function VaultsPage() {
         <h1 className="text-xl font-bold leading-none text-ink">Vaults</h1>
       </header>
 
-      {loading ? <State text="Reading the record…" /> : null}
+      {loading ? <Loading /> : null}
       {error ? <State text="Couldn’t reach the server. Reconnecting…" /> : null}
       {!loading && !error && strategies.length === 0 ? (
         <State text="No vaults listed yet. They appear once the cohort covers a coin." />

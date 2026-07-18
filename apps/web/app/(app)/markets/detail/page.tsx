@@ -14,6 +14,7 @@ import { fmtFunding, fmtNum, fmtPct, fmtPrice, fmtUsd, parseApiTime } from "@/li
 import { scoreColor } from "@/components/score-badge";
 import { SCORE_TIP } from "@/components/feed-table";
 import { StatusTags } from "@/components/status-tags";
+import { Loading } from "@/components/loading";
 import { TokenAvatar } from "@/components/token-avatar";
 import { ChartPanel } from "@/components/market-detail-chart";
 import { VenueComparisonTable } from "@/components/venue-comparison-table";
@@ -131,7 +132,7 @@ function MarketDetailView({ marketId }: { marketId: string }) {
         {error}. <Link href="/feed" className="underline">Back to feed</Link>
       </div>
     );
-  if (!detail) return <div className="text-muted">Loading market…</div>;
+  if (!detail) return <Loading className="border-0 bg-transparent" />;
 
   const snap = (detail.latest_snapshot ?? {}) as Record<string, number | null>;
   const ob = (detail.latest_orderbook ?? {}) as Record<string, number | null>;
@@ -284,7 +285,7 @@ function DetailWithParams() {
 
 export default function MarketDetailPage() {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-[1600px] px-4 py-6 text-muted">Loading market…</div>}>
+    <Suspense fallback={<div className="mx-auto max-w-[1600px] px-4 py-6"><Loading /></div>}>
       <DetailWithParams />
     </Suspense>
   );

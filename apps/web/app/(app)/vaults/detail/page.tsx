@@ -19,6 +19,7 @@ import {
 } from "recharts";
 
 import { api } from "@/lib/api";
+import { Loading } from "@/components/loading";
 import { parseApiTime } from "@/lib/format";
 import type { StrategyCandles, StrategyDetail, StrategyHistoryPoint } from "@/lib/types";
 
@@ -205,7 +206,7 @@ function DetailContent() {
       </Shell>
     );
   if (error) return <Shell><State text="Couldn’t reach the server. Reconnecting…" /></Shell>;
-  if (!detail) return <Shell><State text="Loading vault…" /></Shell>;
+  if (!detail) return <Shell><Loading /></Shell>;
 
   const s = detail.strategy;
   const latest = full[full.length - 1] ?? null;
@@ -486,7 +487,7 @@ function CandleTooltip({ active, payload }: CandleTooltipProps) {
 
 export default function VaultDetailPage() {
   return (
-    <Suspense fallback={<Shell><State text="Loading vault…" /></Shell>}>
+    <Suspense fallback={<Shell><Loading /></Shell>}>
       <DetailContent />
     </Suspense>
   );

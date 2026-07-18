@@ -5,6 +5,7 @@ import { api, buildQuery } from "@/lib/api";
 import type { MarketFilters, MarketRow, Venue } from "@/lib/types";
 import { Filters } from "@/components/filters";
 import { MarketTable } from "@/components/market-table";
+import { Loading, Spinner } from "@/components/loading";
 
 export default function ScreenerPage() {
   const [rows, setRows] = useState<MarketRow[]>([]);
@@ -77,8 +78,8 @@ export default function ScreenerPage() {
           <h1 className="text-xl font-semibold text-ink sm:text-2xl">Screener</h1>
           <p className="mt-1 text-sm text-muted">Every market. For power users.</p>
         </div>
-        <span className="text-xs text-muted">
-          {loading ? "Loading…" : `${displayRows.length} markets`}
+        <span className="flex items-center text-xs text-muted">
+          {loading ? <Spinner size={16} className="text-accent" /> : `${displayRows.length} markets`}
         </span>
       </header>
 
@@ -102,9 +103,7 @@ export default function ScreenerPage() {
             </div>
           ) : null}
           {loading && !rows.length ? (
-            <div className="rounded-lg border border-edge bg-card p-10 text-center text-muted">
-              Loading markets…
-            </div>
+            <Loading className="rounded-lg" />
           ) : (
             <MarketTable rows={displayRows} />
           )}

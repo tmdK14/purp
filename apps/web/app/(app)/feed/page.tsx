@@ -9,6 +9,7 @@ import { FeedCards } from "@/components/feed-cards";
 import { RegimeStrip } from "@/components/regime-strip";
 import { BucketTabs, BUCKETS } from "@/components/bucket-tabs";
 import { FreshnessBadge, freshestAge } from "@/components/freshness";
+import { Loading } from "@/components/loading";
 
 function FeedContent() {
   // Honor ?bucket= so the old /pre-ipo URL can land directly on its tab.
@@ -102,9 +103,7 @@ function FeedContent() {
       {/* Only the table scrolls */}
       <div className="min-h-0 flex-1">
         {oppsLoading && !opps.length ? (
-          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
-            Reading the tape…
-          </div>
+          <Loading />
         ) : failed && !opps.length ? (
           <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
             Couldn’t reach the server. Reconnecting…
@@ -140,9 +139,7 @@ export default function HomePage() {
     <Suspense
       fallback={
         <div className="mx-auto flex h-full max-w-[1600px] flex-col px-4 pt-10">
-          <div className="rounded-xl border border-edge bg-card p-10 text-center text-sm text-muted">
-            Reading the tape…
-          </div>
+          <Loading />
         </div>
       }
     >
