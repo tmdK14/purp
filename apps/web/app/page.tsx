@@ -1,10 +1,12 @@
 import Link from "next/link";
 
+import { Navbar } from "@/components/navbar";
+
 // Marketing landing. Atmospheric near-black hero with a single pink glow
 // (brand pink as the one chroma), a floating pill nav, and the wordmark hero.
 export default function Landing() {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-panel">
+    <div className="relative flex min-h-screen flex-col overflow-hidden bg-panel">
       {/* Atmospheric pink glow */}
       <div
         aria-hidden
@@ -17,39 +19,10 @@ export default function Landing() {
         }}
       />
 
-      {/* App-style nav */}
-      <header className="relative z-10 border-b border-edge bg-panel">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between px-4 py-3">
-          <Link href="/feed" className="flex items-center gap-2.5 text-ink">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/cat.svg" alt="" className="h-6 w-auto" />
-            <span className="text-lg font-semibold tracking-tight">
-              <span className="text-accent">purp</span>
-              <span className="text-white">.win</span>
-            </span>
-          </Link>
-          <nav className="flex items-center gap-6 text-sm text-muted">
-            <Link href="/feed" className="hover:text-ink">
-              Feed
-            </Link>
-            <Link href="/screener" className="hover:text-ink">
-              Screener
-            </Link>
-            <Link href="/vaults" className="hover:text-ink">
-              Agent Vaults
-            </Link>
-            <Link
-              href="/feed?bucket=pre_ipo"
-              className="rounded-full px-2.5 py-1 text-accent ring-1 ring-accent/30 shadow-[0_0_12px_-1px_rgba(239,92,161,0.55)] transition-shadow hover:shadow-[0_0_16px_0_rgba(239,92,161,0.75)]"
-            >
-              Pre-IPO
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <Navbar className="relative z-10" />
 
       {/* Hero */}
-      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-49px)] max-w-4xl flex-col items-center justify-center px-4 pb-20 text-center">
+      <main className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-4 pb-20 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/cat.svg" alt="" className="mb-8 h-16 w-auto sm:h-20" />
         <h1 className="text-5xl font-black leading-[0.9] tracking-normal text-ink sm:text-7xl md:text-8xl">
