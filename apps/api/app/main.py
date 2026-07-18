@@ -375,18 +375,21 @@ async def _run_janitor_once() -> dict:
                 keep_days=settings.snapshot_retention_days,
                 keep_per_market=settings.snapshot_retention_per_market,
                 alert_keep_hours=settings.alert_retention_hours,
+                wallet_history_days=settings.wallet_history_days,
+                wallet_min_keep=settings.wallet_min_observations,
                 do_vacuum=settings.vacuum_after_prune,
             )
 
     stats = await asyncio.to_thread(_work)
     _janitor_state["last"] = stats
     _janitor_state["finished_at"] = time.time()
-    total = stats["alerts"] + stats["aged"] + stats["capped"]
+    total = stats["alerts"] + stats["aged"] + stats["capped"] + stats["wallet_scores"] + stats["wallet_history"]
     if total or stats["errors"]:
         tail = f" | ERRORS: {'; '.join(stats['errors'])}" if stats["errors"] else ""
         print(
             f"[janitor] pruned {total} row(s) "
-            f"(alerts={stats['alerts']} aged={stats['aged']} capped={stats['capped']}) "
+            f"(alerts={stats['alerts']} aged={stats['aged']} capped={stats['capped']} "
+            f"wallet_scores={stats['wallet_scores']} wallet_history={stats['wallet_history']}) "
             f"vacuumed={stats['vacuumed']}{tail}"
         )
     return stats

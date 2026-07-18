@@ -177,6 +177,14 @@ class Settings(BaseSettings):
     # (FULL needs ~2x the table size free, which is precisely what a full disk
     # lacks).
     vacuum_after_prune: bool = True
+    # Trailing window kept for wallet observations (snapshots + positions), which
+    # feed scoring. Unbounded before this — one account snapshot and several
+    # position rows per wallet every pass, forever. The pruner never drops a wallet
+    # below wallet_min_observations, and longevity scoring already saturates at 90
+    # days, so a generous window costs almost nothing in signal. 0 = keep forever.
+    # (wallet_scores is always pruned to the latest row per wallet regardless — it
+    # is recomputed each pass and only the newest is ever read.)
+    wallet_history_days: int = 120
     # Deactivate a market once its newest snapshot is older than this. Delisted /
     # halted instruments stop receiving snapshots but otherwise linger as active
     # forever; this drops them from the universe. Generous so a venue blip never

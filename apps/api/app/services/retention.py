@@ -23,8 +23,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import text
-from sqlmodel import Session
+from sqlalchemy import delete, text
+from sqlmodel import Session, select
+
+from ..models import TrackedWallet, WalletPositionSnapshot, WalletSnapshot
 
 # Tables pruned by age. `market_alerts` belongs here: it is derived, append-only,
 # rewritten every pass for every tagged market, and only the newest ~100 rows are
@@ -39,6 +41,12 @@ _AGE_PRUNED = (
 # Tables carrying a per-market row cap (the secondary guard against one market
 # growing pathologically between age prunes).
 _ROW_CAPPED = ("market_snapshots", "orderbook_snapshots", "metric_scores")
+
+# Wallet-intelligence tables, which grow every collection pass and were never
+# pruned. `wallet_scores` is purely derived (latest-per-wallet only is read); the
+# two snapshot tables are the scoring inputs and get a trailing-window prune with
+# an observation floor.
+_WALLET_HISTORY = ("wallet_snapshots", "wallet_position_snapshots")
 
 # Rows per DELETE statement. Small enough to keep each transaction and its WAL
 # cheap on a full disk; large enough that pruning millions of rows still ends.
@@ -125,6 +133,83 @@ def prune_snapshots(session: Session, keep_per_market: int) -> int:
     return removed
 
 
+def prune_wallet_scores(session: Session) -> int:
+    """Keep only the newest score per wallet.
+
+    A score row is written for every wallet on every collection pass and only the
+    latest is ever read (see `latest_scores`), so every older row is dead weight.
+    Rows tied at the newest timestamp are all kept — harmless, the reader dedups.
+    """
+    removed = 0
+    for _ in range(_MAX_CHUNKS):
+        result = session.execute(
+            text(
+                """
+                DELETE FROM wallet_scores WHERE id IN (
+                    SELECT ws.id FROM wallet_scores ws
+                    JOIN (
+                        SELECT wallet_id, MAX(timestamp) AS mt
+                        FROM wallet_scores GROUP BY wallet_id
+                    ) latest
+                      ON ws.wallet_id = latest.wallet_id AND ws.timestamp < latest.mt
+                    LIMIT :chunk
+                )
+                """
+            ),
+            {"chunk": _CHUNK},
+        )
+        session.commit()
+        n = result.rowcount or 0
+        removed += n
+        if n < _CHUNK:
+            break
+    return removed
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def prune_wallet_history(session: Session, keep_days: int, min_keep: int) -> int:
+    """Trailing-window prune of wallet observations, never below `min_keep` obs.
+
+    Deletes account and position snapshots older than the window, but for each
+    wallet always retains at least its `min_keep` most recent observations so
+    scoring (which needs that many) never starves — a wallet observed sparsely
+    keeps everything it has. Positions share timestamps with account snapshots, so
+    one boundary governs both tables.
+    """
+    if keep_days <= 0:
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)
+    wallet_ids = list(session.exec(select(TrackedWallet.id)).all())
+    removed = 0
+    for wid in wallet_ids:
+        # ORM select (not raw SQL) so the timestamps come back as datetimes rather
+        # than SQLite's stored ISO strings.
+        recent = session.exec(
+            select(WalletSnapshot.timestamp)
+            .where(WalletSnapshot.wallet_id == wid)
+            .distinct()
+            .order_by(WalletSnapshot.timestamp.desc())
+            .limit(min_keep)
+        ).all()
+        if len(recent) < min_keep:
+            continue  # too little history to prune safely
+        # Keep a row if it is inside the window OR among the newest min_keep — i.e.
+        # delete only when it is older than both bounds. ORM delete (not raw SQL)
+        # so the boundary comparison uses SQLAlchemy's datetime handling and is not
+        # tripped by SQLite storing naive strings while the boundary is tz-aware.
+        boundary = min(cutoff, _as_utc(recent[-1]))
+        for model in (WalletSnapshot, WalletPositionSnapshot):
+            result = session.execute(
+                delete(model).where(model.wallet_id == wid, model.timestamp < boundary)
+            )
+            removed += result.rowcount or 0
+        session.commit()
+    return removed
+
+
 def vacuum(engine) -> None:  # noqa: ANN001
     """Reclaim dead tuples so freed rows become reusable space.
 
@@ -140,7 +225,7 @@ def vacuum(engine) -> None:  # noqa: ANN001
         if dialect == "sqlite":
             conn.execute(text("VACUUM"))
             return
-        for table in (*_AGE_PRUNED, "market_alerts"):
+        for table in (*_AGE_PRUNED, "market_alerts", "wallet_scores", *_WALLET_HISTORY):
             conn.execute(text(f"VACUUM (ANALYZE) {table}"))
 
 
@@ -206,6 +291,8 @@ def run_retention(
     keep_days: int,
     keep_per_market: int,
     alert_keep_hours: int,
+    wallet_history_days: int = 0,
+    wallet_min_keep: int = 24,
     do_vacuum: bool = True,
 ) -> dict:
     """One full janitor pass. Ordered so it can recover an already-full volume.
@@ -214,7 +301,10 @@ def run_retention(
     run, because on a full disk the later stages are often the ones that free the
     space the earlier ones needed.
     """
-    stats: dict = {"alerts": 0, "aged": 0, "capped": 0, "vacuumed": False, "errors": []}
+    stats: dict = {
+        "alerts": 0, "aged": 0, "capped": 0, "wallet_scores": 0, "wallet_history": 0,
+        "vacuumed": False, "errors": [],
+    }
 
     # 1. Alerts first: the largest and least valuable table, and a plain indexed
     #    DELETE that needs no temp space.
@@ -230,6 +320,20 @@ def run_retention(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         stats["errors"].append(f"age: {type(exc).__name__}: {exc}")
+
+    # 2b. Wallet intelligence, also plain indexed DELETEs. Scores are pure derived
+    #     garbage beyond the latest; the two snapshot tables get a windowed prune
+    #     that never dips below the scoring floor.
+    try:
+        stats["wallet_scores"] = prune_wallet_scores(session)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        stats["errors"].append(f"wallet_scores: {type(exc).__name__}: {exc}")
+    try:
+        stats["wallet_history"] = prune_wallet_history(session, wallet_history_days, wallet_min_keep)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        stats["errors"].append(f"wallet_history: {type(exc).__name__}: {exc}")
 
     # 3. Vacuum before the row cap: the cap's window function spills to temp files
     #    and will fail with DiskFull unless this has already freed space.
