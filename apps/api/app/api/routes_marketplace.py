@@ -71,19 +71,42 @@ def strategy_detail(strategy_id: int, session: Session = Depends(get_session)):
     return strategy_metrics(session, listing)
 
 
+# Detail is expensive (metrics + drivers + full history) but only changes when a
+# vault ticks, every ~30 min. A short response cache keeps repeat and concurrent
+# loads instant and shields the endpoint from background-job contention on a small
+# database — the same reason the market rows and candles are cached.
+_DETAIL_TTL = 30.0
+_detail_cache: dict[int, tuple[float, dict]] = {}
+
+_HISTORY_FIELDS = (
+    "timestamp", "price", "raw_verdict", "target_allocation", "effective_voices",
+    "contributing_wallets", "nav", "gross_nav", "hold_nav", "turnover",
+    "funding_cost_usd", "execution_cost_usd",
+)
+
+
 @router.get("/strategies/{strategy_id}/detail", response_model=StrategyDetailOut)
 def strategy_full_detail(strategy_id: int, session: Session = Depends(get_session)):
+    import time
+
+    hit = _detail_cache.get(strategy_id)
+    if hit and time.time() - hit[0] < _DETAIL_TTL:
+        return hit[1]
+
     listing = session.get(StrategyListing, strategy_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="strategy not found")
     history = session.exec(select(PaperVaultSnapshot).where(
         PaperVaultSnapshot.vault_id == listing.paper_vault_id
     ).order_by(PaperVaultSnapshot.timestamp.asc())).all()
-    return {
+    # Serialize to plain dicts before caching — ORM rows are bound to this session.
+    payload = {
         "strategy": strategy_metrics(session, listing),
-        "history": history,
+        "history": [{f: getattr(row, f) for f in _HISTORY_FIELDS} for row in history],
         "drivers": strategy_drivers(session, listing),
     }
+    _detail_cache[strategy_id] = (time.time(), payload)
+    return payload
 
 
 @router.get("/strategies/{strategy_id}/candles", response_model=StrategyCandlesOut)
