@@ -37,10 +37,13 @@ function Navbar({ className }: { className?: string }) {
               aria-hidden="true"
               shimmerColor="#ef5ca1"
               shimmerDuration="3s"
+              // card on panel: the same "barely lifted off the background" the
+              // rest of the chrome uses, with a hairline edge border rather than
+              // the component's white/10.
               background="rgba(18,18,20,1)"
               // dark:text-black ships in the component and this app is always
               // dark — left alone the label goes black on a near-black pill.
-              className="px-3.5 py-1.5 text-sm font-medium text-ink dark:text-ink"
+              className="border-edge px-3.5 py-1.5 text-sm font-normal text-muted transition-colors hover:text-ink dark:text-muted dark:hover:text-ink"
             >
               Agent Vaults
             </ShimmerButton>
