@@ -6,7 +6,7 @@ from sqlmodel import SQLModel, Session, create_engine
 from app.models import (
     PaperVault, PaperVaultSnapshot, StrategyFeeAccrual, StrategyListing, WalletCohort,
 )
-from app.services.marketplace import fee_amount, strategy_metrics
+from app.services.marketplace import fee_amount, strategy_metrics, strategy_metrics_batch
 
 
 def _engine():
@@ -60,3 +60,50 @@ def test_marketplace_metrics_show_drawdown_benchmark_turnover_and_fees():
         assert result["fees"]["accrued_usd"] == 20
         assert result["paper"] is True
         assert "paper" in result["disclaimer"].lower()
+
+
+def test_batch_metrics_match_individual_metrics_for_multiple_vaults():
+    with Session(_engine()) as session:
+        cohort = WalletCohort(slug="top", name="Top")
+        session.add(cohort)
+        session.commit()
+        session.refresh(cohort)
+
+        listings = []
+        start = datetime.now(timezone.utc) - timedelta(days=2)
+        for coin, nav in (("BTC", 110.0), ("ETH", 95.0)):
+            vault = PaperVault(
+                slug=coin.lower(), name=coin, coin=coin, cohort_id=cohort.id,
+            )
+            session.add(vault)
+            session.commit()
+            session.refresh(vault)
+            listing = StrategyListing(
+                slug=f"{coin.lower()}-smart", name=f"{coin} Smart",
+                paper_vault_id=vault.id,
+            )
+            session.add(listing)
+            session.commit()
+            session.refresh(listing)
+            session.add_all([
+                PaperVaultSnapshot(
+                    vault_id=vault.id, timestamp=start, price=100,
+                    raw_verdict=0.5, target_allocation=0.5,
+                    effective_voices=4, contributing_wallets=5,
+                    nav=100, hold_nav=100,
+                ),
+                PaperVaultSnapshot(
+                    vault_id=vault.id, timestamp=start + timedelta(days=2),
+                    price=nav, raw_verdict=0.5, target_allocation=0.5,
+                    effective_voices=4, contributing_wallets=5,
+                    nav=nav, hold_nav=nav,
+                ),
+            ])
+            listings.append(listing)
+        session.commit()
+
+        batch = strategy_metrics_batch(session, listings)
+        individual = [strategy_metrics(session, listing) for listing in listings]
+
+        assert batch == individual
+        assert [row["coin"] for row in batch] == ["BTC", "ETH"]

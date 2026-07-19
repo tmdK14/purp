@@ -11,7 +11,9 @@ from ..schemas import (
     StrategyCandlesOut, StrategyDetailOut, StrategyFeeRequest,
     StrategyListingCreateRequest, StrategyMarketplaceOut,
 )
-from ..services.marketplace import fee_amount, strategy_drivers, strategy_metrics
+from ..services.marketplace import (
+    fee_amount, strategy_drivers, strategy_metrics, strategy_metrics_batch,
+)
 from ..services.vault_candles import strategy_candles
 from ..services.vault_trades import derive_trades
 from ..models import PaperVaultSnapshot
@@ -53,7 +55,7 @@ def list_strategies(
         listings = [listing for listing in listings if listing.status == status]
     if featured is not None:
         listings = [listing for listing in listings if listing.featured == featured]
-    rows = [strategy_metrics(session, listing) for listing in listings]
+    rows = strategy_metrics_batch(session, list(listings))
     keys = {
         "return": lambda row: -row["return_pct"],
         "drawdown": lambda row: row["max_drawdown_pct"],

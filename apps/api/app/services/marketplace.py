@@ -24,14 +24,18 @@ def _max_drawdown(values: list[float]) -> float:
     return worst
 
 
-def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
-    vault = session.get(PaperVault, listing.paper_vault_id)
-    snapshots = session.exec(select(PaperVaultSnapshot).where(
-        PaperVaultSnapshot.vault_id == listing.paper_vault_id
-    ).order_by(PaperVaultSnapshot.timestamp.asc())).all()
-    fees = session.exec(select(StrategyFeeAccrual).where(
-        StrategyFeeAccrual.strategy_id == listing.id
-    )).all()
+def _strategy_metrics_payload(
+    listing: StrategyListing,
+    vault: PaperVault | None,
+    snapshots: list[PaperVaultSnapshot],
+    fees: list[StrategyFeeAccrual],
+) -> dict:
+    """Build the public row from already-loaded data.
+
+    Keeping serialization separate from loading lets the marketplace list fetch
+    all vaults, snapshots, and fees in three queries instead of repeating those
+    queries for every listed strategy.
+    """
     first = snapshots[0] if snapshots else None
     latest = snapshots[-1] if snapshots else None
     track_days = ((latest.timestamp - first.timestamp).total_seconds() / 86400) if first and latest else 0.0
@@ -93,6 +97,65 @@ def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
         "featured": listing.featured,
         "disclaimer": "Forward-recorded paper results after modeled funding and spread/impact costs; no capital is deployed." if listing.status == "paper" else "Live strategy results; review fees, drawdown, and venue risk.",
     }
+
+
+def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
+    vault = session.get(PaperVault, listing.paper_vault_id)
+    snapshots = session.exec(select(PaperVaultSnapshot).where(
+        PaperVaultSnapshot.vault_id == listing.paper_vault_id
+    ).order_by(PaperVaultSnapshot.timestamp.asc())).all()
+    fees = session.exec(select(StrategyFeeAccrual).where(
+        StrategyFeeAccrual.strategy_id == listing.id
+    )).all()
+    return _strategy_metrics_payload(listing, vault, list(snapshots), list(fees))
+
+
+def strategy_metrics_batch(
+    session: Session, listings: list[StrategyListing],
+) -> list[dict]:
+    """Load marketplace metrics for every listing with a fixed query count."""
+    if not listings:
+        return []
+
+    vault_ids = list({listing.paper_vault_id for listing in listings})
+    vaults = {
+        vault.id: vault for vault in session.exec(
+            select(PaperVault).where(PaperVault.id.in_(vault_ids))
+        ).all()
+    }
+
+    snapshots_by_vault: dict[int, list[PaperVaultSnapshot]] = {
+        vault_id: [] for vault_id in vault_ids
+    }
+    snapshots = session.exec(
+        select(PaperVaultSnapshot)
+        .where(PaperVaultSnapshot.vault_id.in_(vault_ids))
+        .order_by(PaperVaultSnapshot.vault_id, PaperVaultSnapshot.timestamp.asc())
+    ).all()
+    for snapshot in snapshots:
+        snapshots_by_vault.setdefault(snapshot.vault_id, []).append(snapshot)
+
+    listing_ids = [listing.id for listing in listings if listing.id is not None]
+    fees_by_strategy: dict[int, list[StrategyFeeAccrual]] = {
+        strategy_id: [] for strategy_id in listing_ids
+    }
+    if listing_ids:
+        for fee in session.exec(
+            select(StrategyFeeAccrual).where(
+                StrategyFeeAccrual.strategy_id.in_(listing_ids)
+            )
+        ).all():
+            fees_by_strategy.setdefault(fee.strategy_id, []).append(fee)
+
+    return [
+        _strategy_metrics_payload(
+            listing,
+            vaults.get(listing.paper_vault_id),
+            snapshots_by_vault.get(listing.paper_vault_id, []),
+            fees_by_strategy.get(listing.id, []) if listing.id is not None else [],
+        )
+        for listing in listings
+    ]
 
 
 def fee_amount(basis_usd: float, rate_bps: float) -> float:

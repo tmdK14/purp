@@ -24,6 +24,7 @@ const TD =
 const COL_ALLOCATION = "hidden sm:table-cell";
 const COL_PROS = "hidden md:table-cell";
 const COL_DAYS = "hidden md:table-cell";
+const RETRY_DELAY_MS = 5000;
 
 export default function VaultsPage() {
   const router = useRouter();
@@ -34,11 +35,29 @@ export default function VaultsPage() {
   const [dir, setDir] = useState<"asc" | "desc">("desc");
 
   useEffect(() => {
-    api
-      .strategies()
-      .then(setStrategies)
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    async function loadStrategies() {
+      try {
+        const next = await api.strategies();
+        if (!active) return;
+        setStrategies(next);
+        setError(false);
+      } catch {
+        if (!active) return;
+        setError(true);
+        retryTimer = setTimeout(() => void loadStrategies(), RETRY_DELAY_MS);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void loadStrategies();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   const sorted = useMemo(() => {
