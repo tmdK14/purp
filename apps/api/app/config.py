@@ -97,9 +97,10 @@ class Settings(BaseSettings):
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
 
-    # Wallet intelligence loop. By default the active roster is rebuilt from the
-    # public Hyperliquid leaderboard every six hours. Static seeds remain as an
-    # opt-in fallback when discovery is disabled.
+    # Wallet intelligence loop. By default the 76-account roster is rebuilt from
+    # both Hyperliquid and Lighter every six hours. Lighter gets a deliberately
+    # smaller slice because its public account API is per-account and rate-limited.
+    # Static Hyperliquid seeds remain an opt-in fallback when discovery is disabled.
     wallet_auto_collect: bool = True
     wallet_collect_interval_seconds: int = 1800
     wallet_discovery_enabled: bool = True
@@ -107,6 +108,18 @@ class Settings(BaseSettings):
     wallet_discovery_limit: int = 76
     wallet_discovery_candidate_limit: int = 160
     wallet_discovery_min_selected: int = 20
+    wallet_discovery_lighter_limit: int = 16
+    wallet_discovery_lighter_candidate_limit: int = 50
+    wallet_discovery_lighter_market_limit: int = 5
+    wallet_discovery_lighter_trade_limit: int = 100
+    wallet_discovery_lighter_min_selected: int = 5
+    wallet_discovery_lighter_min_equity_usd: float = 25_000.0
+    wallet_discovery_lighter_min_notional_usd: float = 25_000.0
+    wallet_discovery_lighter_max_positions: int = 40
+    wallet_discovery_lighter_incumbent_share: float = 0.75
+    # At most two 100-row Explorer pages per account keeps a 16-account pass
+    # below Lighter's documented 90-weight rolling-minute Explorer allowance.
+    wallet_lighter_log_pages: int = 2
     # Hyperliquid allows only 10 unique users across user-specific WebSocket
     # subscriptions per IP. The stream rotates compliant batches and REST remains
     # the authoritative reconciliation path.

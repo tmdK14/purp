@@ -94,11 +94,12 @@ than a fabricated link. Same-asset markets group by a canonical base asset
 ## Agent Vaults
 
 A vault mirrors the **consensus positioning of a curated cohort of skilled
-Hyperliquid wallets**, sized and bounded by Purp. Every six hours Purp refreshes a
-copyability-filtered roster from Hyperliquid's public leaderboard; every ~30
-minutes it reads those wallets' public positions and equity, scores each on a
-forward-only skill metric, and keeps the qualified ones in a cohort. For each coin
-the cohort holds, eligible wallets cast a direction vote weighted by skill and conviction;
+Hyperliquid and Lighter accounts**, sized and bounded by Purp. Every six hours
+Purp rebuilds a 76-account candidate roster from Hyperliquid's public leaderboard
+and Lighter's public recent-trade/account feeds; every ~30 minutes it reads public
+positions, fills, cash flows, and equity, scores each account on a forward-only
+copyability metric, and keeps only qualified accounts in the cohort. For each coin
+the cohort holds, eligible accounts cast a direction vote weighted by skill and conviction;
 those votes combine into one allocation in `[-1, +1]`. Enough independent agreement
 and the vault takes the allocation, otherwise it sits in cash. It is then marked
 to market on the venue with the cheapest modeled execution, net of funding and
@@ -319,8 +320,8 @@ prefixed `PURP_`. The most load-bearing:
 | `PURP_ADMIN_TOKEN` | *(unset)* | required for admin `/jobs/*`; unset disables them |
 | `PURP_EXECUTION_ENABLED` | `false` | live order sending is an explicit opt-in |
 | `PURP_HTTP_PROXY` | *(unset)* | outbound proxy for venue-blocked cloud IPs |
-| `PURP_WALLET_DISCOVERY_INTERVAL_SECONDS` | `21600` | refresh the live Hyperliquid wallet roster every six hours |
-| `PURP_WALLET_DISCOVERY_LIMIT` | `76` | maximum active discovered wallets |
+| `PURP_WALLET_DISCOVERY_INTERVAL_SECONDS` | `21600` | refresh the live Hyperliquid/Lighter roster every six hours |
+| `PURP_WALLET_DISCOVERY_LIMIT` | `76` | total active discovered accounts (60 Hyperliquid + 16 Lighter by default) |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | backend URL for the browser |
 
 ## API

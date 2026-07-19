@@ -8,11 +8,12 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ..collectors.hyperliquid import HyperliquidAdapter
+from ..collectors.lighter import LighterAdapter
 from ..config import settings
 from ..database import engine
 from ..models import (
     PaperVault, StrategyListing, TrackedWallet, WalletCohort, WalletCohortMember,
-    WalletFillEvent, WalletSnapshot,
+    WalletFillEvent, WalletPositionSnapshot, WalletSnapshot,
 )
 from ..services.queries import get_rows
 from ..services.vault_selection import (
@@ -50,8 +51,11 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
     if cohort is None:
         cohort = WalletCohort(
             slug=settings.wallet_default_cohort_slug,
-            name="Hyperliquid Top Balanced",
-            description="Forward-observed wallets meeting Purp skill and history thresholds.",
+            name="Perp Smart Money Balanced",
+            description=(
+                "Forward-observed Hyperliquid and Lighter accounts meeting "
+                "Purp skill and history thresholds."
+            ),
             min_skill_score=50.0,
             min_observations=settings.wallet_min_observations,
             min_trade_episodes=settings.wallet_min_trade_episodes,
@@ -65,6 +69,11 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
         # a persistent cohort on stale qualification gates.
         cohort.min_trade_episodes = settings.wallet_min_trade_episodes
         cohort.min_active_days = settings.wallet_min_active_days
+        cohort.name = "Perp Smart Money Balanced"
+        cohort.description = (
+            "Forward-observed Hyperliquid and Lighter accounts meeting "
+            "Purp skill and history thresholds."
+        )
         session.add(cohort)
         session.commit()
 
@@ -75,7 +84,7 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
         )).all()
     }
     wallets = session.exec(select(TrackedWallet).where(
-        TrackedWallet.venue_slug == "hyperliquid", TrackedWallet.is_active == True,  # noqa: E712
+        TrackedWallet.is_active == True,  # noqa: E712
     )).all()
     changed = False
     active_ids = {wallet.id for wallet in wallets}
@@ -120,7 +129,10 @@ def sync_vault_universe(
     held = {vault.coin for vault in existing}
     open_slots = settings.vault_max_count - len(existing)
     ranked = rank_candidate_coins(session, cohort, rows)
-    listed = {listing.paper_vault_id for listing in session.exec(select(StrategyListing)).all()}
+    listings = {
+        listing.paper_vault_id: listing
+        for listing in session.exec(select(StrategyListing)).all()
+    }
 
     created = []
     for candidate in ranked:
@@ -143,22 +155,27 @@ def sync_vault_universe(
         open_slots -= 1
 
     for vault in existing + created:
-        if vault.id in listed:
-            continue
-        session.add(StrategyListing(
-            slug=vault.slug,
-            name=vault.name,
-            description=(
-                f"Skill-weighted {vault.coin} positioning from forward-observed "
-                "Hyperliquid wallets, routed to the venue with the best modeled execution."
-            ),
-            paper_vault_id=vault.id,
-            status="paper",
-            risk_tier="balanced",
-            performance_fee_bps=1000,
-            execution_fee_bps=2,
-            featured=True,
-        ))
+        description = (
+            f"Skill-weighted {vault.coin} positioning from forward-observed "
+            "Hyperliquid and Lighter accounts, routed to the venue with the best "
+            "modeled execution."
+        )
+        listing = listings.get(vault.id)
+        if listing is None:
+            session.add(StrategyListing(
+                slug=vault.slug,
+                name=vault.name,
+                description=description,
+                paper_vault_id=vault.id,
+                status="paper",
+                risk_tier="balanced",
+                performance_fee_bps=1000,
+                execution_fee_bps=2,
+                featured=True,
+            ))
+        elif listing.description != description:
+            listing.description = description
+            session.add(listing)
     session.commit()
     return existing + created, ranked
 
@@ -170,17 +187,27 @@ async def collect_wallet_intelligence_once() -> dict:
         # as an explicit fallback for offline/self-hosted deployments.
         seeded = 0 if settings.wallet_discovery_enabled else _seed_wallets(session)
         wallets = session.exec(select(TrackedWallet).where(
-            TrackedWallet.venue_slug == "hyperliquid", TrackedWallet.is_active == True,  # noqa: E712
+            TrackedWallet.is_active == True,  # noqa: E712
         )).all()
+
+    hyperliquid_wallets = [
+        wallet for wallet in wallets if wallet.venue_slug == "hyperliquid"
+    ]
+    lighter_wallets = [wallet for wallet in wallets if wallet.venue_slug == "lighter"]
 
     observed = 0
     errors = []
     cashflows = 0
     fills_recorded = 0
+    incomplete_lighter_logs = 0
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
         adapter = HyperliquidAdapter(client)
-        observed_prices = await adapter.fetch_all_mids()
-        for wallet_index, wallet in enumerate(wallets):
+        try:
+            observed_prices = await adapter.fetch_all_mids() if hyperliquid_wallets else {}
+        except Exception as exc:  # noqa: BLE001
+            observed_prices = {}
+            errors.append(f"hyperliquid:markets: {type(exc).__name__}: {exc}")
+        for wallet_index, wallet in enumerate(hyperliquid_wallets):
             try:
                 with Session(engine) as session:
                     latest = session.exec(select(WalletSnapshot).where(
@@ -200,7 +227,10 @@ async def collect_wallet_intelligence_once() -> dict:
                 # are part of the forward starting equity, not trading return.
                 start_ms = int((latest.timestamp if latest else started).timestamp() * 1000) + 1
                 fill_start_ms = int(
-                    (latest_fill.source_event_at if latest_fill else (latest.timestamp if latest else started)).timestamp()
+                    (
+                        latest_fill.source_event_at
+                        if latest_fill else (latest.timestamp if latest else started)
+                    ).timestamp()
                     * 1000
                 ) + 1
                 flows = await adapter.fetch_wallet_cashflows(wallet.address, start_ms)
@@ -234,7 +264,71 @@ async def collect_wallet_intelligence_once() -> dict:
                 if wallet_index and wallet_index % 10 == 0:
                     observed_prices = await adapter.fetch_all_mids()
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"{wallet.address}: {type(exc).__name__}: {exc}")
+                errors.append(
+                    f"hyperliquid:{wallet.address}: {type(exc).__name__}: {exc}"
+                )
+
+        lighter = LighterAdapter(client)
+        try:
+            lighter_prices = await lighter.fetch_all_mids() if lighter_wallets else {}
+        except Exception as exc:  # noqa: BLE001
+            lighter_prices = {}
+            errors.append(f"lighter:markets: {type(exc).__name__}: {exc}")
+        for wallet in lighter_wallets:
+            try:
+                with Session(engine) as session:
+                    latest = session.exec(select(WalletSnapshot).where(
+                        WalletSnapshot.wallet_id == wallet.id
+                    ).order_by(WalletSnapshot.timestamp.desc())).first()
+                    prior_positions = None
+                    if latest is not None:
+                        prior_positions = {
+                            row.coin: row.signed_size
+                            for row in session.exec(select(WalletPositionSnapshot).where(
+                                WalletPositionSnapshot.wallet_id == wallet.id,
+                                WalletPositionSnapshot.timestamp == latest.timestamp,
+                            )).all()
+                        }
+                    latest_source_by_coin = {
+                        coin: ts for coin, ts in session.exec(
+                            select(WalletFillEvent.coin, func.max(WalletFillEvent.source_event_at))
+                            .where(WalletFillEvent.wallet_id == wallet.id)
+                            .group_by(WalletFillEvent.coin)
+                        ).all()
+                    }
+                start_ms = int(
+                    (latest.timestamp if latest else started).timestamp() * 1000
+                ) + 1
+                state, flows, fills, logs_complete = await lighter.fetch_wallet_activity(
+                    wallet.address, start_ms, prior_positions,
+                )
+                if not logs_complete:
+                    incomplete_lighter_logs += 1
+                if state["account_value_usd"] <= 0:
+                    continue
+                for fill in fills:
+                    latest_source_by_coin[fill["coin"]] = max(
+                        latest_source_by_coin.get(fill["coin"], fill["source_event_at"]),
+                        fill["source_event_at"],
+                    )
+                for position in state["positions"]:
+                    if position["coin"] in latest_source_by_coin:
+                        position["source_event_at"] = latest_source_by_coin[position["coin"]]
+                with Session(engine) as session:
+                    current = session.get(TrackedWallet, wallet.id)
+                    cashflows += record_cashflows(session, current, flows)
+                    ingested_at = datetime.now(timezone.utc)
+                    state.update(venue_slug="lighter", observed_at=ingested_at)
+                    current = record_observation(session, state)
+                    fills_recorded += record_wallet_fills(
+                        session, current, fills, observed_prices=lighter_prices,
+                        ingested_at=ingested_at,
+                        execution_cost_bps=settings.wallet_copy_execution_cost_bps,
+                    )
+                    refresh_wallet_score(session, current, settings.wallet_min_observations)
+                observed += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"lighter:{wallet.address}: {type(exc).__name__}: {exc}")
 
     with Session(engine) as session:
         cohort = maintain_default_cohort(session)
@@ -265,6 +359,9 @@ async def collect_wallet_intelligence_once() -> dict:
         "wallets_observed": observed,
         "cashflows_recorded": cashflows,
         "fills_recorded": fills_recorded,
+        "hyperliquid_wallets": len(hyperliquid_wallets),
+        "lighter_wallets": len(lighter_wallets),
+        "incomplete_lighter_logs": incomplete_lighter_logs,
         "vaults_live": len(vaults),
         "vaults_ticked": ticks,
         "vaults_unpriced": skipped,

@@ -1,7 +1,7 @@
 # Agent Vaults — how they work
 
 A vault is a **copy‑trading strategy that mirrors the consensus positioning of a
-curated cohort of skilled Hyperliquid traders**, sized and bounded by Purp. This
+curated cohort of skilled Hyperliquid and Lighter traders**, sized and bounded by Purp. This
 document is the end‑to‑end reference: how a wallet becomes a vote, how votes
 become a position, how that position is marked, and how a real order would be
 placed once execution is wired to the signal.
@@ -17,8 +17,9 @@ placed once execution is wired to the signal.
 
 ## 1. The one‑paragraph version
 
-Every ~30 minutes Purp reads the public positions, fills, visible spot balances,
-and equity of ~76 curated Hyperliquid wallets. Source fills are reconstructed
+Every six hours Purp rebuilds a 76-account candidate roster (60 Hyperliquid and
+16 Lighter by default). Every ~30 minutes it reads public positions, fills,
+visible spot balances, cash flows, and equity. Source fills are reconstructed
 into independent open-to-close/reversal episodes; only forward episodes whose
 delayed paper copies have a positive lower confidence bound can qualify. For each
 coin the eligible wallets cast a **direction vote** (long or short) weighted by
@@ -65,11 +66,13 @@ Execution (real orders) uses a separate control plane — `agent_trading_account
 `collect_wallet_intelligence_once()` runs on startup and then every
 `PURP_WALLET_COLLECT_INTERVAL_SECONDS` (default **1800s**). One pass:
 
-1. **Seed.** Insert any new addresses from `PURP_WALLET_SEED_FILE` /
-   `PURP_WALLET_SEED_ADDRESSES`. Seeding is explicit — Purp never discovers
-   wallets on its own. Malformed addresses are silently skipped.
-2. **Observe.** For each active wallet, fetch public perp and spot state,
-   forward fills, and recent cashflows from Hyperliquid. Deposits and
+1. **Discover.** Every six hours, refresh Hyperliquid candidates from its public
+   performance leaderboard and Lighter candidates from recent public perp trades,
+   then screen Lighter accounts for material equity and positions. Each venue is
+   committed independently, so one bad feed preserves only that venue's prior roster.
+   Static Hyperliquid seeds are used only when discovery is explicitly disabled.
+2. **Observe.** For each active account, fetch public perp and visible spot state,
+   forward fills, and recent cashflows from Hyperliquid or Lighter. Deposits and
    withdrawals are subtracted to get **adjusted equity**, so wiring in capital
    never reads as a return. Cashflow accounting starts at first sighting —
    history before we watched it is starting equity, not performance.
@@ -85,8 +88,8 @@ Execution (real orders) uses a separate control plane — `agent_trading_account
 7. **Tick every vault.** Recompute consensus, route to a venue, mark NAV
    ([§7](#7-the-consensus-signal) and [§7.4](#74-marking-to-market)).
 
-Alongside polling, `wallet_event_stream_loop()` rotates batches of ten user-fill
-subscriptions (Hyperliquid's documented per-IP user limit), immediately refreshes
+Alongside polling, `wallet_event_stream_loop()` rotates batches of ten Hyperliquid
+user-fill subscriptions (its documented per-IP user limit), immediately refreshes
 the changed wallet state, recomputes signals, and ticks affected paper state. The
 REST pass remains authoritative reconciliation after disconnects. Both paths write
 the same idempotent event contract. Fill rows preserve source, ingestion, decision,
@@ -357,7 +360,7 @@ execution is a translation, not a redesign. Until it's built and
 
 ### Known blind spot
 
-Purp now reduces a vote when Hyperliquid spot balances reveal a same-coin hedge,
+Purp reduces a vote when same-account Hyperliquid or Lighter spot balances reveal a same-coin hedge,
 and it assigns a less-than-perfect base confidence to exposures because external
 hedges remain unknowable. A short perp hedged on another venue can still look
 bearish here. The UI reports this as exposure visibility rather than pretending
@@ -369,7 +372,12 @@ the position is certainly directional.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PURP_WALLET_SEED_FILE` | `app/data/vault_seeds.txt` | Curated address list (76 wallets). Merged with the var below. |
+| `PURP_WALLET_DISCOVERY_ENABLED` | `true` | Rebuild the multi-venue candidate roster every six hours. |
+| `PURP_WALLET_DISCOVERY_LIMIT` | `76` | Total roster cap. |
+| `PURP_WALLET_DISCOVERY_LIGHTER_LIMIT` | `16` | Lighter allocation; the remainder is Hyperliquid. |
+| `PURP_WALLET_DISCOVERY_LIGHTER_INCUMBENT_SHARE` | `0.75` | Lighter seats retained for forward evidence while the remainder rotates. |
+| `PURP_WALLET_LIGHTER_LOG_PAGES` | `2` | 100-row Explorer pages per account/pass; incomplete windows are not scored. |
+| `PURP_WALLET_SEED_FILE` | — | Optional static Hyperliquid fallback when discovery is disabled. |
 | `PURP_WALLET_SEED_ADDRESSES` | — | Comma‑separated addresses, merged with the file. |
 | `PURP_WALLET_AUTO_COLLECT` | `true` | Run the collection loop on startup. |
 | `PURP_WALLET_COLLECT_INTERVAL_SECONDS` | `1800` | Pass cadence. |
@@ -401,7 +409,7 @@ charged).
 ## 11. Lifecycle at a glance
 
 ```
-seed wallets ─▶ observe fills/state ─▶ reconstruct independent episodes ─▶ score copyability ─▶ cohort
+discover accounts ─▶ observe fills/state ─▶ reconstruct independent episodes ─▶ score copyability ─▶ cohort
      │                                                                │
      ▼                                                                ▼
 pick covered coins ──▶ create up to 10 vaults ──▶ each tick:  consensus vote
@@ -421,7 +429,7 @@ pick covered coins ──▶ create up to 10 vaults ──▶ each tick:  consen
 
 ## 12. Operational notes
 
-- **Nothing trades until wallets are seeded.** Zero tracked wallets ⇒ every vault
+- **Nothing trades until accounts are discovered or seeded.** Zero tracked accounts ⇒ every vault
   marks flat at NAV 100 while `/marketplace/strategies` looks alive. Check
   `tracked_wallets` first when a vault never leaves cash.
 - **Qualification is intentionally slow.** A wallet cannot vote until it has at

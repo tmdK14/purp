@@ -464,14 +464,15 @@ async def _wallet_intelligence_loop() -> None:
 
 
 async def _wallet_discovery_loop() -> None:
-    """Refresh the active Hyperliquid roster immediately, then every six hours."""
+    """Refresh the active Hyperliquid/Lighter roster, then repeat every six hours."""
     while True:
         try:
             result = await discover_wallets_once()
             print(
                 f"[wallet-discovery] active={result['active']} "
                 f"created={result['created']} reactivated={result['reactivated']} "
-                f"retired={result['retired']} shortlisted={result['shortlisted']}"
+                f"retired={result['retired']} shortlisted={result['shortlisted']} "
+                f"venues={','.join(result['venues'])} errors={len(result['errors'])}"
             )
         except Exception as exc:  # noqa: BLE001
             # A failed/partial discovery never mutates the last known-good roster.
