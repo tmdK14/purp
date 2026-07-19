@@ -242,7 +242,7 @@ every push to `main` builds and deploys in Cloudflare's CI.
 
 Dashboard settings (Workers & Pages → the `purp-win` project):
 
-- Repository `devrilled/purp`, production branch `main`
+- Repository `tmdK14/purp`, production branch `main`
 - Framework preset: Next.js (Static HTML Export) · Root directory `apps/web`
 - Build command `npm run pages:build` · Output directory `out`
 - Env (Production + Preview): `NEXT_PUBLIC_API_BASE_URL`, `NODE_VERSION`
