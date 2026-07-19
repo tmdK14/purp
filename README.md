@@ -1,102 +1,42 @@
 # purp.win
 
-A **Dexscreener-style screener for perpetual-futures markets** that ranks markets
-by *objective trading conditions* instead of just listing them. It answers one
-question:
+**Everything perps. Discover. Compare. Execute.**
 
-> **Which perp market is worth watching or trading right now, and why?**
+Purp ranks perpetual-futures markets across a dozen venues by *objective trading
+conditions*, tells you which venue is cleanest to act on, and forward-records
+agent-run paper vaults that mirror the consensus of skilled on-chain traders.
 
-This is a **market-intelligence and ranking layer** — **not** a trading bot, **not**
-a price-prediction tool, and **not** financial advice.
+It is a **market-intelligence, routing and execution layer** — **not** a
+price-prediction tool, and **not** financial advice.
 
-## Product direction (v1): mobile-first intelligence feed
+Live: <https://purp.win>
 
-The homepage (`/`) is **not** a search-first dashboard. It is a **mobile-first Hot
-Opportunities feed** built for Solana/Hyperliquid-style perp traders who mostly
-trade on a phone. Opening the site immediately answers:
+## The site today
 
-> **What is hot right now, why is it hot, and what is the risk?**
+| Route | What it is |
+|---|---|
+| `/` | Landing — near-black hero, one pink glow, links into the app |
+| `/feed` | **Hot Right Now** — ranked opportunity cards/table with bucket tabs |
+| `/screener` | Full dense screener for power users (filters + sorting) |
+| `/markets/detail?id=…` | Market breakdown: intelligence, venue routing, order ticket, charts |
+| `/vaults` | **Agent Vaults** — the paper-vault index |
+| `/vaults/detail?id=…` | One vault: position, candles, drivers, forward record |
+| `/execution` | Built and routable, hidden from the nav for now |
+| `/pre-ipo` | Legacy URL; redirects to `/feed?bucket=pre_ipo` |
 
-- **Hot Right Now feed** — ranked opportunity cards (rank, symbol, venue, price,
-  Opportunity + Quality scores, *why it's hot*, 2–4 metric pills, a risk summary,
-  status tags, and a one-tap **View Breakdown**). No searching to find value.
-- **Intelligence header + regime strip** — markets scanned, hot now, crowded
-  longs/shorts, OI expansion, thin-liquidity warnings.
-- **Opportunity buckets** — Hot Right Now · Cleanest · OI Expansion · Crowded
-  Longs · Crowded Shorts · High Risk, generated from existing scores/tags.
-- **Ranking** = `0.70·interest + 0.20·quality + 0.10·data_reliability`, with
-  penalties (low quality, wide spread, missing metrics) and exclusions (dead
-  markets; extreme thin liquidity only surfaces under *High Risk*).
-- **Market detail** leads with the intelligence summary, *why this is hot*, a
-  **risk panel**, and a **same-asset venue comparison** — charts come last.
-- **Responsive**: card feed on mobile (the dense screener table does not even
-  mount); on desktop the feed sits on top and the full screener table follows.
-- **Dark trading-terminal** styling; copy stays descriptive (hot / clean /
-  crowded / OI expansion) — never buy/sell/long/short-now.
+**Feed buckets:** Hot · Movers · Cleanest · OI Expansion · Crowded Longs ·
+Crowded Shorts · High Risk · Pre-IPO.
 
-The full screener still exists for power users, but it is **below** the feed, not
-the first impression.
+Pre-IPO is not a ranking bucket — it swaps the dataset to the private-company
+asset class (trade.xyz HIP-3, Coinbase Intl, Bitget, Kraken Futures, each
+filtered to a curated allowlist) and ranks by raw activity. It never mixes with
+the crypto feed.
 
-## Product direction (v2): trade routing + venue comparison
+Responsive throughout: cards on mobile (the dense table doesn't even mount),
+table on desktop. Dark trading-terminal styling; copy stays descriptive (hot /
+clean / crowded / OI expansion) — never buy/sell/long-now.
 
-V1 answers *"what is hot?"*. V2 answers *"where should I trade it?"* — without
-becoming an exchange or custodying funds. Purp sits **above** venues and routes
-the trader to the cleanest external venue to act.
-
-```
-V1: Purp tells me what is hot.
-V2: Purp tells me where to trade it.        ← this phase
-V3: Purp lets me execute it.                (not built yet)
-V4: Purp routes the trade for me.           (not built yet)
-```
-
-The market-detail page is restructured so **routing intelligence sits above the
-charts**:
-
-1. **Intelligence summary** — why it's hot, quality / interest / risk scores.
-2. **Best venue panel** — the single cleanest venue to trade this asset right now,
-   by **Execution Score**, with a one-tap path to the venue's market page.
-3. **Venue comparison** — every venue carrying the same base asset, ranked
-   (Exec score · spread · funding · OI · volume · risk · trade link). Table on
-   desktop, cards on mobile.
-4. **Execution preview** — a *pre-trade intelligence panel* (not an order ticket):
-   estimated-slippage note, funding/liquidity/crowding conditions, and honest
-   warnings before you route out.
-
-Every venue option carries a **confidence flag**: when its execution score rests
-on thin data — stale, missing order book, incomplete fields, or a single venue with
-nothing to compare against — the UI shows *"Verify before routing"* instead of
-presenting the number as authoritative. Trade links are **verified** deep links
-where the venue publishes a stable market-URL format (Hyperliquid, Bybit, OKX,
-dYdX, Bitget, Aster, Lighter, Binance); venues without one fall back to *"Open
-venue"* rather than a fabricated link.
-
-**Execution Score** (new, distinct from quality/interest) answers *"which venue is
-cleanest to place this trade on right now?"*:
-
-```
-35% liquidity · 20% spread · 15% depth · 10% funding sanity · 10% quality · 10% data reliability
-```
-
-with penalties for **stale data** (heavy — frozen data never routes a live trade),
-**missing order book** (mild), and **extreme funding**. Spread and depth are ranked
-*relative to the other venues for that asset*, since that is the routing question.
-Missing inputs reweight safely; venues with no link are shown as
-*"Trade link unavailable"*, and stale venues warn *"verify on venue"* before linking.
-
-**No custody, no API keys, no live order placement** in this phase — Purp generates
-external venue **deep links** (opening in a new tab) and the foundation for real
-execution later. Same-asset markets are grouped by a **canonical base asset**
-(`hyperliquid:SOL-PERP`, `bybit:SOLUSDT`, `okx:SOL-USDT-SWAP` → `SOL`).
-
-Opportunity cards (feed) gain a compact **Trade** action that routes to the
-asset's **best venue** (batch-resolved once via `/markets/best-venues`, so a
-50-row feed makes one extra request, not 50), falling back to the row's own venue
-when no best-venue entry is available. When the best venue differs from the row's,
-the action shows that venue's name so routing away is never a surprise. The row
-click still opens the **breakdown** (detail page).
-
-## What it does
+## Scoring
 
 Every market gets two headline scores, computed **cross-sectionally** (percentile
 ranked against the whole collected universe, so BTC and a microcap alt are scored
@@ -107,16 +47,92 @@ fairly):
 | **Market Quality** | How clean / tradable the market is | tight spread, deep book, healthy volume, stable mark/index, neutral funding, data reliability |
 | **Opportunity / Interest** | Whether something interesting is happening *now* | OI expansion, volume spikes, funding distortion, basis divergence, volatility expansion |
 
-This produces a 2×2:
+- **Liquidity** = 40% spread (inverse) + 30% depth±10bps + 20% depth±50bps + 10% book balance
+- **Quality** = 30% liquidity + 20% activity + 15% structure + 15% funding + 10% (calm) volatility + 10% data reliability
+- **Interest** = 25% OI expansion + 20% volume expansion + 15% funding distortion + 15% basis distortion + 10% volatility expansion
+- **Feed rank** = `0.70·interest + 0.20·quality + 0.10·data_reliability`, with
+  penalties (low quality, wide spread, missing metrics) and exclusions (dead
+  markets; extreme thin liquidity only surfaces under *High Risk*).
 
-- **High Quality + High Interest** → best markets to watch
-- **High Quality + Low Interest** → safe but boring
-- **Low Quality + High Interest** → spicy but risky
-- **Low Quality + Low Interest** → ignore
+Missing components are dropped and remaining weights renormalized, so partial
+data never crashes the app or unfairly tanks a score.
 
-Each market also gets **status tags** (`Hot`, `Clean`, `OI Expansion`, `Crowded
-Longs/Shorts`, `Thin Liquidity`, `Basis Divergence`, `Wide Spread`, `Dead Market`,
-…) and a **plain-English explanation** of *why* it scored the way it did.
+Because percentile scores move whenever *other* markets move, the published score
+is **EMA-smoothed** across passes (`PURP_SCORE_SMOOTHING_ALPHA`, default 0.3) —
+raw percentiles read as random flicker and erode trust.
+
+Change signals (OI change, volume change) are measured over a **fixed 1h
+horizon**, not the collection cadence. A market without that much history reports
+*no change* rather than a mislabeled 30-second delta.
+
+`basis_bps = (mark - index)/index * 10000` · `spread_bps = (ask - bid)/mid * 10000` ·
+`annualized_funding = rate * (24/interval_h) * 365`
+
+## Routing: which venue to trade it on
+
+The market-detail page puts routing intelligence **above** the charts: the
+intelligence summary, the single best venue by **Execution Score**, the full
+same-asset venue comparison, and a pre-trade execution preview
+(slippage/funding/liquidity/crowding notes plus honest warnings).
+
+```
+35% liquidity · 20% spread · 15% depth · 10% funding sanity · 10% quality · 10% data reliability
+```
+
+with heavy penalties for **stale data** (frozen data never routes a live trade),
+mild for **missing order book**, and for **extreme funding**. Spread and depth are
+ranked *relative to the other venues for that asset*, since that is the routing
+question.
+
+Every venue option carries a **confidence flag**: when the score rests on thin
+data the UI says *"Verify before routing"* instead of presenting the number as
+authoritative. Trade links are **verified** deep links where the venue publishes a
+stable market-URL format; venues without one fall back to *"Open venue"* rather
+than a fabricated link. Same-asset markets group by a canonical base asset
+(`hyperliquid:SOL-PERP`, `bybit:SOLUSDT`, `okx:SOL-USDT-SWAP` → `SOL`).
+
+## Agent Vaults
+
+A vault mirrors the **consensus positioning of a curated cohort of skilled
+Hyperliquid wallets**, sized and bounded by Purp. Every ~30 minutes Purp reads the
+public positions and equity of the tracked wallets, scores each on a forward-only
+skill metric, and keeps the qualified ones in a cohort. For each coin the cohort
+holds, eligible wallets cast a direction vote weighted by skill and conviction;
+those votes combine into one allocation in `[-1, +1]`. Enough independent agreement
+and the vault takes the allocation, otherwise it sits in cash. It is then marked
+to market on the venue with the cheapest modeled execution, net of funding and
+trading costs.
+
+Nothing about direction is hand-set. The cohort decides long or short in real
+time — the vault is **agentic by design**.
+
+> **Status: paper only.** Every shipped vault is `status = "paper"`. It forward-
+> records a simulated NAV against a buy-and-hold baseline and **accepts no
+> deposits and places no real orders.** The execution engine exists and is
+> tested; nothing currently turns a vault allocation into an order.
+
+Full reference: [`docs/VAULTS.md`](docs/VAULTS.md).
+
+## Venues
+
+Each venue is a `BasePerpAdapter` plugin that normalizes its API into one internal
+shape (`NormalizedSnapshot`). The rest of the system never sees venue-specific
+payloads, so adding a venue is one new adapter — no changes to scoring, storage,
+or the UI.
+
+**Enabled by default:** `bybit`, `hyperliquid`, `dydx`, `aster`, `lighter`,
+`variational`, `trade-xyz`, `coinbase-intl`, `bitget`, `kraken-futures`.
+
+**Implemented but off:** `binance` (our proxy blocks financial targets by
+category, so it only ever 403s) and `drift` (its data API WAF-blocks datacenter
+IPs). Re-enable either via `PURP_ENABLED_VENUES` once a capable proxy is
+configured.
+
+**Trust guard:** when a venue returns no live data, Purp **skips it**. Synthetic
+fallback prices are dev-only and must be opted into with
+`PURP_ALLOW_MOCK_FALLBACK=true`; they must never be enabled in production.
+Delisted/halted markets deactivate after `PURP_INACTIVE_MARKET_AFTER_HOURS` and
+reactivate automatically on relisting.
 
 ## Architecture
 
@@ -125,40 +141,46 @@ purp/
   apps/
     api/                  FastAPI backend (Python)
       app/
-        main.py           app + /health + /jobs/collect-once
+        main.py           app + /health + /health/venues + /jobs/*
         config.py         env-driven settings (PURP_* vars)
-        database.py       SQLModel engine (SQLite -> Postgres/Timescale portable)
-        models.py         venues, markets, *_snapshots, metric_scores, alerts
-        schemas.py        Pydantic response models
-        api/              routes_markets / routes_venues / routes_alerts
-        collectors/       base adapter + binance + bybit (the "router" layer)
-        services/         metrics, scoring, explanations, normalizer, queries, fallback
-        jobs/             collect_snapshots.py (collector + simple scheduler)
-        tests/            metric + scoring unit tests
-    web/                  Next.js 14 + TypeScript + Tailwind frontend
-      app/                hot opportunities feed (/) + market detail (/markets/detail?id=…)
-      components/         market-table, filters, score-badge, status-tags, charts
+        database.py       SQLModel engine (SQLite locally, Postgres in prod)
+        models.py         venues, markets, *_snapshots, scores, alerts, wallets,
+                          vaults, execution intents, strategy listings
+        api/              markets · venues · assets · alerts · agent · auth ·
+                          wallets · execution · marketplace
+        collectors/       one adapter per venue (the router layer)
+        services/         metrics, scoring, opportunities, explanations,
+                          normalizer, asset_normalizer, execution_scoring,
+                          venue_comparison, trade_links, order_intent,
+                          wallet_scoring, vault_selection, vault_candles,
+                          retention, auth, marketplace
+        jobs/             collection, wallet intelligence, execution sync, janitor
+        tests/            metric, scoring, routing, vault + execution tests
+    web/                  Next.js 14 + TypeScript + Tailwind (static export)
+      app/                landing + (app)/ feed · screener · markets · vaults
+      components/         feed cards/table, regime strip, venue comparison,
+                          order intent panel, charts, navbar, shimmer button
       lib/                api client + types + formatters
   packages/shared/        shared constants (tags, score tiers, venue roadmap)
-  docker-compose.yml      optional Postgres/Timescale + api + web
-  .env.example
+  contracts/robinhood-vaults/   testnet-first, unaudited queued-vault scaffold
+  docs/                   VAULTS.md · OPERATIONS.md · session logs
 ```
-
-**Connector / router design.** Each venue is a `BasePerpAdapter` plugin that
-normalizes its API into one internal shape (`NormalizedSnapshot`). The rest of the
-system never sees venue-specific payloads, so adding **OKX / Hyperliquid / Drift /
-dYdX** later is just a new adapter — no changes to scoring, storage, or the UI.
 
 ## Data flow
 
 ```
-collectors (Binance, Bybit)
+collectors (10 venues)
    -> normalizer (derive basis, spread, imbalance; write snapshots)
-   -> scoring (percentile-rank the whole universe; reweight if data missing)
-   -> explanations (reason strings + status tags + alerts)
-   -> Postgres/SQLite
-   -> FastAPI  ->  Next.js screener
+   -> scoring (percentile-rank the universe; EMA-smooth; reweight if data missing)
+   -> explanations (reason strings + status tags + deduped alerts)
+   -> Postgres (SQLite locally)
+   -> FastAPI (cached reads) -> Next.js
 ```
+
+Two collection cadences: a **fast pass** every
+`PURP_FAST_COLLECT_INTERVAL_SECONDS` (30s — bulk tickers only: price, funding, OI,
+volume) and a **full pass** every `PURP_COLLECT_INTERVAL_SECONDS` (300s — adds
+per-symbol order books and rescoring). The feed silently re-pulls every 30s.
 
 ## Prerequisites
 
@@ -176,36 +198,22 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-- Health check: <http://localhost:8000/health>
-- Interactive API docs: <http://localhost:8000/docs>
+- Health: <http://localhost:8000/health> · per-venue: `/health/venues`
+- API docs: <http://localhost:8000/docs>
 
-The database tables are auto-created on startup (SQLite file `purp.db` by default).
-
-## Trigger data collection
-
-The database starts empty — collect at least once before the screener shows data.
-
-**Option A — HTTP (dev convenience), also wired to the UI "Refresh data" button:**
+Tables auto-create on startup (SQLite file `purp.db` by default), and collection
+**auto-runs on boot** (`PURP_AUTO_COLLECT=true`), so the screener populates
+itself. To force a pass:
 
 ```bash
-curl -X POST http://localhost:8000/jobs/collect-once
+curl -X POST http://localhost:8000/jobs/collect            # background (UI "Refresh data")
+python -m app.jobs.collect_snapshots                       # CLI, one pass
+python -m app.jobs.collect_snapshots --loop 60             # CLI, every 60s
 ```
 
-**Option B — CLI, one pass:**
-
-```bash
-cd apps/api
-python -m app.jobs.collect_snapshots
-```
-
-**Option C — CLI, simple scheduler (collect every 60s):**
-
-```bash
-python -m app.jobs.collect_snapshots --loop 60
-```
-
-Run the collector repeatedly to build history — OI change, volume change, realized
-volatility and the time-series charts all improve as snapshots accumulate.
+History-dependent metrics (OI change, volume change, realized volatility, charts)
+improve as snapshots accumulate; before then the UI says *"Not enough historical
+data yet"* rather than inventing a number.
 
 ## Run the frontend
 
@@ -215,234 +223,192 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>. Set `NEXT_PUBLIC_API_BASE_URL` if the backend is not
+Open <http://localhost:3000>. Set `NEXT_PUBLIC_API_BASE_URL` if the backend isn't
 on `localhost:8000`.
-
-## Deploy the frontend to Cloudflare Pages (Wrangler)
-
-The frontend is a **static export** (`output: "export"` → `apps/web/out/`), so it
-deploys to Cloudflare Pages as plain static assets — no edge adapter, no server
-runtime. All data is fetched client-side, so the deployed site needs a **publicly
-reachable backend URL** baked in at build time.
-
-> **Backend hosting:** Cloudflare Pages cannot run the FastAPI backend. Host the API
-> somewhere public (Render, Railway, Fly.io, a VM, etc.) over HTTPS, then point the
-> build at it. Without a reachable API the deployed site renders but shows an error
-> state.
-
-**One-time auth** (opens a browser; or set `CLOUDFLARE_API_TOKEN`):
-
-```bash
-cd apps/web
-npx wrangler login
-```
-
-**Build and deploy:**
-
-```bash
-cd apps/web
-npm run pages:deploy   # = next build && wrangler pages deploy out
-```
-
-The production API URL is pinned in **`apps/web/.env.production`**
-(`NEXT_PUBLIC_API_BASE_URL=https://purp-api-production.up.railway.app`), which
-`next build` loads automatically — so you no longer need to prefix the build with
-the env var. To point at a different backend, edit that file (or override it for a
-one-off build, e.g. `NEXT_PUBLIC_API_BASE_URL=https://other.example.com npm run pages:build`).
-
-> ⚠️ **Footgun:** `NEXT_PUBLIC_*` is inlined at build time. If the var is *unset*
-> the bundle silently falls back to `http://localhost:8000`, and the deployed site
-> then tries to fetch from each *visitor's own* machine — which Chrome surfaces as a
-> scary "wants to access other apps and services on this device" (Private Network
-> Access) prompt and no data loads. `.env.production` exists specifically to prevent
-> this. After any build, sanity-check with `grep -rl localhost:8000 out` (should be
-> empty).
-
-The first deploy creates the `purp-win` Pages project (accept the prompt or
-pre-create it in the Cloudflare dashboard). `wrangler.toml` already sets
-`pages_build_output_dir = "out"`.
-
-Convenience scripts (`apps/web/package.json`):
-
-- `npm run pages:build` — static build into `out/`
-- `npm run pages:preview` — serve the build locally via `wrangler pages dev out`
-- `npm run pages:deploy` — build + `wrangler pages deploy out`
-
-### Continuous deployment from GitHub (recommended)
-
-Manual `wrangler` deploys from a laptop are the main source of the localhost
-footgun above (an unset env var ships a broken bundle). Connecting the Pages
-project to the GitHub repo removes that: every push to `main` builds and deploys in
-Cloudflare's CI with a known-good, pinned environment.
-
-One-time setup in the **Cloudflare dashboard → Workers & Pages → Create → Pages →
-Connect to Git**:
-
-1. **Repository:** select `devrilled/purp`. Production branch: `main`.
-2. **Build settings:**
-   - **Framework preset:** Next.js (Static HTML Export)
-   - **Root directory:** `apps/web`
-   - **Build command:** `npm run pages:build`
-   - **Build output directory:** `out`
-3. **Environment variables (Production + Preview):**
-   - `NEXT_PUBLIC_API_BASE_URL = https://purp-api-production.up.railway.app`
-   - `NODE_VERSION = 20` (or newer)
-   - Setting it in the dashboard is belt-and-suspenders alongside the committed
-     `.env.production`; either alone is sufficient.
-4. **Save and deploy.** Cloudflare builds on every push to `main` and gives every PR
-   a preview URL.
-
-> **Watch the build command for typos.** Cloudflare runs it verbatim in `/bin/sh`;
-> a slip like `nmp run pages:build` fails with `nmp: not found` (exit 127) at the
-> build stage *after* a successful clone + install, so it looks like a real build
-> error. Check the **Build command** field reads exactly `npm run pages:build`.
-
-This project's `purp-win` Pages project is now Git-connected (it kept the same
-`purp-win.pages.dev` URL — no separate project or custom-domain migration was
-needed). Cloudflare's CI uses Node 22 by default, which is fine. With Git
-integration the local `npm run pages:deploy` flow is only needed for out-of-band
-hotfixes — normal releases are just `git push`.
-
-**CORS:** add your Pages URL (e.g. `https://purp-win.pages.dev`) to the backend's
-`PURP_CORS_ORIGINS` so the browser is allowed to call the API.
-
-## Environment variables
-
-See [`.env.example`](.env.example). Backend vars are prefixed `PURP_`:
-
-| Var | Default | Purpose |
-|-----|---------|---------|
-| `PURP_DATABASE_URL` | `sqlite:///./purp.db` | DB URL (Postgres/Timescale-portable) |
-| `PURP_ENABLED_VENUES` | `binance,bybit` | enabled connector slugs |
-| `PURP_MAX_MARKETS_PER_VENUE` | `40` | markets per venue per pass |
-| `PURP_HTTP_TIMEOUT_SECONDS` | `30` | collector HTTP timeout |
-| `PURP_CORS_ORIGINS` | `localhost:3000,…` | allowed CORS origins |
-| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | backend URL for the browser |
-
-## API endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/health` | service status |
-| GET | `/venues` | configured venues |
-| GET | `/markets/opportunities` | **ranked Hot-Right-Now feed** (`bucket`, `limit`) — each item carries `main_reason`, `risk_summary`, `risk_level`, `metric_pills`, `tags` |
-| GET | `/markets/regime` | market-regime summary (markets scanned, hot, crowded longs/shorts, thin liquidity, OI expansion) |
-| GET | `/markets` | full screener (filters: `venue`, `asset`, `min_quality`, `min_interest`, `market_type`, `hide_dead`, `sort_by`) |
-| GET | `/markets/top` | top ranked markets (`limit`, `sort_by`) |
-| GET | `/markets/{id}` | market detail (`id` = numeric id or `venue:symbol`, e.g. `binance:SOLUSDT`; the web UI links here as `/markets/detail?id=…`) |
-| GET | `/markets/{id}/metrics` | price + volume time series |
-| GET | `/markets/{id}/score` | quality/interest score history |
-| GET | `/markets/{id}/funding` | funding-rate history |
-| GET | `/markets/{id}/open-interest` | OI (USD) history |
-| GET | `/markets/{id}/orderbook` | recent order-book snapshots |
-| GET | `/agent/capabilities` | **(agent phase 1)** discover the typed autonomous-client contract and safety invariants |
-| GET | `/agent/markets` | **(agent phase 1)** machine-readable opportunity feed with execution confidence and warnings |
-| POST | `/agent/markets/{id}/plan` | **(agent phase 1)** deterministic sizing + policy validation + monitoring contract; never places an order |
-| POST | `/wallets/hyperliquid/{address}/collect` | **(agent phase 2, admin)** append a public wallet/account-position observation |
-| GET | `/wallets/leaderboard` | **(agent phase 2)** forward-observed wallet skill leaderboard |
-| POST | `/cohorts` | **(agent phase 2, admin)** define a wallet cohort |
-| POST | `/paper-vaults` | **(agent phase 2, admin)** create a forward-only consensus paper vault |
-| POST | `/paper-vaults/{id}/tick` | **(agent phase 2, admin)** mark and rebalance a paper vault without lookahead |
-| GET | `/paper-vaults` | **(agent phase 2)** public paper-vault state and performance |
-| POST | `/execution/accounts` | **(agent phase 3, admin)** register a pre-approved user agent account by external secret reference |
-| POST | `/execution/accounts/{id}/intents` | **(agent phase 3, admin)** revalidate and idempotently submit an IOC intent when live execution is enabled |
-| POST | `/execution/accounts/{id}/kill-switch` | **(agent phase 3, admin)** stop or resume new execution for one account |
-| POST | `/execution/accounts/{id}/reconcile` | **(agent phase 3, admin)** compare public venue state and auto-stop on daily-loss breach |
-| GET | `/execution/intents` | **(agent phase 3)** auditable execution-intent history |
-| POST | `/marketplace/strategies` | **(agent phase 4, admin)** publish a paper/live strategy with an explicit fee schedule |
-| GET | `/marketplace/strategies` | **(agent phase 4)** comparable strategy returns, benchmark, drawdown, turnover, voices, and fees |
-| POST | `/marketplace/strategies/{id}/fees` | **(agent phase 4, admin)** append an execution/performance/management/referral fee accrual |
-
-Phase 5 adds optional Hyperliquid and Lighter signer dependencies in
-`apps/api/requirements-execution.txt`. Live sending remains disabled unless
-`PURP_EXECUTION_ENABLED=true`; Lighter accounts additionally require their
-account index and API-key index. The testnet-first, unaudited Robinhood Chain
-queued-vault scaffold lives in `contracts/robinhood-vaults/` and is never
-deployed by the application automatically.
-| GET | `/markets/best-venues` | **(v2)** best venue per base asset across the universe (powers feed Trade-routing); `asset_class` |
-| GET | `/markets/{id}/venue-comparison` | **(v2)** same-asset venues ranked by Execution Score, with best venue + trade links |
-| GET | `/markets/{id}/execution-preview` | **(v2)** pre-trade intelligence panel (slippage/funding/liquidity/crowding notes + warnings) |
-| GET | `/assets/{base_asset}/venues` | **(v2)** every venue carrying a base asset, ranked by Execution Score |
-| GET | `/trade-links/{id}` | **(v2)** resolve a market's external venue link (deep link or venue home) |
-| GET | `/alerts` | recent market alerts |
-| POST | `/jobs/collect-once` | trigger one collection + scoring pass (synchronous) |
-| POST | `/jobs/collect` | fire-and-forget collection (returns immediately; the UI "Refresh data" uses this) |
-| GET | `/jobs/collect/status` | background collection status + last result |
-
-## Performance & data freshness
-
-Reads are built to feel instant:
-
-- **Set-based reads** — the "latest snapshot/orderbook/score per market" is loaded
-  in a handful of window/group-by queries instead of per-market lookups (which
-  was an N+1 over thousands of markets). This alone took a cold `/markets` build
-  from ~4.5 s to ~0.5 s.
-- **In-memory row cache** — assembled rows are cached and refreshed right after
-  each collection, so `/markets`, `/markets/opportunities` and `/markets/regime`
-  serve from RAM (warm reads do effectively zero DB work).
-- **SQLite tuned** — WAL journal + `synchronous=NORMAL` + composite
-  `(market_id, timestamp)` indexes, so collection writes don't block reads and
-  "latest" lookups seek instead of scan.
-- **Retention** — only the most recent `PURP_SNAPSHOT_RETENTION_PER_MARKET`
-  (default 300) snapshots per market are kept, bounding table size.
-- **Live feed** — the collector auto-runs every `PURP_COLLECT_INTERVAL_SECONDS`
-  (default 300 s) and the homepage silently re-pulls the feed + regime every 30 s,
-  so the screener stays current without a manual refresh.
-
-> Tick-level realtime (exchange websockets streaming into a live store) is the
-> next step; today's freshness is collection-cadence + instant cached reads.
 
 ## Tests
 
 ```bash
 cd apps/api
-pytest -q          # metric formulas, scoring, v2 routing (asset normalizer,
-                   # trade links, execution score, venue comparison)
+pytest -q
 ```
 
-## Scoring model (summary)
+## Deployment
 
-- **Liquidity** = 40% spread (inverse) + 30% depth±10bps + 20% depth±50bps + 10% book balance
-- **Activity** = volume percentile
-- **Positioning** = 60% OI level + 40% OI change
-- **Funding (quality)** = neutral funding scores high; extreme funding scores low
-- **Structure** = small `|basis|` scores high
-- **Quality** = 30% liquidity + 20% activity + 15% structure + 15% funding + 10% (calm) volatility + 10% data reliability
-- **Interest** = 25% OI expansion + 20% volume expansion + 15% funding distortion + 15% basis distortion + 10% volatility expansion *(aggressor-flow weight reweighted out in MVP)*
+**Frontend → Cloudflare Pages.** The web app is a static export
+(`output: "export"` → `apps/web/out/`), served as plain static assets with all
+data fetched client-side. The `purp-win` Pages project is **Git-connected**:
+every push to `main` builds and deploys in Cloudflare's CI.
 
-Any missing component is dropped and remaining weights are renormalized, so partial
-data never crashes the app or unfairly tanks a score.
+Dashboard settings (Workers & Pages → the `purp-win` project):
 
-`basis_bps = (mark - index)/index * 10000` · `spread_bps = (ask - bid)/mid * 10000` ·
-`annualized_funding = rate * (24/interval_h) * 365`
+- Repository `devrilled/purp`, production branch `main`
+- Framework preset: Next.js (Static HTML Export) · Root directory `apps/web`
+- Build command `npm run pages:build` · Output directory `out`
+- Env (Production + Preview): `NEXT_PUBLIC_API_BASE_URL`, `NODE_VERSION`
+
+> ⚠️ **Footgun:** `NEXT_PUBLIC_*` is inlined at build time. If it's *unset* the
+> bundle silently falls back to `http://localhost:8000`, and the deployed site
+> then fetches from each *visitor's own* machine — which Chrome surfaces as a
+> scary Private Network Access prompt, and no data loads.
+> [`apps/web/.env.production`](apps/web/.env.production) pins the production API
+> URL precisely to prevent this. After any build, sanity-check with
+> `grep -rl localhost:8000 out` (should be empty).
+
+Manual deploys are only for out-of-band hotfixes:
+
+- `npm run pages:build` — static build into `out/`
+- `npm run pages:preview` — serve the build via `wrangler pages dev out`
+- `npm run pages:deploy` — build + `wrangler pages deploy out`
+
+**Backend → Railway** (FastAPI + Postgres + a persistent volume). Cloudflare Pages
+cannot run it. Railway injects `DATABASE_URL`, which the config adopts
+automatically when `PURP_DATABASE_URL` is unset.
+
+**CORS:** production origins (`purp.win` + subdomains, `purp-win.pages.dev` +
+preview subdomains) are matched by `PURP_CORS_ORIGIN_REGEX` and work without any
+env var set. Add extra exact origins via `PURP_CORS_ORIGINS`.
+
+## Storage & retention
+
+Railway bills storage used, and a full volume is the failure mode that has
+actually taken the feed down — deceptively, since every venue reports healthy and
+the UI keeps serving stale rows behind a "Delayed" badge. A **janitor** runs at
+startup before the first write and every `PURP_RETENTION_INTERVAL_SECONDS`,
+independently of collection (a failing collector must never stop retention).
+
+| What | Default | Why |
+|---|---|---|
+| `PURP_SNAPSHOT_RETENTION_DAYS` | `2` | ~10x the deepest chart read |
+| `PURP_SNAPSHOT_RETENTION_PER_MARKET` | `1500` | the cap that actually binds at 30s cadence |
+| `PURP_ALERT_RETENTION_HOURS` | `12` | alerts are derived + re-emitted; only ~100 rows are read |
+| `PURP_ALERT_DEDUPE_SECONDS` | `3600` | a standing tag fires once, not every pass |
+| `PURP_WALLET_HISTORY_DAYS` | `120` | scoring saturates at 90 days |
+| `PURP_VACUUM_AFTER_PRUNE` | `true` | on Postgres a DELETE only marks tuples dead |
+
+Runbook for a stale feed: [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
+
+## Performance
+
+- **Set-based reads** — "latest snapshot/orderbook/score per market" loads in a
+  handful of window queries instead of an N+1 over thousands of markets (cold
+  `/markets` went ~4.5s → ~0.5s).
+- **In-memory row cache** — refreshed right after each collection, so `/markets`,
+  `/markets/opportunities` and `/markets/regime` serve from RAM.
+- **Vault detail cached 30s** with a warm-keeping refresh, after batching the
+  driver queries that made it a 20s load.
+- **SQLite tuned** for local dev — WAL + `synchronous=NORMAL` + composite
+  `(market_id, timestamp)` indexes.
+
+> Tick-level realtime (exchange websockets into a live store) is the next step;
+> today's freshness is collection cadence + instant cached reads.
+
+## Environment variables
+
+See [`.env.example`](.env.example) for the full annotated list. Backend vars are
+prefixed `PURP_`. The most load-bearing:
+
+| Var | Default | Purpose |
+|-----|---------|---------|
+| `PURP_DATABASE_URL` | `sqlite:///./purp.db` | DB URL (Railway's `DATABASE_URL` adopted if unset) |
+| `PURP_ENABLED_VENUES` | 10 venues (above) | enabled connector slugs |
+| `PURP_MAX_MARKETS_PER_VENUE` | `0` (unlimited) | markets per venue per pass |
+| `PURP_ORDERBOOK_TOP_N` | `250` | books fetched only for the top-N most liquid pairs |
+| `PURP_ALLOW_MOCK_FALLBACK` | `false` | dev-only synthetic data; never in production |
+| `PURP_ADMIN_TOKEN` | *(unset)* | required for admin `/jobs/*`; unset disables them |
+| `PURP_EXECUTION_ENABLED` | `false` | live order sending is an explicit opt-in |
+| `PURP_HTTP_PROXY` | *(unset)* | outbound proxy for venue-blocked cloud IPs |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | backend URL for the browser |
+
+## API
+
+**Markets & routing**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/health`, `/health/venues` | service + per-venue collection status, janitor state |
+| GET | `/venues` | configured venues |
+| GET | `/markets/opportunities` | ranked feed (`bucket`, `limit`, `asset_class`) |
+| GET | `/markets/regime` | regime summary (scanned, hot, crowded, thin, OI expansion) |
+| GET | `/markets` | full screener (`venue`, `asset`, `min_quality`, `min_interest`, `market_type`, `hide_dead`, `sort_by`) |
+| GET | `/markets/top` | top ranked markets |
+| GET | `/markets/{id}` | detail (`id` = numeric or `venue:symbol`, e.g. `bybit:SOLUSDT`) |
+| GET | `/markets/{id}/metrics` · `/score` · `/funding` · `/open-interest` · `/orderbook` | time series |
+| GET | `/markets/best-venues` | best venue per base asset across the universe |
+| GET | `/markets/{id}/venue-comparison` | same-asset venues ranked by Execution Score |
+| GET | `/markets/{id}/execution-preview` | pre-trade intelligence panel |
+| POST | `/markets/{id}/order-preview` | order-ticket preview (no order is placed) |
+| GET | `/assets/{base_asset}/venues` | every venue carrying a base asset, ranked |
+| GET | `/trade-links/{id}` | resolve a market's external venue link |
+| GET | `/alerts` | recent market alerts |
+
+**Agent contract**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/agent/capabilities` | typed autonomous-client contract + safety invariants |
+| GET | `/agent/markets` | machine-readable feed with execution confidence + warnings |
+| POST | `/agent/markets/{id}/plan` | deterministic sizing + policy validation; never places an order |
+
+**Wallet intelligence & vaults**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/wallets/leaderboard` | forward-observed wallet skill leaderboard |
+| POST | `/wallets/observations` · `/wallets/{id}/score` | *(admin)* record an observation, rescore |
+| POST | `/cohorts` | *(admin)* define a wallet cohort |
+| GET | `/paper-vaults` | public paper-vault state and performance |
+| POST | `/paper-vaults` · `/paper-vaults/{id}/tick` | *(admin)* create, mark and rebalance without lookahead |
+| GET | `/marketplace/strategies` · `/{id}` · `/{id}/detail` · `/{id}/candles` | strategy cards, returns vs benchmark, drawdown, OHLC |
+| POST | `/marketplace/strategies` | *(admin)* publish with an explicit fee schedule |
+
+**Auth & execution**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/auth/nonce` · `/auth/verify` · GET `/auth/me` | wallet-signature sessions (only token hashes stored) |
+| POST | `/execution/accounts` | *(admin)* register a pre-approved account by env-var key reference |
+| GET | `/execution/accounts` · `/execution/intents` · `/intents/{id}/fills` | auditable execution history |
+| POST | `/execution/intents/{id}/sync` | reconcile against public venue state |
+
+**Jobs**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/jobs/collect` | fire-and-forget collection (UI "Refresh data"; cooldown-guarded) |
+| GET | `/jobs/collect/status` | background collection status + last result |
+| POST | `/jobs/collect-once` | *(admin)* synchronous collection + scoring pass |
+| POST | `/jobs/retention-once` · `/jobs/vacuum-full` · GET `/jobs/storage` | *(admin)* janitor + storage visibility |
+| POST | `/jobs/wallet-intelligence-once` · `/jobs/execution-sync-once` | *(admin)* force a loop pass |
+
+Live order sending stays disabled unless `PURP_EXECUTION_ENABLED=true`. Optional
+Hyperliquid/Lighter signer dependencies live in
+`apps/api/requirements-execution.txt`; Lighter accounts additionally need their
+account index and API-key index. Keys are never persisted — accounts store only
+the *name* of a `PURP_EXECUTION_KEY_*` environment variable.
 
 ## Known limitations
 
-- **MVP venues only:** Binance USD-M and Bybit V5, **linear USDT perps** only.
-- **History-dependent metrics need warm-up:** OI change, volume change, realized
-  volatility and charts are empty/partial until several snapshots exist. Detail
-  charts show *"Not enough historical data yet"* until then.
-- **Aggressor / taker-flow** weight is not populated in the MVP (reweighted out).
-- **Fallback data:** if a venue API fails, clearly-labeled mock data is generated so
-  the dashboard still renders. Mock snapshots carry a `FALLBACK_MOCK_DATA` flag and
-  the collection response lists `USING FALLBACK MOCK DATA` in `errors`.
-- **No** auth, payments, subscriptions, predictions, or auto-trading (by design).
-- Percentile scoring is relative to the *currently collected* universe, not the
-  whole market — collect more markets for more meaningful percentiles.
+- **No Binance, no Drift** in the live universe (proxy / WAF blocks — see Venues).
+- **Aggressor / taker-flow** weight is not populated; it is reweighted out.
+- **Warm-up:** change metrics and charts are partial until enough snapshots exist.
+- **Vaults are paper.** No deposits, no real orders, no custody.
+- Percentile scoring is relative to the *currently collected* universe.
+- The `contracts/robinhood-vaults/` scaffold is **testnet-first and unaudited**,
+  and is never deployed by the application automatically.
 
-## Recommended next build phase
+## Next
 
-1. **More connectors:** OKX, then Hyperliquid (fully on-chain, great data), Drift, dYdX.
-2. **Real taker-flow** (aggressor buy/sell) to populate the missing interest component.
-3. **Rolling baselines** (z-scores vs each market's own history) instead of only
-   cross-sectional percentiles, for sharper "abnormal activity" detection.
-4. **TimescaleDB hypertables** + a continuous background scheduler (APScheduler) and
-   retention/downsampling.
-5. **Alerts delivery** (websocket / webhook) and a saved-watchlist view.
-6. **Per-venue slippage curves** from full-depth book walks for a true execution-cost score.
+1. Tick-level realtime via exchange websockets.
+2. Real taker-flow to populate the missing interest component.
+3. Rolling baselines (z-scores vs each market's own history) alongside
+   cross-sectional percentiles.
+4. Bridging vault allocations to the execution engine (the one remaining gap).
+5. Alerts delivery (websocket / webhook) and a saved-watchlist view.
+6. Per-venue slippage curves from full-depth book walks.
 
 ---
 
-*Language note: purp.win describes markets as “active”, “crowded”, “clean”, “thin”,
-“basis divergence”, “OI expansion” — never “buy”, “short”, “guaranteed”, or
-“prediction”. It is a ranking and intelligence layer, not advice.*
+*Language note: purp.win describes markets as "active", "crowded", "clean",
+"thin", "basis divergence", "OI expansion" — never "buy", "short", "guaranteed",
+or "prediction". It is a ranking and intelligence layer, not advice.*
