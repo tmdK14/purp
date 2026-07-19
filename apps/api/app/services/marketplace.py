@@ -1,6 +1,8 @@
 """Comparable strategy performance and fee disclosure helpers."""
 from __future__ import annotations
 
+import time
+
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -10,6 +12,13 @@ from ..models import (
     WalletSnapshot,
 )
 from .wallet_store import eligible_cohort_positions, latest_scores
+
+
+# The marketplace list is a read model: it changes only when the wallet job
+# records a new vault tick, but reconstructing it from the full snapshot history
+# can take tens of seconds on the production database. Build it off the request
+# path and swap the complete list atomically so readers never wait on that work.
+_strategy_list_cache: dict = {"rows": None, "built_at": 0.0}
 
 
 def _max_drawdown(values: list[float]) -> float:
@@ -156,6 +165,27 @@ def strategy_metrics_batch(
         )
         for listing in listings
     ]
+
+
+def refresh_strategy_metrics_cache(session: Session) -> list[dict]:
+    """Rebuild the complete marketplace read model from committed DB state."""
+    listings = list(session.exec(select(StrategyListing)).all())
+    rows = strategy_metrics_batch(session, listings)
+    _strategy_list_cache["rows"] = rows
+    _strategy_list_cache["built_at"] = time.time()
+    return list(rows)
+
+
+def cached_strategy_metrics() -> list[dict] | None:
+    """Return a sortable list copy without touching the database."""
+    rows = _strategy_list_cache["rows"]
+    return list(rows) if rows is not None else None
+
+
+def strategy_metrics_cache_age_seconds() -> float | None:
+    if _strategy_list_cache["rows"] is None:
+        return None
+    return time.time() - _strategy_list_cache["built_at"]
 
 
 def fee_amount(basis_usd: float, rate_bps: float) -> float:

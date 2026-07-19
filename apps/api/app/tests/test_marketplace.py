@@ -6,7 +6,10 @@ from sqlmodel import SQLModel, Session, create_engine
 from app.models import (
     PaperVault, PaperVaultSnapshot, StrategyFeeAccrual, StrategyListing, WalletCohort,
 )
-from app.services.marketplace import fee_amount, strategy_metrics, strategy_metrics_batch
+from app.services.marketplace import (
+    cached_strategy_metrics, fee_amount, refresh_strategy_metrics_cache,
+    strategy_metrics, strategy_metrics_batch, strategy_metrics_cache_age_seconds,
+)
 
 
 def _engine():
@@ -107,3 +110,13 @@ def test_batch_metrics_match_individual_metrics_for_multiple_vaults():
 
         assert batch == individual
         assert [row["coin"] for row in batch] == ["BTC", "ETH"]
+
+        refreshed = refresh_strategy_metrics_cache(session)
+        cached = cached_strategy_metrics()
+        assert cached == refreshed
+        assert cached is not refreshed
+        assert strategy_metrics_cache_age_seconds() is not None
+
+        # Sorting/filtering a request-local copy must not mutate the shared cache.
+        cached.clear()
+        assert len(cached_strategy_metrics()) == 2

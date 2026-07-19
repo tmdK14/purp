@@ -1,18 +1,19 @@
 """Public strategy marketplace and guarded fee-ledger administration."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from sqlmodel import Session, select
 
 from ..config import settings
-from ..database import get_session
+from ..database import engine, get_session
 from ..models import PaperVault, StrategyFeeAccrual, StrategyListing
 from ..schemas import (
     StrategyCandlesOut, StrategyDetailOut, StrategyFeeRequest,
     StrategyListingCreateRequest, StrategyMarketplaceOut,
 )
 from ..services.marketplace import (
-    fee_amount, strategy_drivers, strategy_metrics, strategy_metrics_batch,
+    cached_strategy_metrics, fee_amount, refresh_strategy_metrics_cache,
+    strategy_drivers, strategy_metrics,
 )
 from ..services.vault_candles import strategy_candles
 from ..services.vault_trades import derive_trades
@@ -40,22 +41,30 @@ def create_listing(req: StrategyListingCreateRequest, session: Session = Depends
     session.add(listing)
     session.commit()
     session.refresh(listing)
-    return strategy_metrics(session, listing)
+    row = strategy_metrics(session, listing)
+    refresh_strategy_metrics_cache(session)
+    return row
 
 
 @router.get("/strategies", response_model=list[StrategyMarketplaceOut])
 def list_strategies(
+    response: Response,
     status: str | None = None,
     featured: bool | None = None,
     sort_by: str = Query("return", description="return|drawdown|track_record|featured"),
-    session: Session = Depends(get_session),
 ):
-    listings = session.exec(select(StrategyListing)).all()
+    # Normal requests never open a database connection. The cache is warmed
+    # before startup completes and refreshed after each vault tick; this fallback
+    # only covers direct function use or an explicitly cleared cache.
+    rows = cached_strategy_metrics()
+    if rows is None:
+        with Session(engine) as session:
+            rows = refresh_strategy_metrics_cache(session)
+
     if status:
-        listings = [listing for listing in listings if listing.status == status]
+        rows = [row for row in rows if row["status"] == status]
     if featured is not None:
-        listings = [listing for listing in listings if listing.featured == featured]
-    rows = strategy_metrics_batch(session, list(listings))
+        rows = [row for row in rows if row["featured"] == featured]
     keys = {
         "return": lambda row: -row["return_pct"],
         "drawdown": lambda row: row["max_drawdown_pct"],
@@ -63,6 +72,9 @@ def list_strategies(
         "featured": lambda row: (not row["featured"], -row["return_pct"]),
     }
     rows.sort(key=keys.get(sort_by, keys["return"]))
+    response.headers["Cache-Control"] = (
+        "public, max-age=300, s-maxage=300, stale-while-revalidate=3600"
+    )
     return rows
 
 
@@ -153,4 +165,5 @@ def record_fee(strategy_id: int, req: StrategyFeeRequest, session: Session = Dep
     session.add(fee)
     session.commit()
     session.refresh(fee)
+    refresh_strategy_metrics_cache(session)
     return fee

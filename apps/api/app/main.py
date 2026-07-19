@@ -30,6 +30,10 @@ from .schemas import CollectResult
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    # Paying the aggregate cost during boot keeps it entirely out of the user
+    # request path. Railway does not route traffic to this instance until startup
+    # completes, so every served Vaults request has a ready in-memory snapshot.
+    await asyncio.to_thread(_refresh_marketplace_read_cache)
     janitor_task = (
         asyncio.create_task(_janitor_loop())
         if settings.retention_interval_seconds > 0
@@ -252,7 +256,10 @@ async def vacuum_full_endpoint():
 )
 async def wallet_intelligence_once_endpoint():
     """Run wallet observations, scoring, cohort maintenance and paper ticks now."""
-    return await collect_wallet_intelligence_once()
+    result = await collect_wallet_intelligence_once()
+    if result["vaults_ticked"]:
+        await asyncio.to_thread(_refresh_marketplace_read_cache)
+    return result
 
 
 @app.post(
@@ -427,6 +434,10 @@ async def _wallet_intelligence_loop() -> None:
     while True:
         try:
             result = await collect_wallet_intelligence_once()
+            if result["vaults_ticked"]:
+                # Build the next snapshot in a worker thread. The old complete
+                # snapshot remains available to readers until the atomic swap.
+                await asyncio.to_thread(_refresh_marketplace_read_cache)
             print(
                 f"[wallets] observed={result['wallets_observed']} "
                 f"cashflows={result['cashflows_recorded']} fills={result['fills_recorded']} "
@@ -435,6 +446,17 @@ async def _wallet_intelligence_loop() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"[wallets] loop warning: {type(exc).__name__}: {exc}")
         await asyncio.sleep(settings.wallet_collect_interval_seconds)
+
+
+def _refresh_marketplace_read_cache() -> None:
+    from sqlmodel import Session
+
+    from .database import engine
+    from .services.marketplace import refresh_strategy_metrics_cache
+
+    with Session(engine) as session:
+        rows = refresh_strategy_metrics_cache(session)
+    print(f"[marketplace] cached {len(rows)} vault(s)")
 
 
 async def _execution_sync_loop() -> None:

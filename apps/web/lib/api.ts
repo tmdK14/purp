@@ -130,14 +130,14 @@ export const api = {
     getJson<{ started: boolean; running: boolean }>(`/jobs/collect`, { method: "POST" }),
   collectStatus: () =>
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
-  // Railway can take 20-30s to serve this DB-backed aggregate while a collector
-  // is writing. One long attempt succeeds where three 10s attempts only abort
-  // useful work; the page itself schedules another attempt if this one fails.
+  // This endpoint is a server-warmed read model and carries public cache headers.
+  // Cap the visible loading state at three seconds and let the page retry in the
+  // background if the service is deploying or the user's connection drops.
   strategies: () =>
     getJson<StrategyMarketplace[]>(
       "/marketplace/strategies?sort_by=featured",
-      undefined,
-      { timeoutMs: 60000, retries: 0 },
+      { cache: "default" },
+      { timeoutMs: 3000, retries: 0 },
     ),
   // Detail is heavy on a cold cache and the DB is small; give it far more than the
   // default 10s so a slow-but-alive backend loads instead of aborting as "server
