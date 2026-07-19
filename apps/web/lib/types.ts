@@ -298,9 +298,29 @@ export interface StrategyDriver {
   skill_score: number;
 }
 
+export type TradeAction = "open" | "add" | "trim" | "flip" | "close";
+
+export interface StrategyTrade {
+  timestamp: string;
+  action: TradeAction;
+  side: "buy" | "sell";
+  price: number;
+  delta_allocation: number;
+  from_allocation: number;
+  to_allocation: number;
+  notional_usd: number;
+  nav: number;
+  entry_price: number | null;
+  realized_pnl_usd: number;
+  execution_cost_usd: number;
+  effective_voices: number;
+  contributing_wallets: number;
+}
+
 export interface StrategyDetail {
   strategy: StrategyMarketplace;
   history: StrategyHistoryPoint[];
+  trades: StrategyTrade[];
   drivers: StrategyDriver[];
 }
 

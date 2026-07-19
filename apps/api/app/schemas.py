@@ -660,9 +660,28 @@ class StrategyDriver(BaseModel):
     skill_score: float
 
 
+class StrategyTrade(BaseModel):
+    """One allocation change, derived from consecutive snapshots. Newest first."""
+    timestamp: datetime
+    action: str  # open | add | trim | flip | close
+    side: str  # buy | sell — the direction of the paper order, not the resulting side
+    price: float
+    delta_allocation: float
+    from_allocation: float
+    to_allocation: float
+    notional_usd: float
+    nav: float
+    entry_price: Optional[float]
+    realized_pnl_usd: float
+    execution_cost_usd: float
+    effective_voices: float
+    contributing_wallets: int
+
+
 class StrategyDetailOut(BaseModel):
     strategy: StrategyMarketplaceOut
     history: list[StrategyHistoryPoint]
+    trades: list[StrategyTrade]
     drivers: list[StrategyDriver]
 
 

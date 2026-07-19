@@ -21,7 +21,9 @@ import {
 import { api } from "@/lib/api";
 import { Loading } from "@/components/loading";
 import { parseApiTime } from "@/lib/format";
-import type { StrategyCandles, StrategyDetail, StrategyHistoryPoint } from "@/lib/types";
+import type {
+  StrategyCandles, StrategyDetail, StrategyHistoryPoint, StrategyTrade, TradeAction,
+} from "@/lib/types";
 
 type Range = "1D" | "7D" | "30D" | "All";
 
@@ -62,6 +64,32 @@ function ago(iso: string) {
 function short(address: string) {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
+
+function stamp(iso: string) {
+  const d = new Date(parseApiTime(iso));
+  return {
+    date: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+    time: d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+  };
+}
+
+// Signed dollars, kept precise: paper trades size against a 100-unit book, so a
+// realized leg is often cents. usd() would round those to "$0".
+function signedUsd(v: number) {
+  const sign = v > 0 ? "+" : v < 0 ? "−" : "";
+  const abs = Math.abs(v);
+  return `${sign}$${abs < 100 ? abs.toFixed(2) : abs.toFixed(0)}`;
+}
+
+// Open and flip start exposure, close and trim give it back. Colouring by that
+// rather than by long/short keeps the ledger readable as a sequence of decisions.
+const ACTION_STYLE: Record<TradeAction, string> = {
+  open: "border-emerald-400/25 bg-emerald-400/5 text-emerald-400",
+  add: "border-emerald-400/25 bg-emerald-400/5 text-emerald-400",
+  trim: "border-amber-400/25 bg-amber-400/5 text-amber-300",
+  close: "border-edge bg-edge/40 text-muted",
+  flip: "border-accent/30 bg-accent/5 text-accent",
+};
 
 /** Average entry of the open position, restepped when the vault adds to it.
  *
@@ -348,6 +376,10 @@ function DetailContent() {
         <Caption>+1 fully long · 0 cash · −1 fully short</Caption>
       </Panel>
 
+      {/* Frontend and API deploy separately; tolerate an API that predates the
+          trades field rather than crashing the whole page on it. */}
+      <TradeLedger trades={detail.trades ?? []} coin={s.coin} />
+
       <Panel
         title={`Vault vs. holding ${s.coin}`}
         right={<RangeTabs value={navRange} onChange={setNavRange} options={["1D", "7D", "All"]} />}
@@ -416,6 +448,106 @@ function DetailContent() {
 
     </Shell>
   );
+}
+
+/** Every paper trade the vault has taken, newest first.
+ *
+ * Derived server-side from the same snapshot history the charts run on, so the
+ * ledger and the NAV line can never tell different stories. Realized PnL lands
+ * only on the legs that gave exposure back — trims, closes and the closing half
+ * of a flip; opens and adds show a dash rather than a misleading zero. */
+function TradeLedger({ trades, coin }: { trades: StrategyTrade[]; coin: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const SHOWN = 12;
+
+  const realized = trades.reduce((sum, t) => sum + t.realized_pnl_usd, 0);
+  const costs = trades.reduce((sum, t) => sum + t.execution_cost_usd, 0);
+  const rows = expanded ? trades : trades.slice(0, SHOWN);
+
+  return (
+    <Panel
+      title="Trade history"
+      right={
+        <span className="font-mono text-[10px] uppercase tracking-wider text-muted">
+          {trades.length} {trades.length === 1 ? "trade" : "trades"}
+        </span>
+      }
+    >
+      {trades.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted">
+          No trades yet — the vault has never left cash.
+        </p>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs tabular-nums">
+            <span className={tone(realized)}>Realized {signedUsd(realized)}</span>
+            <span className="text-muted">Costs −${costs.toFixed(2)}</span>
+            <span className="text-muted">on a $100 book</span>
+          </div>
+
+          <div className="divide-y divide-edge">
+            {rows.map((t) => {
+              const when = stamp(t.timestamp);
+              // Reducing legs realize; opens and adds do not, and printing $0.00
+              // for them would read as a scratch rather than "nothing closed".
+              const realizes = t.action === "trim" || t.action === "close" || t.action === "flip";
+              return (
+                <div
+                  key={`${t.timestamp}-${t.action}`}
+                  className="grid grid-cols-[auto_1fr_auto] items-center gap-3 py-2.5 sm:grid-cols-[auto_auto_1fr_auto]"
+                >
+                  <div className="font-mono text-[11px] leading-tight text-muted">
+                    <div className="text-ink/80">{when.date}</div>
+                    <div>{when.time}</div>
+                  </div>
+
+                  <span
+                    className={`w-12 rounded border px-1.5 py-0.5 text-center font-mono text-[10px] uppercase tracking-wider ${ACTION_STYLE[t.action]}`}
+                  >
+                    {t.action}
+                  </span>
+
+                  <div className="min-w-0 font-mono text-[11px] leading-tight">
+                    <div className="truncate text-ink">
+                      {t.side === "buy" ? "Bought" : "Sold"} {(Math.abs(t.delta_allocation) * 100).toFixed(0)}% @ {price(t.price)}
+                    </div>
+                    <div className="truncate text-muted">
+                      {fmtAlloc(t.from_allocation)} → {fmtAlloc(t.to_allocation)}
+                      {t.entry_price !== null ? ` · entry ${price(t.entry_price)}` : ""}
+                    </div>
+                  </div>
+
+                  <div className="text-right font-mono text-[11px] leading-tight tabular-nums">
+                    <div className={realizes ? tone(t.realized_pnl_usd) : "text-muted"}>
+                      {realizes ? signedUsd(t.realized_pnl_usd) : "—"}
+                    </div>
+                    <div className="text-muted">{usd(t.notional_usd)} {coin}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {trades.length > SHOWN ? (
+            <button
+              onClick={() => setExpanded((v) => !v)}
+              className="mt-3 w-full rounded border border-edge py-1.5 font-mono text-[10px] uppercase tracking-wider text-muted hover:text-ink"
+            >
+              {expanded ? "Show less" : `Show all ${trades.length}`}
+            </button>
+          ) : null}
+
+          <Caption>Paper fills marked at the tick price · realized PnL vs. average entry</Caption>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** Allocation as a signed side, e.g. "42% long", "cash". */
+function fmtAlloc(v: number) {
+  if (v === 0) return "cash";
+  return `${(Math.abs(v) * 100).toFixed(0)}% ${v > 0 ? "long" : "short"}`;
 }
 
 const TOOLTIP = { background: "#121214", border: "1px solid #202022", fontSize: 11 } as const;

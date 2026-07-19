@@ -8,6 +8,16 @@
       "port": 3000,
       "autoPort": true,
       "cwd": "apps/web"
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8000"],
+      "port": 8000,
+      "cwd": "apps/api",
+      "env": {
+        "PURP_DATABASE_URL": "sqlite:///./purp.db"
+      }
     }
   ]
 }

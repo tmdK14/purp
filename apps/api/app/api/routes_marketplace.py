@@ -13,6 +13,7 @@ from ..schemas import (
 )
 from ..services.marketplace import fee_amount, strategy_drivers, strategy_metrics
 from ..services.vault_candles import strategy_candles
+from ..services.vault_trades import derive_trades
 from ..models import PaperVaultSnapshot
 
 router = APIRouter(prefix="/marketplace", tags=["marketplace"])
@@ -103,9 +104,12 @@ def strategy_full_detail(strategy_id: int, session: Session = Depends(get_sessio
         PaperVaultSnapshot.vault_id == listing.paper_vault_id
     ).order_by(PaperVaultSnapshot.timestamp.asc())).all()
     # Serialize to plain dicts before caching — ORM rows are bound to this session.
+    # Trades are derived from the history we just loaded, so the ledger costs no
+    # extra query and can never disagree with the NAV series it explains.
     payload = {
         "strategy": strategy_metrics(session, listing),
         "history": [{f: getattr(row, f) for f in _HISTORY_FIELDS} for row in history],
+        "trades": derive_trades(history),
         "drivers": strategy_drivers(session, listing),
     }
     _detail_cache[strategy_id] = (time.time(), payload)
