@@ -65,6 +65,35 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "funding_cost_usd": "FLOAT DEFAULT 0.0",
         "execution_cost_usd": "FLOAT DEFAULT 0.0",
         "cost_model": "VARCHAR DEFAULT 'frictionless'",
+        "independent_clusters": "FLOAT DEFAULT 0.0",
+        "confidence_low": "FLOAT DEFAULT 0.0",
+        "confidence_high": "FLOAT DEFAULT 0.0",
+        "data_coverage": "FLOAT DEFAULT 0.0",
+        "visibility_confidence": "FLOAT DEFAULT 0.0",
+        "signal_age_seconds": "FLOAT",
+        "expected_cost_bps": "FLOAT DEFAULT 0.0",
+        "signal_reason": "VARCHAR DEFAULT ''",
+        "model_version": "VARCHAR DEFAULT 'vault-signal-v2.0'",
+    },
+    "wallet_position_snapshots": {
+        "source_event_at": "TIMESTAMP",
+        "visibility_confidence": "FLOAT DEFAULT 0.75",
+    },
+    "wallet_scores": {
+        "completed_episodes": "INTEGER DEFAULT 0",
+        "active_days": "INTEGER DEFAULT 0",
+        "assets_traded": "INTEGER DEFAULT 0",
+        "trader_quality_score": "FLOAT DEFAULT 0.0",
+        "copyability_score": "FLOAT DEFAULT 0.0",
+        "copy_alpha_lcb_pct": "FLOAT",
+        "score_confidence": "FLOAT DEFAULT 0.0",
+    },
+    "wallet_cohorts": {
+        "min_trade_episodes": "INTEGER DEFAULT 20",
+        "min_active_days": "INTEGER DEFAULT 14",
+    },
+    "wallet_fill_events": {
+        "forward_eligible": "BOOLEAN DEFAULT TRUE",
     },
 }
 

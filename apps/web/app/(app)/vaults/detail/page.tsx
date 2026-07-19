@@ -61,6 +61,13 @@ function ago(iso: string) {
   return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
+function duration(seconds: number | null | undefined) {
+  if (seconds == null) return "Unknown";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
+
 function short(address: string) {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
@@ -243,6 +250,14 @@ function DetailContent() {
   const longs = detail.drivers.filter((d) => d.side === "long").length;
   const cohortNotional = detail.drivers.reduce((sum, d) => sum + d.notional_usd, 0);
   const acting = s.effective_voices >= s.min_effective_voices;
+  const rawSignal = latest?.raw_verdict ?? 0;
+  const signalSide = rawSignal > 0 ? "Long" : rawSignal < 0 ? "Short" : "Flat";
+  const low = latest?.confidence_low ?? s.confidence_low ?? 0;
+  const high = latest?.confidence_high ?? s.confidence_high ?? 0;
+  const confidenceLabel =
+    low > 0 || high < 0
+      ? Math.abs(high - low) < 0.35 ? "High" : "Moderate"
+      : "Low";
 
   const spotPrice = candles?.candles.length
     ? candles.candles[candles.candles.length - 1].close
@@ -313,6 +328,21 @@ function DetailContent() {
       <div className="mt-4 rounded-xl border border-dashed border-edge bg-card/50 px-4 py-3 text-center font-mono text-[11px] uppercase tracking-wider text-muted">
         Deposits closed · paper only
       </div>
+
+      <Panel title="Signal quality">
+        <dl className="grid gap-x-6 gap-y-2.5 font-mono text-xs sm:grid-cols-2">
+          <Row label="Signal" value={`${signalSide} ${(Math.abs(rawSignal) * 100).toFixed(0)}%`} />
+          <Row label="Confidence" value={`${confidenceLabel} [${(low * 100).toFixed(0)}%, ${(high * 100).toFixed(0)}%]`} />
+          <Row label="Independent clusters" value={`${(s.independent_clusters ?? s.effective_voices).toFixed(1)}`} />
+          <Row label="Qualifying wallets" value={`${s.contributing_wallets}`} />
+          <Row label="Data coverage" value={`${((s.data_coverage ?? 0) * 100).toFixed(0)}%`} />
+          <Row label="Exposure visibility" value={`${((s.visibility_confidence ?? 0) * 100).toFixed(0)}%`} />
+          <Row label="Signal age" value={duration(s.signal_age_seconds)} />
+          <Row label="Expected crossing cost" value={`${(s.expected_cost_bps ?? 0).toFixed(1)} bps`} />
+          <Row label="Decision" value={(s.signal_reason ?? "no_signal").replaceAll("_", " ")} />
+          <Row label="Model" value={s.model_version ?? "vault-signal-v2.0"} />
+        </dl>
+      </Panel>
 
       <Panel
         title={`${s.coin} price`}
@@ -411,10 +441,12 @@ function DetailContent() {
                 <div className="min-w-0">
                   <div className="truncate font-mono text-xs text-ink">{d.label || short(d.address)}</div>
                   <div className="mt-0.5 font-mono text-[11px] text-muted">
-                    {d.conviction.toFixed(1)}× book · {usd(d.notional_usd)}
+                    {d.conviction.toFixed(1)}× book · {usd(d.notional_usd)} · {((d.score_confidence ?? 0) * 100).toFixed(0)}% evidence
                   </div>
                 </div>
-                <span className="font-mono text-xs tabular-nums text-muted">{d.skill_score.toFixed(0)}</span>
+                <span className="font-mono text-xs tabular-nums text-muted" title="Copyability score">
+                  {(d.copyability_score ?? d.skill_score).toFixed(0)}
+                </span>
                 <span
                   className={`w-12 rounded border px-1.5 py-0.5 text-center font-mono text-[10px] uppercase tracking-wider ${
                     d.side === "long"
@@ -432,7 +464,7 @@ function DetailContent() {
 
       <Panel title="Stats">
         <dl className="space-y-2.5 font-mono text-xs">
-          <Row label="Pros positioned" value={`${detail.drivers.length} (${longs} long / ${detail.drivers.length - longs} short)`} />
+          <Row label="Qualifying wallets positioned" value={`${detail.drivers.length} (${longs} long / ${detail.drivers.length - longs} short)`} />
           <Row
             label="Effective voices"
             value={`${s.effective_voices.toFixed(1)} (acts only above ${s.min_effective_voices.toFixed(0)})`}

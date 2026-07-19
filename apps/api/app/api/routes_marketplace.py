@@ -84,7 +84,9 @@ _detail_cache: dict[int, tuple[float, dict]] = {}
 
 _HISTORY_FIELDS = (
     "timestamp", "price", "raw_verdict", "target_allocation", "effective_voices",
-    "contributing_wallets", "nav", "gross_nav", "hold_nav", "turnover",
+    "contributing_wallets", "independent_clusters", "confidence_low", "confidence_high",
+    "data_coverage", "visibility_confidence", "signal_age_seconds", "expected_cost_bps",
+    "signal_reason", "model_version", "nav", "gross_nav", "hold_nav", "turnover",
     "funding_cost_usd", "execution_cost_usd",
 )
 

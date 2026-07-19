@@ -254,6 +254,15 @@ export interface StrategyMarketplace {
   effective_voices: number;
   min_effective_voices: number;
   contributing_wallets: number;
+  independent_clusters: number;
+  confidence_low: number;
+  confidence_high: number;
+  data_coverage: number;
+  visibility_confidence: number;
+  signal_age_seconds: number | null;
+  expected_cost_bps: number;
+  signal_reason: string;
+  model_version: string;
   fees: {
     management_fee_bps_annual: number;
     performance_fee_bps: number;
@@ -279,6 +288,15 @@ export interface StrategyHistoryPoint {
   target_allocation: number;
   effective_voices: number;
   contributing_wallets: number;
+  independent_clusters: number;
+  confidence_low: number;
+  confidence_high: number;
+  data_coverage: number;
+  visibility_confidence: number;
+  signal_age_seconds: number | null;
+  expected_cost_bps: number;
+  signal_reason: string;
+  model_version: string;
   nav: number;
   gross_nav: number;
   hold_nav: number;
@@ -296,6 +314,11 @@ export interface StrategyDriver {
   account_value_usd: number;
   conviction: number;
   skill_score: number;
+  copyability_score: number;
+  score_confidence: number;
+  visibility_confidence: number;
+  leverage_safety: number;
+  cluster_id: string;
 }
 
 export type TradeAction = "open" | "add" | "trim" | "flip" | "close";

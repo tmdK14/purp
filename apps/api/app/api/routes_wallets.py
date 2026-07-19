@@ -90,7 +90,15 @@ def wallet_leaderboard(
             max_drawdown_pct=score.max_drawdown_pct,
             consistency_score=score.consistency_score,
             risk_adjusted_score=score.risk_adjusted_score,
-            longevity_days=score.longevity_days, skill_score=score.skill_score,
+            longevity_days=score.longevity_days,
+            completed_episodes=score.completed_episodes,
+            active_days=score.active_days,
+            assets_traded=score.assets_traded,
+            trader_quality_score=score.trader_quality_score,
+            copyability_score=score.copyability_score,
+            copy_alpha_lcb_pct=score.copy_alpha_lcb_pct,
+            score_confidence=score.score_confidence,
+            skill_score=score.skill_score,
             eligible=score.eligible, reason=score.reason,
         ))
     entries.sort(key=lambda item: (not item.eligible, -item.skill_score))

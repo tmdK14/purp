@@ -379,6 +379,8 @@ class WalletPositionObservation(BaseModel):
     leverage: Optional[float] = None
     liquidation_price: Optional[float] = None
     unrealized_pnl_usd: Optional[float] = None
+    source_event_at: Optional[datetime] = None
+    visibility_confidence: float = Field(default=0.75, ge=0.0, le=1.0)
 
 
 class WalletObservationRequest(BaseModel):
@@ -405,6 +407,13 @@ class WalletLeaderboardEntry(BaseModel):
     consistency_score: Optional[float]
     risk_adjusted_score: Optional[float]
     longevity_days: float
+    completed_episodes: int
+    active_days: int
+    assets_traded: int
+    trader_quality_score: float
+    copyability_score: float
+    copy_alpha_lcb_pct: Optional[float]
+    score_confidence: float
     skill_score: float
     eligible: bool
     reason: str
@@ -626,6 +635,15 @@ class StrategyMarketplaceOut(BaseModel):
     # without it the voice count on its own does not say whether it acted.
     min_effective_voices: float
     contributing_wallets: int
+    independent_clusters: float
+    confidence_low: float
+    confidence_high: float
+    data_coverage: float
+    visibility_confidence: float
+    signal_age_seconds: Optional[float]
+    expected_cost_bps: float
+    signal_reason: str
+    model_version: str
     fees: dict
     modeled_costs: dict
     minimum_allocation_usd: float
@@ -641,6 +659,15 @@ class StrategyHistoryPoint(BaseModel):
     target_allocation: float
     effective_voices: float
     contributing_wallets: int
+    independent_clusters: float
+    confidence_low: float
+    confidence_high: float
+    data_coverage: float
+    visibility_confidence: float
+    signal_age_seconds: Optional[float]
+    expected_cost_bps: float
+    signal_reason: str
+    model_version: str
     nav: float
     gross_nav: float
     hold_nav: float
@@ -658,6 +685,11 @@ class StrategyDriver(BaseModel):
     account_value_usd: float
     conviction: float
     skill_score: float
+    copyability_score: float
+    score_confidence: float
+    visibility_confidence: float
+    leverage_safety: float
+    cluster_id: str
 
 
 class StrategyTrade(BaseModel):

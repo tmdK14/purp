@@ -101,11 +101,26 @@ class Settings(BaseSettings):
     # crawling); subsequent passes collect every active tracked wallet.
     wallet_auto_collect: bool = True
     wallet_collect_interval_seconds: int = 1800
+    # Hyperliquid allows only 10 unique users across user-specific WebSocket
+    # subscriptions per IP. The stream rotates compliant batches and REST remains
+    # the authoritative reconciliation path.
+    wallet_event_stream: bool = True
+    wallet_event_stream_max_users: int = 10
+    wallet_event_stream_rotate_seconds: int = 60
+    wallet_event_tick_min_seconds: int = 30
     wallet_seed_addresses: str = ""
     # Newline- or comma-delimited addresses, '#' comments allowed. Relative paths
     # resolve from the repository root. Merged with wallet_seed_addresses.
     wallet_seed_file: str = ""
     wallet_min_observations: int = 24
+    # Independent open-to-close/reversal decisions, not repeated snapshots of
+    # the same position, are the qualification sample.
+    wallet_min_trade_episodes: int = 20
+    wallet_min_active_days: int = 14
+    wallet_min_assets: int = 3
+    wallet_copy_execution_cost_bps: float = 8.0
+    wallet_signal_freshness_half_life_hours: float = 24.0
+    wallet_cluster_similarity: float = 0.92
     wallet_default_cohort_slug: str = "hl-top-balanced"
     # How many positions a single wallet may vote with, strongest conviction
     # first. Breadth is not conviction: an unbounded wallet running a basis book

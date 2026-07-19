@@ -75,7 +75,7 @@ export default function VaultsPage() {
                 <th className={TH}>Vault</th>
                 <th className={`${TH} text-center`}>Call</th>
                 <th className={`${TH} text-right ${COL_ALLOCATION}`}>Allocation</th>
-                <SortTh label="Pros" k="contributing_wallets" sortKey={sortKey} dir={dir} onClick={toggle} className={COL_PROS} />
+                <SortTh label="Wallets" k="contributing_wallets" sortKey={sortKey} dir={dir} onClick={toggle} className={COL_PROS} />
                 <SortTh label="PnL" k="return_pct" sortKey={sortKey} dir={dir} onClick={toggle} />
                 <SortTh label="Vs hold" k="vs_hold_pct" sortKey={sortKey} dir={dir} onClick={toggle} />
                 <SortTh label="Days" k="track_days" sortKey={sortKey} dir={dir} onClick={toggle} className={COL_DAYS} />

@@ -17,12 +17,16 @@ placed once execution is wired to the signal.
 
 ## 1. The one‑paragraph version
 
-Every ~30 minutes Purp reads the public positions and equity of ~76 curated
-Hyperliquid wallets, scores each on a forward‑only skill metric, and keeps the
-qualified ones in a cohort. For each coin the cohort holds, the eligible wallets
-cast a **direction vote** (long or short) weighted by skill and conviction. Those
-votes combine into a single allocation in `[-1, +1]`. If enough independent
-voices agree, the vault takes that allocation; otherwise it sits in cash. The
+Every ~30 minutes Purp reads the public positions, fills, visible spot balances,
+and equity of ~76 curated Hyperliquid wallets. Source fills are reconstructed
+into independent open-to-close/reversal episodes; only forward episodes whose
+delayed paper copies have a positive lower confidence bound can qualify. For each
+coin the eligible wallets cast a **direction vote** (long or short) weighted by
+coin copyability, evidence confidence, portfolio budget, behavioral independence,
+exposure visibility, freshness, and leverage safety. Correlated wallets collapse
+into one strategy cluster. If enough independent clusters agree and the signal's
+confidence interval clears zero and modeled cost, the vault acts; otherwise it
+sits in cash. The
 vault is then **marked to market** on the venue with the cheapest modeled
 execution, net of funding and trading costs, and the result is appended to the
 vault's forward record. Which coins get a vault is chosen automatically from
@@ -40,8 +44,11 @@ time — the vault is agentic by design.
 | `tracked_wallets` | The curated addresses being observed. |
 | `wallet_snapshots` | Point‑in‑time account equity per wallet (deposit‑adjusted). |
 | `wallet_position_snapshots` | Per‑coin signed size and notional at each observation. |
+| `wallet_fill_events` | Immutable source fills with source and Purp-ingestion timestamps. |
+| `wallet_trade_episodes` | Independent forward open-to-close/reversal decisions and delayed-copy outcomes. |
 | `wallet_cashflows` | Deposits/withdrawals, so equity growth is separated from PnL. |
-| `wallet_scores` | The latest skill score and eligibility per wallet. |
+| `wallet_scores` | Separate trader-quality and global copyability scores. |
+| `wallet_coin_scores` | Coin-specialist copyability, confidence, and eligibility. |
 | `wallet_cohorts` / `wallet_cohort_members` | The qualified set a vault draws from. |
 | `paper_vaults` | One per coin: cohort link + signal thresholds. |
 | `paper_vault_snapshots` | The forward record: allocation, NAV, hold NAV, costs, per tick. |
@@ -61,30 +68,42 @@ Execution (real orders) uses a separate control plane — `agent_trading_account
 1. **Seed.** Insert any new addresses from `PURP_WALLET_SEED_FILE` /
    `PURP_WALLET_SEED_ADDRESSES`. Seeding is explicit — Purp never discovers
    wallets on its own. Malformed addresses are silently skipped.
-2. **Observe.** For each active wallet, fetch public `clearinghouseState`
-   (equity + open positions) and recent cashflows from Hyperliquid. Deposits and
+2. **Observe.** For each active wallet, fetch public perp and spot state,
+   forward fills, and recent cashflows from Hyperliquid. Deposits and
    withdrawals are subtracted to get **adjusted equity**, so wiring in capital
    never reads as a return. Cashflow accounting starts at first sighting —
    history before we watched it is starting equity, not performance.
-3. **Score.** Recompute each wallet's skill score ([§4](#4-wallet-scoring)).
-4. **Maintain the cohort.** Add/enable wallets that qualify, disable those that
+3. **Reconstruct episodes.** Persist unseen fills idempotently and rebuild
+   open-to-close/reversal episodes. A delayed REST fill is paper-filled at the
+   market Purp actually observed, not at the source trader's earlier price.
+4. **Score.** Recompute trader quality separately from global and coin-specific
+   copyability ([§4](#4-wallet-scoring)).
+5. **Maintain the cohort.** Add/enable wallets that qualify, disable those that
    no longer do ([§5](#5-the-cohort)).
-5. **Pick the universe.** Rank covered coins and fill open vault slots
+6. **Pick the universe.** Rank covered coins and fill open vault slots
    ([§6](#6-vault-universe-selection)).
-6. **Tick every vault.** Recompute consensus, route to a venue, mark NAV
+7. **Tick every vault.** Recompute consensus, route to a venue, mark NAV
    ([§7](#7-the-consensus-signal) and [§7.4](#74-marking-to-market)).
 
-The pass is sequential over wallets (two awaited HTTP calls each), so a 76‑wallet
-cohort takes a few minutes — comfortably inside the 30‑minute cadence, but the
-margin narrows as the cohort grows.
+Alongside polling, `wallet_event_stream_loop()` rotates batches of ten user-fill
+subscriptions (Hyperliquid's documented per-IP user limit), immediately refreshes
+the changed wallet state, recomputes signals, and ticks affected paper state. The
+REST pass remains authoritative reconciliation after disconnects. Both paths write
+the same idempotent event contract. Fill rows preserve source, ingestion, decision,
+and simulated-fill time boundaries.
 
 ---
 
 ## 4. Wallet scoring
 
-`score_wallet(values, longevity_days, min_observations)` turns a wallet's series
-of adjusted‑equity observations into a 0–100 **skill score**. It is strictly
-forward‑only: it never infers history before the first observation.
+Purp maintains two deliberately different scores:
+
+- **Trader quality** summarizes the wallet's own deposit-adjusted equity path.
+- **Copyability** measures what Purp could earn after it observed the source
+  decisions and paid a conservative round-trip execution cost.
+
+Trader quality retains the original risk, drawdown, consistency, return, and
+longevity components for diagnostics. It cannot qualify a vote by itself.
 
 From the equity series it derives period returns, then five components (each
 0–100):
@@ -101,20 +120,24 @@ From the equity series it derives period returns, then five components (each
 skill = 0.30·risk + 0.25·drawdown + 0.20·consistency + 0.15·return + 0.10·longevity
 ```
 
-A wallet is **eligible** only once it has at least `min_observations`
-(**24**) forward observations. Below that its score is forced to `0` and it
-cannot vote — this is the deliberate **cold start**: at 24 observations × 30 min,
-roughly **12 hours** before any freshly seeded wallet can influence a vault.
+Copyability uses completed forward episodes only. Its 0–100 score combines
+copyable risk-adjusted alpha (35%), directional accuracy (20%), drawdown control
+(15%), detection timeliness (10%), consistency (10%), and sample confidence
+(10%). Bayesian shrinkage pulls small samples toward 50.
 
-Risk (30%) and drawdown (25%) dominate on purpose — the goal is repeatable,
-survivable traders, not the biggest single number.
+A globally qualified wallet needs at least 20 completed episodes, 14 active days,
+three assets, and a positive one-sided 95% lower confidence bound on copy alpha.
+A specialist can qualify for one coin after meeting the same episode/day/LCB gates
+in that coin; it does not gain voting rights elsewhere. The 24 equity observations
+remain a forward-observation-period guard, not a stand-in for 24 trades.
 
 ---
 
 ## 5. The cohort
 
 A vault draws its votes from a **cohort** — the default is `hl-top-balanced`,
-requiring `min_skill_score = 50` and `min_observations = 24`. Each pass,
+requiring `min_skill_score = 50`, `min_trade_episodes = 20`,
+`min_active_days = 14`, and `min_observations = 24`. Each pass,
 `maintain_default_cohort` adds newly qualified wallets and disables ones that
 slip below the bar (they rejoin automatically if they recover). A vault always
 reads the *current* enabled membership, so a wallet that stops qualifying simply
@@ -157,7 +180,10 @@ the cohort's positions on one coin into a target allocation in `[-1, +1]`.
 ### 7.1 One wallet, one weighted vote per coin — capped
 
 Before voting, each wallet's positions are capped to its **top
-`PURP_WALLET_MAX_VOTES` (default 3)** by conviction (`eligible_cohort_positions`).
+`PURP_WALLET_MAX_VOTES` (default 3)** by conviction (`eligible_cohort_positions`),
+then normalized into one total portfolio vote budget. A 5% side position cannot
+speak as loudly as an 80% core position, and three positions cannot create three
+full-strength votes.
 This is load‑bearing, not a tuning knob. The seeded set contains market‑neutral
 **basis books** — one wallet is short 169 coins at ~1% of equity per leg — and
 the weighting only spans 1.0×–1.75× on conviction. Uncapped, those books would
@@ -170,24 +196,36 @@ convictions.
 Each surviving position casts a **direction** (`+1` long / `−1` short) with weight:
 
 ```
-conviction = sqrt(min(1, notional / accountEquity))
-weight     = (skill / 100)² · (1 + 0.75 · conviction)
+weight = (coinCopyability / 100)²
+       · statisticalConfidence
+       · portfolioCommitment
+       · independenceFactor
+       · visibilityConfidence
+       · freshness
+       · leverageSafety
 ```
 
-Squaring skill sharply favors the best wallets; the conviction term rewards
-wallets betting a large share of their own book. Positions with non‑positive
-skill, equity, or notional — or zero size — don't vote.
+`leverageSafety` penalizes excessive leverage and short liquidation distance.
+`visibilityConfidence` is reduced when Purp sees a same-coin spot hedge; unknown
+external hedges keep even apparently clean positions below perfect confidence.
+Freshness decays from the latest source fill with a floor for intentional
+long-duration positions.
 
 ### 7.3 Aggregation and gates
 
 ```
-effectiveVoices = (Σ weight)² / Σ weight²          # Herfindahl-style breadth
-raw             = Σ(direction · weight) / Σ weight  # in [-1, +1]
+clusterVote     = weighted direction within one behavioral cluster
+effectiveVoices = (Σ clusterWeight)² / Σ clusterWeight²
+raw             = 10%-trimmed weighted mean(clusterVote)
+interval        = raw ± 1.645 · weightedStandardError
 target          = clamp(raw, -1, +1)
 ```
 
-`effectiveVoices` is the honest count: five wallets where one holds 95% of the
-weight is not five voices. The raw target is then passed through gates that can
+Wallets with near-identical signed portfolio vectors across at least two assets
+are collapsed into one behavioral cluster. `effectiveVoices` therefore measures
+independent strategy breadth rather than wallet count. The API also reports the
+ordinary weighted mean and weighted median for model comparison. The raw target
+is then passed through gates that can
 force it to **cash (0)**:
 
 | Gate | Condition | Reason |
@@ -196,6 +234,8 @@ force it to **cash (0)**:
 | Entry deadzone | flat, and `|target| < entry_threshold` (**0.12**) | `inside_entry_deadzone` |
 | Exit deadzone | positioned, and `|target| < exit_threshold` (**0.08**) | `inside_exit_deadzone` |
 | Weak reversal | positioned, flipping sign, and `|target| < entry_threshold` | `reversal_not_decisive` |
+| Uncertainty | the 90% interval spans zero | `uncertainty_spans_zero` |
+| Cost | estimated edge does not clear crossing cost | `edge_below_cost` |
 
 The entry/exit split is **hysteresis**: it takes a stronger signal (0.12) to open
 than to stay in (0.08), so the vault doesn't churn in and out around a marginal
@@ -317,11 +357,11 @@ execution is a translation, not a redesign. Until it's built and
 
 ### Known blind spot
 
-The vault sees perp positions only. A short perp hedged against spot held
-elsewhere is **market‑neutral** for its owner but reads as **bearish** here.
-Copying it collects the funding while carrying the delta the original trader
-hedged away. Perp data alone cannot distinguish a hedged short from a directional
-one — the forward record is what will tell them apart.
+Purp now reduces a vote when Hyperliquid spot balances reveal a same-coin hedge,
+and it assigns a less-than-perfect base confidence to exposures because external
+hedges remain unknowable. A short perp hedged on another venue can still look
+bearish here. The UI reports this as exposure visibility rather than pretending
+the position is certainly directional.
 
 ---
 
@@ -333,7 +373,17 @@ one — the forward record is what will tell them apart.
 | `PURP_WALLET_SEED_ADDRESSES` | — | Comma‑separated addresses, merged with the file. |
 | `PURP_WALLET_AUTO_COLLECT` | `true` | Run the collection loop on startup. |
 | `PURP_WALLET_COLLECT_INTERVAL_SECONDS` | `1800` | Pass cadence. |
-| `PURP_WALLET_MIN_OBSERVATIONS` | `24` | Forward observations before a wallet is eligible (the cold start). |
+| `PURP_WALLET_EVENT_STREAM` | `true` | Run rotating low-latency user-fill subscriptions. |
+| `PURP_WALLET_EVENT_STREAM_MAX_USERS` | `10` | Active user subscriptions; clamped to Hyperliquid's per-IP ceiling. |
+| `PURP_WALLET_EVENT_STREAM_ROTATE_SECONDS` | `60` | Time before rotating to the next wallet batch. |
+| `PURP_WALLET_EVENT_TICK_MIN_SECONDS` | `30` | Coalesce event bursts before appending another vault mark. |
+| `PURP_WALLET_MIN_OBSERVATIONS` | `24` | Minimum forward equity observations; never counted as trade episodes. |
+| `PURP_WALLET_MIN_TRADE_EPISODES` | `20` | Completed open-to-close/reversal episodes required. |
+| `PURP_WALLET_MIN_ACTIVE_DAYS` | `14` | Minimum distinct active days. |
+| `PURP_WALLET_MIN_ASSETS` | `3` | Assets required for global qualification; specialists remain coin-scoped. |
+| `PURP_WALLET_COPY_EXECUTION_COST_BPS` | `8` | Conservative copied-episode round-trip cost. |
+| `PURP_WALLET_SIGNAL_FRESHNESS_HALF_LIFE_HOURS` | `24` | Latest-fill freshness half-life. |
+| `PURP_WALLET_CLUSTER_SIMILARITY` | `0.92` | Behavioral position-vector clustering threshold. |
 | `PURP_WALLET_MAX_VOTES` | `3` | Top‑conviction positions a single wallet may vote with. |
 | `PURP_VAULT_MAX_COUNT` | `10` | Vault slots; fill with best‑covered coins, never retired. |
 | `PURP_EXECUTION_ENABLED` | `false` | Master switch for placing real orders. |
@@ -341,7 +391,8 @@ one — the forward record is what will tell them apart.
 
 Per‑vault signal knobs (`paper_vaults`): `entry_threshold = 0.12`,
 `exit_threshold = 0.08`, `min_effective_voices = 3.0`. Cohort gates
-(`wallet_cohorts`): `min_skill_score = 50`, `min_observations = 24`. Listing fees
+(`wallet_cohorts`): `min_skill_score = 50`, `min_trade_episodes = 20`,
+`min_active_days = 14`, `min_observations = 24`. Listing fees
 default to **10% performance / 2bp execution** (paper‑modeled only; nothing is
 charged).
 
@@ -350,7 +401,7 @@ charged).
 ## 11. Lifecycle at a glance
 
 ```
-seed wallets ─▶ observe every 30m ─▶ score (needs 24 obs ≈ 12h) ─▶ cohort
+seed wallets ─▶ observe fills/state ─▶ reconstruct independent episodes ─▶ score copyability ─▶ cohort
      │                                                                │
      ▼                                                                ▼
 pick covered coins ──▶ create up to 10 vaults ──▶ each tick:  consensus vote
@@ -373,10 +424,13 @@ pick covered coins ──▶ create up to 10 vaults ──▶ each tick:  consen
 - **Nothing trades until wallets are seeded.** Zero tracked wallets ⇒ every vault
   marks flat at NAV 100 while `/marketplace/strategies` looks alive. Check
   `tracked_wallets` first when a vault never leaves cash.
-- **First positions ≈ 12h after seeding**, then vaults appear/act as coverage
-  clears the effective‑voices floor.
+- **Qualification is intentionally slow.** A wallet cannot vote until it has at
+  least 20 completed forward episodes over 14 active days and its copy-alpha
+  lower confidence bound is positive. The vault can therefore remain in cash
+  for weeks after a fresh deployment; that is evidence discipline, not an outage.
 - `POST /jobs/wallet-intelligence-once` (admin token) runs a pass immediately and
-  returns `seeded`, `wallets_observed`, `vaults_live`, `covered_coins`, `errors`.
+  returns `seeded`, `wallets_observed`, `fills_recorded`, `vaults_live`,
+  `covered_coins`, `errors`.
 - `POST /jobs/purge-presignal-vault-history` (admin token) drops any vault marks
   recorded *before* the first wallet observation — the no‑signal flat period that
   otherwise shows as phantom outperformance. It refuses to run before any

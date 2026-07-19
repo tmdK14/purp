@@ -16,6 +16,35 @@ from datetime import datetime, timezone
 from .base import BasePerpAdapter, NormalizedMarket, NormalizedSnapshot, compute_depth, safe_float
 
 
+def normalize_wallet_fill(wrapped: dict) -> dict:
+    """Normalize one REST or WebSocket Hyperliquid fill payload."""
+    fill = wrapped.get("fill", wrapped)
+    ts_ms = int(fill.get("time") or 0)
+    side = "buy" if fill.get("side") == "B" else "sell"
+    size = abs(safe_float(fill.get("sz"), 0.0) or 0.0)
+    start = safe_float(fill.get("startPosition"), 0.0) or 0.0
+    venue_fill_id = str(
+        fill.get("tid")
+        or fill.get("hash")
+        or f"{ts_ms}:{fill.get('coin')}:{side}:{fill.get('px')}:{size}"
+    )
+    return {
+        "venue_fill_id": venue_fill_id,
+        "coin": str(fill.get("coin") or "").upper(),
+        "side": side,
+        "direction": str(fill.get("dir") or ""),
+        "price": safe_float(fill.get("px"), 0.0) or 0.0,
+        "size": size,
+        "start_position": start,
+        "end_position": start + (size if side == "buy" else -size),
+        "closed_pnl_usd": safe_float(fill.get("closedPnl"), 0.0) or 0.0,
+        "fee_usd": safe_float(fill.get("fee"), 0.0) or 0.0,
+        "crossed": bool(fill.get("crossed")),
+        "source_event_at": datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc),
+        "raw": fill,
+    }
+
+
 class HyperliquidAdapter(BasePerpAdapter):
     venue_slug = "hyperliquid"
     venue_name = "Hyperliquid"
@@ -72,24 +101,49 @@ class HyperliquidAdapter(BasePerpAdapter):
         return markets
 
     async def fetch_wallet_state(self, address: str) -> dict:
-        """Return normalized public clearinghouse state for one wallet."""
-        raw = await self._info({"type": "clearinghouseState", "user": address})
+        """Return normalized perp state plus visible same-account spot hedges."""
+        raw, spot = await asyncio.gather(
+            self._info({"type": "clearinghouseState", "user": address}),
+            self._info({"type": "spotClearinghouseState", "user": address}),
+        )
         summary = raw.get("marginSummary") or {}
+        spot_by_coin = {
+            str(balance.get("coin") or "").upper(): {
+                "total": abs(safe_float(balance.get("total"), 0.0) or 0.0),
+                "entry_notional": abs(safe_float(balance.get("entryNtl"), 0.0) or 0.0),
+            }
+            for balance in (spot.get("balances") or [])
+            if str(balance.get("coin") or "").upper() not in {"", "USDC"}
+        }
         positions = []
         for wrapped in raw.get("assetPositions") or []:
             pos = wrapped.get("position") or {}
             size = safe_float(pos.get("szi"), 0.0) or 0.0
             if size == 0:
                 continue
-            mark = safe_float(pos.get("positionValue"))
+            position_value = safe_float(pos.get("positionValue"))
+            mark_price = abs(position_value / size) if position_value is not None and size else None
+            coin = str(pos.get("coin") or "").upper()
+            spot_hedge = spot_by_coin.get(coin) or {}
+            hedge_notional = float(spot_hedge.get("entry_notional") or 0.0)
+            perp_notional = abs(position_value or 0.0)
+            # Perp shorts paired with same-coin spot are the clearest observable
+            # hedge. Unknown external venues keep confidence below 1 even when no
+            # same-account hedge is found.
+            visibility = 0.85 if size > 0 else 0.75
+            if size < 0 and perp_notional > 0 and hedge_notional > 0:
+                hedge_ratio = min(1.0, hedge_notional / perp_notional)
+                visibility = max(0.20, visibility * (1.0 - 0.80 * hedge_ratio))
             positions.append({
-                "coin": pos.get("coin", ""),
+                "coin": coin,
                 "signed_size": size,
-                "notional_usd": abs(mark or 0.0),
+                "notional_usd": perp_notional,
                 "entry_price": safe_float(pos.get("entryPx")),
+                "mark_price": mark_price,
                 "leverage": safe_float((pos.get("leverage") or {}).get("value")),
                 "liquidation_price": safe_float(pos.get("liquidationPx")),
                 "unrealized_pnl_usd": safe_float(pos.get("unrealizedPnl")),
+                "visibility_confidence": round(visibility, 6),
             })
         return {
             "address": address.lower(),
@@ -99,6 +153,44 @@ class HyperliquidAdapter(BasePerpAdapter):
             "withdrawable_usd": safe_float(raw.get("withdrawable")),
             "positions": positions,
         }
+
+    async def fetch_all_mids(self) -> dict[str, float]:
+        raw = await self._info({"type": "allMids"})
+        return {
+            str(coin).upper(): float(price)
+            for coin, price in (raw or {}).items()
+            if safe_float(price) is not None and float(price) > 0
+        }
+
+    async def fetch_wallet_fills(self, address: str, start_time_ms: int) -> list[dict]:
+        """Fetch source fill events with documented time pagination."""
+        cursor = max(0, int(start_time_ms))
+        end = int(datetime.now(timezone.utc).timestamp() * 1000)
+        out: list[dict] = []
+        seen: set[str] = set()
+        while cursor <= end:
+            page = await self._info({
+                "type": "userFillsByTime",
+                "user": address.lower(),
+                "startTime": cursor,
+                "endTime": end,
+                "aggregateByTime": False,
+            })
+            if not page:
+                break
+            max_time = cursor
+            for wrapped in page:
+                normalized = normalize_wallet_fill(wrapped)
+                if normalized["venue_fill_id"] in seen:
+                    continue
+                seen.add(normalized["venue_fill_id"])
+                out.append(normalized)
+                max_time = max(max_time, int(normalized["source_event_at"].timestamp() * 1000))
+            if len(page) < 2000 or max_time <= cursor:
+                break
+            cursor = max_time + 1
+        out.sort(key=lambda row: row["source_event_at"])
+        return out
 
     async def fetch_wallet_cashflows(self, address: str, start_time_ms: int) -> list[dict]:
         """Fetch new deposits/withdrawals/transfers with documented pagination."""

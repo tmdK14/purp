@@ -6,10 +6,10 @@ from sqlmodel import Session, select
 
 from ..models import (
     PaperVault, PaperVaultSnapshot, StrategyFeeAccrual, StrategyListing,
-    TrackedWallet, WalletCohortMember, WalletPositionSnapshot, WalletScore,
+    TrackedWallet, WalletCohortMember, WalletPositionSnapshot,
     WalletSnapshot,
 )
-from .wallet_store import latest_scores
+from .wallet_store import eligible_cohort_positions, latest_scores
 
 
 def _max_drawdown(values: list[float]) -> float:
@@ -67,6 +67,15 @@ def strategy_metrics(session: Session, listing: StrategyListing) -> dict:
         "effective_voices": latest.effective_voices if latest else 0.0,
         "min_effective_voices": vault.min_effective_voices if vault else 3.0,
         "contributing_wallets": latest.contributing_wallets if latest else 0,
+        "independent_clusters": latest.independent_clusters if latest else 0.0,
+        "confidence_low": latest.confidence_low if latest else 0.0,
+        "confidence_high": latest.confidence_high if latest else 0.0,
+        "data_coverage": latest.data_coverage if latest else 0.0,
+        "visibility_confidence": latest.visibility_confidence if latest else 0.0,
+        "signal_age_seconds": latest.signal_age_seconds if latest else None,
+        "expected_cost_bps": latest.expected_cost_bps if latest else 0.0,
+        "signal_reason": latest.signal_reason if latest else "no_signal",
+        "model_version": latest.model_version if latest else "vault-signal-v2.0",
         "fees": {
             "management_fee_bps_annual": listing.management_fee_bps_annual,
             "performance_fee_bps": listing.performance_fee_bps,
@@ -96,6 +105,11 @@ def strategy_drivers(session: Session, listing: StrategyListing) -> list[dict]:
     vault = session.get(PaperVault, listing.paper_vault_id)
     if vault is None:
         return []
+    from ..models import WalletCohort
+
+    cohort = session.get(WalletCohort, vault.cohort_id)
+    eligible_rows = eligible_cohort_positions(session, cohort).get(vault.coin, []) if cohort else []
+    vote_by_wallet = {row["wallet_id"]: row for row in eligible_rows}
     scores = latest_scores(session)
     members = session.exec(select(WalletCohortMember).where(
         WalletCohortMember.cohort_id == vault.cohort_id,
@@ -128,6 +142,9 @@ def strategy_drivers(session: Session, listing: StrategyListing) -> list[dict]:
         # means the wallet is no longer holding this coin — skip it.
         if not wallet or not score or not account or not position or position.timestamp != account.timestamp:
             continue
+        vote = vote_by_wallet.get(member.wallet_id)
+        if vote is None:
+            continue
         drivers.append({
             "wallet_id": wallet.id,
             "address": wallet.address,
@@ -137,8 +154,13 @@ def strategy_drivers(session: Session, listing: StrategyListing) -> list[dict]:
             "account_value_usd": account.account_value_usd,
             "conviction": round(position.notional_usd / account.account_value_usd, 6) if account.account_value_usd else 0,
             "skill_score": score.skill_score,
+            "copyability_score": vote["copyability_score"],
+            "score_confidence": vote["score_confidence"],
+            "visibility_confidence": vote["visibility_confidence"],
+            "leverage_safety": vote["leverage_safety"],
+            "cluster_id": vote["cluster_id"],
         })
-    drivers.sort(key=lambda row: (-row["skill_score"], -row["notional_usd"]))
+    drivers.sort(key=lambda row: (-row["copyability_score"], -row["notional_usd"]))
     return drivers
 
 

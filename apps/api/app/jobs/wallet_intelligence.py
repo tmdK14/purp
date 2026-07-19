@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import httpx
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ..collectors.hyperliquid import HyperliquidAdapter
@@ -11,7 +12,7 @@ from ..config import settings
 from ..database import engine
 from ..models import (
     PaperVault, StrategyListing, TrackedWallet, WalletCohort, WalletCohortMember,
-    WalletSnapshot,
+    WalletFillEvent, WalletSnapshot,
 )
 from ..services.queries import get_rows
 from ..services.vault_selection import (
@@ -21,6 +22,7 @@ from ..services.wallet_store import (
     eligible_cohort_positions, latest_scores, record_cashflows, record_observation,
     refresh_wallet_score, tick_paper_vault,
 )
+from ..services.wallet_episodes import record_wallet_fills
 
 
 def _seed_wallets(session: Session) -> int:
@@ -52,10 +54,19 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
             description="Forward-observed wallets meeting Purp skill and history thresholds.",
             min_skill_score=50.0,
             min_observations=settings.wallet_min_observations,
+            min_trade_episodes=settings.wallet_min_trade_episodes,
+            min_active_days=settings.wallet_min_active_days,
         )
         session.add(cohort)
         session.commit()
         session.refresh(cohort)
+    else:
+        # Configuration changes are model-version changes, not reasons to leave
+        # a persistent cohort on stale qualification gates.
+        cohort.min_trade_episodes = settings.wallet_min_trade_episodes
+        cohort.min_active_days = settings.wallet_min_active_days
+        session.add(cohort)
+        session.commit()
 
     scores = latest_scores(session)
     members = {
@@ -154,28 +165,63 @@ async def collect_wallet_intelligence_once() -> dict:
     observed = 0
     errors = []
     cashflows = 0
+    fills_recorded = 0
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
         adapter = HyperliquidAdapter(client)
-        for wallet in wallets:
+        observed_prices = await adapter.fetch_all_mids()
+        for wallet_index, wallet in enumerate(wallets):
             try:
                 with Session(engine) as session:
                     latest = session.exec(select(WalletSnapshot).where(
                         WalletSnapshot.wallet_id == wallet.id
                     ).order_by(WalletSnapshot.timestamp.desc())).first()
+                    latest_fill = session.exec(select(WalletFillEvent).where(
+                        WalletFillEvent.wallet_id == wallet.id
+                    ).order_by(WalletFillEvent.source_event_at.desc())).first()
+                    latest_source_by_coin = {
+                        coin: ts for coin, ts in session.exec(
+                            select(WalletFillEvent.coin, func.max(WalletFillEvent.source_event_at))
+                            .where(WalletFillEvent.wallet_id == wallet.id)
+                            .group_by(WalletFillEvent.coin)
+                        ).all()
+                    }
                 # Begin cash-flow accounting at first observation; earlier deposits
                 # are part of the forward starting equity, not trading return.
                 start_ms = int((latest.timestamp if latest else started).timestamp() * 1000) + 1
+                fill_start_ms = int(
+                    (latest_fill.source_event_at if latest_fill else (latest.timestamp if latest else started)).timestamp()
+                    * 1000
+                ) + 1
                 flows = await adapter.fetch_wallet_cashflows(wallet.address, start_ms)
+                fills = await adapter.fetch_wallet_fills(wallet.address, fill_start_ms)
                 state = await adapter.fetch_wallet_state(wallet.address)
                 if state["account_value_usd"] <= 0:
                     continue
+                for fill in fills:
+                    latest_source_by_coin[fill["coin"]] = max(
+                        latest_source_by_coin.get(fill["coin"], fill["source_event_at"]),
+                        fill["source_event_at"],
+                    )
+                for position in state["positions"]:
+                    if position["coin"] in latest_source_by_coin:
+                        position["source_event_at"] = latest_source_by_coin[position["coin"]]
                 with Session(engine) as session:
                     current = session.get(TrackedWallet, wallet.id)
                     cashflows += record_cashflows(session, current, flows)
-                    state.update(venue_slug="hyperliquid", observed_at=datetime.now(timezone.utc))
+                    ingested_at = datetime.now(timezone.utc)
+                    state.update(venue_slug="hyperliquid", observed_at=ingested_at)
                     current = record_observation(session, state)
+                    fills_recorded += record_wallet_fills(
+                        session, current, fills, observed_prices=observed_prices,
+                        ingested_at=ingested_at,
+                        execution_cost_bps=settings.wallet_copy_execution_cost_bps,
+                    )
                     refresh_wallet_score(session, current, settings.wallet_min_observations)
                 observed += 1
+                # Keep delayed-copy prices close to each wallet's actual ingestion
+                # time without adding a market-data request for every address.
+                if wallet_index and wallet_index % 10 == 0:
+                    observed_prices = await adapter.fetch_all_mids()
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{wallet.address}: {type(exc).__name__}: {exc}")
 
@@ -207,6 +253,7 @@ async def collect_wallet_intelligence_once() -> dict:
         "seeded": seeded,
         "wallets_observed": observed,
         "cashflows_recorded": cashflows,
+        "fills_recorded": fills_recorded,
         "vaults_live": len(vaults),
         "vaults_ticked": ticks,
         "vaults_unpriced": skipped,

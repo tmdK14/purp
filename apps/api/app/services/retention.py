@@ -163,6 +163,32 @@ def prune_wallet_scores(session: Session) -> int:
         removed += n
         if n < _CHUNK:
             break
+    # Coin-specialist scores are likewise fully derived. Keep one row for each
+    # wallet/coin pair; source fill events and episodes remain immutable.
+    for _ in range(_MAX_CHUNKS):
+        result = session.execute(
+            text(
+                """
+                DELETE FROM wallet_coin_scores WHERE id IN (
+                    SELECT wcs.id FROM wallet_coin_scores wcs
+                    JOIN (
+                        SELECT wallet_id, coin, MAX(timestamp) AS mt
+                        FROM wallet_coin_scores GROUP BY wallet_id, coin
+                    ) latest
+                      ON wcs.wallet_id = latest.wallet_id
+                     AND wcs.coin = latest.coin
+                     AND wcs.timestamp < latest.mt
+                    LIMIT :chunk
+                )
+                """
+            ),
+            {"chunk": _CHUNK},
+        )
+        session.commit()
+        n = result.rowcount or 0
+        removed += n
+        if n < _CHUNK:
+            break
     return removed
 
 
@@ -225,7 +251,10 @@ def vacuum(engine) -> None:  # noqa: ANN001
         if dialect == "sqlite":
             conn.execute(text("VACUUM"))
             return
-        for table in (*_AGE_PRUNED, "market_alerts", "wallet_scores", *_WALLET_HISTORY):
+        for table in (
+            *_AGE_PRUNED, "market_alerts", "wallet_scores", "wallet_coin_scores",
+            "wallet_fill_events", "wallet_trade_episodes", *_WALLET_HISTORY,
+        ):
             conn.execute(text(f"VACUUM (ANALYZE) {table}"))
 
 

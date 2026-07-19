@@ -66,16 +66,20 @@ equity per leg — and the consensus weighting only spans 1.0x to 1.75x on
 conviction. Uncapped, those books cast 91% of all votes and every vault tracks
 hedge legs rather than views. Capped at 3, honest coverage is about 6 coins.
 
-Note what the vaults cannot see: a short perp against spot held elsewhere is
-market-neutral for its owner but reads as bearish here, and copying it takes the
-funding while carrying the delta the original trader hedged away. Perp positions
-alone cannot distinguish the two.
+Purp reduces exposure confidence when same-account Hyperliquid spot reveals a
+same-coin hedge. External hedges remain unknowable, so even an apparently clean
+perp vote never receives perfect visibility confidence.
 
-Expect a cold start of roughly `PURP_WALLET_MIN_OBSERVATIONS ×
-PURP_WALLET_COLLECT_INTERVAL_SECONDS` (default 24 × 1800s ≈ 12h) before any
-wallet clears eligibility, and longer before a coin has the three effective
-voices a position needs. `vaults_live` and `covered_coins` in the
-`/jobs/wallet-intelligence-once` response show the fill progress.
+Expect a cold start of at least 14 active days: eligibility requires 20 completed
+forward open-to-close/reversal episodes, 14 distinct active days, and a positive
+lower confidence bound on delayed-copy alpha. The 24 equity observations are an
+additional forward-period guard, not 24 trades. `fills_recorded`, `vaults_live`,
+and `covered_coins` in `/jobs/wallet-intelligence-once` show progress.
+
+`PURP_WALLET_EVENT_STREAM=true` runs the low-latency fill path. Hyperliquid caps
+one IP at ten unique user subscriptions, so Purp rotates batches of at most ten
+every `PURP_WALLET_EVENT_STREAM_ROTATE_SECONDS` and keeps the REST pass as the
+reconciliation source after disconnects. Do not raise the batch size above ten.
 
 Slots (`PURP_VAULT_MAX_COUNT`, default 10) fill with the best-covered coins as
 wallets qualify, ranked by cohort breadth and conviction first, then feed

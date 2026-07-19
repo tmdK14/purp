@@ -22,6 +22,7 @@ from .config import settings
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_intelligence import collect_wallet_intelligence_once
+from .jobs.wallet_events import wallet_event_stream_loop
 from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .schemas import CollectResult
 
@@ -40,6 +41,11 @@ async def lifespan(app: FastAPI):
         if settings.wallet_auto_collect and settings.wallet_collect_interval_seconds > 0
         else None
     )
+    wallet_event_task = (
+        asyncio.create_task(wallet_event_stream_loop())
+        if settings.wallet_event_stream
+        else None
+    )
     execution_task = (
         asyncio.create_task(_execution_sync_loop())
         if settings.execution_enabled and settings.execution_sync_interval_seconds > 0
@@ -54,6 +60,8 @@ async def lifespan(app: FastAPI):
             task.cancel()
         if wallet_task:
             wallet_task.cancel()
+        if wallet_event_task:
+            wallet_event_task.cancel()
         if execution_task:
             execution_task.cancel()
 
@@ -421,7 +429,8 @@ async def _wallet_intelligence_loop() -> None:
             result = await collect_wallet_intelligence_once()
             print(
                 f"[wallets] observed={result['wallets_observed']} "
-                f"cashflows={result['cashflows_recorded']} vault_ticks={result['vaults_ticked']}"
+                f"cashflows={result['cashflows_recorded']} fills={result['fills_recorded']} "
+                f"vault_ticks={result['vaults_ticked']}"
             )
         except Exception as exc:  # noqa: BLE001
             print(f"[wallets] loop warning: {type(exc).__name__}: {exc}")

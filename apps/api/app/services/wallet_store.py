@@ -11,9 +11,14 @@ from sqlmodel import Session, select
 from ..config import settings
 from ..models import (
     PaperVault, PaperVaultSnapshot, TrackedWallet, WalletCashflow, WalletCohort,
-    WalletCohortMember, WalletPositionSnapshot, WalletScore, WalletSnapshot,
+    WalletCohortMember, WalletCoinScore, WalletPositionSnapshot, WalletScore,
+    WalletSnapshot, WalletTradeEpisode,
 )
-from .wallet_scoring import consensus_target, mark_paper_vault, score_wallet
+from .wallet_episodes import finite_episode_dicts
+from .wallet_scoring import (
+    cluster_position_vectors, consensus_target, leverage_safety, mark_paper_vault,
+    score_copyability, score_wallet,
+)
 
 
 def record_observation(session: Session, data: dict) -> TrackedWallet:
@@ -84,9 +89,38 @@ def refresh_wallet_score(session: Session, wallet: TrackedWallet, min_observatio
         longevity = max(0.0, (snapshots[-1].timestamp - snapshots[0].timestamp).total_seconds() / 86400)
     else:
         longevity = 0.0
-    result = score_wallet(values, longevity_days=longevity, min_observations=min_observations)
+    episodes = finite_episode_dicts(session.exec(select(WalletTradeEpisode).where(
+        WalletTradeEpisode.wallet_id == wallet.id,
+        WalletTradeEpisode.status == "completed",
+        WalletTradeEpisode.forward_eligible == True,  # noqa: E712
+    )).all())
+    result = score_wallet(
+        values, longevity_days=longevity, min_observations=min_observations,
+        episodes=episodes,
+        min_episodes=settings.wallet_min_trade_episodes,
+        min_active_days=settings.wallet_min_active_days,
+        min_assets=settings.wallet_min_assets,
+    )
     score = WalletScore(wallet_id=wallet.id, **result)
     session.add(score)
+    for coin in sorted({str(episode.get("coin") or "").upper() for episode in episodes}):
+        coin_result = score_copyability(
+            episodes, min_episodes=settings.wallet_min_trade_episodes,
+            min_active_days=settings.wallet_min_active_days, min_assets=1, coin=coin,
+        )
+        session.add(WalletCoinScore(
+            wallet_id=wallet.id,
+            coin=coin,
+            completed_episodes=coin_result["completed_episodes"],
+            active_days=coin_result["active_days"],
+            copy_return_pct=coin_result["copy_return_pct"],
+            directional_accuracy=coin_result["directional_accuracy"],
+            copy_alpha_lcb_pct=coin_result["copy_alpha_lcb_pct"],
+            copyability_score=coin_result["copyability_score"],
+            score_confidence=coin_result["score_confidence"],
+            eligible=coin_result["eligible"],
+            reason=coin_result["reason"],
+        ))
     session.commit()
     session.refresh(score)
     return score
@@ -112,6 +146,28 @@ def latest_scores(session: Session) -> dict[int, WalletScore]:
     out: dict[int, WalletScore] = {}
     for score in session.exec(stmt).all():
         out.setdefault(score.wallet_id, score)  # ties collapse harmlessly
+    return out
+
+
+def latest_coin_scores(session: Session) -> dict[tuple[int, str], WalletCoinScore]:
+    newest = (
+        select(
+            WalletCoinScore.wallet_id,
+            WalletCoinScore.coin,
+            func.max(WalletCoinScore.timestamp).label("mt"),
+        )
+        .group_by(WalletCoinScore.wallet_id, WalletCoinScore.coin)
+        .subquery()
+    )
+    stmt = select(WalletCoinScore).join(
+        newest,
+        (WalletCoinScore.wallet_id == newest.c.wallet_id)
+        & (WalletCoinScore.coin == newest.c.coin)
+        & (WalletCoinScore.timestamp == newest.c.mt),
+    )
+    out: dict[tuple[int, str], WalletCoinScore] = {}
+    for score in session.exec(stmt).all():
+        out.setdefault((score.wallet_id, score.coin), score)
     return out
 
 
@@ -173,7 +229,9 @@ def eligible_cohort_positions(
         WalletCohortMember.enabled == True,  # noqa: E712
     )).all()
     scores = latest_scores(session)
-    by_coin: dict[str, list[dict]] = {}
+    coin_scores = latest_coin_scores(session)
+    now = datetime.now(timezone.utc)
+    candidates_by_wallet: dict[int, list[dict]] = {}
     for member in members:
         score = scores.get(member.wallet_id)
         if (
@@ -196,13 +254,77 @@ def eligible_cohort_positions(
         )).all()
         # Equity is fixed per wallet, so ranking on notional ranks on conviction.
         positions = sorted(positions, key=lambda item: -abs(item.notional_usd))[:max_votes]
+        selected_notional = sum(abs(item.notional_usd) for item in positions)
         for position in positions:
-            by_coin.setdefault(position.coin, []).append({
+            coin_score = coin_scores.get((member.wallet_id, position.coin))
+            # Newly migrated databases may briefly have a legacy eligible score
+            # before the first fill-aware refresh. Keep that one-pass fallback so
+            # deploys are additive; every refreshed row is episode-gated.
+            if coin_score is not None:
+                if not coin_score.eligible:
+                    continue
+                copyability = coin_score.copyability_score
+                confidence = coin_score.score_confidence
+            elif score.completed_episodes > 0:
+                if not score.eligible:
+                    continue
+                copyability = score.copyability_score
+                confidence = score.score_confidence
+            else:
+                copyability = score.skill_score
+                confidence = 1.0
+
+            source_event = position.source_event_at
+            if source_event is not None:
+                source_ts = source_event if source_event.tzinfo else source_event.replace(tzinfo=timezone.utc)
+                age_seconds = max(0.0, (now - source_ts).total_seconds())
+                half_life = max(1.0, settings.wallet_signal_freshness_half_life_hours * 3600)
+                freshness = max(0.35, 0.5 ** (age_seconds / half_life))
+            else:
+                age_seconds = None
+                freshness = 0.50
+            candidates_by_wallet.setdefault(member.wallet_id, []).append({
+                "wallet_id": member.wallet_id,
                 "skill_score": score.skill_score,
+                "copyability_score": copyability,
+                "score_confidence": confidence,
                 "account_value_usd": account.account_value_usd,
                 "notional_usd": position.notional_usd,
                 "signed_size": position.signed_size,
+                "mark_price": position.mark_price,
+                "leverage": position.leverage,
+                "liquidation_price": position.liquidation_price,
+                "visibility_confidence": position.visibility_confidence,
+                "portfolio_commitment": (
+                    abs(position.notional_usd) / selected_notional if selected_notional > 0 else 0.0
+                ),
+                "freshness": freshness,
+                "signal_age_seconds": age_seconds,
+                "leverage_safety": leverage_safety(position.model_dump()),
+                "coin": position.coin,
             })
+
+    vectors = {
+        wallet_id: {
+            row["coin"]: (1.0 if row["signed_size"] > 0 else -1.0) * row["portfolio_commitment"]
+            for row in rows
+        }
+        for wallet_id, rows in candidates_by_wallet.items()
+    }
+    clusters = cluster_position_vectors(
+        vectors, similarity_threshold=settings.wallet_cluster_similarity
+    )
+    cluster_sizes: dict[str, int] = {}
+    for cluster_id in clusters.values():
+        cluster_sizes[cluster_id] = cluster_sizes.get(cluster_id, 0) + 1
+    by_coin: dict[str, list[dict]] = {}
+    for wallet_id, rows in candidates_by_wallet.items():
+        cluster_id = clusters.get(wallet_id, f"wallet-{wallet_id}")
+        independence = 1.0 / max(1, cluster_sizes.get(cluster_id, 1))
+        for row in rows:
+            row["cluster_id"] = cluster_id
+            row["independence_factor"] = independence
+            by_coin.setdefault(row.pop("coin"), []).append(row)
     return by_coin
 
 
@@ -225,6 +347,8 @@ def tick_paper_vault(
         positions, previous_allocation=prior_allocation,
         entry_threshold=vault.entry_threshold, exit_threshold=vault.exit_threshold,
         min_effective_voices=vault.min_effective_voices,
+        require_confident_edge=True,
+        expected_cost_bps=execution_cost_bps,
     )
     marked = {
         "nav": 100.0, "gross_nav": 100.0, "hold_nav": 100.0,
@@ -260,6 +384,15 @@ def tick_paper_vault(
         raw_verdict=signal["raw_verdict"], target_allocation=signal["target_allocation"],
         effective_voices=signal["effective_voices"],
         contributing_wallets=signal["contributing_wallets"], **marked,
+        independent_clusters=signal["independent_clusters"],
+        confidence_low=signal["confidence_low"],
+        confidence_high=signal["confidence_high"],
+        data_coverage=signal["data_coverage"],
+        visibility_confidence=signal["visibility_confidence"],
+        signal_age_seconds=signal["signal_age_seconds"],
+        expected_cost_bps=signal["expected_cost_bps"],
+        signal_reason=signal["reason"],
+        model_version="vault-signal-v2.0",
     )
     session.add(snapshot)
     session.commit()

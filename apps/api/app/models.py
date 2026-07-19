@@ -191,6 +191,76 @@ class WalletPositionSnapshot(SQLModel, table=True):
     leverage: Optional[float] = None
     liquidation_price: Optional[float] = None
     unrealized_pnl_usd: Optional[float] = None
+    # Time of the most recent source-wallet fill that changed this position.
+    # This is distinct from `timestamp`, which is when Purp observed the state.
+    source_event_at: Optional[datetime] = Field(default=None, index=True)
+    # How completely the visible perp is believed to represent the wallet's
+    # directional exposure. Detected same-coin spot hedges reduce this value.
+    visibility_confidence: float = 0.75
+
+
+class WalletFillEvent(SQLModel, table=True):
+    """A source-wallet fill with all latency-boundary timestamps preserved."""
+
+    __tablename__ = "wallet_fill_events"
+    __table_args__ = (
+        Index("ix_wallet_fill_venue_id", "wallet_id", "venue_fill_id", unique=True),
+        Index("ix_wallet_fill_wallet_coin_ts", "wallet_id", "coin", "source_event_at"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    venue_fill_id: str
+    coin: str = Field(index=True)
+    side: str  # buy | sell
+    direction: str = ""
+    price: float
+    size: float
+    start_position: float
+    end_position: float
+    closed_pnl_usd: float = 0.0
+    fee_usd: float = 0.0
+    crossed: bool = False
+    source_event_at: datetime = Field(index=True)
+    ingested_at: datetime = Field(default_factory=utcnow, index=True)
+    observed_market_price: Optional[float] = None
+    forward_eligible: bool = True
+    raw_json: str = "{}"
+
+
+class WalletTradeEpisode(SQLModel, table=True):
+    """One independent open-to-flat/reversal decision, measured as Purp saw it."""
+
+    __tablename__ = "wallet_trade_episodes"
+    __table_args__ = (
+        Index("ix_wallet_episode_wallet_coin_open", "wallet_id", "coin", "source_open_at"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    coin: str = Field(index=True)
+    side: str  # long | short
+    status: str = "open"  # open | completed
+    source_open_at: datetime = Field(index=True)
+    open_ingested_at: datetime
+    decision_at: datetime
+    simulated_entry_at: datetime
+    source_entry_price: float
+    simulated_entry_price: float
+    source_close_at: Optional[datetime] = Field(default=None, index=True)
+    close_ingested_at: Optional[datetime] = None
+    simulated_exit_at: Optional[datetime] = None
+    source_exit_price: Optional[float] = None
+    simulated_exit_price: Optional[float] = None
+    source_return_pct: Optional[float] = None
+    copy_return_pct: Optional[float] = None
+    copy_alpha_pct: Optional[float] = None
+    execution_cost_bps: float = 0.0
+    source_open_fill_id: str = ""
+    source_close_fill_id: str = ""
+    # Snapshot/backfill events are stored for audit but cannot qualify as
+    # forward-copy evidence because Purp did not observe them live.
+    forward_eligible: bool = True
 
 
 class WalletScore(SQLModel, table=True):
@@ -206,6 +276,13 @@ class WalletScore(SQLModel, table=True):
     consistency_score: Optional[float] = None
     risk_adjusted_score: Optional[float] = None
     longevity_days: float = 0.0
+    completed_episodes: int = 0
+    active_days: int = 0
+    assets_traded: int = 0
+    trader_quality_score: float = 0.0
+    copyability_score: float = 0.0
+    copy_alpha_lcb_pct: Optional[float] = None
+    score_confidence: float = 0.0
     skill_score: float = 0.0
     eligible: bool = False
     reason: str = ""
@@ -220,7 +297,30 @@ class WalletCohort(SQLModel, table=True):
     description: str = ""
     min_skill_score: float = 50.0
     min_observations: int = 24
+    min_trade_episodes: int = 20
+    min_active_days: int = 14
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class WalletCoinScore(SQLModel, table=True):
+    """Coin-specialist copyability score with Bayesian small-sample shrinkage."""
+
+    __tablename__ = "wallet_coin_scores"
+    __table_args__ = (Index("ix_wallet_coin_score_ts", "wallet_id", "coin", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_id: int = Field(foreign_key="tracked_wallets.id", index=True)
+    coin: str = Field(index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    completed_episodes: int = 0
+    active_days: int = 0
+    copy_return_pct: Optional[float] = None
+    directional_accuracy: Optional[float] = None
+    copy_alpha_lcb_pct: Optional[float] = None
+    copyability_score: float = 0.0
+    score_confidence: float = 0.0
+    eligible: bool = False
+    reason: str = ""
 
 
 class WalletCohortMember(SQLModel, table=True):
@@ -260,6 +360,15 @@ class PaperVaultSnapshot(SQLModel, table=True):
     target_allocation: float
     effective_voices: float
     contributing_wallets: int
+    independent_clusters: float = 0.0
+    confidence_low: float = 0.0
+    confidence_high: float = 0.0
+    data_coverage: float = 0.0
+    visibility_confidence: float = 0.0
+    signal_age_seconds: Optional[float] = None
+    expected_cost_bps: float = 0.0
+    signal_reason: str = ""
+    model_version: str = "vault-signal-v2.0"
     nav: float = 100.0
     hold_nav: float = 100.0
     turnover: float = 0.0
