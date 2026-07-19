@@ -95,6 +95,11 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "wallet_fill_events": {
         "forward_eligible": "BOOLEAN DEFAULT TRUE",
     },
+    "tracked_wallets": {
+        "discovery_source": "VARCHAR DEFAULT ''",
+        "discovery_rank": "INTEGER",
+        "last_discovered_at": "TIMESTAMP",
+    },
 }
 
 

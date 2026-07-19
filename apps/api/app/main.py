@@ -21,6 +21,7 @@ from .api import (
 from .config import settings
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
+from .jobs.wallet_discovery import discover_wallets_once
 from .jobs.wallet_intelligence import collect_wallet_intelligence_once
 from .jobs.wallet_events import wallet_event_stream_loop
 from .jobs.execution_reconciliation import sync_open_execution_intents_once
@@ -45,8 +46,14 @@ async def lifespan(app: FastAPI):
         if settings.wallet_auto_collect and settings.wallet_collect_interval_seconds > 0
         else None
     )
+    wallet_discovery_task = (
+        asyncio.create_task(_wallet_discovery_loop())
+        if settings.wallet_discovery_enabled
+        and settings.wallet_discovery_interval_seconds > 0
+        else None
+    )
     wallet_event_task = (
-        asyncio.create_task(wallet_event_stream_loop())
+        asyncio.create_task(_wallet_event_stream_after_discovery())
         if settings.wallet_event_stream
         else None
     )
@@ -64,6 +71,8 @@ async def lifespan(app: FastAPI):
             task.cancel()
         if wallet_task:
             wallet_task.cancel()
+        if wallet_discovery_task:
+            wallet_discovery_task.cancel()
         if wallet_event_task:
             wallet_event_task.cancel()
         if execution_task:
@@ -275,6 +284,7 @@ async def execution_sync_once_endpoint():
 # In-memory status for the fire-and-forget collector. Single-process only, which
 # matches the current single Uvicorn worker; resets on restart.
 _collect_state: dict = {"running": False, "started_at": None, "finished_at": None, "last": None}
+_wallet_discovery_ready = asyncio.Event()
 
 
 def _log_venue_status(result: dict, include_orderbook: bool) -> None:
@@ -431,6 +441,11 @@ async def _janitor_loop() -> None:
 
 
 async def _wallet_intelligence_loop() -> None:
+    if settings.wallet_discovery_enabled:
+        try:
+            await asyncio.wait_for(_wallet_discovery_ready.wait(), timeout=180)
+        except asyncio.TimeoutError:
+            print("[wallets] discovery still running; reconciling the prior roster")
     while True:
         try:
             result = await collect_wallet_intelligence_once()
@@ -446,6 +461,33 @@ async def _wallet_intelligence_loop() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"[wallets] loop warning: {type(exc).__name__}: {exc}")
         await asyncio.sleep(settings.wallet_collect_interval_seconds)
+
+
+async def _wallet_discovery_loop() -> None:
+    """Refresh the active Hyperliquid roster immediately, then every six hours."""
+    while True:
+        try:
+            result = await discover_wallets_once()
+            print(
+                f"[wallet-discovery] active={result['active']} "
+                f"created={result['created']} reactivated={result['reactivated']} "
+                f"retired={result['retired']} shortlisted={result['shortlisted']}"
+            )
+        except Exception as exc:  # noqa: BLE001
+            # A failed/partial discovery never mutates the last known-good roster.
+            print(f"[wallet-discovery] keeping prior roster: {type(exc).__name__}: {exc}")
+        finally:
+            _wallet_discovery_ready.set()
+        await asyncio.sleep(settings.wallet_discovery_interval_seconds)
+
+
+async def _wallet_event_stream_after_discovery() -> None:
+    if settings.wallet_discovery_enabled:
+        try:
+            await asyncio.wait_for(_wallet_discovery_ready.wait(), timeout=180)
+        except asyncio.TimeoutError:
+            print("[wallet-events] discovery still running; using the prior roster")
+    await wallet_event_stream_loop()
 
 
 def _refresh_marketplace_read_cache() -> None:

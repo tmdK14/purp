@@ -97,10 +97,16 @@ class Settings(BaseSettings):
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
 
-    # Wallet intelligence loop. Seed addresses are explicit (no arbitrary wallet
-    # crawling); subsequent passes collect every active tracked wallet.
+    # Wallet intelligence loop. By default the active roster is rebuilt from the
+    # public Hyperliquid leaderboard every six hours. Static seeds remain as an
+    # opt-in fallback when discovery is disabled.
     wallet_auto_collect: bool = True
     wallet_collect_interval_seconds: int = 1800
+    wallet_discovery_enabled: bool = True
+    wallet_discovery_interval_seconds: int = 21600
+    wallet_discovery_limit: int = 76
+    wallet_discovery_candidate_limit: int = 160
+    wallet_discovery_min_selected: int = 20
     # Hyperliquid allows only 10 unique users across user-specific WebSocket
     # subscriptions per IP. The stream rotates compliant batches and REST remains
     # the authoritative reconciliation path.

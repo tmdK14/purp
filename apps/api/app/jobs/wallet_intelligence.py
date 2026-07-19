@@ -78,6 +78,15 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
         TrackedWallet.venue_slug == "hyperliquid", TrackedWallet.is_active == True,  # noqa: E712
     )).all()
     changed = False
+    active_ids = {wallet.id for wallet in wallets}
+    # Discovery deactivates wallets that leave the live roster but preserves their
+    # observations. Remove those wallets' votes immediately instead of waiting for
+    # a score change that will never arrive while collection is paused for them.
+    for wallet_id, member in members.items():
+        if wallet_id not in active_ids and member.enabled:
+            member.enabled = False
+            session.add(member)
+            changed = True
     for wallet in wallets:
         score = scores.get(wallet.id)
         qualified = bool(
@@ -157,7 +166,9 @@ def sync_vault_universe(
 async def collect_wallet_intelligence_once() -> dict:
     started = datetime.now(timezone.utc)
     with Session(engine) as session:
-        seeded = _seed_wallets(session)
+        # Dynamic discovery owns the active roster. Static seeds are retained only
+        # as an explicit fallback for offline/self-hosted deployments.
+        seeded = 0 if settings.wallet_discovery_enabled else _seed_wallets(session)
         wallets = session.exec(select(TrackedWallet).where(
             TrackedWallet.venue_slug == "hyperliquid", TrackedWallet.is_active == True,  # noqa: E712
         )).all()

@@ -144,6 +144,9 @@ class TrackedWallet(SQLModel, table=True):
     address: str = Field(index=True)
     label: str = ""
     is_active: bool = True
+    discovery_source: str = ""
+    discovery_rank: Optional[int] = None
+    last_discovered_at: Optional[datetime] = None
     first_observed_at: datetime = Field(default_factory=utcnow)
     created_at: datetime = Field(default_factory=utcnow)
 
