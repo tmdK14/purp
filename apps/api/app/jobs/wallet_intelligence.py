@@ -1,6 +1,8 @@
 """Scheduled wallet observations, cohort maintenance, and paper-vault marking."""
 from __future__ import annotations
 
+import asyncio
+
 from datetime import datetime, timezone
 
 import httpx
@@ -24,6 +26,60 @@ from ..services.wallet_store import (
     refresh_wallet_score, tick_paper_vault,
 )
 from ..services.wallet_episodes import record_wallet_fills
+
+
+def _persist_wallet_observation(
+    wallet_id: int, venue_slug: str, state: dict, flows: list,
+    fills: list, observed_prices: dict, ingested_at: datetime,
+) -> tuple[int, int]:
+    """Record one wallet's cash flows, observation, fills and refreshed score.
+
+    Runs in a worker thread. Every call here is blocking, and record_wallet_fills
+    rebuilds the wallet's full episode history from all stored fills, so leaving
+    this on the event loop stalled every in-flight request once per wallet.
+    """
+    state.update(venue_slug=venue_slug, observed_at=ingested_at)
+    with Session(engine) as session:
+        current = session.get(TrackedWallet, wallet_id)
+        cashflows = record_cashflows(session, current, flows)
+        current = record_observation(session, state)
+        recorded = record_wallet_fills(
+            session, current, fills, observed_prices=observed_prices,
+            ingested_at=ingested_at,
+            execution_cost_bps=settings.wallet_copy_execution_cost_bps,
+        )
+        refresh_wallet_score(session, current, settings.wallet_min_observations)
+    return cashflows, recorded
+
+
+def _tick_vaults() -> tuple[int, int, list, int]:
+    """Sync the vault universe and mark every vault once, in a worker thread.
+
+    Returns (vault_count, ticks, unpriced_coins, covered_coins).
+    """
+    with Session(engine) as session:
+        cohort = maintain_default_cohort(session)
+        rows = get_rows(session)
+        vaults, ranked = sync_vault_universe(session, cohort, rows)
+        # Resolved once for the whole pass; every vault reads the same cohort state.
+        coverage = eligible_cohort_positions(session, cohort)
+        ticks = 0
+        skipped: list = []
+        for vault in vaults:
+            row = route_venue(rows, vault.coin)
+            if row is None:
+                # No venue we can price and trust: skip rather than mark the vault
+                # against a stale price, which would fabricate a return.
+                skipped.append(vault.coin)
+                continue
+            tick_paper_vault(
+                session, vault, float(row["price"]),
+                annualized_funding=row.get("annualized_funding"),
+                execution_cost_bps=execution_cost_bps(row) or 0.0,
+                positions=coverage.get(vault.coin, []),
+            )
+            ticks += 1
+        return len(vaults), ticks, skipped, len(ranked)
 
 
 def _seed_wallets(session: Session) -> int:
@@ -246,18 +302,12 @@ async def collect_wallet_intelligence_once() -> dict:
                 for position in state["positions"]:
                     if position["coin"] in latest_source_by_coin:
                         position["source_event_at"] = latest_source_by_coin[position["coin"]]
-                with Session(engine) as session:
-                    current = session.get(TrackedWallet, wallet.id)
-                    cashflows += record_cashflows(session, current, flows)
-                    ingested_at = datetime.now(timezone.utc)
-                    state.update(venue_slug="hyperliquid", observed_at=ingested_at)
-                    current = record_observation(session, state)
-                    fills_recorded += record_wallet_fills(
-                        session, current, fills, observed_prices=observed_prices,
-                        ingested_at=ingested_at,
-                        execution_cost_bps=settings.wallet_copy_execution_cost_bps,
-                    )
-                    refresh_wallet_score(session, current, settings.wallet_min_observations)
+                flow_count, fill_count = await asyncio.to_thread(
+                    _persist_wallet_observation, wallet.id, "hyperliquid", state,
+                    flows, fills, observed_prices, datetime.now(timezone.utc),
+                )
+                cashflows += flow_count
+                fills_recorded += fill_count
                 observed += 1
                 # Keep delayed-copy prices close to each wallet's actual ingestion
                 # time without adding a market-data request for every address.
@@ -314,44 +364,19 @@ async def collect_wallet_intelligence_once() -> dict:
                 for position in state["positions"]:
                     if position["coin"] in latest_source_by_coin:
                         position["source_event_at"] = latest_source_by_coin[position["coin"]]
-                with Session(engine) as session:
-                    current = session.get(TrackedWallet, wallet.id)
-                    cashflows += record_cashflows(session, current, flows)
-                    ingested_at = datetime.now(timezone.utc)
-                    state.update(venue_slug="lighter", observed_at=ingested_at)
-                    current = record_observation(session, state)
-                    fills_recorded += record_wallet_fills(
-                        session, current, fills, observed_prices=lighter_prices,
-                        ingested_at=ingested_at,
-                        execution_cost_bps=settings.wallet_copy_execution_cost_bps,
-                    )
-                    refresh_wallet_score(session, current, settings.wallet_min_observations)
+                flow_count, fill_count = await asyncio.to_thread(
+                    _persist_wallet_observation, wallet.id, "lighter", state,
+                    flows, fills, lighter_prices, datetime.now(timezone.utc),
+                )
+                cashflows += flow_count
+                fills_recorded += fill_count
                 observed += 1
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"lighter:{wallet.address}: {type(exc).__name__}: {exc}")
 
-    with Session(engine) as session:
-        cohort = maintain_default_cohort(session)
-        rows = get_rows(session)
-        vaults, ranked = sync_vault_universe(session, cohort, rows)
-        # Resolved once for the whole pass; every vault reads the same cohort state.
-        coverage = eligible_cohort_positions(session, cohort)
-        ticks = 0
-        skipped = []
-        for vault in vaults:
-            row = route_venue(rows, vault.coin)
-            if row is None:
-                # No venue we can price and trust: skip rather than mark the vault
-                # against a stale price, which would fabricate a return.
-                skipped.append(vault.coin)
-                continue
-            tick_paper_vault(
-                session, vault, float(row["price"]),
-                annualized_funding=row.get("annualized_funding"),
-                execution_cost_bps=execution_cost_bps(row) or 0.0,
-                positions=coverage.get(vault.coin, []),
-            )
-            ticks += 1
+    # Resolving the cohort reads every member's snapshots and each tick writes;
+    # keep the whole pass off the event loop like the per-wallet work above.
+    vault_count, ticks, skipped, covered = await asyncio.to_thread(_tick_vaults)
 
     return {
         "ok": not errors,
@@ -362,10 +387,10 @@ async def collect_wallet_intelligence_once() -> dict:
         "hyperliquid_wallets": len(hyperliquid_wallets),
         "lighter_wallets": len(lighter_wallets),
         "incomplete_lighter_logs": incomplete_lighter_logs,
-        "vaults_live": len(vaults),
+        "vaults_live": vault_count,
         "vaults_ticked": ticks,
         "vaults_unpriced": skipped,
-        "covered_coins": len(ranked),
+        "covered_coins": covered,
         "errors": errors,
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
     }
