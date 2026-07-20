@@ -13,12 +13,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.database import get_session
 from app.main import app
 from app.models import (
     AgentRoute, AgentRouteVersion, Market, MarketSnapshot, StrategyAgent, UserSession, Venue,
+    utcnow,
 )
 from app.services.auth import _hash
 
@@ -373,3 +374,113 @@ def test_archive_hides_the_agent_without_destroying_it(client):
     assert client.get(f"/launchpad/agents/{agent['id']}", headers=auth()).status_code == 404
     with Session(client.engine) as session:
         assert session.get(StrategyAgent, agent["id"]) is not None
+
+
+# ---- Stream tickets ---------------------------------------------------------
+#
+# The session token used to ride in the SSE URL, where it reached access logs,
+# proxy telemetry and browser history — a long-lived, fully-privileged
+# credential in three places that retain it. These tests pin the properties that
+# make a ticket a safe thing to put there instead.
+
+
+def test_stream_rejects_the_session_token(client):
+    """The old scheme must not still work."""
+    agent = make_agent(client)
+    response = client.get(
+        f"/launchpad/agents/{agent['id']}/stream?token={OWNER_TOKEN}", headers=auth()
+    )
+    assert response.status_code == 422, "the token query parameter should no longer exist"
+
+
+def test_ticket_works_once(client):
+    """Single use: a replay from a log finds it already spent."""
+    from app.models import StreamTicket
+    from app.services.auth import _hash
+
+    agent = make_agent(client)
+    minted = client.post(f"/launchpad/agents/{agent['id']}/stream-ticket", headers=auth())
+    assert minted.status_code == 200
+    ticket = minted.json()["ticket"]
+
+    with Session(client.engine) as session:
+        row = session.exec(
+            select(StreamTicket).where(StreamTicket.ticket_hash == _hash(ticket))
+        ).first()
+        assert row is not None, "the ticket should be recorded"
+        assert row.used_at is None
+
+        # Simulate the stream consuming it, rather than opening a real SSE
+        # connection (which would block this test forever).
+        row.used_at = utcnow()
+        session.add(row)
+        session.commit()
+
+    replay = client.get(f"/launchpad/agents/{agent['id']}/stream?ticket={ticket}")
+    assert replay.status_code == 401
+
+
+def test_only_the_hash_is_stored(client):
+    """A database dump must not yield working credentials."""
+    from app.models import StreamTicket
+
+    agent = make_agent(client)
+    ticket = client.post(
+        f"/launchpad/agents/{agent['id']}/stream-ticket", headers=auth()
+    ).json()["ticket"]
+
+    with Session(client.engine) as session:
+        rows = session.exec(select(StreamTicket)).all()
+        assert rows
+        assert all(ticket not in (r.ticket_hash or "") for r in rows)
+
+
+def test_expired_ticket_is_refused(client):
+    from app.models import StreamTicket
+    from app.services.auth import _hash
+
+    agent = make_agent(client)
+    ticket = client.post(
+        f"/launchpad/agents/{agent['id']}/stream-ticket", headers=auth()
+    ).json()["ticket"]
+
+    with Session(client.engine) as session:
+        row = session.exec(
+            select(StreamTicket).where(StreamTicket.ticket_hash == _hash(ticket))
+        ).first()
+        row.expires_at = utcnow() - timedelta(seconds=1)
+        session.add(row)
+        session.commit()
+
+    assert client.get(
+        f"/launchpad/agents/{agent['id']}/stream?ticket={ticket}"
+    ).status_code == 401
+
+
+def test_ticket_is_scoped_to_one_agent(client):
+    """A ticket for agent A must not open agent B's stream."""
+    first = make_agent(client)
+    second = make_agent(client, goal="A different goal for a second agent.")
+    ticket = client.post(
+        f"/launchpad/agents/{first['id']}/stream-ticket", headers=auth()
+    ).json()["ticket"]
+
+    assert client.get(
+        f"/launchpad/agents/{second['id']}/stream?ticket={ticket}"
+    ).status_code == 401
+
+
+def test_minting_requires_owning_the_agent(client):
+    agent = make_agent(client)
+    response = client.post(
+        f"/launchpad/agents/{agent['id']}/stream-ticket", headers=auth(STRANGER_TOKEN)
+    )
+    assert response.status_code == 404
+
+
+def test_garbage_ticket_is_refused(client):
+    # No agent needed: the ticket is validated before ownership, and creating
+    # one would spend this module's shared mutation rate limit for nothing.
+    assert client.get(
+        "/launchpad/agents/1/stream?ticket=not-a-real-ticket"
+    ).status_code == 401

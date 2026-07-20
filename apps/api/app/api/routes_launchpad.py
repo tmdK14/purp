@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 from uuid import uuid4
 
@@ -27,7 +27,7 @@ from ..models import (
     AgentActivityEvent, AgentAlert, AgentConversationMessage, AgentDecision, AgentDeployment,
     AgentMessage, AgentMetricSnapshot, AgentNetworkPermission, AgentPositionSnapshot,
     AgentProfileVersion, AgentRoute, AgentRouteVersion, AgentRun, AgentSignalSubscription,
-    AgentSource, AgentTradingAccount, RouteTest, StrategyAgent, utcnow,
+    AgentSource, AgentTradingAccount, RouteTest, StrategyAgent, StreamTicket, utcnow,
 )
 from ..schemas.launchpad import (
     ActivityOut, AgentCreateRequest, AgentDetailOut, AgentSummaryOut, AlertOut, ControlsRequest,
@@ -349,27 +349,83 @@ async def send_message(
     return list_messages(agent_id, principal, session, limit=200)
 
 
+# How long a minted stream ticket stays valid. Long enough to hand to
+# EventSource on the next line of client code; far too short to be useful to
+# anyone who later reads it out of an access log.
+STREAM_TICKET_TTL_SECONDS = 60
+
+
+@router.post("/agents/{agent_id}/stream-ticket", dependencies=[Depends(require_launchpad)])
+def mint_stream_ticket(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    """Mint a single-use ticket for opening this agent's SSE stream.
+
+    Exists because `EventSource` cannot set an Authorization header, so something
+    must ride in the URL — and URLs reach access logs, proxy telemetry and
+    browser history. Sending the wallet session token there would expose a
+    long-lived, fully-privileged credential to all three. This ticket is valid
+    for a minute, works once, reads one agent, and is worthless once spent.
+    """
+    from ..services.auth import _hash
+
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+
+    raw = uuid4().hex + uuid4().hex
+    session.add(StreamTicket(
+        ticket_hash=_hash(raw),
+        address=principal.address,
+        agent_id=agent.id,
+        expires_at=utcnow() + timedelta(seconds=STREAM_TICKET_TTL_SECONDS),
+    ))
+
+    # Opportunistic cleanup: tickets are tiny but written on every workspace
+    # open, and nothing else would ever remove them.
+    for stale in session.exec(
+        select(StreamTicket).where(StreamTicket.expires_at < utcnow() - timedelta(hours=1)).limit(200)
+    ).all():
+        session.delete(stale)
+    session.commit()
+
+    return {"ticket": raw, "expires_in_seconds": STREAM_TICKET_TTL_SECONDS}
+
+
 @router.get("/agents/{agent_id}/stream", dependencies=[Depends(require_launchpad)])
 async def stream_agent(
     agent_id: int,
     request: Request,
-    token: str = Query(..., description="wallet session token"),
+    ticket: str = Query(..., description="single-use stream ticket"),
 ):
     """SSE stream of workspace changes.
 
-    The token arrives as a query parameter because EventSource cannot set an
-    Authorization header. It is validated exactly like a bearer token, and the
-    stream is read-only.
+    Authenticated by a single-use ticket rather than the session token — see
+    `mint_stream_ticket`. The ticket is consumed on connect, so a replay from a
+    log finds it already spent.
     """
     from ..services.auth import _hash  # local import: private helper
-    from ..models import UserSession
 
     with Session(engine) as session:
         record = session.exec(
-            select(UserSession).where(UserSession.token_hash == _hash(token))
+            select(StreamTicket).where(StreamTicket.ticket_hash == _hash(ticket))
         ).first()
-        if record is None or record.revoked_at is not None:
-            raise HTTPException(status_code=401, detail="invalid session")
+        now = utcnow()
+        if (
+            record is None
+            or record.used_at is not None
+            or agent_network._aware(record.expires_at) <= now
+            or record.agent_id != agent_id
+        ):
+            raise HTTPException(status_code=401, detail="invalid or expired stream ticket")
+
+        # Burn it before streaming: a ticket that survived a failed connect
+        # would be replayable for the rest of its lifetime.
+        record.used_at = now
+        session.add(record)
+        session.commit()
+
         agent = session.get(StrategyAgent, agent_id)
         if agent is None or agent.owner_address != record.address:
             raise HTTPException(status_code=404, detail="agent not found")

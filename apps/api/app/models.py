@@ -1132,6 +1132,34 @@ class AgentSignalSubscription(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
+class StreamTicket(SQLModel, table=True):
+    """A single-use, short-lived credential for opening one SSE stream.
+
+    `EventSource` cannot send an Authorization header, so something has to travel
+    in the URL — and a URL lands in access logs, proxy telemetry and browser
+    history. Putting the wallet session token there would expose a long-lived,
+    fully-privileged credential to all three.
+
+    This is the narrowest thing that still works: minted by an authenticated
+    request, valid for seconds, usable once, and scoped to one agent for reading
+    only. Leaking a spent ticket discloses nothing.
+
+    Only the hash is stored, matching how `UserSession` treats its own token: a
+    database dump must not yield working credentials.
+    """
+
+    __tablename__ = "stream_tickets"
+    __table_args__ = (Index("ix_stream_ticket_expires", "expires_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ticket_hash: str = Field(index=True, unique=True)
+    address: str = Field(index=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    expires_at: datetime = Field(index=True)
+    used_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
 class AgentUsageRecord(SQLModel, table=True):
     """Model and runtime cost accounting, per agent, for budget enforcement."""
 

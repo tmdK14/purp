@@ -46,20 +46,68 @@ export function usePanelSizes(key: string, initial: [number, number]) {
   return [sizes, persist] as const;
 }
 
-/** SSE stream of workspace activity. EventSource cannot set headers, so the
- *  session token rides as a query parameter; the endpoint validates it exactly
- *  as it would a bearer token and the stream is read-only. */
+/** SSE stream of workspace activity.
+ *
+ * `EventSource` cannot set an Authorization header, so something has to travel
+ * in the URL — and URLs reach access logs, proxy telemetry and browser history.
+ * The session token must never be that something: it is long-lived and fully
+ * privileged. Instead an authenticated request mints a single-use ticket that
+ * is valid for a minute and reads one agent, and *that* goes in the URL.
+ *
+ * Because a ticket is spent on connect, reconnecting requires minting a new
+ * one — which is why the reconnect path re-runs the whole open, rather than
+ * letting EventSource retry against a URL that no longer authenticates.
+ */
 export function useAgentStream(agentId: number | null, token: string, onMessage: () => void) {
   useEffect(() => {
     if (!agentId || !token) return;
-    const source = new EventSource(
-      `${API_BASE}/launchpad/agents/${agentId}/stream?token=${encodeURIComponent(token)}`,
-    );
-    source.addEventListener("message", () => onMessage());
-    // A dropped stream is not an error worth showing: the workspace still works
-    // through ordinary requests, it just stops updating on its own.
-    source.onerror = () => source.close();
-    return () => source.close();
+
+    let source: EventSource | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+    let attempt = 0;
+
+    async function open() {
+      if (cancelled) return;
+      try {
+        const response = await fetch(
+          `${API_BASE}/launchpad/agents/${agentId}/stream-ticket`,
+          { method: "POST", headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (!response.ok) throw new Error(`ticket ${response.status}`);
+        const { ticket } = (await response.json()) as { ticket: string };
+        if (cancelled) return;
+
+        source = new EventSource(
+          `${API_BASE}/launchpad/agents/${agentId}/stream?ticket=${encodeURIComponent(ticket)}`,
+        );
+        source.addEventListener("message", () => {
+          attempt = 0; // a delivered message proves the stream is healthy
+          onMessage();
+        });
+        source.onerror = () => {
+          source?.close();
+          source = null;
+          if (cancelled) return;
+          // Backoff capped at 30s. A dropped stream is not worth surfacing —
+          // the workspace still works through ordinary requests, it just stops
+          // updating on its own — but it is worth quietly recovering from.
+          attempt += 1;
+          retry = setTimeout(open, Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5)));
+        };
+      } catch {
+        if (cancelled) return;
+        attempt += 1;
+        retry = setTimeout(open, Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5)));
+      }
+    }
+
+    open();
+    return () => {
+      cancelled = true;
+      if (retry) clearTimeout(retry);
+      source?.close();
+    };
   }, [agentId, token, onMessage]);
 }
 

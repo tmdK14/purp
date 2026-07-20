@@ -33,8 +33,19 @@ def claim_due(session: Session, now: datetime, limit: int) -> list[int]:
     The claim is the `next_run_at` advance: committing it before any evaluation
     means a crash mid-cycle costs one skipped slot rather than a duplicated one.
     Losing a cycle is recoverable; trading it twice is not.
+
+    **Atomicity across replicas.** A plain read-then-write is only safe while
+    exactly one worker exists: two API replicas would both read the same due row,
+    both advance it, and both evaluate — opening the position twice. On
+    PostgreSQL the select takes `FOR UPDATE SKIP LOCKED`, so a row being claimed
+    elsewhere is passed over rather than waited on or duplicated.
+
+    SQLite has no such clause and no meaningful concurrency here (one process,
+    one writer), so it keeps the plain path. The dialect check is deliberate
+    rather than a blanket `try`: silently degrading to a racy claim on a database
+    that *does* support locking is the failure this exists to prevent.
     """
-    due = session.exec(
+    query = (
         select(AgentDeployment)
         .where(
             AgentDeployment.status == "running",
@@ -43,7 +54,11 @@ def claim_due(session: Session, now: datetime, limit: int) -> list[int]:
         )
         .order_by(AgentDeployment.next_run_at.asc())
         .limit(limit)
-    ).all()
+    )
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        query = query.with_for_update(skip_locked=True)
+
+    due = session.exec(query).all()
     claimed: list[int] = []
     for deployment in due:
         deployment.next_run_at = now + timedelta(seconds=deployment.evaluation_interval_seconds)

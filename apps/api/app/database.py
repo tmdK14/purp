@@ -156,6 +156,204 @@ def _alembic_config():
     return cfg
 
 
+def _objects_created_by(script) -> set[str]:
+    """Schema objects a revision's upgrade() adds, read from its source.
+
+    Returns a set of opaque identifiers — `"table"` and `"table.column"` — so a
+    caller can ask "does the database already have all of this?" without caring
+    which flavour of DDL produced it.
+
+    Parsed with `ast` rather than executed: determining what a migration *would*
+    do must not require running it against a live database.
+
+    Columns matter as much as tables. A `create_all` bootstrap produces both, so
+    a repair that only understood `create_table` would stamp past the table
+    migrations and then still die on the first `add_column` — which is exactly
+    how this failed the first time it was tested.
+    """
+    import ast
+
+    try:
+        source = Path(script.path).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+    except (OSError, SyntaxError):
+        return set()
+
+    def call_name(node: ast.Call) -> str:
+        func = node.func
+        return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+
+    def first_string(node: ast.Call) -> str | None:
+        if node.args and isinstance(node.args[0], ast.Constant):
+            value = node.args[0].value
+            return value if isinstance(value, str) else None
+        return None
+
+    def column_name(node: ast.Call) -> str | None:
+        """Pull "x" out of an `sa.Column("x", ...)` argument."""
+        for arg in node.args:
+            if isinstance(arg, ast.Call) and call_name(arg) == "Column":
+                return first_string(arg)
+        return None
+
+    created: set[str] = set()
+
+    # `with op.batch_alter_table("t") as batch_op:` — the table name lives on the
+    # with-item, and the add_column calls are nested inside its body.
+    batch_bodies: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.With):
+            continue
+        for item in node.items:
+            ctx = item.context_expr
+            if isinstance(ctx, ast.Call) and call_name(ctx) == "batch_alter_table":
+                table = first_string(ctx)
+                if not table:
+                    continue
+                batch_bodies.extend(node.body)
+                for inner in node.body:
+                    for sub in ast.walk(inner):
+                        if isinstance(sub, ast.Call) and call_name(sub) == "add_column":
+                            column = column_name(sub)
+                            if column:
+                                created.add(f"{table}.{column}")
+
+    batch_ids = {id(n) for body in batch_bodies for n in ast.walk(body)}
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = call_name(node)
+        if name == "create_table":
+            table = first_string(node)
+            if table:
+                created.add(table)
+        elif name == "add_column" and id(node) not in batch_ids:
+            # Top-level form: op.add_column("table", sa.Column("col", ...))
+            table = first_string(node)
+            column = column_name(node)
+            if table and column:
+                created.add(f"{table}.{column}")
+
+    return created
+
+
+def _existing_objects(inspector) -> set[str]:
+    """The same identifier vocabulary, read from the live database."""
+    objects: set[str] = set()
+    for table in inspector.get_table_names():
+        objects.add(table)
+        for column in inspector.get_columns(table):
+            objects.add(f"{table}.{column['name']}")
+    return objects
+
+
+def diagnose_migration_state() -> dict:
+    """Report where the database actually is, without changing anything.
+
+    Exists because the failure this guards against is silent: a database stamped
+    at one revision while already holding tables from a later one fails
+    `upgrade` with "table already exists", and the useful information — *which*
+    revision, *which* tables — is nowhere in that error.
+    """
+    from alembic.script import ScriptDirectory
+    from alembic.runtime.migration import MigrationContext
+
+    cfg = _alembic_config()
+    scripts = ScriptDirectory.from_config(cfg)
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    existing = _existing_objects(inspector)
+
+    with engine.connect() as connection:
+        current = MigrationContext.configure(connection).get_current_revision()
+
+    pending: list[dict] = []
+    if current is not None:
+        for script in scripts.iterate_revisions("head", current):
+            if script.revision == current:
+                continue
+            creates = _objects_created_by(script)
+            present = creates & existing
+            pending.append({
+                "revision": script.revision,
+                "doc": (script.doc or "").strip(),
+                "creates": sorted(creates),
+                "already_present": sorted(present),
+                # fully_applied: everything it adds already exists, so running it
+                # would fail and stamping past it is correct.
+                "fully_applied": bool(creates) and present == creates,
+                # partial: the dangerous middle. Some objects exist and some do
+                # not, so neither running nor skipping is safe.
+                "partial": bool(present) and present != creates,
+            })
+        pending.reverse()  # oldest first, the order they would apply
+
+    return {
+        "current_revision": current,
+        "head_revision": scripts.get_current_head(),
+        "table_count": len(tables),
+        "has_alembic_version": "alembic_version" in tables,
+        "pending": pending,
+    }
+
+
+class PartialMigrationState(RuntimeError):
+    """A revision is half-applied; neither running nor skipping it is safe."""
+
+
+def _repair_stamped_but_ahead(cfg) -> None:
+    """Stamp past revisions whose tables the database already has.
+
+    The situation this handles: a database stamped at the baseline that already
+    contains tables a later revision creates — which happens when someone ran
+    `create_all` before Alembic owned the schema. A plain `upgrade` then dies on
+    "table already exists" and the deployment crash-loops.
+
+    Only *fully* applied revisions are stamped past. A revision where some of its
+    tables exist and some do not is refused outright: stamping past it would
+    leave the missing tables absent forever, and running it would fail on the
+    ones present. That state needs a human, so it raises with the specifics
+    rather than guessing.
+    """
+    from alembic import command
+
+    state = diagnose_migration_state()
+    if state["current_revision"] is None:
+        return
+
+    partial = [p for p in state["pending"] if p["partial"]]
+    if partial:
+        detail = "; ".join(
+            f"{p['revision']} ({p['doc']}): has {p['already_present']}, missing "
+            f"{sorted(set(p['creates']) - set(p['already_present']))}"
+            for p in partial
+        )
+        raise PartialMigrationState(
+            "the database is part-way through a migration and cannot be repaired "
+            f"automatically: {detail}. Inspect it against the revision before "
+            "stamping or applying anything."
+        )
+
+    # Stamp forward over the leading run of already-applied revisions only.
+    # Stopping at the first not-yet-applied revision keeps this from skipping a
+    # later one that happens to share a table name.
+    stamped_to: str | None = None
+    for entry in state["pending"]:
+        if not entry["fully_applied"]:
+            break
+        stamped_to = entry["revision"]
+
+    if stamped_to is not None:
+        print(
+            f"[db] schema already contains tables through {stamped_to}; "
+            f"stamping past it rather than re-creating them"
+        )
+        with engine.begin() as connection:
+            cfg.attributes["connection"] = connection
+            command.stamp(cfg, stamped_to)
+
+
 def migrate() -> None:
     """Bring the schema to head, adopting a pre-Alembic database if needed.
 
@@ -164,6 +362,9 @@ def migrate() -> None:
     try to CREATE TABLE over live data. We reproduce today's exact bootstrap
     (create_all + ensure_schema) so the database provably matches the baseline,
     stamp it, and let Alembic own every change from that point on.
+
+    A database that *is* stamped but already holds later tables is repaired by
+    `_repair_stamped_but_ahead` before the upgrade runs.
     """
     from alembic import command
 
@@ -187,6 +388,14 @@ def migrate() -> None:
         cfg.attributes["connection"] = connection
         if adopt:
             command.stamp(cfg, BASELINE_REVISION)
+
+    # After adoption (or on an already-stamped database), reconcile the recorded
+    # revision against the tables that actually exist before upgrading.
+    if tables:
+        _repair_stamped_but_ahead(cfg)
+
+    with engine.begin() as connection:
+        cfg.attributes["connection"] = connection
         command.upgrade(cfg, "head")
 
 
