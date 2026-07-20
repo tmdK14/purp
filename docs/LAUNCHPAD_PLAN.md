@@ -1,7 +1,8 @@
 # purp.win — Agent Launchpad: Full Implementation Plan
 
-**Status:** source of truth for the Launchpad build. Phases 1–5 are delivered
-(see `SESSION_2026-07-20_launchpad_log.md`). Phases 6–9 are open.
+**Status:** source of truth for the Launchpad build. Phases 1–8 are delivered; Phases 7–8
+are gated off and no live order has ever been sent. Phase 9 remains unbuilt, pending the
+legal and custody approval §21 requires. See the session logs for what each phase cost.
 
 **Provenance:** this plan previously existed only in chat history, which is how the
 Phase 6–9 build came to be started without it. Committed 2026-07-20. Section numbers
@@ -580,19 +581,28 @@ Venue-account connection; approved-version deployment; live intent bridge; execu
 monitoring; reconciliation; loss shutdowns; limited beta access; **shadow-mode
 validation**.
 
-> Built and tested, and **refused by default**. Five independent gates must each be
-> opened deliberately: `agent_live_trading_enabled`, a beta allowlist that denies when
-> unset, a connected non-kill-switched account owned by the same address, an enabled
-> venue, and a shadow history of `agent_shadow_min_decisions` recorded intents. The
-> shadow gate is the one configuration alone cannot satisfy. No live order has been sent.
+> Built and tested, and **refused by default**. **Six** independent gates must each be
+> opened deliberately: `agent_live_trading_enabled`; a beta allowlist that denies when
+> unset; a connected, active, non-kill-switched account owned by the same address; an
+> enabled venue; a shadow history of `agent_shadow_min_decisions` recorded intents; and a
+> venue reconciliation newer than `agent_live_max_reconciliation_age_seconds`. The last
+> two are the ones configuration alone cannot satisfy. No live order has been sent.
+>
+> Exits cross the bridge as well as entries — an earlier version wired only entries, so a
+> live position could be opened and never closed while every protective path reported
+> success. Signer SDKs ship only in the worker image, so the API cannot sign an order.
 
 ### Phase 8 — Guarded live Lighter ✅ delivered, gated off
 Complete Lighter reconciliation; failure recovery; venue-specific risk validation; shadow
 and limited-live rollout.
 
 > Both venue collectors emit the same position shape, so one reconciliation path covers
-> Hyperliquid and Lighter without branching. Enabling Lighter is a config change
-> (`agent_live_venues`), not a code change — with the same shadow requirement first.
+> Hyperliquid and Lighter without branching, and reconciliation now runs on a schedule
+> rather than only when an operator asks.
+>
+> Enabling Lighter is **not** merely a config change: adding it to `agent_live_venues`
+> opens the venue gate, but the reconciliation gate stays shut until that account has a
+> recent comparison. An earlier test asserted the opposite and was wrong.
 
 ### Phase 9 — Marketplace and allocation
 

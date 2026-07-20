@@ -215,3 +215,85 @@ conflate the two.
 2. **Configure a model provider** and exercise the AI path against a real API.
 3. **Object storage** for uploads and immutable source snapshots (§18).
 4. **Phase 9** only after legal and custody sign-off.
+
+---
+
+# Addendum: external audit remediation
+
+An external audit reviewed this work and returned a **no-go for live trading**. It was
+right, and about something worse than it reported. This section records what changed.
+
+## The stop-ship finding, and the one underneath it
+
+**Live exits never reached the venue.** `_close_position` closed only Purp's internal
+snapshot. Every protective path — stop-loss, take-profit, drawdown halt, daily-loss halt,
+close-all — funnels through that one function, so a live position could be opened at the
+venue and never closed there while all of them reported success.
+
+Underneath it: **the live path would have raised `KeyError` before reaching a venue at
+all.** `bridge_decision` passed a three-key policy to `build_agent_plan`, which requires
+eleven. Shadow mode never calls `create_execution_intent`, and no test ever ran a live
+submission end to end, so nothing caught it.
+
+The pattern behind both: `test_agent_live.py` tested entries exclusively. The blind spot
+was the exact shape of the bug. The lesson is not "add exit tests" — it is that a test
+suite written alongside a feature inherits that feature's assumptions, and the cases it
+omits are the cases the author never thought about.
+
+## What changed
+
+| Finding | Resolution |
+|---|---|
+| Live exits never sent | `_close_position` bridges; `order_side_for` inverts; `reduce_only` inferred from the action |
+| Exits size-capped | They are not — the cap limits risk taken on, never risk shed |
+| Failed live exit silent | Halts the deployment with a critical alert: books say flat, venue may not |
+| Records hardcoded `paper=True` | Derived from `deployment.mode` (§2) |
+| Migration adoption incomplete | `diagnose_migration_state` + repair; refuses on genuinely partial state |
+| Session token in the SSE URL | Single-use, 60-second, one-agent stream tickets; hash-only storage |
+| Racy worker claim | `FOR UPDATE SKIP LOCKED` on PostgreSQL, explicit dialect check |
+| Auth was a dead end | `lib/wallet.ts` + `ConnectWallet`, reachable from the Launchpad |
+| UI offered paper only | Paper and shadow selectable; live shown but not offered |
+| Killed deployment stuck the view | `active` considers running/paused only; per-attempt idempotency key |
+| Lighter reconciliation absent | One implementation serves both venues — the split was never necessary |
+| Reconciliation only manual | Scheduled loop at half the staleness limit |
+| Signer SDKs not deployed | `Dockerfile.worker` + `railway.worker.toml`; the API image cannot sign |
+| Agents could not initiate | Publish after a cycle; answer pending requests; composer in the UI |
+| No source refresh | `POST …/refresh` + scheduled loop; changed pages become new records |
+
+## One gate added beyond the audit
+
+Findings #3 and #4 combine into something sharper than either alone. `detect_drift`
+returns an empty list both when the venue agrees and when nothing has ever reconciled —
+and the code says so in a comment while ignoring it. So live trading proceeded with **no
+venue comparison at all**, and `agent_live_venues=lighter` would have silently enabled
+completely unguarded live trading.
+
+`agent_live_max_reconciliation_age_seconds` now requires a comparison newer than 15
+minutes. Never-reconciled and stale both refuse. That makes a missing reconciler a
+**refusal** rather than a silent assumption — the difference between a system that stops
+and one that guesses.
+
+A test of mine asserting Lighter was one config flag from live was deleted. It was wrong.
+
+## Two bugs found by running things, not by testing them
+
+- Both new background loops used `Session` and `engine` without importing them in
+  `main.py`. The reconciliation loop had the same bug and never surfaced it, because it
+  only starts when live trading is enabled. Starting the worker for real is what caught it.
+- The launchpad route tests share a process-global rate-limit window; tests added later
+  429'd for reasons unrelated to what they asserted.
+
+## Still open
+
+**Needs credentials or access I do not have:** deploying; rehearsing the migration on a
+restored production clone; a real provider smoke test; Hyperliquid testnet end-to-end;
+choosing a news provider. Also the **21s / 18s production health-check latency** the audit
+measured, which predates any of this work and should be understood before Launchpad
+traffic is added.
+
+**Deliberately not built:** durable job queue for model and backtest work (they remain
+open HTTP requests); object storage for uploads; news discovery, cross-publisher
+deduplication, and citation verification against refreshed content. Phase 9 in full.
+
+**Verdict unchanged:** paper beta after the deployment and migration work. Both live flags
+stay false.
