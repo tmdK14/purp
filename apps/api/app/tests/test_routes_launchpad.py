@@ -74,6 +74,12 @@ def client():
         with Session(engine) as session:
             yield session
 
+    # The rate-limit window is process-global and keyed by client IP + path, so
+    # it accumulates across every test in this module. Cleared per test, or the
+    # later ones 429 for reasons that have nothing to do with what they assert.
+    import app.main as main_module
+    main_module._mutation_windows.clear()
+
     app.dependency_overrides[get_session] = _session_override
     # Deliberately not `with TestClient(app)`: the context-manager form runs the
     # app lifespan, which starts the collector and wallet loops and makes real
@@ -484,3 +490,124 @@ def test_garbage_ticket_is_refused(client):
     assert client.get(
         "/launchpad/agents/1/stream?ticket=not-a-real-ticket"
     ).status_code == 401
+
+
+# ---- Source refresh ----------------------------------------------------------
+#
+# Without this an attached link was a permanent snapshot: an agent citing a page
+# that had since been rewritten would show the old text with a current retrieval
+# time. The property that matters most is that refreshing never rewrites a
+# record a past decision already cites.
+
+
+def _stub_fetch(monkeypatch, text_body: str, url: str = "https://example.com/a"):
+    from app.services import source_ingestion
+
+    async def fake(_url: str):
+        return source_ingestion.ParsedSource(
+            source_type="url",
+            provider="example.com",
+            title="Example",
+            canonical_url=url,
+            extracted_text=text_body,
+            normalized={},
+            parse_status="ok",
+        )
+
+    monkeypatch.setattr(source_ingestion, "fetch_url", fake)
+
+
+def test_unchanged_content_updates_freshness_in_place(client, monkeypatch):
+    agent = make_agent(client)
+    _stub_fetch(monkeypatch, "the original text")
+    added = client.post(
+        f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+        json={"source_type": "url", "value": "https://example.com/a"},
+    )
+    assert added.status_code == 200, added.text
+    source_id = added.json()["id"]
+
+    refreshed = client.post(
+        f"/launchpad/agents/{agent['id']}/sources/{source_id}/refresh", headers=auth()
+    )
+    assert refreshed.status_code == 200
+    # Same evidence seen again: same record, not a duplicate.
+    assert refreshed.json()["id"] == source_id
+
+
+def test_changed_content_creates_a_new_record_and_supersedes_the_old(client, monkeypatch):
+    """A decision already cites the old id; rewriting it would retroactively
+    change what that decision claims it read."""
+    from app.models import AgentSource
+
+    agent = make_agent(client)
+    _stub_fetch(monkeypatch, "the original text")
+    original_id = client.post(
+        f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+        json={"source_type": "url", "value": "https://example.com/a"},
+    ).json()["id"]
+
+    _stub_fetch(monkeypatch, "the page was rewritten entirely")
+    refreshed = client.post(
+        f"/launchpad/agents/{agent['id']}/sources/{original_id}/refresh", headers=auth()
+    )
+    assert refreshed.status_code == 200
+    assert refreshed.json()["id"] != original_id, "changed content must not overwrite"
+
+    with Session(client.engine) as session:
+        old = session.get(AgentSource, original_id)
+        assert old is not None, "the cited record must survive"
+        assert old.extracted_text == "the original text", "and keep its original text"
+        assert old.freshness_status == "stale"
+        assert "superseded" in old.parse_error
+
+
+def test_a_dead_link_is_recorded_rather_than_raised(client, monkeypatch):
+    """A link that started 404ing is decay the freshness indicator should show."""
+    from app.services import source_ingestion
+
+    agent = make_agent(client)
+    _stub_fetch(monkeypatch, "still alive")
+    source_id = client.post(
+        f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+        json={"source_type": "url", "value": "https://example.com/a"},
+    ).json()["id"]
+
+    async def dead(_url: str):
+        raise source_ingestion.IngestionError("404 Not Found")
+
+    monkeypatch.setattr(source_ingestion, "fetch_url", dead)
+    response = client.post(
+        f"/launchpad/agents/{agent['id']}/sources/{source_id}/refresh", headers=auth()
+    )
+    assert response.status_code == 200
+    assert response.json()["parse_status"] == "failed"
+
+
+def test_only_url_sources_can_be_refreshed(client):
+    agent = make_agent(client)
+    added = client.post(
+        f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+        json={"source_type": "text", "value": "a note I typed", "title": "note"},
+    )
+    source_id = added.json()["id"]
+    response = client.post(
+        f"/launchpad/agents/{agent['id']}/sources/{source_id}/refresh", headers=auth()
+    )
+    assert response.status_code == 400
+    assert "snapshot" in response.json()["detail"]
+
+
+def test_refreshing_someone_elses_source_is_refused(client, monkeypatch):
+    agent = make_agent(client)
+    _stub_fetch(monkeypatch, "mine")
+    source_id = client.post(
+        f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+        json={"source_type": "url", "value": "https://example.com/a"},
+    ).json()["id"]
+
+    response = client.post(
+        f"/launchpad/agents/{agent['id']}/sources/{source_id}/refresh",
+        headers=auth(STRANGER_TOKEN),
+    )
+    assert response.status_code == 404

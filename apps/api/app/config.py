@@ -275,6 +275,21 @@ class Settings(BaseSettings):
     agent_network_max_ttl_seconds: int = 86400
     agent_network_retention_days: int = 30
 
+    # Scheduled re-fetch of URL sources. Without it an attached link is a
+    # permanent snapshot: an agent citing a page that has since been rewritten
+    # shows the old text with a current retrieval time, which is precisely the
+    # kind of quiet staleness the provenance record exists to prevent.
+    #
+    # A changed page becomes a new source record rather than an edit, because
+    # past decisions cite the old one by id. 0 disables the loop.
+    agent_source_refresh_enabled: bool = True
+    agent_source_refresh_interval_seconds: int = 3600
+    # A source is re-fetched once it is older than this.
+    agent_source_max_age_seconds: int = 21_600  # 6 hours
+    # Ceiling per pass, so a workspace with many links cannot monopolise the
+    # loop or hammer one publisher.
+    agent_source_refresh_batch: int = 20
+
     # ---- Phases 7–8: guarded live venue bridge -------------------------------
     #
     # Four independent gates stand between a paper agent and a real order, and

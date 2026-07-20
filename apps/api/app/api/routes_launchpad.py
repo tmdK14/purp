@@ -1834,3 +1834,89 @@ def live_readiness(
             for d in drifts
         ],
     }
+
+
+@router.post(
+    "/agents/{agent_id}/sources/{source_id}/refresh",
+    response_model=SourceOut,
+    dependencies=[Depends(require_launchpad)],
+)
+async def refresh_source(
+    agent_id: int,
+    source_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    """Re-fetch a URL source and record whether its content changed.
+
+    §15 lists this endpoint and it was missing, which meant an attached link was
+    a permanent snapshot of one moment: an agent citing a page that had since
+    been rewritten would show the old text with a current retrieval time.
+
+    A changed page becomes a *new* source record rather than an edit, because
+    decisions already cite the old one by id. Rewriting it in place would
+    retroactively change what a past decision claims it read — the one thing an
+    evidence system must never do. The old record is marked superseded and stays
+    readable.
+    """
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+
+    source = session.get(AgentSource, source_id)
+    if source is None or source.agent_id != agent.id:
+        raise HTTPException(status_code=404, detail="source not found")
+    if source.source_type != "url" or not source.canonical_url:
+        raise HTTPException(
+            status_code=400,
+            detail="only URL sources can be refreshed; files and market data are snapshots",
+        )
+
+    try:
+        parsed = await source_ingestion.fetch_url(source.canonical_url)
+    except source_ingestion.IngestionError as exc:
+        # A fetch failure is recorded on the source rather than raised away: a
+        # link that has started 404ing is exactly the kind of decay the freshness
+        # indicator exists to surface.
+        source.parse_status = "failed"
+        source.parse_error = str(exc)[:500]
+        source.freshness_status = "unknown"
+        session.add(source)
+        session.commit()
+        session.refresh(source)
+        return _source_out(source)
+
+    digest = source_ingestion.content_hash(
+        parsed.source_type, parsed.canonical_url, parsed.extracted_text,
+        json.dumps(parsed.normalized, sort_keys=True, default=str),
+    )
+
+    if digest == source.content_hash:
+        # Unchanged: the same evidence, seen again more recently.
+        source.retrieved_at = utcnow()
+        source.freshness_status = source_ingestion.freshness_for(parsed)
+        source.parse_status = parsed.parse_status
+        source.parse_error = parsed.parse_error
+        session.add(source)
+        session.commit()
+        session.refresh(source)
+        audit(
+            session, principal, "launchpad.source.refresh", "agent", str(agent.id),
+            source=source_id, changed=False,
+        )
+        session.commit()
+        return _source_out(source)
+
+    _assert_source_capacity(session, agent.id)
+    replacement = source_ingestion.persist_source(session, agent, parsed)
+    source.freshness_status = "stale"
+    source.parse_error = "superseded by a newer fetch of the same URL"
+    session.add(source)
+    session.commit()
+    session.refresh(replacement)
+
+    audit(
+        session, principal, "launchpad.source.refresh", "agent", str(agent.id),
+        source=source_id, changed=True, replacement=replacement.id,
+    )
+    session.commit()
+    return _source_out(replacement)

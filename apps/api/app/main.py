@@ -70,6 +70,15 @@ async def lifespan(app: FastAPI):
         and settings.agent_worker_interval_seconds > 0
         else None
     )
+    # Keeps attached links from silently going stale; needed for paper too, since
+    # evidence provenance matters regardless of whether capital is at risk.
+    source_task = (
+        asyncio.create_task(_source_refresh_loop())
+        if settings.launchpad_enabled
+        and settings.agent_source_refresh_enabled
+        and settings.agent_source_refresh_interval_seconds > 0
+        else None
+    )
     # Position reconciliation is tied to *agent* live trading rather than
     # `execution_enabled`: it is what makes a live agent's venue comparison
     # fresh, and without it `agent_live` refuses every order. Paper-only
@@ -87,6 +96,8 @@ async def lifespan(app: FastAPI):
             agent_task.cancel()
         if reconcile_task:
             reconcile_task.cancel()
+        if source_task:
+            source_task.cancel()
         if janitor_task:
             janitor_task.cancel()
         if task:
@@ -561,6 +572,38 @@ async def _execution_sync_loop() -> None:
         await asyncio.sleep(settings.execution_sync_interval_seconds)
 
 
+async def _source_refresh_loop() -> None:
+    """Keep attached URL sources from silently going stale.
+
+    A link attached once and never re-read is a permanent snapshot: an agent
+    citing a page that has since been rewritten would show the old text with a
+    current retrieval time. Changed pages become new source records rather than
+    edits, so a decision that already cited the old one keeps meaning what it
+    said.
+    """
+    from sqlmodel import Session
+
+    from .database import engine
+    from .services import source_ingestion
+
+    while True:
+        try:
+            with Session(engine) as session:
+                result = await source_ingestion.refresh_due_sources(
+                    session,
+                    max_age_seconds=settings.agent_source_max_age_seconds,
+                    limit=settings.agent_source_refresh_batch,
+                )
+            if result["refreshed"] or result["failed"]:
+                print(
+                    f"[sources] due={result['due']} refreshed={result['refreshed']} "
+                    f"changed={result['changed']} failed={result['failed']}"
+                )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[sources] loop warning: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(settings.agent_source_refresh_interval_seconds)
+
+
 async def _reconciliation_loop() -> None:
     """Keep every venue account's position comparison fresh.
 
@@ -573,6 +616,9 @@ async def _reconciliation_loop() -> None:
     Refresh runs at half the staleness limit so accounts are normally reconciled
     before they would block an order rather than after.
     """
+    from sqlmodel import Session
+
+    from .database import engine
     from .services import reconciliation
 
     max_age = settings.agent_live_max_reconciliation_age_seconds

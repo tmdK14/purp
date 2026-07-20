@@ -1,10 +1,12 @@
 """Agent worker launcher — no HTTP server, no port.
 
-Runs the two loops that must keep going independently of request traffic:
+Runs the loops that must keep going independently of request traffic:
 
   * the agent worker, which claims due deployments and evaluates them;
   * position reconciliation, which keeps each venue account's comparison fresh
-    so `agent_live` is deciding against a checked picture rather than a stale one.
+    so `agent_live` is deciding against a checked picture rather than a stale one;
+  * source refresh, so an attached link does not stay a permanent snapshot of
+    the moment it was added.
 
 Run this as its own service and set `PURP_AGENT_WORKER_ENABLED=false` on the API,
 so the loops execute here and only here. Two processes both claiming deployments
@@ -18,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import signal
-
 import time
 
 from sqlalchemy import text
@@ -54,7 +55,7 @@ async def _run() -> None:
     # Imported after settings are read so the log lines below reflect the real
     # configuration rather than import-time defaults.
     from app.jobs.agent_worker import agent_worker_loop
-    from app.main import _reconciliation_loop
+    from app.main import _reconciliation_loop, _source_refresh_loop
 
     tasks: list[asyncio.Task] = []
 
@@ -79,6 +80,17 @@ async def _run() -> None:
         # Expected for a paper-only deployment: there is no venue to compare
         # against, and `agent_live` refuses live orders regardless.
         print("[worker] reconciliation loop disabled (live agent trading is off)")
+
+    if (
+        settings.launchpad_enabled
+        and settings.agent_source_refresh_enabled
+        and settings.agent_source_refresh_interval_seconds > 0
+    ):
+        print(
+            "[worker] source refresh every "
+            f"{settings.agent_source_refresh_interval_seconds}s"
+        )
+        tasks.append(asyncio.create_task(_source_refresh_loop()))
 
     if not tasks:
         print("[worker] nothing to run; exiting rather than idling forever")

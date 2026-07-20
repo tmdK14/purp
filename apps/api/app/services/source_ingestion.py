@@ -26,7 +26,7 @@ import ipaddress
 import json
 import socket
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -482,3 +482,91 @@ def sanitize_for_model(source: AgentSource, limit: int = 4000) -> str:
         f"{body}\n"
         f"<<<END SOURCE {source.id}>>>"
     )
+
+
+# ---- Scheduled refresh ------------------------------------------------------
+
+
+def sources_due_for_refresh(
+    session: Session, *, max_age_seconds: int, limit: int
+) -> list[AgentSource]:
+    """URL sources whose last fetch is older than the freshness window.
+
+    Only URLs. A file or a market snapshot is a record of what was uploaded or
+    observed at a moment and cannot be re-fetched — re-reading them would be
+    busywork that produced no new information.
+    """
+    cutoff = utcnow() - timedelta(seconds=max(60, max_age_seconds))
+    return session.exec(
+        select(AgentSource)
+        .where(AgentSource.source_type == "url")
+        .where(AgentSource.canonical_url != "")
+        .where(AgentSource.retrieved_at < cutoff)
+        .order_by(AgentSource.retrieved_at.asc())
+        .limit(max(1, limit))
+    ).all()
+
+
+async def refresh_source_record(
+    session: Session, source: AgentSource
+) -> tuple[AgentSource, bool]:
+    """Re-fetch one source. Returns (current record, whether content changed).
+
+    Mirrors the endpoint: unchanged content updates freshness in place; changed
+    content becomes a *new* record and the old one is marked superseded, because
+    decisions already cite the old id and rewriting it would retroactively alter
+    what a past decision claims it read.
+    """
+    agent = session.get(StrategyAgent, source.agent_id)
+    if agent is None:
+        return source, False
+
+    try:
+        parsed = await fetch_url(source.canonical_url)
+    except IngestionError as exc:
+        source.parse_status = "failed"
+        source.parse_error = str(exc)[:500]
+        source.freshness_status = "unknown"
+        source.retrieved_at = utcnow()
+        session.add(source)
+        return source, False
+
+    digest = content_hash(
+        parsed.source_type, parsed.canonical_url, parsed.extracted_text,
+        json.dumps(parsed.normalized, sort_keys=True, default=str),
+    )
+    if digest == source.content_hash:
+        source.retrieved_at = utcnow()
+        source.freshness_status = freshness_for(parsed)
+        source.parse_status = parsed.parse_status
+        source.parse_error = parsed.parse_error
+        session.add(source)
+        return source, False
+
+    replacement = persist_source(session, agent, parsed)
+    source.freshness_status = "stale"
+    source.parse_error = "superseded by a newer fetch of the same URL"
+    session.add(source)
+    return replacement, True
+
+
+async def refresh_due_sources(
+    session: Session, *, max_age_seconds: int, limit: int
+) -> dict:
+    """Re-fetch every stale URL source, one publisher failure at a time.
+
+    One dead link must not stop the rest of the pass — a single 404 among twenty
+    sources is normal decay, not a reason to leave nineteen unrefreshed.
+    """
+    due = sources_due_for_refresh(session, max_age_seconds=max_age_seconds, limit=limit)
+    changed = refreshed = failed = 0
+    for source in due:
+        try:
+            _, did_change = await refresh_source_record(session, source)
+            refreshed += 1
+            changed += 1 if did_change else 0
+        except Exception:  # noqa: BLE001
+            failed += 1
+    if due:
+        session.commit()
+    return {"due": len(due), "refreshed": refreshed, "changed": changed, "failed": failed}
