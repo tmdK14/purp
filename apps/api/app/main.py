@@ -314,22 +314,31 @@ async def _run_collection(include_orderbook: bool = True) -> None:
         # prune that would have freed the volume never ran. The janitor loop owns
         # retention now and runs whether or not collection is healthy.
         try:
-            from sqlmodel import Session
+            # Off the event loop, like the janitor and the marketplace refresh.
+            # Rebuilding the rows read model is a blocking multi-second scan of
+            # the snapshot history; run inline it froze the whole server for the
+            # duration of every fast collect tick, so even routes that touch no
+            # database at all (the marketplace list serves a pure in-memory
+            # snapshot) intermittently took 10-20s instead of ~0.2s.
+            def _post_process() -> None:
+                from sqlmodel import Session
 
-            from .database import engine
-            from .services.queries import deactivate_stale_markets, refresh_rows_cache
+                from .database import engine
+                from .services.queries import deactivate_stale_markets, refresh_rows_cache
 
-            with Session(engine) as s:
-                # Drop delisted/halted markets that have gone quiet. Only when
-                # this pass actually wrote data, so a total outage can't mass-
-                # deactivate the universe (it would recover on the next pass).
-                if include_orderbook and result.get("snapshots_written", 0) > 0:
-                    n = deactivate_stale_markets(
-                        s, settings.inactive_market_after_hours * 3600
-                    )
-                    if n:
-                        print(f"[collect] deactivated {n} stale market(s)")
-                refresh_rows_cache(s)
+                with Session(engine) as s:
+                    # Drop delisted/halted markets that have gone quiet. Only when
+                    # this pass actually wrote data, so a total outage can't mass-
+                    # deactivate the universe (it would recover on the next pass).
+                    if include_orderbook and result.get("snapshots_written", 0) > 0:
+                        n = deactivate_stale_markets(
+                            s, settings.inactive_market_after_hours * 3600
+                        )
+                        if n:
+                            print(f"[collect] deactivated {n} stale market(s)")
+                    refresh_rows_cache(s)
+
+            await asyncio.to_thread(_post_process)
         except Exception as exc:  # noqa: BLE001
             print(f"[collect] post-process warning: {exc}")
     except Exception as exc:  # noqa: BLE001

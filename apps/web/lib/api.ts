@@ -133,6 +133,12 @@ export const api = {
   // This endpoint is a server-warmed read model and carries public cache headers.
   // Cap the visible loading state at three seconds and let the page retry in the
   // background if the service is deploying or the user's connection drops.
+  //
+  // Three seconds is a deliberate ceiling, not a guess: a healthy backend answers
+  // this in ~0.2s because it serves a pure in-memory snapshot. If this starts
+  // tripping again, the cause is server-side stalling, not a too-tight budget —
+  // do not raise it. (It tripped once when the collect loop rebuilt the rows read
+  // model on the event loop and froze every request for 10-20s; see _run_collection.)
   strategies: () =>
     getJson<StrategyMarketplace[]>(
       "/marketplace/strategies?sort_by=featured",
