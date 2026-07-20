@@ -223,15 +223,15 @@ def rebuild_trade_episodes(
             source = fill.price
             observed = fill.observed_market_price or source
             copy = _adverse_price(observed, fill.side, execution_cost_bps)
-            denom = state["entry_size"] + added
-            state["source_entry_price"] = (
-                state["source_entry_price"] * state["entry_size"] + source * added
+            denom = current["entry_size"] + added
+            current["source_entry_price"] = (
+                current["source_entry_price"] * current["entry_size"] + source * added
             ) / denom
-            state["simulated_entry_price"] = (
-                state["simulated_entry_price"] * state["entry_size"] + copy * added
+            current["simulated_entry_price"] = (
+                current["simulated_entry_price"] * current["entry_size"] + copy * added
             ) / denom
-            state["entry_size"] = denom
-        state["position"] = fill.end_position
+            current["entry_size"] = denom
+        current["position"] = fill.end_position
 
     for coin, state in open_by_coin.items():
         episodes.append(WalletTradeEpisode(

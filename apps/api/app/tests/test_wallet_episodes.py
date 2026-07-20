@@ -67,6 +67,44 @@ def test_fill_events_become_one_delayed_copy_episode_and_are_idempotent():
         assert episode.decision_at == episode.simulated_entry_at
 
 
+def test_scaling_into_a_position_reaverages_entry_and_still_completes():
+    """A wallet that adds to an open position must not break episode rebuilding.
+
+    Regression: the re-average branch referenced `state`, the loop variable of a
+    later loop, instead of the open episode `current`. Every wallet that scaled
+    into a position raised UnboundLocalError inside record_wallet_fills, so no
+    episode was ever written -- production sat at zero completed episodes for
+    every tracked wallet, which starved vault eligibility entirely.
+    """
+    engine = _engine()
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with Session(engine) as session:
+        wallet = TrackedWallet(
+            venue_slug="hyperliquid", address="0x" + "2" * 40,
+            first_observed_at=start - timedelta(minutes=1),
+        )
+        session.add(wallet)
+        session.commit()
+        session.refresh(wallet)
+        fills = [
+            _fill(fill_id="open", at=start, side="buy", price=100, size=1, start=0),
+            _fill(fill_id="add", at=start + timedelta(hours=1), side="buy", price=200, size=1, start=1),
+            _fill(fill_id="close", at=start + timedelta(hours=2), side="sell", price=300, size=2, start=2),
+        ]
+        assert record_wallet_fills(
+            session, wallet, fills, observed_prices={"BTC": 150},
+            ingested_at=start + timedelta(hours=3), execution_cost_bps=8,
+        ) == 3
+
+        episodes = session.exec(select(WalletTradeEpisode)).all()
+        assert len(episodes) == 1
+        episode = episodes[0]
+        assert episode.status == "completed"
+        # Size-weighted entry across both buys: (100*1 + 200*1) / 2.
+        assert episode.source_entry_price == 150
+        assert episode.source_return_pct == 100
+
+
 def test_copyability_needs_independent_history_and_positive_lower_bound():
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
     profitable = [
