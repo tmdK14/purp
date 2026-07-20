@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
+
+# Venue signer SDKs are deliberately NOT installed here. That is a control, not
+# an oversight: an image without them cannot sign an order even if every feature
+# flag were somehow enabled. The API serves requests; Dockerfile.worker is the
+# image that reaches a venue.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt psycopg[binary]
 COPY app ./app

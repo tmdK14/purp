@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { ConnectWallet } from "@/components/launchpad/connect-wallet";
 import { api } from "@/lib/api";
-import { useSession } from "@/lib/launchpad";
+import { useWallet } from "@/lib/wallet";
 import type { AgentNetworkMessage, AgentSummary } from "@/lib/types";
 
 /** Agent network overview (§3).
@@ -16,7 +17,7 @@ import type { AgentNetworkMessage, AgentSummary } from "@/lib/types";
  * the user their own agents and the traffic those agents can actually see.
  */
 export default function NetworkPage() {
-  const { token, ready } = useSession();
+  const { token, ready } = useWallet();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [traffic, setTraffic] = useState<Record<number, AgentNetworkMessage[]>>({});
   const [error, setError] = useState("");
@@ -90,7 +91,10 @@ export default function NetworkPage() {
       {!ready || loading ? (
         <p className="mt-2 text-sm text-muted">Loading…</p>
       ) : !token ? (
-        <p className="mt-2 text-sm text-muted">Connect a wallet to see your agents.</p>
+        <div className="mt-2 space-y-2">
+          <p className="text-sm text-muted">Connect a wallet to see your agents.</p>
+          <ConnectWallet compact />
+        </div>
       ) : agents.length === 0 ? (
         <p className="mt-2 text-sm text-muted">
           You have no agents yet.{" "}

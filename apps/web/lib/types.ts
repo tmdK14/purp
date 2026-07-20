@@ -599,7 +599,8 @@ export interface AgentDeployment {
   route_version_id: number;
   spec_hash: string;
   /** Paper and live results must be unmistakably distinguishable (§2). */
-  mode: "paper" | "live";
+  // Shadow runs the full live path and stops before submitting.
+  mode: "paper" | "shadow" | "live";
   status: DeploymentStatus;
   status_reason: string;
   starting_equity_usd: number;

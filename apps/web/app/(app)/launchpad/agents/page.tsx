@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 import { AgentWorkspace } from "@/components/launchpad/agent-workspace";
-import { useSession } from "@/lib/launchpad";
+import { useWallet } from "@/lib/wallet";
 
 /** The persistent agent workspace.
  *
@@ -15,7 +15,7 @@ import { useSession } from "@/lib/launchpad";
  */
 function Workspace() {
   const params = useSearchParams();
-  const { token, ready } = useSession();
+  const { token, ready } = useWallet();
   const id = Number(params.get("id"));
 
   if (!ready) return <div className="p-12 text-sm text-muted">Loading…</div>;

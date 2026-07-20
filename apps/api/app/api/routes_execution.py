@@ -17,6 +17,7 @@ from ..schemas import (
     TradingAccountCreateRequest, TradingAccountOut,
 )
 from ..services.execution import create_execution_intent, sync_hyperliquid_intent, sync_lighter_intent
+from ..services import reconciliation
 from ..services.auth import Principal, audit, require_principal, require_scope
 from ..services.queries import get_rows
 
@@ -186,34 +187,20 @@ async def reconcile(
         raise HTTPException(status_code=404, detail="account not found")
     if not principal.is_admin and account.owner_address != principal.address:
         raise HTTPException(status_code=404, detail="account not found")
-    if account.venue_slug != "hyperliquid":
-        raise HTTPException(status_code=501, detail="Lighter reconciliation is not enabled yet")
+    # Both venues normalise to the same position shape, so one implementation
+    # serves both — the Hyperliquid-only split was never necessary, and while it
+    # stood a live Lighter agent would have traded with no venue comparison.
     try:
-        async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
-            state = await HyperliquidAdapter(client).fetch_wallet_state(account.owner_address)
+        result = await reconciliation.reconcile_account(session, account)
+    except reconciliation.ReconciliationUnavailable as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"reconciliation fetch failed: {type(exc).__name__}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"reconciliation fetch failed: {type(exc).__name__}"
+        ) from exc
 
-    # Compare with the first reconciliation from the current UTC day. Crossing
-    # the account loss budget activates the kill switch automatically.
-    today = datetime.now(timezone.utc).date()
-    history = session.exec(select(PositionReconciliation).where(
-        PositionReconciliation.account_id == account.id
-    ).order_by(PositionReconciliation.timestamp.asc())).all()
-    baseline = next((item for item in history if item.timestamp.date() == today), None)
-    loss = max(0.0, (baseline.account_value_usd - state["account_value_usd"])) if baseline else 0.0
-    drift_status = "daily_loss_breached" if loss >= account.max_daily_loss_usd else "within_policy"
-    if drift_status == "daily_loss_breached":
-        account.kill_switch = True
-        session.add(account)
-    rec = PositionReconciliation(
-        account_id=account.id, account_value_usd=state["account_value_usd"],
-        total_notional_usd=state["total_notional_usd"], position_count=len(state["positions"]),
-        drift_status=drift_status,
-        details_json=json.dumps({"daily_loss_usd": loss, "positions": state["positions"]}, default=str),
-    )
-    session.add(rec)
-    session.flush()
+    rec = result.record
+    drift_status = result.drift_status
     audit(session, principal, "execution.reconcile", "account", str(account.id), drift_status=drift_status)
     session.commit()
     session.refresh(rec)

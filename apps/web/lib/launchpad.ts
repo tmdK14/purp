@@ -5,21 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
 import type { AgentStatus, RouteTest, TestType } from "@/lib/types";
 
-/** Wallet session, read from the same keys the execution page writes. */
-export function useSession() {
-  const [token, setToken] = useState("");
-  const [address, setAddress] = useState("");
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    setToken(localStorage.getItem("purp_session") || "");
-    setAddress(localStorage.getItem("purp_address") || "");
-    setReady(true);
-  }, []);
-
-  return { token, address, ready };
-}
-
 /** Panel widths, persisted so the workspace comes back the way it was left. */
 export function usePanelSizes(key: string, initial: [number, number]) {
   const [sizes, setSizes] = useState<[number, number]>(initial);

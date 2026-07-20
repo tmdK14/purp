@@ -70,11 +70,23 @@ async def lifespan(app: FastAPI):
         and settings.agent_worker_interval_seconds > 0
         else None
     )
+    # Position reconciliation is tied to *agent* live trading rather than
+    # `execution_enabled`: it is what makes a live agent's venue comparison
+    # fresh, and without it `agent_live` refuses every order. Paper-only
+    # deployments never need it and do not pay for it.
+    reconcile_task = (
+        asyncio.create_task(_reconciliation_loop())
+        if settings.agent_live_trading_enabled
+        and settings.agent_live_max_reconciliation_age_seconds > 0
+        else None
+    )
     try:
         yield
     finally:
         if agent_task:
             agent_task.cancel()
+        if reconcile_task:
+            reconcile_task.cancel()
         if janitor_task:
             janitor_task.cancel()
         if task:
@@ -547,6 +559,44 @@ async def _execution_sync_loop() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"[execution] loop warning: {type(exc).__name__}: {exc}")
         await asyncio.sleep(settings.execution_sync_interval_seconds)
+
+
+async def _reconciliation_loop() -> None:
+    """Keep every venue account's position comparison fresh.
+
+    This loop synchronises order *lifecycles*, which is a different question from
+    "does the venue agree about what we hold". Without a scheduled position
+    comparison an account is only reconciled when an operator asks, so it goes
+    stale on its own — and `agent_live` then refuses to trade, which is safe but
+    means a live agent silently stops working.
+
+    Refresh runs at half the staleness limit so accounts are normally reconciled
+    before they would block an order rather than after.
+    """
+    from .services import reconciliation
+
+    max_age = settings.agent_live_max_reconciliation_age_seconds
+    interval = max(30, max_age // 4) if max_age > 0 else 300
+    while True:
+        try:
+            # Awaited directly rather than pushed to a thread: the venue calls are
+            # async httpx and the surrounding queries are small, matching
+            # `_execution_sync_loop`. A fresh session per pass — this loop lives
+            # for the process lifetime and must not hold one open across it.
+            with Session(engine) as session:
+                result = await reconciliation.reconcile_due_accounts(
+                    session, max_age_seconds=max_age or 900
+                )
+            if result["reconciled"] or result["failures"]:
+                print(
+                    f"[reconcile] due={result['due']} reconciled={result['reconciled']} "
+                    f"failures={len(result['failures'])}"
+                )
+                for failure in result["failures"][:5]:
+                    print(f"[reconcile] {failure}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[reconcile] loop warning: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(interval)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

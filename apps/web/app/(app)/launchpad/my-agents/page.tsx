@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
-import { STATUS_LABEL, STATUS_TONE, useSession } from "@/lib/launchpad";
+import { STATUS_LABEL, STATUS_TONE } from "@/lib/launchpad";
+import { useWallet } from "@/lib/wallet";
 import type { AgentSummary } from "@/lib/types";
 
 export default function MyAgentsPage() {
-  const { token, ready } = useSession();
+  const { token, ready } = useWallet();
   const [agents, setAgents] = useState<AgentSummary[] | null>(null);
   const [error, setError] = useState("");
 

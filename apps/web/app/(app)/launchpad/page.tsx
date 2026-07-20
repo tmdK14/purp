@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
+import { ConnectWallet } from "@/components/launchpad/connect-wallet";
 import { GoalComposer, type StagedFile } from "@/components/launchpad/goal-composer";
 import { api } from "@/lib/api";
-import { useSession } from "@/lib/launchpad";
+import { useWallet } from "@/lib/wallet";
 
 /** The Launchpad entry point.
  *
@@ -17,7 +18,7 @@ import { useSession } from "@/lib/launchpad";
  */
 export default function LaunchpadPage() {
   const router = useRouter();
-  const { token, ready } = useSession();
+  const { token, ready } = useWallet();
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -99,10 +100,9 @@ export default function LaunchpadPage() {
         )}
 
         {ready && !token && (
-          <p className="mt-3 text-xs text-muted">
-            Connect a wallet from the Execution page to create an agent. Agents are owned
-            by the wallet that creates them.
-          </p>
+          <div className="mt-3">
+            <ConnectWallet reason="Agents are owned by the wallet that creates them. Nothing is signed except a sign-in message." />
+          </div>
         )}
 
         <div className="mt-4 flex flex-wrap gap-2">

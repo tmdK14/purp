@@ -3,14 +3,15 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 
+import { ConnectWallet } from "@/components/launchpad/connect-wallet";
 import { api } from "@/lib/api";
-import { useSession } from "@/lib/launchpad";
+import { useWallet } from "@/lib/wallet";
 
 /** Step 1 of §5: one large conversational prompt, nothing else. */
 function NewAgentForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const { token, ready } = useSession();
+  const { token, ready } = useWallet();
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -42,9 +43,14 @@ function NewAgentForm() {
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
         <h1 className="text-lg font-semibold text-ink">Connect a wallet first</h1>
         <p className="mt-2 text-sm text-muted">
-          Agents are owned by the wallet that creates them. Sign in from the Execution
-          page to continue.
+          Agents are owned by the wallet that creates them.
         </p>
+        {/* Sign-in happens here rather than pointing at the Execution page,
+            which is hidden from navigation — the old message sent people
+            somewhere they could not find. */}
+        <div className="mt-4 flex justify-center">
+          <ConnectWallet compact />
+        </div>
       </div>
     );
   }

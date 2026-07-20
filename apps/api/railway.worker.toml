@@ -1,0 +1,27 @@
+# Railway config for the purp.win agent worker.
+#
+# A SECOND Railway service pointed at the same repo with Root Directory
+# apps/api, this config file, and the same PURP_DATABASE_URL as the API.
+#
+# Why a separate service rather than a flag on the API:
+#   * §18 — permanent agent loops must not run inside the API process. An agent
+#     cycle does real work, and sharing a process makes a slow cycle a slow API.
+#   * Only this image carries the venue signer SDKs, so an API compromise cannot
+#     reach the venue keys.
+#
+# Set on the API service:      PURP_AGENT_WORKER_ENABLED=false
+# Set on this worker service:  PURP_AGENT_WORKER_ENABLED=true
+# Otherwise both claim deployments — safe on PostgreSQL thanks to
+# FOR UPDATE SKIP LOCKED, but pointless duplicate work.
+#
+# This service serves no HTTP. Do not attach a domain or a healthcheck path to it.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.worker"
+
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
+# One replica. The claim is atomic on PostgreSQL, but scaling this out has not
+# been exercised and there is no reason to before the paper beta has load.
+numReplicas = 1
