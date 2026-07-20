@@ -219,12 +219,95 @@ class Settings(BaseSettings):
     # (wallet_scores is always pruned to the latest row per wallet regardless — it
     # is recomputed each pass and only the newest is ever read.)
     wallet_history_days: int = 120
+    # Agent runtime retention. Runs, decisions, evidence links, activity events
+    # and closed positions are written every evaluation cycle and only the newest
+    # page is ever read — the same shape as market_alerts, which is what actually
+    # filled the volume. Metrics get a longer window because they draw the equity
+    # curve a user expects to keep. 0 = keep forever (don't, in production).
+    agent_runtime_retention_days: int = 30
+    agent_metric_retention_days: int = 120
     # Deactivate a market once its newest snapshot is older than this. Delisted /
     # halted instruments stop receiving snapshots but otherwise linger as active
     # forever; this drops them from the universe. Generous so a venue blip never
     # trips it, and markets reactivate automatically if the venue re-lists them.
     # 0 = never deactivate.
     inactive_market_after_hours: int = 24
+
+    # Agent Launchpad model provider. Unset = no provider: goal interpretation and
+    # route generation fall back to deterministic templates rather than failing,
+    # so the create -> test flow stays exercisable in dev and CI without a key.
+    llm_api_key: str = ""
+    llm_model: str = "claude-opus-4-8"
+    # Per-agent lifetime model spend cap, in USD. Checked before each call, so an
+    # agent stuck in a revision loop costs at most one request past the cap.
+    # 0 = uncapped (do not use in production).
+    llm_agent_budget_usd: float = 5.0
+    # Launchpad is opt-in per deployment; the routes 404 while it is off.
+    launchpad_enabled: bool = True
+    # Paper agent worker. Each pass claims at most a handful of due deployments
+    # and evaluates them in a worker thread. 0 disables the loop entirely, which
+    # is what a deployment that only wants the read APIs should set.
+    agent_worker_enabled: bool = True
+    agent_worker_interval_seconds: int = 60
+    # Live agent execution is a separate, later opt-in from `execution_enabled`:
+    # a venue key being present must not by itself let an agent trade with it.
+    agent_live_trading_enabled: bool = False
+    # Ceiling on concurrently running deployments per owner, so one account
+    # cannot saturate the worker.
+    agent_max_deployments_per_owner: int = 5
+    # Ceiling on sources per agent, so one workspace cannot fill the volume.
+    launchpad_max_sources: int = 50
+
+    # Agent-to-agent network. Off by default: it is the one subsystem where an
+    # agent's inputs are authored by another user's agent, so it should be an
+    # affirmative choice rather than something a deployment inherits.
+    agent_network_enabled: bool = True
+    # Fallback ceiling for senders with no per-permission limit. A grant may set
+    # its own lower `max_messages_per_hour`; the tighter of the two wins.
+    agent_network_max_messages_per_hour: int = 60
+    # How long an observation stays usable when the sender names no expiry.
+    # Deliberately short: a peer's read on a market ages badly, and a signal that
+    # outlives its relevance is worse than a missing one because its staleness is
+    # invisible at the point of use.
+    agent_network_default_ttl_seconds: int = 900
+    # Hard ceiling on any sender-supplied expiry, so a peer cannot mint a signal
+    # that votes for a week.
+    agent_network_max_ttl_seconds: int = 86400
+    agent_network_retention_days: int = 30
+
+    # ---- Phases 7–8: guarded live venue bridge -------------------------------
+    #
+    # Four independent gates stand between a paper agent and a real order, and
+    # every one of them must be opened deliberately. They are separate settings
+    # rather than one because they fail differently: a flag can be flipped by
+    # mistake, an allowlist cannot silently include everyone, and a shadow record
+    # cannot be faked by configuration at all.
+    #
+    # Comma-separated owner addresses permitted to run live deployments. Empty
+    # means nobody — an unset allowlist denies rather than admits, so forgetting
+    # to configure it cannot be what puts an agent into production.
+    agent_live_beta_addresses: str = ""
+    # Shadow mode runs the entire live path except the submission, recording what
+    # *would* have been sent. A deployment must accumulate this many shadow
+    # decisions before it is eligible for live, so the bridge is exercised
+    # against real market data before it is trusted with an order.
+    agent_shadow_min_decisions: int = 20
+    # Ceiling on a single agent-originated live order, independent of the
+    # account's own limit. Deliberately small: the first real orders should be
+    # boring, and this is the number to raise once they have been.
+    agent_live_max_order_usd: float = 250.0
+    # Venues an agent may reach live. Hyperliquid is Phase 7; Lighter is Phase 8
+    # and stays out until its reconciliation path is proven.
+    agent_live_venues: str = "hyperliquid"
+    # A live order requires a venue position comparison no older than this.
+    #
+    # Without it, "no reconciliation has ever run" is indistinguishable from
+    # "the venue agrees with us" — `detect_drift` returns an empty list in both
+    # cases, and an agent would trade on an unverified picture forever. Today
+    # reconciliation is operator-triggered for Hyperliquid and absent for
+    # Lighter, so this gate is what makes that absence fail closed instead of
+    # fail silent. 0 disables the check and should not be used in production.
+    agent_live_max_reconciliation_age_seconds: int = 900
 
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
     # datacenter IPs; set this to an exchange-reachable (residential) proxy when

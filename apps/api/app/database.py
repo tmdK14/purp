@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 from sqlalchemy import event, inspect, text
 from sqlalchemy.exc import OperationalError
@@ -43,8 +44,11 @@ if _is_sqlite:
 # missing tables — it never alters existing ones — so on a persistent DB these
 # additive columns must be applied by hand. Each entry is idempotent (applied only
 # when the column is absent), portable across SQLite and Postgres, and carries a
-# DEFAULT so pre-existing rows get a sensible value. This is a deliberately small
-# stand-in for a full migration tool; graduate to Alembic if schema churn grows.
+# DEFAULT so pre-existing rows get a sensible value.
+#
+# FROZEN. This was the stand-in for a migration tool; Alembic now owns schema
+# change (see migrate()). The map survives only to bring a pre-Alembic database
+# up to the baseline before it is stamped. Do not add entries — write a revision.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "markets": {"asset_class": "VARCHAR DEFAULT 'crypto'"},
     "agent_trading_accounts": {
@@ -116,8 +120,78 @@ def ensure_schema() -> None:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
+# The revision whose schema is exactly what `create_all` + `ensure_schema`
+# produced before Alembic existed. A database that predates Alembic is stamped
+# with this instead of replaying it — the tables are already there.
+BASELINE_REVISION = "8f4d964c1df5"
+
+# Exactly the tables that existed at BASELINE_REVISION. Frozen: it describes a
+# historical point, not the current model set, so it never needs updating.
+#
+# Adoption must build *this* set and no more. Using the live metadata instead
+# would create every table models.py currently declares — including ones added by
+# later revisions — and then stamp the database as being at the baseline, so the
+# very next `upgrade` would try to create them a second time and fail the boot.
+_BASELINE_TABLES = frozenset({
+    "agent_trading_accounts", "audit_events", "auth_nonces", "execution_fills",
+    "execution_intents", "market_alerts", "market_snapshots", "markets", "metric_scores",
+    "orderbook_snapshots", "paper_vault_snapshots", "paper_vaults",
+    "position_reconciliations", "strategy_fee_accruals", "strategy_listings",
+    "tracked_wallets", "trade_flow_snapshots", "user_sessions", "venues",
+    "wallet_cashflows", "wallet_cohort_members", "wallet_cohorts", "wallet_coin_scores",
+    "wallet_fill_events", "wallet_position_snapshots", "wallet_scores", "wallet_snapshots",
+    "wallet_trade_episodes",
+})
+
+_ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+def _alembic_config():
+    from alembic.config import Config
+
+    cfg = Config(str(_ALEMBIC_INI))
+    # Config() resolves script_location relative to the *process* cwd, which for
+    # the container is not apps/api. Pin it to the file we just located.
+    cfg.set_main_option("script_location", str(_ALEMBIC_INI.parent / "alembic"))
+    return cfg
+
+
+def migrate() -> None:
+    """Bring the schema to head, adopting a pre-Alembic database if needed.
+
+    The adoption path matters for the deployed Postgres: it already holds the
+    baseline schema but has no alembic_version table, so a plain `upgrade` would
+    try to CREATE TABLE over live data. We reproduce today's exact bootstrap
+    (create_all + ensure_schema) so the database provably matches the baseline,
+    stamp it, and let Alembic own every change from that point on.
+    """
+    from alembic import command
+
+    cfg = _alembic_config()
+    tables = set(inspect(engine).get_table_names())
+    adopt = bool(tables) and "alembic_version" not in tables
+    if adopt:
+        # Only an already-populated database gets stamped. Stamping an empty one
+        # would assert the baseline is applied when nothing has been created,
+        # leaving `upgrade` with nothing to do and the schema empty.
+        SQLModel.metadata.create_all(
+            engine,
+            tables=[t for name, t in SQLModel.metadata.tables.items() if name in _BASELINE_TABLES],
+        )
+        ensure_schema()
+        print("[db] adopting pre-Alembic database; stamping baseline")
+    # Hand Alembic this engine's connection rather than letting env.py construct
+    # one from the URL, so the migration provably runs against the same database
+    # the application just inspected.
+    with engine.begin() as connection:
+        cfg.attributes["connection"] = connection
+        if adopt:
+            command.stamp(cfg, BASELINE_REVISION)
+        command.upgrade(cfg, "head")
+
+
 def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
-    # Import models so they are registered on SQLModel.metadata before create_all.
+    # Import models so they are registered on SQLModel.metadata before migrating.
     from . import models  # noqa: F401
 
     # A managed Postgres can still be booting when the API starts (or briefly
@@ -126,8 +200,7 @@ def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
     last: Exception | None = None
     for attempt in range(1, max_attempts + 1):
         try:
-            SQLModel.metadata.create_all(engine)
-            ensure_schema()
+            migrate()
             return
         except OperationalError as exc:
             last = exc

@@ -1,0 +1,375 @@
+"""Launchpad API: ownership, immutability, and the approval gate.
+
+Ownership is tested against a *second* wallet rather than an anonymous caller,
+because the interesting failure is one authenticated user reaching another's
+agent — not a missing token.
+"""
+from __future__ import annotations
+
+import json
+import math
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.database import get_session
+from app.main import app
+from app.models import (
+    AgentRoute, AgentRouteVersion, Market, MarketSnapshot, StrategyAgent, UserSession, Venue,
+)
+from app.services.auth import _hash
+
+OWNER = "0x" + "a" * 40
+STRANGER = "0x" + "b" * 40
+OWNER_TOKEN = "owner-token"
+STRANGER_TOKEN = "stranger-token"
+
+
+@pytest.fixture()
+def client():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    SQLModel.metadata.create_all(engine)
+    expires = datetime.now(timezone.utc) + timedelta(hours=8)
+    with Session(engine) as session:
+        for address, token in ((OWNER, OWNER_TOKEN), (STRANGER, STRANGER_TOKEN)):
+            session.add(UserSession(
+                address=address, token_hash=_hash(token),
+                scopes="account:read,account:trade", expires_at=expires,
+            ))
+        venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
+        session.add(venue)
+        session.commit()
+        session.refresh(venue)
+        market = Market(venue_id=venue.id, symbol="ETH-USD", base_asset="ETH")
+        session.add(market)
+        session.commit()
+        session.refresh(market)
+        start, price = datetime(2026, 1, 1, tzinfo=timezone.utc), 3000.0
+        for i in range(600):
+            price *= 1 + 0.004 * math.sin(i / 9.0) + 0.0006
+            session.add(MarketSnapshot(
+                market_id=market.id, timestamp=start + timedelta(hours=i), mark_price=price,
+                funding_rate=0.0001, open_interest=1e7 * (1 + 0.05 * math.sin(i / 11.0)),
+            ))
+        session.commit()
+
+    # The launchpad's background work opens its own sessions against the module
+    # engine, so it must be pointed at this in-memory database too.
+    import app.database as database
+    import app.api.routes_launchpad as launchpad
+    import app.services.route_generator as generator
+
+    original = database.engine
+    database.engine = engine
+    launchpad.engine = engine
+    generator_engine = getattr(generator, "engine", None)
+
+    def _session_override():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = _session_override
+    # Deliberately not `with TestClient(app)`: the context-manager form runs the
+    # app lifespan, which starts the collector and wallet loops and makes real
+    # network calls. The rest of the suite avoids it for the same reason.
+    test_client = TestClient(app)
+    test_client.engine = engine
+    yield test_client
+    app.dependency_overrides.clear()
+    database.engine = original
+    launchpad.engine = original
+    if generator_engine is not None:
+        generator.engine = generator_engine
+
+
+def auth(token: str = OWNER_TOKEN) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def make_agent(client, goal: str = "Trade ETH momentum on Hyperliquid.") -> dict:
+    response = client.post(
+        "/launchpad/agents", headers=auth(),
+        json={"goal_text": goal, "controls": {"max_leverage": 2.0, "per_trade_fraction": 0.02}},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def usable_route(client, agent_id: int) -> dict:
+    routes = client.post(
+        f"/launchpad/agents/{agent_id}/routes/generate", headers=auth(), json={"count": 3}
+    ).json()
+    candidates = [r for r in routes if r["validation_status"] != "invalid"]
+    assert candidates, "no route passed validation against the seeded market"
+    return candidates[0]
+
+
+# ---- Creation and interpretation --------------------------------------------
+
+
+def test_create_agent_interprets_the_goal(client):
+    agent = make_agent(client)
+    assert agent["status"] == "profiling"
+    assert agent["goal_text"].startswith("Trade ETH momentum")
+    assert agent["profile"] is not None
+    # Without a provider the profile must say so rather than imply understanding.
+    assert any("no model provider" in text.lower() for text in agent["profile"]["limitations"])
+
+
+def test_empty_goal_is_rejected(client):
+    response = client.post("/launchpad/agents", headers=auth(), json={"goal_text": "   "})
+    assert response.status_code == 422 or response.status_code == 400
+
+
+# ---- Ownership ---------------------------------------------------------------
+
+
+def test_a_stranger_cannot_read_another_agent(client):
+    agent = make_agent(client)
+    response = client.get(f"/launchpad/agents/{agent['id']}", headers=auth(STRANGER_TOKEN))
+    # 404, not 403: a 403 would confirm the id exists and allow enumeration.
+    assert response.status_code == 404
+
+
+def test_a_stranger_cannot_list_another_agent(client):
+    make_agent(client)
+    assert client.get("/launchpad/agents", headers=auth(STRANGER_TOKEN)).json() == []
+
+
+def test_a_stranger_cannot_mutate_another_agent(client):
+    agent = make_agent(client)
+    for method, path, payload in (
+        ("post", f"/launchpad/agents/{agent['id']}/messages", {"content": "hi"}),
+        ("post", f"/launchpad/agents/{agent['id']}/routes/generate", {"count": 3}),
+        ("post", f"/launchpad/agents/{agent['id']}/sources", {"source_type": "text", "value": "x"}),
+        ("delete", f"/launchpad/agents/{agent['id']}", None),
+    ):
+        call = getattr(client, method)
+        response = call(path, headers=auth(STRANGER_TOKEN), **({"json": payload} if payload else {}))
+        assert response.status_code == 404, f"{method} {path} leaked to a stranger"
+
+
+def test_unauthenticated_requests_are_rejected(client):
+    agent = make_agent(client)
+    assert client.get(f"/launchpad/agents/{agent['id']}").status_code == 401
+
+
+# ---- Sources -----------------------------------------------------------------
+
+
+def test_source_ingestion_records_provenance(client):
+    agent = make_agent(client)
+    response = client.post(
+        f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+        json={"source_type": "text", "value": "ETH looks strong into the quarter.", "title": "note"},
+    )
+    assert response.status_code == 200
+    source = response.json()
+    assert source["content_hash"] and source["retrieved_at"]
+    assert source["parse_status"] == "ok"
+
+
+def test_readding_a_source_does_not_duplicate_it(client):
+    agent = make_agent(client)
+    payload = {"source_type": "text", "value": "same note", "title": "n"}
+    first = client.post(f"/launchpad/agents/{agent['id']}/sources", headers=auth(), json=payload).json()
+    second = client.post(f"/launchpad/agents/{agent['id']}/sources", headers=auth(), json=payload).json()
+    assert first["id"] == second["id"]
+    assert len(client.get(f"/launchpad/agents/{agent['id']}/sources", headers=auth()).json()) == 1
+
+
+def test_private_address_urls_are_refused(client):
+    agent = make_agent(client)
+    for url in ("http://127.0.0.1/admin", "http://169.254.169.254/latest/meta-data/", "file:///etc/passwd"):
+        response = client.post(
+            f"/launchpad/agents/{agent['id']}/sources", headers=auth(),
+            json={"source_type": "url", "value": url},
+        )
+        assert response.status_code == 400, f"{url} was not refused"
+
+
+# ---- Routes ------------------------------------------------------------------
+
+
+def test_generate_produces_distinct_routes(client):
+    agent = make_agent(client)
+    routes = client.post(
+        f"/launchpad/agents/{agent['id']}/routes/generate", headers=auth(), json={"count": 3}
+    ).json()
+    assert len(routes) == 3
+    # Genuinely different methods, not three phrasings of one — different specs
+    # hash differently.
+    assert len({r["spec_hash"] for r in routes}) == 3
+    assert len({r["thesis"] for r in routes}) == 3
+
+
+def test_routes_carry_a_validation_verdict(client):
+    agent = make_agent(client)
+    routes = client.post(
+        f"/launchpad/agents/{agent['id']}/routes/generate", headers=auth(), json={"count": 3}
+    ).json()
+    for route in routes:
+        assert route["validation_status"] in {"valid", "approximated", "invalid"}
+        assert "issues" in route["validation"]
+
+
+def test_wallet_routes_are_invalid_without_tracked_wallets(client):
+    """A route reading wallet signals cannot be valid when no wallets are tracked.
+
+    It would compile and then never fire, which looks like a strategy that found
+    no opportunities rather than one that could never work.
+    """
+    agent = make_agent(client)
+    routes = client.post(
+        f"/launchpad/agents/{agent['id']}/routes/generate", headers=auth(), json={"count": 3}
+    ).json()
+    wallet_routes = [
+        r for r in routes
+        if any(d["source"] == "wallet_positions" for d in r["spec"]["data_requirements"])
+    ]
+    assert wallet_routes, "expected at least one wallet-dependent template"
+    for route in wallet_routes:
+        codes = {issue["code"] for issue in route["validation"]["issues"]}
+        assert "no_tracked_wallets" in codes
+        assert route["validation_status"] == "invalid"
+
+
+# ---- Testing and approval ----------------------------------------------------
+
+
+def test_historical_test_reports_costs_and_coverage(client):
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    result = client.post(
+        f"/launchpad/routes/{route['id']}/tests", headers=auth(), json={"test_type": "historical"}
+    ).json()
+    assert result["status"] == "complete"
+    assert result["test_type"] == "historical"
+    assert result["cost_model"]
+    assert 0.0 <= result["data_coverage"] <= 1.0
+    assert 0.0 <= result["test_confidence"] <= 1.0
+
+
+def test_replay_test_is_labelled_distinctly(client):
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    result = client.post(
+        f"/launchpad/routes/{route['id']}/tests", headers=auth(), json={"test_type": "replay"}
+    ).json()
+    assert result["test_type"] == "replay"
+
+
+def test_forward_paper_is_not_accepted_here(client):
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    response = client.post(
+        f"/launchpad/routes/{route['id']}/tests", headers=auth(),
+        json={"test_type": "forward_paper"},
+    )
+    assert response.status_code == 422  # belongs to the runtime, not this endpoint
+
+
+def test_a_route_cannot_be_approved_before_it_is_tested(client):
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    response = client.post(f"/launchpad/routes/{route['id']}/approve", headers=auth())
+    assert response.status_code == 400
+    assert "test" in response.json()["detail"].lower()
+
+
+def test_an_invalid_route_cannot_be_approved(client):
+    agent = make_agent(client)
+    routes = client.post(
+        f"/launchpad/agents/{agent['id']}/routes/generate", headers=auth(), json={"count": 3}
+    ).json()
+    invalid = [r for r in routes if r["validation_status"] == "invalid"]
+    assert invalid
+    response = client.post(f"/launchpad/routes/{invalid[0]['id']}/approve", headers=auth())
+    assert response.status_code == 400
+    assert "validation" in response.json()["detail"].lower()
+
+
+def test_approval_selects_one_route_and_rejects_the_rest(client):
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    client.post(f"/launchpad/routes/{route['id']}/tests", headers=auth(), json={"test_type": "historical"})
+    approved = client.post(f"/launchpad/routes/{route['id']}/approve", headers=auth()).json()
+    assert approved["status"] == "selected"
+    assert approved["approved_at"]
+
+    detail = client.get(f"/launchpad/agents/{agent['id']}", headers=auth()).json()
+    assert detail["status"] == "ready"
+    statuses = sorted(r["status"] for r in detail["routes"])
+    assert statuses.count("selected") == 1
+    assert statuses.count("rejected") == len(detail["routes"]) - 1
+
+
+def test_approved_version_is_immutable(client):
+    """The approved spec bytes must not change after approval.
+
+    A deployment names a version hash; if that version could be edited, the
+    agent would be running rules nobody approved.
+    """
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    client.post(f"/launchpad/routes/{route['id']}/tests", headers=auth(), json={"test_type": "historical"})
+    approved = client.post(f"/launchpad/routes/{route['id']}/approve", headers=auth()).json()
+
+    with Session(client.engine) as session:
+        version = session.get(AgentRouteVersion, approved["version_id"])
+        stored = json.loads(version.spec_json)
+        from app.schemas.strategy_spec import StrategySpec
+        from app.services.strategy_compiler import spec_hash
+
+        assert spec_hash(StrategySpec.model_validate(stored)) == version.spec_hash
+        assert session.get(StrategyAgent, agent["id"]).approved_route_version_id == version.id
+
+
+def test_revision_without_a_provider_is_refused_rather_than_faked(client):
+    """Recording a revision that did not happen would be worse than refusing.
+
+    The user would believe their instruction was applied to a spec that is in
+    fact byte-identical.
+    """
+    agent = make_agent(client)
+    route = usable_route(client, agent["id"])
+    before = client.get(f"/launchpad/agents/{agent['id']}/routes", headers=auth()).json()
+    response = client.post(
+        f"/launchpad/routes/{route['id']}/revise", headers=auth(),
+        json={"instruction": "make it more conservative"},
+    )
+    assert response.status_code == 503
+    after = client.get(f"/launchpad/agents/{agent['id']}/routes", headers=auth()).json()
+    assert [r["spec_hash"] for r in before] == [r["spec_hash"] for r in after]
+
+
+# ---- Conversation ------------------------------------------------------------
+
+
+def test_conversation_is_server_backed_and_resumable(client):
+    agent = make_agent(client)
+    messages = client.get(f"/launchpad/agents/{agent['id']}/messages", headers=auth()).json()
+    assert messages[0]["role"] == "user"
+    assert any(m["action"] == "profile_updated" for m in messages)
+
+
+def test_a_repeated_client_message_id_does_not_duplicate(client):
+    agent = make_agent(client)
+    payload = {"content": "only ETH please", "client_message_id": "abc-123"}
+    client.post(f"/launchpad/agents/{agent['id']}/messages", headers=auth(), json=payload)
+    client.post(f"/launchpad/agents/{agent['id']}/messages", headers=auth(), json=payload)
+    messages = client.get(f"/launchpad/agents/{agent['id']}/messages", headers=auth()).json()
+    assert sum(1 for m in messages if m["content"] == "only ETH please") == 1
+
+
+def test_archive_hides_the_agent_without_destroying_it(client):
+    agent = make_agent(client)
+    assert client.delete(f"/launchpad/agents/{agent['id']}", headers=auth()).status_code == 200
+    assert client.get(f"/launchpad/agents/{agent['id']}", headers=auth()).status_code == 404
+    with Session(client.engine) as session:
+        assert session.get(StrategyAgent, agent["id"]) is not None

@@ -1,0 +1,106 @@
+"""The agent worker: finds due deployments and evaluates them.
+
+Every cycle runs in a worker thread, never on the event loop. That rule is not
+theoretical here — the collector already froze this server for 10-20s at a time
+by rebuilding a read model inline, and an agent cycle does strictly more work
+(bar construction, indicator maths, several writes per market).
+
+`claim_due` is the concurrency control. A deployment is claimed by advancing its
+`next_run_at` inside the same transaction that reads it, so a second worker — or
+a restart mid-cycle — sees a deployment that is no longer due rather than
+evaluating the same slot twice and doubling the agent's positions.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from sqlmodel import Session, select
+
+from ..config import settings
+from ..database import engine
+from ..models import AgentDeployment
+from ..services.agent_runtime import run_once
+
+
+def _aware(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def claim_due(session: Session, now: datetime, limit: int) -> list[int]:
+    """Claim deployments whose next run is due, and return their ids.
+
+    The claim is the `next_run_at` advance: committing it before any evaluation
+    means a crash mid-cycle costs one skipped slot rather than a duplicated one.
+    Losing a cycle is recoverable; trading it twice is not.
+    """
+    due = session.exec(
+        select(AgentDeployment)
+        .where(
+            AgentDeployment.status == "running",
+            AgentDeployment.next_run_at != None,  # noqa: E711
+            AgentDeployment.next_run_at <= now,
+        )
+        .order_by(AgentDeployment.next_run_at.asc())
+        .limit(limit)
+    ).all()
+    claimed: list[int] = []
+    for deployment in due:
+        deployment.next_run_at = now + timedelta(seconds=deployment.evaluation_interval_seconds)
+        session.add(deployment)
+        claimed.append(deployment.id)
+    session.commit()
+    return claimed
+
+
+def run_due_deployments_once(limit: int = 25) -> dict:
+    """One worker pass. Blocking by design — call it from a thread."""
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session:
+        claimed = claim_due(session, now, limit)
+
+    evaluated, skipped, failed, errors = 0, 0, 0, []
+    for deployment_id in claimed:
+        # A fresh session per deployment so one agent's failure cannot roll back
+        # another's decisions.
+        with Session(engine) as session:
+            deployment = session.get(AgentDeployment, deployment_id)
+            if deployment is None or deployment.status != "running":
+                continue
+            try:
+                run = run_once(session, deployment, trigger="scheduled", now=now)
+                session.commit()
+                if run.status == "complete":
+                    evaluated += 1
+                elif run.status == "skipped":
+                    skipped += 1
+                else:
+                    failed += 1
+                    errors.append(f"deployment {deployment_id}: {run.error}")
+            except Exception as exc:  # noqa: BLE001
+                session.rollback()
+                failed += 1
+                errors.append(f"deployment {deployment_id}: {type(exc).__name__}: {exc}")
+
+    return {
+        "claimed": len(claimed), "evaluated": evaluated, "skipped": skipped,
+        "failed": failed, "errors": errors[:10],
+    }
+
+
+async def agent_worker_loop() -> None:
+    """Poll for due deployments forever, off the event loop."""
+    while True:
+        try:
+            result = await asyncio.to_thread(run_due_deployments_once)
+            if result["claimed"]:
+                print(
+                    f"[agents] claimed={result['claimed']} evaluated={result['evaluated']} "
+                    f"skipped={result['skipped']} failed={result['failed']}"
+                )
+                for error in result["errors"]:
+                    print(f"[agents] {error}")
+        except Exception as exc:  # noqa: BLE001
+            # A broken pass must not kill the loop; the next tick retries.
+            print(f"[agents] loop warning: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(settings.agent_worker_interval_seconds)

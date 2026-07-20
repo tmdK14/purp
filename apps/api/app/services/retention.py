@@ -95,6 +95,79 @@ def prune_alerts_by_age(session: Session, keep_hours: int) -> int:
     return prune_by_age(session, "market_alerts", cutoff)
 
 
+def prune_agent_runtime(session: Session, keep_days: int, metric_keep_days: int = 0) -> int:
+    """Prune the agent runtime's append-only tables.
+
+    These are the Launchpad's high-write surface: a deployment evaluating hourly
+    across a handful of markets writes runs, decisions, activity events and a
+    metric snapshot on every cycle, forever. Left unbounded they would repeat the
+    market_alerts mistake that filled the production volume — derived rows nobody
+    reads past the newest page, accumulating at machine speed.
+
+    Deliberately NOT pruned:
+      * agent_deployments — one row per deployment, and the approval record.
+      * agent_position_snapshots with status 'open' — live portfolio state.
+      * agent_alerts — small, and the operational history a user needs after an
+        incident. Aged out on the same window as everything else.
+
+    Decision evidence goes with its decision: a DecisionSource whose decision has
+    been pruned is unreachable, so orphans are cleared in the same pass.
+    """
+    if keep_days <= 0:
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)
+    removed = 0
+
+    # Evidence first, so a decision is never deleted out from under rows that
+    # point at it — an orphaned DecisionSource would be undiagnosable.
+    removed += _chunked_delete(
+        session,
+        "decision_sources",
+        "decision_id IN (SELECT id FROM agent_decisions WHERE created_at < :cutoff)",
+        {"cutoff": cutoff},
+    )
+    # Each table's own age column: most use `created_at`, but a run is dated by
+    # when it started. prune_by_age assumes `timestamp`, which none of these have.
+    for table, column in (
+        ("agent_decisions", "created_at"),
+        ("agent_activity_events", "created_at"),
+        ("agent_runs", "started_at"),
+        ("agent_alerts", "created_at"),
+    ):
+        removed += _chunked_delete(session, table, f"{column} < :cutoff", {"cutoff": cutoff})
+
+    # Closed positions are history; open ones are live state and must survive.
+    removed += _chunked_delete(
+        session,
+        "agent_position_snapshots",
+        "status = 'closed' AND timestamp < :cutoff",
+        {"cutoff": cutoff},
+    )
+
+    # Agent messages have the same append-only shape as everything above, but
+    # they are additionally *pointed at* by decision_sources.message_id. A message
+    # is therefore only prunable once no surviving decision cites it — otherwise
+    # an evidence row would render as "another agent said something" with the
+    # something gone, which is worse than having no record at all.
+    removed += _chunked_delete(
+        session,
+        "agent_messages",
+        "created_at < :cutoff AND id NOT IN ("
+        "SELECT message_id FROM decision_sources WHERE message_id IS NOT NULL)",
+        {"cutoff": cutoff},
+    )
+
+    # Metrics get their own, longer window: they are small, one row per cycle,
+    # and they are what draws the equity curve a user expects to keep.
+    metric_cutoff = datetime.now(timezone.utc) - timedelta(
+        days=metric_keep_days or keep_days * 4
+    )
+    removed += _chunked_delete(
+        session, "agent_metric_snapshots", "timestamp < :cutoff", {"cutoff": metric_cutoff}
+    )
+    return removed
+
+
 def prune_snapshots_by_age(session: Session, keep_days: int) -> int:
     if keep_days <= 0:
         return 0  # keep everything
@@ -322,6 +395,8 @@ def run_retention(
     alert_keep_hours: int,
     wallet_history_days: int = 0,
     wallet_min_keep: int = 24,
+    agent_runtime_days: int = 0,
+    agent_metric_days: int = 0,
     do_vacuum: bool = True,
 ) -> dict:
     """One full janitor pass. Ordered so it can recover an already-full volume.
@@ -332,7 +407,7 @@ def run_retention(
     """
     stats: dict = {
         "alerts": 0, "aged": 0, "capped": 0, "wallet_scores": 0, "wallet_history": 0,
-        "vacuumed": False, "errors": [],
+        "agent_runtime": 0, "vacuumed": False, "errors": [],
     }
 
     # 1. Alerts first: the largest and least valuable table, and a plain indexed
@@ -363,6 +438,16 @@ def run_retention(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         stats["errors"].append(f"wallet_history: {type(exc).__name__}: {exc}")
+
+    # 2c. Agent runtime tables. Same reasoning as alerts: derived, append-only,
+    #     written every cycle, and only the newest page is ever read.
+    try:
+        stats["agent_runtime"] = prune_agent_runtime(
+            session, agent_runtime_days, agent_metric_days
+        )
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        stats["errors"].append(f"agent_runtime: {type(exc).__name__}: {exc}")
 
     # 3. Vacuum before the row cap: the cap's window function spills to temp files
     #    and will fail with DiskFull unless this has already freed space.

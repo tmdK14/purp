@@ -30,6 +30,9 @@ function Navbar({ className }: { className?: string }) {
           <Link href="/screener" className="hover:text-ink">
             Screener
           </Link>
+          <Link href="/launchpad" className="hover:text-ink">
+            Launchpad
+          </Link>
           {/* The shimmer control is a <button>, so the anchor carries the
               navigation and the button is taken out of the tab order and hidden
               from assistive tech — one control, not two nested ones. */}

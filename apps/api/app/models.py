@@ -546,3 +546,607 @@ class StrategyFeeAccrual(SQLModel, table=True):
     amount_usd: float
     venue: str = ""
     reference: str = ""
+
+
+# ---- Phase 5: Agent Launchpad -----------------------------------------------
+#
+# A user describes a goal in natural language; the system interprets it into a
+# versioned profile, proposes candidate strategies ("routes"), compiles each into
+# a typed spec, and tests them. Nothing here executes — the runtime and the
+# agent-to-agent network land in later phases.
+#
+# Two invariants shape these tables:
+#   1. Interpretation is versioned, never edited. AgentProfileVersion and
+#      AgentRouteVersion are append-only, so an approved deployment can always
+#      name the exact bytes it was approved against.
+#   2. Ingested content is data, never instruction. AgentSource stores provenance
+#      (origin, hash, retrieval and publication time) alongside the extracted
+#      text precisely so a decision can be traced back to something a user can
+#      open and check.
+
+
+class StrategyAgent(SQLModel, table=True):
+    """A user-owned agent identity and its lifecycle position."""
+
+    __tablename__ = "strategy_agents"
+    __table_args__ = (Index("ix_agent_owner_created", "owner_address", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    owner_address: str = Field(index=True)
+    name: str = "Untitled agent"
+    # The user's original words, preserved verbatim. Every downstream profile is
+    # an interpretation of this, and interpretations get revised — so the source
+    # of truth for "what did they actually ask for" must not be overwritten.
+    goal_text: str = ""
+    # draft | profiling | routing | testing | ready | paper | live | paused | failed
+    status: str = Field(default="draft", index=True)
+    status_reason: str = ""
+    active_profile_version_id: Optional[int] = None
+    approved_route_version_id: Optional[int] = None
+    archived_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentProfileVersion(SQLModel, table=True):
+    """One immutable interpretation of the goal, in plain language plus fields."""
+
+    __tablename__ = "agent_profile_versions"
+    __table_args__ = (Index("ix_profile_agent_version", "agent_id", "version", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    version: int = 1
+    name: str = ""
+    goal_summary: str = ""
+    markets_json: str = "[]"
+    venues_json: str = "[]"
+    time_horizon: str = ""
+    trading_style: str = ""
+    risk_posture: str = ""
+    operating_frequency: str = ""
+    data_sources_json: str = "[]"
+    capabilities_json: str = "[]"
+    # Stated plainly and surfaced in the UI. A profile that silently drops an
+    # unsupported instruction is worse than one that admits the gap.
+    limitations_json: str = "[]"
+    missing_info_json: str = "[]"
+    # The user-facing controls (risk level, leverage cap, daily loss limit, ...)
+    # as they stood for this version. Hard limits are enforced by the runtime, not
+    # by the model that proposed them.
+    controls_json: str = "{}"
+    created_by: str = "ai"  # ai | user
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AgentSource(SQLModel, table=True):
+    """A normalized evidence object: where a fact came from and when."""
+
+    __tablename__ = "agent_sources"
+    __table_args__ = (
+        Index("ix_source_agent_created", "agent_id", "created_at"),
+        # The same URL or file attached twice is one source, not two. Re-adding it
+        # refreshes the existing record rather than splitting its provenance.
+        Index("ix_source_agent_hash", "agent_id", "content_hash", unique=True),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    # text | csv | json | pdf | document | url | wallet | market | funding | news | agent
+    source_type: str = Field(index=True)
+    provider: str = ""
+    title: str = ""
+    canonical_url: str = ""
+    retrieved_at: datetime = Field(default_factory=utcnow, index=True)
+    published_at: Optional[datetime] = None
+    event_at: Optional[datetime] = None
+    content_hash: str = Field(index=True)
+    # Object-storage key once uploads move off the database; empty while the
+    # extracted text is small enough to live inline.
+    raw_record_reference: str = ""
+    extracted_text: str = ""
+    normalized_json: str = "{}"
+    parser_version: str = ""
+    parse_status: str = "ok"  # ok | partial | failed | unsupported
+    parse_error: str = ""
+    freshness_status: str = "fresh"  # fresh | aging | stale | unknown
+    access_scope: str = "private"  # private | public
+    byte_size: int = 0
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentRoute(SQLModel, table=True):
+    """A candidate method for achieving the goal; versions hold the actual spec."""
+
+    __tablename__ = "agent_routes"
+    __table_args__ = (Index("ix_route_agent_created", "agent_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    label: str = ""  # "Route A"
+    thesis: str = ""
+    status: str = Field(default="proposed", index=True)  # proposed | selected | rejected
+    # Set when this route was produced by combining or revising others, so the
+    # Route Lab can show provenance rather than three routes from nowhere.
+    derived_from_route_id: Optional[int] = None
+    derivation: str = ""
+    latest_version_id: Optional[int] = None
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AgentRouteVersion(SQLModel, table=True):
+    """An immutable compiled strategy specification.
+
+    `spec_hash` is what a deployment approves. Any material change produces a new
+    row — a running agent can never have its rules edited underneath it.
+    """
+
+    __tablename__ = "agent_route_versions"
+    __table_args__ = (
+        Index("ix_route_version_route", "route_id", "version", unique=True),
+        Index("ix_route_version_hash", "spec_hash"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    route_id: int = Field(foreign_key="agent_routes.id", index=True)
+    version: int = 1
+    spec_json: str = "{}"
+    spec_hash: str = Field(index=True)
+    compiler_version: str = ""
+    # valid | invalid | approximated — "approximated" means the compiler supported
+    # the intent only partially and said so; it is never silently upgraded.
+    validation_status: str = "valid"
+    validation_json: str = "{}"
+    unsupported_json: str = "[]"
+    change_summary: str = ""
+    created_by: str = "ai"  # ai | user
+    approved_at: Optional[datetime] = None
+    approved_by: str = ""
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class RouteTest(SQLModel, table=True):
+    """One simulation of a route version, with the method used clearly recorded."""
+
+    __tablename__ = "route_tests"
+    __table_args__ = (Index("ix_route_test_version_created", "route_version_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    route_version_id: int = Field(foreign_key="agent_route_versions.id", index=True)
+    # historical | replay | forward_paper. Surfaced in the UI on every number:
+    # a historical result and a replay result are not comparable evidence.
+    test_type: str = Field(default="historical", index=True)
+    status: str = Field(default="queued", index=True)  # queued | running | complete | failed
+    error: str = ""
+    period_start: Optional[datetime] = None
+    period_end: Optional[datetime] = None
+    net_return_pct: Optional[float] = None
+    gross_return_pct: Optional[float] = None
+    max_drawdown_pct: Optional[float] = None
+    risk_adjusted_return: Optional[float] = None
+    trade_count: int = 0
+    win_rate: Optional[float] = None
+    fees_usd: float = 0.0
+    funding_usd: float = 0.0
+    slippage_usd: float = 0.0
+    # Fraction of required data actually present over the period. A stellar
+    # return on 20% coverage is not a result, and the UI must be able to say so.
+    data_coverage: float = 0.0
+    # Confidence in the *test*, not in future profitability.
+    test_confidence: float = 0.0
+    failure_cases_json: str = "[]"
+    equity_curve_json: str = "[]"
+    trades_json: str = "[]"
+    cost_model: str = ""
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AgentConversationMessage(SQLModel, table=True):
+    """Workspace conversation, server-backed so a session can be resumed."""
+
+    __tablename__ = "agent_conversation_messages"
+    __table_args__ = (Index("ix_conversation_agent_created", "agent_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    role: str = "user"  # user | agent | system
+    content: str = ""
+    # What the turn did, if anything: profile_updated, routes_generated,
+    # route_revised, test_started, ... Lets the UI render an action chip rather
+    # than making the user infer it from prose.
+    action: str = ""
+    action_ref: str = ""
+    attachments_json: str = "[]"
+    # Client-supplied id for optimistic rendering and at-most-once delivery.
+    client_message_id: str = Field(default="", index=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+# ---- Phase 6: paper runtime, decisions and evidence -------------------------
+#
+# Everything below is written by the runtime worker, never by a web request.
+# These are the high-write tables: a deployment evaluating hourly across a few
+# markets produces runs, decisions and activity events continuously, so all of
+# them are covered by retention (see services/retention.py) before they ship.
+#
+# The central idea is that a decision is only as good as its evidence. An
+# AgentDecision records what was proposed, what actually happened, and why —
+# and DecisionSource ties it back to the exact observations it rested on, so
+# "why did you buy?" always has a checkable answer.
+
+
+class AgentDeployment(SQLModel, table=True):
+    """An approved route version running in paper or live mode."""
+
+    __tablename__ = "agent_deployments"
+    __table_args__ = (
+        Index("ix_deployment_agent_created", "agent_id", "created_at"),
+        # One deployment per idempotency key: a double-clicked Deploy button must
+        # not start the same agent twice.
+        Index("ix_deployment_idempotency", "agent_id", "idempotency_key", unique=True),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    # The exact immutable version this deployment approved. Its rules cannot
+    # change underneath the running agent.
+    route_version_id: int = Field(foreign_key="agent_route_versions.id", index=True)
+    spec_hash: str = Field(index=True)
+    owner_address: str = Field(index=True)
+    idempotency_key: str = ""
+    mode: str = Field(default="paper", index=True)  # paper | live
+    status: str = Field(default="running", index=True)  # running | paused | killed | failed
+    status_reason: str = ""
+    starting_equity_usd: float = 10_000.0
+    equity_usd: float = 10_000.0
+    peak_equity_usd: float = 10_000.0
+    # Reset at the UTC day boundary; the loss limit is measured against it.
+    day_start_equity_usd: float = 10_000.0
+    day_started_on: str = ""
+    # A live deployment must name the venue account it trades through. Paper
+    # deployments leave this null — there is nothing to connect.
+    trading_account_id: Optional[int] = Field(default=None, foreign_key="agent_trading_accounts.id")
+    evaluation_interval_seconds: int = 3600
+    # The close time of the newest bar this deployment has already evaluated.
+    # Without it the cycle can only ever look at the latest bar, so whenever the
+    # evaluation interval is longer than the bar timeframe every intermediate
+    # bar goes unseen — which presents as "this strategy rarely trades" rather
+    # than as the defect it is. Null means "never evaluated": the first cycle
+    # then looks at the newest bar only, rather than replaying all of history.
+    last_evaluated_bar_at: Optional[datetime] = Field(default=None, index=True)
+    last_run_at: Optional[datetime] = Field(default=None, index=True)
+    next_run_at: Optional[datetime] = Field(default=None, index=True)
+    consecutive_errors: int = 0
+    consecutive_stale_runs: int = 0
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+    updated_at: datetime = Field(default_factory=utcnow)
+    stopped_at: Optional[datetime] = None
+
+
+class AgentRun(SQLModel, table=True):
+    """One evaluation cycle."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        Index("ix_run_deployment_started", "deployment_id", "started_at"),
+        # The worker claims a scheduled slot by inserting this key. A second
+        # worker (or a restart mid-cycle) collides here rather than evaluating
+        # the same slot twice and doubling the agent's positions.
+        Index("ix_run_idempotency", "deployment_id", "idempotency_key", unique=True),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    idempotency_key: str = ""
+    trigger: str = "scheduled"  # scheduled | manual | event
+    status: str = Field(default="running", index=True)  # running | complete | failed | skipped
+    skip_reason: str = ""
+    error: str = ""
+    markets_evaluated: int = 0
+    decisions_made: int = 0
+    data_coverage: float = 0.0
+    duration_ms: int = 0
+    started_at: datetime = Field(default_factory=utcnow, index=True)
+    finished_at: Optional[datetime] = None
+
+
+class AgentDecision(SQLModel, table=True):
+    """A proposed action and what became of it — including no-trade.
+
+    Rejections and no-trades are recorded as fully as executions. A record
+    showing an apparent opportunity that the risk engine refused is often the
+    most valuable thing in the log.
+    """
+
+    __tablename__ = "agent_decisions"
+    __table_args__ = (
+        Index("ix_decision_deployment_created", "deployment_id", "created_at"),
+        Index("ix_decision_agent_created", "agent_id", "created_at"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="agent_runs.id", index=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    symbol: str = Field(default="", index=True)
+    # entry | exit | no_trade
+    proposed_action: str = ""
+    # executed | rejected | skipped | no_trade
+    final_action: str = Field(default="no_trade", index=True)
+    side: str = ""
+    rationale: str = ""
+    # Which named rules fired, and the values they fired on. This is the
+    # deterministic record; no model wrote it.
+    triggered_rules_json: str = "[]"
+    calculations_json: str = "{}"
+    risk_checks_json: str = "[]"
+    rejection_reason: str = ""
+    proposed_size_usd: float = 0.0
+    final_size_usd: float = 0.0
+    price: Optional[float] = None
+    fill_price: Optional[float] = None
+    fees_usd: float = 0.0
+    slippage_usd: float = 0.0
+    realized_pnl_usd: float = 0.0
+    # Set once execution reaches a venue; null for paper.
+    execution_intent_id: Optional[int] = Field(default=None, foreign_key="execution_intents.id")
+    portfolio_after_json: str = "{}"
+    paper: bool = True
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class DecisionSource(SQLModel, table=True):
+    """The evidence a decision rested on, and what each piece did."""
+
+    __tablename__ = "decision_sources"
+    __table_args__ = (Index("ix_decision_source_decision", "decision_id", "role"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    decision_id: int = Field(foreign_key="agent_decisions.id", index=True)
+    # Null for observations read live from the collectors rather than from an
+    # attached source; `origin` then carries the provenance instead.
+    source_id: Optional[int] = Field(default=None, foreign_key="agent_sources.id", index=True)
+    # trigger | confirmation | rejection | context
+    role: str = Field(default="context", index=True)
+    origin: str = ""
+    extracted_fact: str = ""
+    observed_value: str = ""
+    observed_at: Optional[datetime] = None
+    age_seconds: Optional[float] = None
+    # Did this actually change the outcome, or was it merely consulted?
+    influence: str = "context"  # decisive | supporting | context | contradicting
+    canonical_url: str = ""
+    # Set when the evidence came from another agent rather than from a source the
+    # owner attached. Kept as a distinct column rather than folded into
+    # `source_id` so the evidence panel can render agent claims under a different
+    # trust affordance — an inbound signal is a peer's opinion, not a fact the
+    # user chose to trust.
+    message_id: Optional[int] = Field(default=None, foreign_key="agent_messages.id", index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentActivityEvent(SQLModel, table=True):
+    """User-facing activity: an evidence-backed summary, never raw reasoning."""
+
+    __tablename__ = "agent_activity_events"
+    __table_args__ = (Index("ix_activity_agent_created", "agent_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    deployment_id: Optional[int] = Field(default=None, foreign_key="agent_deployments.id", index=True)
+    run_id: Optional[int] = Field(default=None, foreign_key="agent_runs.id")
+    decision_id: Optional[int] = Field(default=None, foreign_key="agent_decisions.id")
+    kind: str = Field(default="info", index=True)
+    summary: str = ""
+    detail_json: str = "{}"
+    severity: str = "info"  # info | warning | critical
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AgentPositionSnapshot(SQLModel, table=True):
+    """Runtime portfolio state, per market."""
+
+    __tablename__ = "agent_position_snapshots"
+    __table_args__ = (Index("ix_agent_position_deployment_ts", "deployment_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    symbol: str = Field(index=True)
+    side: str = ""
+    size_usd: float = 0.0
+    entry_price: float = 0.0
+    mark_price: Optional[float] = None
+    unrealized_pnl_usd: float = 0.0
+    funding_paid_usd: float = 0.0
+    opened_at: Optional[datetime] = None
+    status: str = "open"  # open | closed
+    paper: bool = True
+
+
+class AgentMetricSnapshot(SQLModel, table=True):
+    """Precomputed performance and risk, so the UI never aggregates on read."""
+
+    __tablename__ = "agent_metric_snapshots"
+    __table_args__ = (Index("ix_agent_metric_deployment_ts", "deployment_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    equity_usd: float = 0.0
+    net_return_pct: float = 0.0
+    max_drawdown_pct: float = 0.0
+    open_positions: int = 0
+    gross_exposure_usd: float = 0.0
+    trade_count: int = 0
+    win_rate: Optional[float] = None
+    fees_usd: float = 0.0
+    funding_usd: float = 0.0
+    realized_pnl_usd: float = 0.0
+    unrealized_pnl_usd: float = 0.0
+    paper: bool = True
+
+
+class AgentAlert(SQLModel, table=True):
+    """Operational or risk warning raised by the runtime."""
+
+    __tablename__ = "agent_alerts"
+    __table_args__ = (Index("ix_agent_alert_agent_created", "agent_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    deployment_id: Optional[int] = Field(default=None, foreign_key="agent_deployments.id", index=True)
+    alert_type: str = Field(default="", index=True)
+    severity: str = Field(default="warning", index=True)  # info | warning | critical
+    message: str = ""
+    detail_json: str = "{}"
+    acknowledged_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+# ---- Phase 6: Agent network -------------------------------------------------
+#
+# Agents exchange typed messages, never free-form conversation. The type system
+# is the security boundary: there is no message type that carries an order, a
+# setting, or an instruction, so a compromised or adversarial peer has no verb
+# available to it beyond "here is something I observed."
+#
+# Three invariants shape these tables:
+#   1. A message is an *untrusted input*, structurally identical to a scraped web
+#      page. It enters the runtime as evidence with an influence weight, and the
+#      deterministic risk engine never reads it at all.
+#   2. Signals expire. A stale observation that keeps voting is worse than no
+#      observation, because its age is invisible at the point of use.
+#   3. Reachability is owner-controlled and default-deny. An agent that has not
+#      been opened up is unaddressable, so the network cannot grow by default.
+
+
+class AgentMessage(SQLModel, table=True):
+    """One typed agent-to-agent interaction.
+
+    `body` and `payload_json` are peer-authored and therefore untrusted. They are
+    quoted as data wherever they reach a model, and no code path lets either one
+    name an action.
+    """
+
+    __tablename__ = "agent_messages"
+    __table_args__ = (
+        Index("ix_message_recipient_sent", "recipient_agent_id", "sent_at"),
+        Index("ix_message_sender_sent", "sender_agent_id", "sent_at"),
+        # The rate limiter counts a sender's recent messages; without this it
+        # would table-scan agent_messages on every send.
+        Index("ix_message_sender_created", "sender_agent_id", "created_at"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sender_agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    # Null for a broadcast to subscribers rather than a directed message.
+    recipient_agent_id: Optional[int] = Field(
+        default=None, foreign_key="strategy_agents.id", index=True
+    )
+    # market_observation | signal_request | signal_response | risk_warning
+    # | data_request | strategy_challenge
+    message_type: str = Field(index=True)
+    symbol: str = Field(default="", index=True)
+    body: str = ""
+    payload_json: str = "{}"
+    # The sender's own claim about its confidence. Recorded, displayed, and
+    # deliberately not trusted: a peer asserting 0.99 earns no more weight than
+    # one asserting 0.5, because nothing stops it from asserting anything.
+    confidence: Optional[float] = None
+    quality_json: str = "{}"
+    # References to the sender's evidence. The recipient re-validates these
+    # itself rather than accepting the sender's characterisation of them.
+    evidence_json: str = "[]"
+    in_reply_to_id: Optional[int] = Field(default=None, foreign_key="agent_messages.id", index=True)
+    # sent | responded | expired | rejected
+    status: str = Field(default="sent", index=True)
+    # unverified | verified | untrusted — set by the recipient's own validation,
+    # never by the sender.
+    trust_status: str = Field(default="unverified", index=True)
+    rejection_reason: str = ""
+    sent_at: datetime = Field(default_factory=utcnow, index=True)
+    # Always set. A signal with no expiry is a signal that silently becomes a
+    # stale one, so the service refuses to write a null here.
+    expires_at: datetime = Field(default_factory=utcnow, index=True)
+    responded_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AgentNetworkPermission(SQLModel, table=True):
+    """Who may address an agent, decided by that agent's owner.
+
+    Default-deny: absence of a row means unreachable. A grant is therefore always
+    an affirmative act by the owner, and revoking one is a delete rather than a
+    flag flip that could be missed.
+    """
+
+    __tablename__ = "agent_network_permissions"
+    __table_args__ = (
+        Index(
+            "ix_permission_agent_counterparty",
+            "agent_id", "counterparty_agent_id", unique=True,
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    # The agent being addressed — the one whose owner controls this row.
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    # Null means "any agent", letting an owner open an agent up as a public
+    # signal provider without enumerating every peer.
+    counterparty_agent_id: Optional[int] = Field(
+        default=None, foreign_key="strategy_agents.id", index=True
+    )
+    allow: bool = True
+    # Empty means every type. Narrowing this is how an owner says "you may ask me
+    # for observations but may not challenge my strategy."
+    allowed_types_json: str = "[]"
+    max_messages_per_hour: int = 60
+    note: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentSignalSubscription(SQLModel, table=True):
+    """A standing interest in another agent's published signals."""
+
+    __tablename__ = "agent_signal_subscriptions"
+    __table_args__ = (
+        Index(
+            "ix_subscription_pair_symbol",
+            "subscriber_agent_id", "publisher_agent_id", "symbol", unique=True,
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    subscriber_agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    publisher_agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    # Empty means every market the publisher covers.
+    symbol: str = Field(default="", index=True)
+    message_types_json: str = "[]"
+    active: bool = Field(default=True, index=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AgentUsageRecord(SQLModel, table=True):
+    """Model and runtime cost accounting, per agent, for budget enforcement."""
+
+    __tablename__ = "agent_usage_records"
+    __table_args__ = (Index("ix_usage_agent_created", "agent_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    owner_address: str = Field(default="", index=True)
+    operation: str = ""  # profile | routes | revise | explain
+    provider: str = ""
+    model: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    duration_ms: int = 0
+    outcome: str = "success"  # success | error | budget_exceeded
+    created_at: datetime = Field(default_factory=utcnow, index=True)

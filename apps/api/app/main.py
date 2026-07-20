@@ -15,8 +15,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import (
-    routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_marketplace,
-    routes_markets, routes_venues, routes_wallets,
+    routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
+    routes_marketplace, routes_markets, routes_venues, routes_wallets,
 )
 from .config import settings
 from .database import init_db
@@ -25,6 +25,7 @@ from .jobs.wallet_discovery import discover_wallets_once
 from .jobs.wallet_intelligence import collect_wallet_intelligence_once
 from .jobs.wallet_events import wallet_event_stream_loop
 from .jobs.execution_reconciliation import sync_open_execution_intents_once
+from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .schemas import CollectResult
 
 
@@ -62,9 +63,18 @@ async def lifespan(app: FastAPI):
         if settings.execution_enabled and settings.execution_sync_interval_seconds > 0
         else None
     )
+    agent_task = (
+        asyncio.create_task(agent_worker_loop())
+        if settings.launchpad_enabled
+        and settings.agent_worker_enabled
+        and settings.agent_worker_interval_seconds > 0
+        else None
+    )
     try:
         yield
     finally:
+        if agent_task:
+            agent_task.cancel()
         if janitor_task:
             janitor_task.cancel()
         if task:
@@ -122,6 +132,7 @@ app.include_router(routes_auth.router)
 app.include_router(routes_wallets.router)
 app.include_router(routes_execution.router)
 app.include_router(routes_marketplace.router)
+app.include_router(routes_launchpad.router)
 
 
 @app.get("/health", tags=["meta"])
@@ -272,6 +283,16 @@ async def wallet_intelligence_once_endpoint():
 
 
 @app.post(
+    "/jobs/agent-worker-once",
+    tags=["jobs"],
+    dependencies=[Depends(require_admin)],
+)
+async def agent_worker_once_endpoint():
+    """Evaluate every due agent deployment now (ops/cron convenience)."""
+    return await asyncio.to_thread(run_due_deployments_once)
+
+
+@app.post(
     "/jobs/execution-sync-once",
     tags=["jobs"],
     dependencies=[Depends(require_admin)],
@@ -411,19 +432,25 @@ async def _run_janitor_once() -> dict:
                 alert_keep_hours=settings.alert_retention_hours,
                 wallet_history_days=settings.wallet_history_days,
                 wallet_min_keep=settings.wallet_min_observations,
+                agent_runtime_days=settings.agent_runtime_retention_days,
+                agent_metric_days=settings.agent_metric_retention_days,
                 do_vacuum=settings.vacuum_after_prune,
             )
 
     stats = await asyncio.to_thread(_work)
     _janitor_state["last"] = stats
     _janitor_state["finished_at"] = time.time()
-    total = stats["alerts"] + stats["aged"] + stats["capped"] + stats["wallet_scores"] + stats["wallet_history"]
+    total = (
+        stats["alerts"] + stats["aged"] + stats["capped"] + stats["wallet_scores"]
+        + stats["wallet_history"] + stats.get("agent_runtime", 0)
+    )
     if total or stats["errors"]:
         tail = f" | ERRORS: {'; '.join(stats['errors'])}" if stats["errors"] else ""
         print(
             f"[janitor] pruned {total} row(s) "
             f"(alerts={stats['alerts']} aged={stats['aged']} capped={stats['capped']} "
-            f"wallet_scores={stats['wallet_scores']} wallet_history={stats['wallet_history']}) "
+            f"wallet_scores={stats['wallet_scores']} wallet_history={stats['wallet_history']} "
+            f"agent_runtime={stats.get('agent_runtime', 0)}) "
             f"vacuumed={stats['vacuumed']}{tail}"
         )
     return stats
