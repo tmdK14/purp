@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import asyncio
 
 import pytest
+from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
 from app.collectors.base import BasePerpAdapter, NormalizedMarket, NormalizedSnapshot
@@ -19,7 +20,10 @@ from app.services.queries import build_rows
 
 
 def test_oi_change_is_price_independent():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     now = datetime.now(timezone.utc)
 
@@ -64,7 +68,10 @@ def test_oi_change_is_windowed_not_per_cycle():
     """
     from app.config import settings
 
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     now = datetime.now(timezone.utc)
     win = settings.change_window_seconds
@@ -135,7 +142,10 @@ class _MixedAdapter(BasePerpAdapter):
 
 
 def test_pre_ipo_scored_within_its_own_class(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
     monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_MixedAdapter(client)])
@@ -161,7 +171,10 @@ def test_pre_ipo_scored_within_its_own_class(monkeypatch):
 def test_writes_are_batched_not_per_market(monkeypatch):
     from sqlalchemy import event
 
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
     monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_MixedAdapter(client)])
@@ -201,7 +214,10 @@ class _BookAdapter(BasePerpAdapter):
 def test_fast_pass_skips_orderbook_writes(monkeypatch):
     from app.models import MarketSnapshot, OrderbookSnapshot
 
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
     monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_BookAdapter(client)])
@@ -251,7 +267,10 @@ class _TwoBookAdapter(BasePerpAdapter):
 def test_fast_pass_score_uses_carried_forward_book(monkeypatch):
     """C1: a ticker-only pass must reuse the latest order book rather than nulling
     liquidity, so quality scores don't sawtooth between full and fast passes."""
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
     monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_TwoBookAdapter(client)])
@@ -322,7 +341,10 @@ class _DirectOkAdapter(BasePerpAdapter):
 
 
 def test_direct_fallback_recovers_when_proxy_fails(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
     monkeypatch.setattr(J, "_build_proxy_url", lambda: "http://proxy:9")  # proxy "configured"

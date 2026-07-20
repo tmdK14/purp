@@ -358,83 +358,16 @@ async def collect_once(include_orderbook: bool = True) -> dict:
 
             snap_by_symbol: dict[str, NormalizedSnapshot] = {s.symbol: s for s in snaps}
 
-            venue_markets = 0
-            with Session(engine) as session:
-                venue = _upsert_venue(
-                    session,
-                    adapter.venue_slug,
-                    adapter.venue_name,
-                    adapter.venue_type,
-                    adapter.base_url,
-                )
-
-                # Resolve all markets and the previous-cycle values in a few
-                # set-based queries instead of an N+1 select per market — the
-                # round-trip count is what makes collection slow on a networked DB.
-                live_markets = [nm for nm in nmarkets if snap_by_symbol.get(nm.symbol)]
-                markets_map = _ensure_markets(session, venue.id, live_markets)
-                ids = [markets_map[nm.symbol].id for nm in live_markets if nm.symbol in markets_map]
-                prev_map = _prev_values(session, ids)
-                prices_map = _recent_prices_batch(session, ids)
-                # Last known book per market, to carry forward when this pass has no
-                # fresh book (fast pass, or a market outside the depth top-N).
-                ob_prev_map = _latest_orderbooks(session, ids)
-
-                venue_ms: list[MarketSnapshot] = []
-                venue_ob: list[OrderbookSnapshot] = []
-                for nm in live_markets:
-                    snap = snap_by_symbol.get(nm.symbol)
-                    market = markets_map.get(nm.symbol)
-                    if snap is None or market is None:
-                        continue
-                    markets_seen += 1
-                    venue_markets += 1
-
-                    prev_oi, prev_vol, _prev_price = prev_map.get(market.id, (None, None, None))
-                    prices = list(prices_map.get(market.id, []))
-
-                    ms, ob = NORM.to_rows(snap, market.id)
-                    venue_ms.append(ms)
-                    # Only write an order-book row when we actually have a book;
-                    # otherwise (fast pass, or markets outside the depth top-N) the
-                    # most recent spread/depth is preserved rather than nulled.
-                    has_fresh_book = snap.best_bid is not None and snap.best_ask is not None
-                    if has_fresh_book:
-                        venue_ob.append(ob)
-                        eff_ob = ob
-                    else:
-                        # Carry the last persisted book forward so scoring keeps real
-                        # liquidity/spread/imbalance instead of dropping it this pass.
-                        # Falls back to the (empty) fresh row when we've never had a
-                        # book for this market, which correctly reads as "no book".
-                        eff_ob = ob_prev_map.get(market.id) or ob
-
-                    completeness = NORM.data_completeness(snap, eff_ob)
-                    if snap.mark_price is not None:
-                        # (timestamp, price) so realized vol is time-normalized.
-                        prices = prices + [(ms.timestamp, snap.mark_price)]
-                    feat = NORM.build_features(
-                        market.id, nm.symbol, ms, eff_ob, completeness, prev_oi, prev_vol, prices
-                    )
-                    staged.append(
-                        (feat, adapter.venue_name, nm.base_asset,
-                         getattr(nm, "asset_class", "crypto"))
-                    )
-
-                # Bulk-insert the whole venue's snapshots in one round trip each,
-                # then a single commit. A bad venue rolls back on its own without
-                # aborting the rest of the collection.
-                try:
-                    if venue_ms:
-                        session.bulk_save_objects(venue_ms)
-                    if venue_ob:
-                        session.bulk_save_objects(venue_ob)
-                    session.commit()
-                    snapshots_written += venue_markets
-                except Exception as exc:  # noqa: BLE001
-                    session.rollback()
-                    errors.append(f"{adapter.venue_slug}: persist failed: {exc}")
-                    venue_markets = 0
+            # Resolving, building and writing a venue's rows is blocking work on
+            # a hot path that runs every pass; keep it off the event loop for the
+            # same reason as scoring below.
+            venue_markets, seen_delta, venue_staged, venue_errors = await asyncio.to_thread(
+                _persist_venue, adapter, nmarkets, snap_by_symbol,
+            )
+            markets_seen += seen_delta
+            snapshots_written += venue_markets
+            staged.extend(venue_staged)
+            errors.extend(venue_errors)
 
             venue_status[adapter.venue_slug] = {
                 "ok": venue_markets > 0,
@@ -442,6 +375,121 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                 "mock": bool(used_fallback),
             }
 
+    # Scoring plus its writes are blocking and run on every pass; keep them off
+    # the event loop so collection never stalls in-flight requests.
+    scored = await asyncio.to_thread(_score_and_persist, staged)
+
+    return {
+        "ok": True,
+        "venues": settings.venue_list,
+        "venue_status": venue_status,
+        "markets_seen": markets_seen,
+        "snapshots_written": snapshots_written,
+        "scored": scored,
+        "errors": errors,
+        "duration_seconds": round(time.time() - start, 2),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _persist_venue(adapter, nmarkets, snap_by_symbol) -> tuple[int, int, list, list]:
+    """Resolve, build and persist one venue's snapshot rows.
+
+    Returns (venue_markets, markets_seen_delta, staged_rows, errors). Extracted
+    from collect_once so it can run in a worker thread: every statement here is
+    blocking, and it previously ran inline on the event loop.
+    """
+    markets_seen_delta = 0
+    staged: list[tuple] = []
+    errors: list[str] = []
+    venue_markets = 0
+    with Session(engine) as session:
+        venue = _upsert_venue(
+            session,
+            adapter.venue_slug,
+            adapter.venue_name,
+            adapter.venue_type,
+            adapter.base_url,
+        )
+
+        # Resolve all markets and the previous-cycle values in a few
+        # set-based queries instead of an N+1 select per market — the
+        # round-trip count is what makes collection slow on a networked DB.
+        live_markets = [nm for nm in nmarkets if snap_by_symbol.get(nm.symbol)]
+        markets_map = _ensure_markets(session, venue.id, live_markets)
+        ids = [markets_map[nm.symbol].id for nm in live_markets if nm.symbol in markets_map]
+        prev_map = _prev_values(session, ids)
+        prices_map = _recent_prices_batch(session, ids)
+        # Last known book per market, to carry forward when this pass has no
+        # fresh book (fast pass, or a market outside the depth top-N).
+        ob_prev_map = _latest_orderbooks(session, ids)
+
+        venue_ms: list[MarketSnapshot] = []
+        venue_ob: list[OrderbookSnapshot] = []
+        for nm in live_markets:
+            snap = snap_by_symbol.get(nm.symbol)
+            market = markets_map.get(nm.symbol)
+            if snap is None or market is None:
+                continue
+            markets_seen_delta += 1
+            venue_markets += 1
+
+            prev_oi, prev_vol, _prev_price = prev_map.get(market.id, (None, None, None))
+            prices = list(prices_map.get(market.id, []))
+
+            ms, ob = NORM.to_rows(snap, market.id)
+            venue_ms.append(ms)
+            # Only write an order-book row when we actually have a book;
+            # otherwise (fast pass, or markets outside the depth top-N) the
+            # most recent spread/depth is preserved rather than nulled.
+            has_fresh_book = snap.best_bid is not None and snap.best_ask is not None
+            if has_fresh_book:
+                venue_ob.append(ob)
+                eff_ob = ob
+            else:
+                # Carry the last persisted book forward so scoring keeps real
+                # liquidity/spread/imbalance instead of dropping it this pass.
+                # Falls back to the (empty) fresh row when we've never had a
+                # book for this market, which correctly reads as "no book".
+                eff_ob = ob_prev_map.get(market.id) or ob
+
+            completeness = NORM.data_completeness(snap, eff_ob)
+            if snap.mark_price is not None:
+                # (timestamp, price) so realized vol is time-normalized.
+                prices = prices + [(ms.timestamp, snap.mark_price)]
+            feat = NORM.build_features(
+                market.id, nm.symbol, ms, eff_ob, completeness, prev_oi, prev_vol, prices
+            )
+            staged.append(
+                (feat, adapter.venue_name, nm.base_asset,
+                 getattr(nm, "asset_class", "crypto"))
+            )
+
+        # Bulk-insert the whole venue's snapshots in one round trip each,
+        # then a single commit. A bad venue rolls back on its own without
+        # aborting the rest of the collection.
+        try:
+            if venue_ms:
+                session.bulk_save_objects(venue_ms)
+            if venue_ob:
+                session.bulk_save_objects(venue_ob)
+            session.commit()
+        except Exception as exc:  # noqa: BLE001
+            session.rollback()
+            errors.append(f"{adapter.venue_slug}: persist failed: {exc}")
+            venue_markets = 0
+
+    return venue_markets, markets_seen_delta, staged, errors
+
+
+
+def _score_and_persist(staged: list[tuple]) -> int:
+    """Score every staged market and persist scores plus newly-raised alerts.
+
+    Extracted from collect_once so it can run in a worker thread: it is pure
+    blocking work (percentile scoring over the whole universe, then a bulk of
+    inserts and one commit) and previously ran inline on the event loop.
+    """
     # ---- Score per asset class (percentiles must compare like with like) ----
     # Pre-IPO markets are thin and new; ranking them against thousands of deep
     # crypto perps would make their scores meaningless, so each asset_class is
@@ -506,18 +554,7 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     )
                     standing.add((sc.market_id, tag))
         session.commit()
-
-    return {
-        "ok": True,
-        "venues": settings.venue_list,
-        "venue_status": venue_status,
-        "markets_seen": markets_seen,
-        "snapshots_written": snapshots_written,
-        "scored": scored,
-        "errors": errors,
-        "duration_seconds": round(time.time() - start, 2),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    return scored
 
 
 def sym_for(feat: MarketFeatures) -> str:

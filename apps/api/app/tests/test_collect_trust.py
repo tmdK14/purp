@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
 from app import config
@@ -32,7 +33,10 @@ class _BrokenAdapter(BasePerpAdapter):
 
 @pytest.fixture
 def isolated_db(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(J, "engine", engine)
     monkeypatch.setattr(J, "get_adapters", lambda slugs, client: [_BrokenAdapter(client)])
