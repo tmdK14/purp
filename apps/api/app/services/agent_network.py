@@ -211,6 +211,23 @@ def send_message(
     now = utcnow()
     permission: Optional[AgentNetworkPermission] = None
 
+    # Resolved first, because a valid reply is permitted by the act of asking.
+    parent: Optional[AgentMessage] = None
+    if in_reply_to_id is not None:
+        parent = session.get(AgentMessage, in_reply_to_id)
+        if parent is None or parent.recipient_agent_id != sender_agent_id:
+            raise NetworkError("cannot reply to that message", code="bad_reply")
+
+    # Answering a question addressed to you needs no separate grant. Requiring
+    # one would mean an agent could ask something its peer was then forbidden to
+    # answer — friction with no security value, since the asker chose to open the
+    # exchange and the reply can only go back to them.
+    replying_to_asker = (
+        parent is not None
+        and recipient_agent_id is not None
+        and parent.sender_agent_id == recipient_agent_id
+    )
+
     if recipient_agent_id is not None:
         if recipient_agent_id == sender_agent_id:
             raise NetworkError("an agent cannot message itself", code="self_message")
@@ -221,7 +238,14 @@ def send_message(
             raise NetworkError(
                 "the recipient does not accept messages from this agent", code="denied"
             )
-        permission = _assert_permitted(session, sender_agent_id, recipient_agent_id, message_type)
+        if not replying_to_asker:
+            permission = _assert_permitted(
+                session, sender_agent_id, recipient_agent_id, message_type
+            )
+        else:
+            # Still subject to the asker's rate limit, so a reply cannot be used
+            # as an unbounded channel back.
+            permission = _matching_permission(session, recipient_agent_id, sender_agent_id)
     elif message_type not in _BROADCAST_TYPES:
         raise NetworkError(
             f"{message_type} requires a recipient; only "
@@ -230,12 +254,6 @@ def send_message(
         )
 
     _assert_within_rate_limit(session, sender_agent_id, permission)
-
-    parent: Optional[AgentMessage] = None
-    if in_reply_to_id is not None:
-        parent = session.get(AgentMessage, in_reply_to_id)
-        if parent is None or parent.recipient_agent_id != sender_agent_id:
-            raise NetworkError("cannot reply to that message", code="bad_reply")
 
     message = AgentMessage(
         sender_agent_id=sender_agent_id,
@@ -500,6 +518,107 @@ def expire_stale(session: Session) -> int:
     if stale:
         session.commit()
     return len(stale)
+
+
+# ---- Autonomous participation -----------------------------------------------
+#
+# Until now agents could only *read* the network: the runtime consulted inbound
+# messages but never sent one, so the network could not populate itself. These
+# are the two things an agent does on its own — publish what it just observed,
+# and answer a question someone asked it.
+#
+# Both are strictly bounded. An agent publishes what it already decided, in the
+# same words its own decision record uses; it cannot be prompted into saying
+# something else, because no inbound message is an input to either function.
+
+
+def publish_observation(
+    session: Session,
+    *,
+    agent_id: int,
+    symbol: str,
+    body: str,
+    confidence: Optional[float] = None,
+    evidence: Any = None,
+) -> Optional[AgentMessage]:
+    """Broadcast one observation to this agent's subscribers.
+
+    Returns None rather than raising when the network refuses — publishing is a
+    side effect of a decision that has already happened, and an agent must not
+    fail to trade because it could not tell anyone about it. The rate limiter in
+    particular is expected to bite here: a chatty agent should go quiet, not
+    break.
+    """
+    if not settings.agent_network_enabled:
+        return None
+    try:
+        return send_message(
+            session,
+            sender_agent_id=agent_id,
+            recipient_agent_id=None,  # broadcast; subscribers pick it up on read
+            message_type="market_observation",
+            symbol=symbol,
+            body=body,
+            confidence=confidence,
+            evidence=evidence,
+        )
+    except NetworkError:
+        return None
+
+
+def answer_pending_requests(
+    session: Session,
+    *,
+    agent_id: int,
+    observation_for: dict[str, str],
+    limit: int = 5,
+) -> int:
+    """Reply to unanswered `signal_request` messages addressed to this agent.
+
+    `observation_for` maps symbol → what this agent currently thinks, phrased by
+    the caller from its own decision record. That indirection is the safety
+    property: the requester's text is never fed to anything that composes the
+    reply, so a request cannot steer the answer. An agent that has no view on
+    the asked-for market simply says so.
+    """
+    if not settings.agent_network_enabled:
+        return 0
+
+    now = utcnow()
+    pending = session.exec(
+        select(AgentMessage)
+        .where(AgentMessage.recipient_agent_id == agent_id)
+        .where(AgentMessage.message_type == "signal_request")
+        .where(AgentMessage.status == "sent")
+        .where(AgentMessage.expires_at > now)
+        .order_by(AgentMessage.sent_at.asc())
+        .limit(max(1, limit))
+    ).all()
+
+    answered = 0
+    for request in pending:
+        symbol = (request.symbol or "").upper()
+        view = observation_for.get(symbol)
+        body = view or (
+            f"No current view on {symbol or 'that market'}: it is outside this "
+            f"agent's universe or produced no signal this cycle."
+        )
+        try:
+            send_message(
+                session,
+                sender_agent_id=agent_id,
+                recipient_agent_id=request.sender_agent_id,
+                message_type="signal_response",
+                symbol=symbol,
+                body=body,
+                in_reply_to_id=request.id,
+            )
+            answered += 1
+        except NetworkError:
+            # Most likely the rate limit or a revoked permission. Leave the
+            # request open rather than marking it answered.
+            continue
+    return answered
 
 
 def sanitize_for_model(consultations: list[Consultation]) -> str:

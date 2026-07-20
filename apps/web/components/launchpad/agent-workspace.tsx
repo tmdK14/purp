@@ -119,6 +119,9 @@ function AgentWorkspace({ agentId, token }: { agentId: number; token: string }) 
       onRevokePermission={(permissionId) =>
         run(() => api.revokeAgentNetworkPermission(token, agentId, permissionId))
       }
+      onSendNetworkMessage={async (message) => {
+        await run(() => api.sendAgentNetworkMessage(token, agentId, message));
+      }}
       onAllowAll={() =>
         run(() =>
           api.setAgentNetworkPermission(token, agentId, {

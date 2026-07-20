@@ -420,6 +420,14 @@ def run_once(
         deployment.consecutive_errors = 0
         _snapshot(session, deployment, state, views, now)
 
+        # Participate in the network: publish what this cycle concluded and
+        # answer anyone who asked. Both are derived from decisions already made
+        # and recorded — nothing another agent said composes either message, so a
+        # peer cannot steer what this agent says. Failures are swallowed inside
+        # agent_network by design: an agent must not fail to trade because it
+        # could not tell anyone about it.
+        _participate_in_network(session, deployment, run, spec, views, now)
+
     except RunSkipped as exc:
         run.status = "skipped"
         run.skip_reason = str(exc)
@@ -696,6 +704,74 @@ def _maybe_enter(
                 severity="critical", decision_id=decision.id,
             )
     return True
+
+
+def _participate_in_network(
+    session: Session,
+    deployment: AgentDeployment,
+    run: AgentRun,
+    spec: StrategySpec,
+    views: list[MarketView],
+    now: datetime,
+) -> None:
+    """Publish this cycle's conclusions and answer pending requests.
+
+    The observation is built from the decisions this run actually recorded, so
+    what an agent tells the network and what its own evidence panel shows are the
+    same sentence. An agent that publishes a view it did not act on would be
+    worse than one that stays quiet.
+    """
+    decisions = session.exec(
+        select(AgentDecision)
+        .where(AgentDecision.run_id == run.id)
+        .order_by(AgentDecision.created_at.asc())
+    ).all()
+
+    # symbol → plain-language read, reused for both publishing and replies.
+    observations: dict[str, str] = {}
+    for decision in decisions:
+        symbol = (decision.symbol or "").upper()
+        if not symbol:
+            continue
+        if decision.final_action == "executed" and decision.proposed_action == "entry":
+            observations[symbol] = (
+                f"Opened a {decision.side} in {symbol}: entry conditions and "
+                f"confirmation both held."
+            )
+        elif decision.proposed_action == "exit" and decision.final_action == "executed":
+            observations[symbol] = f"Closed the {decision.side} in {symbol}."
+        elif decision.final_action == "rejected":
+            observations[symbol] = (
+                f"Saw a {decision.side} setup in {symbol} but a risk check refused it: "
+                f"{decision.rejection_reason or 'limit reached'}."
+            )
+
+    published = 0
+    for symbol, body in observations.items():
+        # Confidence is deliberately not a model score — nothing here consults
+        # one. It reports whether the agent acted, which is the only claim it can
+        # actually stand behind.
+        acted = "Opened" in body or "Closed" in body
+        message = agent_network.publish_observation(
+            session,
+            agent_id=deployment.agent_id,
+            symbol=symbol,
+            body=body,
+            confidence=0.7 if acted else 0.4,
+        )
+        if message is not None:
+            published += 1
+
+    answered = agent_network.answer_pending_requests(
+        session, agent_id=deployment.agent_id, observation_for=observations
+    )
+
+    if published or answered:
+        _activity(
+            session, deployment, run, "network_published",
+            f"Published {published} observation(s) and answered {answered} request(s).",
+            detail={"published": published, "answered": answered},
+        )
 
 
 def _close_position(

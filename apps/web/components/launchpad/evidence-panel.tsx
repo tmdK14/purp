@@ -6,8 +6,8 @@ import { ActivityFeed, AlertList } from "@/components/launchpad/activity-feed";
 import { AgentNetworkTab } from "@/components/launchpad/agent-network";
 import { SourceList } from "@/components/launchpad/source-list";
 import type {
-  AgentActivity, AgentAlert, AgentConversationMessage, AgentDetail, AgentNetworkMessage,
-  AgentNetworkPermission, AgentSource,
+  AgentActivity, AgentAlert, AgentConversationMessage, AgentDetail, AgentMessageType,
+  AgentNetworkMessage, AgentNetworkPermission, AgentSource,
 } from "@/lib/types";
 
 type Tab = "sources" | "activity" | "network" | "alerts";
@@ -28,7 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
 function EvidencePanel({
   agent, messages, activity, alerts, networkMessages, networkPermissions,
   onAddSource, onUploadSource, onDeleteSource, onSelectDecision,
-  onRevokePermission, onAllowAll, busy,
+  onRevokePermission, onAllowAll, onSendNetworkMessage, busy,
 }: {
   agent: AgentDetail | null;
   messages: AgentConversationMessage[];
@@ -42,6 +42,12 @@ function EvidencePanel({
   onSelectDecision?: (decisionId: number) => void;
   onRevokePermission?: (permissionId: number) => void;
   onAllowAll?: () => void;
+  onSendNetworkMessage?: (message: {
+    recipient_agent_id: number | null;
+    message_type: AgentMessageType;
+    symbol: string;
+    body: string;
+  }) => Promise<void>;
   busy: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("sources");
@@ -97,6 +103,7 @@ function EvidencePanel({
             permissions={networkPermissions ?? []}
             onRevokePermission={onRevokePermission}
             onAllowAll={onAllowAll}
+            onSend={onSendNetworkMessage}
           />
         )}
         {tab === "alerts" && <AlertList alerts={alerts} />}
