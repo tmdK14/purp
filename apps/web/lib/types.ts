@@ -553,6 +553,30 @@ export interface AgentSummary {
   updated_at: string;
 }
 
+export interface ExploreAgent {
+  id: number;
+  deployment_id: number;
+  name: string;
+  description: string;
+  status: "running" | "paused";
+  mode: "paper" | "shadow" | "live";
+  owner_label: string;
+  markets: string[];
+  strategy: string;
+  risk_tier: string;
+  cadence: string;
+  equity_usd: number;
+  net_return_pct: number;
+  max_drawdown_pct: number;
+  trade_count: number;
+  win_rate: number | null;
+  open_positions: number;
+  current_side: string;
+  last_trade_at: string | null;
+  last_run_at: string | null;
+  created_at: string;
+}
+
 export interface AgentDetail extends AgentSummary {
   profile: AgentProfile | null;
   routes: AgentRoute[];

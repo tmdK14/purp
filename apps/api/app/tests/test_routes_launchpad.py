@@ -18,8 +18,8 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.database import get_session
 from app.main import app
 from app.models import (
-    AgentRoute, AgentRouteVersion, Market, MarketSnapshot, StrategyAgent, UserSession, Venue,
-    utcnow,
+    AgentDeployment, AgentMetricSnapshot, AgentRoute, AgentRouteVersion, Market, MarketSnapshot,
+    StrategyAgent, UserSession, Venue, utcnow,
 )
 from app.services.auth import _hash
 
@@ -146,6 +146,37 @@ def test_a_stranger_cannot_read_another_agent(client):
 def test_a_stranger_cannot_list_another_agent(client):
     make_agent(client)
     assert client.get("/launchpad/agents", headers=auth(STRANGER_TOKEN)).json() == []
+
+
+def test_launched_agents_appear_in_the_public_explore_market(client):
+    agent = make_agent(client)
+    with Session(client.engine) as session:
+        deployment = AgentDeployment(
+            agent_id=agent["id"], route_version_id=0, spec_hash="a" * 64,
+            owner_address=OWNER, idempotency_key="public-market-test",
+            mode="paper", status="running", starting_equity_usd=10_000,
+            equity_usd=10_250, peak_equity_usd=10_300,
+        )
+        session.add(deployment)
+        session.commit()
+        session.refresh(deployment)
+        session.add(AgentMetricSnapshot(
+            deployment_id=deployment.id, equity_usd=10_250,
+            net_return_pct=0.025, max_drawdown_pct=0.011,
+            trade_count=7, win_rate=0.6, paper=True,
+        ))
+        session.commit()
+
+    response = client.get("/launchpad/explore")
+    assert response.status_code == 200
+    row = response.json()[0]
+    assert row["id"] == agent["id"]
+    assert row["mode"] == "paper"
+    assert row["equity_usd"] == 10_250
+    assert row["net_return_pct"] == 0.025
+    assert row["trade_count"] == 7
+    assert row["owner_label"].startswith("0xaaaa")
+    assert "Cache-Control" in response.headers
 
 
 def test_a_stranger_cannot_mutate_another_agent(client):

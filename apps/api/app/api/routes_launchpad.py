@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlmodel import Session, or_, select
 
@@ -32,7 +32,7 @@ from ..models import (
 from ..schemas.launchpad import (
     ActivityOut, AgentCreateRequest, AgentDetailOut, AgentSummaryOut, AlertOut, ControlsRequest,
     ConversationMessageOut, DecisionEvidenceOut, DecisionOut, DeploymentCreateRequest,
-    DeploymentOut, ExplainOut, MessageRequest, MetricsOut, NetworkMessageOut,
+    DeploymentOut, ExploreAgentOut, ExplainOut, MessageRequest, MetricsOut, NetworkMessageOut,
     NetworkMessageRequest, NetworkPermissionOut, NetworkPermissionRequest, PositionOut,
     RouteGenerateRequest, RouteOut, RouteReviseRequest, RouteTestOut, RouteTestRequest, RunOut,
     SourceCreateRequest, SourceOut, SubscriptionOut, SubscriptionRequest,
@@ -146,6 +146,134 @@ def _source_out(source: AgentSource) -> SourceOut:
 
 
 # ---- Agents -----------------------------------------------------------------
+
+
+@router.get(
+    "/explore",
+    response_model=list[ExploreAgentOut],
+    dependencies=[Depends(require_launchpad)],
+)
+def explore_agents(
+    response: Response,
+    limit: int = Query(100, ge=1, le=250),
+    session: Session = Depends(get_session),
+):
+    """Public market of launched agents.
+
+    Launching is the publication boundary: drafts, tests, conversations and
+    killed deployments remain private, while a running or paused deployment is
+    represented by a compact performance row. Only the newest active deployment
+    per agent appears, so restarting an agent does not duplicate its listing.
+    """
+    deployments = session.exec(
+        select(AgentDeployment)
+        .where(AgentDeployment.status.in_(("running", "paused")))
+        .order_by(AgentDeployment.created_at.desc())
+        .limit(limit * 3)
+    ).all()
+
+    rows: list[ExploreAgentOut] = []
+    seen: set[int] = set()
+    for deployment in deployments:
+        if deployment.agent_id in seen:
+            continue
+        agent = session.get(StrategyAgent, deployment.agent_id)
+        if agent is None or agent.archived_at is not None:
+            continue
+        seen.add(agent.id)
+
+        profile = (
+            session.get(AgentProfileVersion, agent.active_profile_version_id)
+            if agent.active_profile_version_id
+            else None
+        )
+        version = session.get(AgentRouteVersion, deployment.route_version_id)
+        metric = session.exec(
+            select(AgentMetricSnapshot)
+            .where(AgentMetricSnapshot.deployment_id == deployment.id)
+            .order_by(AgentMetricSnapshot.timestamp.desc())
+            .limit(1)
+        ).first()
+        positions = session.exec(
+            select(AgentPositionSnapshot).where(
+                AgentPositionSnapshot.deployment_id == deployment.id,
+                AgentPositionSnapshot.status == "open",
+            )
+        ).all()
+        last_trade = session.exec(
+            select(AgentDecision)
+            .where(
+                AgentDecision.deployment_id == deployment.id,
+                AgentDecision.final_action == "executed",
+            )
+            .order_by(AgentDecision.created_at.desc())
+            .limit(1)
+        ).first()
+
+        spec: dict = {}
+        if version:
+            try:
+                spec = json.loads(version.spec_json or "{}")
+            except json.JSONDecodeError:
+                spec = {}
+
+        markets: list[str] = []
+        if profile:
+            try:
+                markets.extend(json.loads(profile.markets_json or "[]"))
+            except json.JSONDecodeError:
+                pass
+        markets.extend(spec.get("universe", {}).get("symbols", []))
+        markets.extend(position.symbol for position in positions)
+        markets = list(dict.fromkeys(str(market).upper() for market in markets if market))[:8]
+
+        sides = {position.side for position in positions if position.side}
+        current_side = next(iter(sides)) if len(sides) == 1 else ("mixed" if sides else "flat")
+        controls: dict = {}
+        if profile:
+            try:
+                controls = json.loads(profile.controls_json or "{}")
+            except json.JSONDecodeError:
+                pass
+        owner = agent.owner_address
+        owner_label = f"{owner[:6]}…{owner[-4:]}" if len(owner) > 12 else owner
+
+        rows.append(ExploreAgentOut(
+            id=agent.id,
+            deployment_id=deployment.id,
+            name=agent.name,
+            description=(profile.goal_summary if profile else agent.goal_text)[:500],
+            status=deployment.status,
+            mode=deployment.mode,
+            owner_label=owner_label,
+            markets=markets,
+            strategy=(
+                (profile.trading_style if profile else "")
+                or str(spec.get("thesis", ""))
+            )[:240],
+            risk_tier=str(controls.get("risk_level") or (profile.risk_posture if profile else "")),
+            cadence=(profile.operating_frequency if profile else "")
+                    or f"every {max(1, deployment.evaluation_interval_seconds // 60)}m",
+            equity_usd=metric.equity_usd if metric else deployment.equity_usd,
+            net_return_pct=metric.net_return_pct if metric else (
+                (deployment.equity_usd - deployment.starting_equity_usd)
+                / deployment.starting_equity_usd
+                if deployment.starting_equity_usd else 0.0
+            ),
+            max_drawdown_pct=metric.max_drawdown_pct if metric else 0.0,
+            trade_count=metric.trade_count if metric else 0,
+            win_rate=metric.win_rate if metric else None,
+            open_positions=metric.open_positions if metric else len(positions),
+            current_side=current_side,
+            last_trade_at=last_trade.created_at if last_trade else None,
+            last_run_at=deployment.last_run_at,
+            created_at=deployment.created_at,
+        ))
+        if len(rows) >= limit:
+            break
+
+    response.headers["Cache-Control"] = "public, max-age=10, stale-while-revalidate=30"
+    return rows
 
 
 @router.post("/agents", response_model=AgentDetailOut, dependencies=[Depends(require_launchpad)])

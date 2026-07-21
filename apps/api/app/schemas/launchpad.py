@@ -152,6 +152,37 @@ class AgentSummaryOut(BaseModel):
     updated_at: datetime
 
 
+class ExploreAgentOut(BaseModel):
+    """Public, read-only launch row for a running community agent.
+
+    This is intentionally a market-style summary rather than the private
+    workspace payload: it exposes performance and the strategy's public face,
+    never conversation history, sources, controls, or a full owner address.
+    """
+
+    id: int
+    deployment_id: int
+    name: str
+    description: str = ""
+    status: str
+    mode: str
+    owner_label: str
+    markets: list[str] = Field(default_factory=list)
+    strategy: str = ""
+    risk_tier: str = ""
+    cadence: str = ""
+    equity_usd: float
+    net_return_pct: float = 0.0
+    max_drawdown_pct: float = 0.0
+    trade_count: int = 0
+    win_rate: Optional[float] = None
+    open_positions: int = 0
+    current_side: str = "flat"
+    last_trade_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+    created_at: datetime
+
+
 class AgentDetailOut(AgentSummaryOut):
     profile: Optional[dict] = None
     routes: list[RouteOut] = Field(default_factory=list)

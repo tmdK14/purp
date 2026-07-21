@@ -22,6 +22,7 @@ import type {
   AuthSession,
   TradingAccount,
   ExecutionIntent,
+  ExploreAgent,
   AgentSummary,
   AgentDetail,
   AgentRoute,
@@ -209,6 +210,8 @@ export const api = {
   // paid work would double-spend the agent's budget.
   agents: (token: string) =>
     getJson<AgentSummary[]>("/launchpad/agents", { headers: authHeaders(token) }),
+  exploreAgents: () =>
+    getJson<ExploreAgent[]>("/launchpad/explore", { cache: "default" }, { timeoutMs: 5000 }),
   agent: (token: string, id: number) =>
     getJson<AgentDetail>(`/launchpad/agents/${id}`, { headers: authHeaders(token) }),
   createAgent: (token: string, body: { goal_text: string; name?: string; controls?: AgentControls; idempotency_key?: string }) =>
