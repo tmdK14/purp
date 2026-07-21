@@ -97,6 +97,31 @@ class Settings(BaseSettings):
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
 
+    # Custom-runtime security and protocol bounds. Runtime credentials are
+    # separate from wallet sessions; the pepper is deployment secret material
+    # and intentionally has no committed default value.
+    agent_key_pepper: str = ""
+    agent_key_pepper_version: int = 1
+    agent_key_previous_peppers_json: str = "{}"
+    runtime_redis_url: str = "redis://localhost:6379/0"
+    runtime_require_redis: bool = False
+    runtime_protocol_supported: str = "2.0"
+    runtime_protocol_deprecated: str = "1.0"
+    runtime_sdk_supported: str = "0.2.0"
+    runtime_heartbeat_interval_seconds: int = 15
+    runtime_heartbeat_persist_seconds: int = 30
+    runtime_healthy_sample_seconds: int = 300
+    runtime_degraded_seconds: int = 45
+    runtime_disconnected_seconds: int = 120
+    runtime_monitor_seconds: int = 10
+    runtime_last_used_persist_seconds: int = 300
+    runtime_decision_max_bytes: int = 32 * 1024
+    runtime_log_batch_max_bytes: int = 64 * 1024
+    runtime_log_batch_max_items: int = 100
+    runtime_market_candle_limit: int = 500
+    readiness_market: str = "BTC-PERP"
+    readiness_notional: float = 1.0
+
     # Wallet intelligence loop. By default the 76-account roster is rebuilt from
     # both Hyperliquid and Lighter every six hours. Lighter gets a deliberately
     # smaller slice because its public account API is per-account and rate-limited.

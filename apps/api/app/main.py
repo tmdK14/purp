@@ -11,8 +11,9 @@ import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .api import (
     routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
@@ -29,10 +30,22 @@ from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .schemas import CollectResult
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
+from .v1.errors import ErrorCode, V1Error, error_response, request_id
+from .v1.rate_limit import RuntimeRateLimiter
+
+
+runtime_rate_limiter = RuntimeRateLimiter(
+    redis_url=settings.runtime_redis_url,
+    require_redis=settings.runtime_require_redis,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # A multi-process runtime deployment must never silently fall back to
+    # per-process limits. Local development remains usable without Redis unless
+    # distributed limiting is explicitly required.
+    await asyncio.to_thread(runtime_rate_limiter.startup)
     init_db()
     # Paying the aggregate cost during boot keeps it entirely out of the user
     # request path. Railway does not route traffic to this instance until startup
@@ -133,6 +146,22 @@ app = FastAPI(
 _mutation_windows: dict[str, deque[float]] = defaultdict(deque)
 
 
+@app.exception_handler(V1Error)
+async def handle_v1_error(request: Request, error: V1Error):  # noqa: ANN201
+    return error_response(request, error)
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(request: Request, _error: Exception):  # noqa: ANN201
+    """Keep correlation IDs on ServerErrorMiddleware's generic 500 response."""
+    current_request_id = request_id(request)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "internal server error"},
+        headers={"x-request-id": current_request_id},
+    )
+
+
 @app.middleware("http")
 async def mutation_rate_limit(request, call_next):  # noqa: ANN001
     """Small single-process safety net; production should also rate-limit at the edge."""
@@ -150,6 +179,41 @@ async def mutation_rate_limit(request, call_next):  # noqa: ANN001
         window.append(now)
     return await call_next(request)
 
+
+@app.middleware("http")
+async def runtime_request_context(request: Request, call_next):  # noqa: ANN001,ANN201
+    """Attach an untrusted-input-independent ID and guard private runtime paths.
+
+    Credential parsing remains a route dependency so wallet and runtime
+    principals can never be conflated. This early check only gives absent
+    runtime authentication a stable envelope, including for endpoints added by
+    later protocol phases.
+    """
+    current_request_id = request_id(request)
+    private_runtime_path = (
+        request.url.path.startswith("/v1/runtime/")
+        and request.url.path != "/v1/runtime/capabilities"
+    )
+    if (
+        private_runtime_path
+        and request.method != "OPTIONS"
+        and not request.headers.get("authorization")
+    ):
+        return error_response(
+            request,
+            V1Error(
+                401,
+                ErrorCode.RUNTIME_AUTH_REQUIRED,
+                "Runtime authentication is required",
+            ),
+        )
+    try:
+        response = await call_next(request)
+    except V1Error as error:
+        return error_response(request, error)
+    response.headers["x-request-id"] = current_request_id
+    return response
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -161,6 +225,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def universal_request_id_header(request: Request, call_next):  # noqa: ANN001,ANN201
+    """Wrap short-circuiting middleware such as CORS with request correlation."""
+    current_request_id = request_id(request)
+    response = await call_next(request)
+    response.headers["x-request-id"] = current_request_id
+    return response
+
 
 app.include_router(routes_venues.router)
 app.include_router(routes_markets.router)

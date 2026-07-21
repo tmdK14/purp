@@ -1,0 +1,123 @@
+"""Database-backed idempotency claims shared by wallet and runtime mutations."""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from .errors import ErrorCode, V1Error
+from .models import IdempotencyRecord, utcnow
+from .redaction import redact_bounded_details
+
+
+@dataclass(frozen=True)
+class IdempotencyClaim:
+    record: IdempotencyRecord
+
+
+def canonical_request_hash(payload: object) -> str:
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def load_claim(
+    session: Session,
+    principal_type: str,
+    principal_id: str,
+    endpoint: str,
+    key: str,
+) -> IdempotencyRecord | None:
+    return session.exec(
+        select(IdempotencyRecord).where(
+            IdempotencyRecord.principal_type == principal_type,
+            IdempotencyRecord.principal_id == principal_id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.idempotency_key == key,
+        )
+    ).first()
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def claim_idempotency(
+    session: Session,
+    principal_type: str,
+    principal_id: str,
+    endpoint: str,
+    key: str,
+    payload: object,
+) -> IdempotencyClaim:
+    """Insert a processing claim or raise typed replay/conflict errors."""
+    request_hash = canonical_request_hash(payload)
+    existing = load_claim(session, principal_type, principal_id, endpoint, key)
+    if existing is not None and _as_utc(existing.expires_at) <= utcnow():
+        session.delete(existing)
+        session.flush()
+        existing = None
+    if existing is not None:
+        if existing.request_hash != request_hash:
+            raise V1Error(
+                409,
+                ErrorCode.IDEMPOTENCY_CONFLICT,
+                "Idempotency key was used with another payload",
+            )
+        if existing.status == "completed":
+            raise V1Error(
+                409,
+                ErrorCode.IDEMPOTENCY_REPLAY,
+                "Operation already completed",
+                {
+                    "response_status": existing.response_status,
+                    "resource_type": existing.resource_type,
+                    "resource_id": existing.resource_id,
+                },
+            )
+        raise V1Error(
+            409,
+            ErrorCode.IDEMPOTENCY_CONFLICT,
+            "Operation with this key is in progress",
+        )
+
+    record = IdempotencyRecord(
+        principal_type=principal_type,
+        principal_id=principal_id,
+        endpoint=endpoint,
+        idempotency_key=key,
+        request_hash=request_hash,
+        expires_at=utcnow() + timedelta(hours=24),
+    )
+    try:
+        with session.begin_nested():
+            session.add(record)
+            session.flush()
+    except IntegrityError:
+        session.expire_all()
+        return claim_idempotency(
+            session, principal_type, principal_id, endpoint, key, payload
+        )
+    return IdempotencyClaim(record)
+
+
+def complete_idempotency(
+    session: Session,
+    claim: IdempotencyClaim,
+    response_status: int,
+    resource_type: str,
+    resource_id: str,
+    response_body: dict,
+) -> None:
+    claim.record.status = "completed"
+    claim.record.response_status = response_status
+    claim.record.resource_type = resource_type
+    claim.record.resource_id = resource_id
+    claim.record.response_body = redact_bounded_details(response_body)
+    claim.record.completed_at = utcnow()
+    session.add(claim.record)
