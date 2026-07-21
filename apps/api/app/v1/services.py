@@ -18,6 +18,8 @@ from ..models import AgentDeployment, AuditEvent, StrategyAgent
 from .audit import record_audit_event
 from .domain import VaultStatus, validate_transition
 from .credentials import issue_credential, revoke_credential, rotate_credential
+from .errors import ErrorCode, V1Error
+from .idempotency import claim_idempotency, complete_idempotency
 from .models import AgentApiKey, AgentVersion, User, Vault, VaultRiskLimits, VaultTransaction
 
 
@@ -92,44 +94,79 @@ def create_agent_identity(
     description: str,
     visibility: str,
     idempotency_key: str,
+    agent_type: str = "custom",
 ) -> StrategyAgent:
-    for resource_id in _idempotent_resource(
-        session,
-        action="agent.create",
-        request_id=idempotency_key,
-        resource_type="agent",
-    ):
-        record = session.get(StrategyAgent, int(resource_id))
-        if record is not None and record.owner_address == wallet_address:
-            return record
-    if session.exec(select(StrategyAgent).where(StrategyAgent.slug == slug)).first() is not None:
-        raise ValueError("agent slug already exists")
-    user = get_or_create_user(session, wallet_address)
-    record = StrategyAgent(
-        owner_address=wallet_address,
-        owner_wallet_address=wallet_address,
-        owner_user_id=user.id,
-        name=name,
-        slug=slug,
-        ticker=ticker,
-        description=description,
-        visibility=visibility,
-        status="draft",
-    )
-    session.add(record)
-    session.flush()
-    record_audit_event(
-        session,
-        actor_id=wallet_address,
-        action="agent.create",
-        resource_type="agent",
-        resource_id=record.id,
-        after=_dump(record),
-        request_id=idempotency_key,
-    )
-    session.commit()
-    session.refresh(record)
-    return record
+    payload = {
+        "name": name,
+        "slug": slug,
+        "ticker": ticker,
+        "description": description,
+        "visibility": visibility,
+        "agent_type": agent_type,
+    }
+    try:
+        claim = claim_idempotency(
+            session,
+            "wallet",
+            wallet_address,
+            "agents.create",
+            idempotency_key,
+            payload,
+            use_savepoint=False,
+        )
+    except V1Error as error:
+        if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
+            raise
+        resource_id = error.details.get("resource_id")
+        record = session.get(StrategyAgent, int(resource_id)) if resource_id else None
+        if record is None or record.owner_address != wallet_address:
+            raise V1Error(
+                409,
+                ErrorCode.IDEMPOTENCY_CONFLICT,
+                "Idempotent agent resource is unavailable",
+            ) from error
+        return record
+
+    try:
+        if session.exec(select(StrategyAgent).where(StrategyAgent.slug == slug)).first() is not None:
+            raise ValueError("agent slug already exists")
+        user = get_or_create_user(session, wallet_address)
+        record = StrategyAgent(
+            owner_address=wallet_address,
+            owner_wallet_address=wallet_address,
+            owner_user_id=user.id,
+            name=name,
+            slug=slug,
+            ticker=ticker,
+            description=description,
+            visibility=visibility,
+            status="draft",
+        )
+        session.add(record)
+        session.flush()
+        record_audit_event(
+            session,
+            actor_id=wallet_address,
+            action="agent.create",
+            resource_type="agent",
+            resource_id=record.id,
+            after=_dump(record),
+            request_id=idempotency_key,
+        )
+        complete_idempotency(
+            session,
+            claim,
+            201,
+            "agent",
+            str(record.id),
+            {"agent_id": record.id},
+        )
+        session.commit()
+        session.refresh(record)
+        return record
+    except Exception:
+        session.rollback()
+        raise
 
 
 def edit_agent_identity(

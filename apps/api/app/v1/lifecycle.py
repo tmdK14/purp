@@ -432,7 +432,11 @@ def create_deployment(
             payload,
             use_savepoint=False,
         )
-        version_id = request.agent_version_id or agent.current_version_id
+        version_id = (
+            agent.current_version_id
+            if request.agent_version_id is None
+            else request.agent_version_id
+        )
         version = session.get(AgentVersion, version_id) if version_id is not None else None
         if version is None or version.agent_id != agent.id:
             raise LifecycleValidationError("agent version is unavailable")

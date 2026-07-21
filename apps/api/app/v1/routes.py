@@ -10,7 +10,13 @@ from sqlmodel import Session, select
 from ..config import settings
 from ..database import get_session
 from ..models import AgentDeployment, StrategyAgent, UserSession
-from ..services.auth import Principal, _hash, require_principal, require_scope
+from ..services.auth import (
+    Principal,
+    _hash,
+    require_principal,
+    require_scope,
+    require_wallet_principal,
+)
 from .domain import InvalidStateTransition
 from .credentials import (
     issue_credential,
@@ -217,7 +223,7 @@ def _credential_created_out(record: AgentApiKey, plaintext: str) -> AgentApiKeyC
 )
 def create_agent_endpoint(
     request: AgentAggregateCreateRequest | AgentCreateRequest,
-    principal: Principal = Depends(require_principal),
+    principal: Principal = Depends(require_wallet_principal),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
@@ -243,6 +249,7 @@ def create_agent_endpoint(
             ticker=request.ticker.upper(),
             description=request.description,
             visibility=request.visibility,
+            agent_type=request.agent_type,
             idempotency_key=idempotency_key,
         )
     except ValueError as exc:

@@ -215,7 +215,7 @@ class VaultRiskLimitsOut(VaultRiskLimitsRequest):
 
 
 class DraftDeploymentCreate(BaseModel):
-    agent_version_id: int | None = None
+    agent_version_id: int | None = Field(default=None, gt=0)
     environment: Literal["paper"] = "paper"
     mode: Literal["paper"] = "paper"
     spec_hash: str = Field(min_length=1, max_length=128)

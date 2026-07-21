@@ -117,6 +117,15 @@ def require_principal(
     )
 
 
+def require_wallet_principal(
+    principal: Principal = Depends(require_principal),
+) -> Principal:
+    """Require an authenticated wallet session, excluding admin-token principals."""
+    if principal.is_admin:
+        raise HTTPException(status_code=401, detail="wallet session required")
+    return principal
+
+
 def require_scope(principal: Principal, scope: str) -> None:
     if "*" not in principal.scopes and scope not in principal.scopes:
         raise HTTPException(status_code=403, detail=f"missing scope: {scope}")

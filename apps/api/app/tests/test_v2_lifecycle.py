@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,10 +11,11 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.config import settings
 from app.database import get_session
 from app.main import app
-from app.models import AgentDeployment, StrategyAgent, UserSession
+from app.models import AgentDeployment, AuditEvent, StrategyAgent, UserSession
 from app.services.auth import _hash
 from app.v1.domain import DeploymentStatus, validate_transition
-from app.v1.models import AgentVersion, IdempotencyRecord, Vault, VaultRiskLimits
+from app.v1.models import AgentVersion, IdempotencyRecord, User, Vault, VaultRiskLimits
+from app.v1.services import create_agent_identity
 
 
 OWNER = "0x" + "a" * 40
@@ -113,6 +115,115 @@ def create_aggregate(client, key: str = "aggregate-create-1", **risk_overrides) 
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def flat_payload(**overrides) -> dict:
+    payload = {
+        "name": "Flat Cat",
+        "slug": "flat-cat",
+        "ticker": "FCAT",
+        "description": "Phase 1 compatible agent",
+        "visibility": "private",
+        "agent_type": "custom",
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.mark.parametrize("payload", [aggregate_payload(), flat_payload()])
+def test_agent_creation_rejects_admin_token_without_persisting_an_admin_owner(client, payload):
+    response = client.post(
+        "/v1/agents",
+        json=payload,
+        headers={
+            "X-Admin-Token": "v2-lifecycle-admin",
+            "Idempotency-Key": "admin-must-not-create",
+        },
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "wallet session required"
+    with Session(client.engine) as session:
+        assert session.exec(select(StrategyAgent)).all() == []
+        assert session.exec(select(User).where(User.wallet_address == "admin")).all() == []
+        assert session.exec(select(AuditEvent)).all() == []
+        assert session.exec(select(IdempotencyRecord)).all() == []
+
+
+def test_flat_creation_rejects_changed_payload_idempotency_reuse_transactionally(client):
+    first = client.post(
+        "/v1/agents",
+        json=flat_payload(),
+        headers=headers("flat-payload-bound"),
+    )
+    assert first.status_code == 201, first.text
+
+    changed = client.post(
+        "/v1/agents",
+        json=flat_payload(name="Changed Flat Cat"),
+        headers=headers("flat-payload-bound"),
+    )
+    assert changed.status_code == 409
+    assert changed.json()["code"] == "IDEMPOTENCY_CONFLICT"
+
+    with Session(client.engine) as session:
+        agent = session.exec(select(StrategyAgent)).one()
+        claim = session.exec(select(IdempotencyRecord)).one()
+        audits = session.exec(
+            select(AuditEvent).where(AuditEvent.action == "agent.create")
+        ).all()
+        assert agent.name == "Flat Cat"
+        assert claim.status == "completed"
+        assert claim.resource_id == str(agent.id)
+        assert len(audits) == 1
+
+
+def test_flat_creation_same_key_concurrency_creates_one_transactional_resource(tmp_path):
+    database = tmp_path / "flat-agent-race.db"
+    engine = create_engine(
+        f"sqlite:///{database.as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 10},
+    )
+    SQLModel.metadata.create_all(engine)
+    start = threading.Barrier(2)
+    outcomes: list[tuple[str, object]] = []
+    outcomes_lock = threading.Lock()
+
+    def create() -> None:
+        try:
+            with Session(engine) as session:
+                start.wait(timeout=10)
+                record = create_agent_identity(
+                    session,
+                    wallet_address=OWNER,
+                    name="Concurrent Flat Cat",
+                    slug="concurrent-flat-cat",
+                    ticker="CFC",
+                    description="same-key race",
+                    visibility="private",
+                    idempotency_key="flat-same-key-race",
+                )
+                outcome = ("success", record.id)
+        except Exception as error:  # pragma: no cover - assertion reports unexpected failures
+            outcome = ("unexpected", repr(error))
+        with outcomes_lock:
+            outcomes.append(outcome)
+
+    threads = [threading.Thread(target=create) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+
+    assert [kind for kind, _ in outcomes] == ["success", "success"], outcomes
+    assert len({resource_id for _, resource_id in outcomes}) == 1
+    with Session(engine) as session:
+        assert len(session.exec(select(StrategyAgent)).all()) == 1
+        assert len(session.exec(select(IdempotencyRecord)).all()) == 1
+        assert session.exec(select(IdempotencyRecord)).one().status == "completed"
+        assert len(
+            session.exec(select(AuditEvent).where(AuditEvent.action == "agent.create")).all()
+        ) == 1
 
 
 def test_aggregate_creation_rolls_back_every_row_on_invalid_risk(client):
@@ -287,6 +398,30 @@ def test_deployments_are_owner_created_listed_and_durable(client):
     assert len(listed.json()) == 2
 
 
+def test_deployment_creation_rejects_zero_agent_version_id(client):
+    aggregate = create_aggregate(client)
+    response = client.post(
+        f"/v1/agents/{aggregate['agent']['id']}/deployments",
+        json={
+            "agent_version_id": 0,
+            "environment": "paper",
+            "mode": "paper",
+            "spec_hash": "zero-version-must-not-fallback",
+        },
+        headers=headers("deployment-zero-version"),
+    )
+    assert response.status_code == 422
+    with Session(client.engine) as session:
+        assert len(session.exec(select(AgentDeployment)).all()) == 1
+        assert len(
+            session.exec(
+                select(IdempotencyRecord).where(
+                    IdempotencyRecord.idempotency_key == "deployment-zero-version"
+                )
+            ).all()
+        ) == 0
+
+
 @pytest.mark.parametrize("initial", ["running", "degraded", "disconnected"])
 def test_owner_pause_and_resume_transitions_are_durable(client, initial):
     aggregate = create_aggregate(client)
@@ -322,7 +457,7 @@ def test_pause_ignores_terminal_deployments_when_an_active_one_exists(client):
         session.add(active)
         session.add(AgentDeployment(
             agent_id=agent_id,
-            route_version_id=aggregate["version"]["id"],
+            route_version_id=None,
             agent_version_id=aggregate["version"]["id"],
             spec_hash="terminal-spec",
             owner_address=OWNER,
@@ -332,6 +467,13 @@ def test_pause_ignores_terminal_deployments_when_an_active_one_exists(client):
             status="killed",
         ))
         session.commit()
+        terminal = session.exec(
+            select(AgentDeployment).where(
+                AgentDeployment.idempotency_key == "terminal-deployment"
+            )
+        ).one()
+        assert terminal.route_version_id is None
+        assert terminal.agent_version_id == aggregate["version"]["id"]
     response = client.post(
         f"/v1/agents/{agent_id}/pause", headers=headers("pause-with-terminal")
     )
