@@ -203,6 +203,20 @@ uvicorn app.main:app --reload --port 8000
 - Health: <http://localhost:8000/health> · per-venue: `/health/venues`
 - API docs: <http://localhost:8000/docs>
 
+The versioned agent-vault foundation is exposed below `/v1`; runtime-facing
+contracts live below `/v1/runtime`. Phase 1 is paper/shadow only: restricted and
+public live trading remain disabled by default. Schema changes are owned by
+Alembic, so deployed environments must run `python -m alembic upgrade head`
+from `apps/api` before starting a new release.
+
+The checked-in API contract is `openapi/openapi.json`. Regenerate it after API
+changes, or verify that it is current in CI:
+
+```bash
+python scripts/export_openapi.py
+python scripts/export_openapi.py --check
+```
+
 Tables auto-create on startup (SQLite file `purp.db` by default), and collection
 **auto-runs on boot** (`PURP_AUTO_COLLECT=true`), so the screener populates
 itself. To force a pass:
@@ -234,6 +248,10 @@ on `localhost:8000`.
 cd apps/api
 pytest -q
 ```
+
+The suite includes OpenAPI drift, migration upgrade/downgrade/upgrade,
+fixed-precision financial schema, lifecycle transition, feature flag,
+idempotency, and secret-storage checks.
 
 ## Deployment
 

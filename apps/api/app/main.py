@@ -27,6 +27,8 @@ from .jobs.wallet_events import wallet_event_stream_loop
 from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .schemas import CollectResult
+from .v1 import routes as v1_routes
+from .v1 import runtime_routes as v1_runtime_routes
 
 
 @asynccontextmanager
@@ -112,7 +114,21 @@ async def lifespan(app: FastAPI):
             execution_task.cancel()
 
 
-app = FastAPI(title="purp.win API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="purp.win API",
+    version="1.0.0",
+    description=(
+        "Purp's market intelligence, legacy paper marketplace, and versioned V1 agent-vault "
+        "foundation. V1 is paper-only by default: deposits, withdrawals, fee settlement, and "
+        "trade execution are not implemented by the Phase 1 endpoints."
+    ),
+    openapi_tags=[
+        {"name": "v1", "description": "Versioned V1 paper-agent and vault foundation."},
+        {"name": "runtime", "description": "Custom runtime protocol endpoints; paper-only in Phase 1."},
+        {"name": "admin", "description": "Administrative endpoints requiring server-side authorization."},
+    ],
+    lifespan=lifespan,
+)
 
 _mutation_windows: dict[str, deque[float]] = defaultdict(deque)
 
@@ -155,6 +171,9 @@ app.include_router(routes_auth.router)
 app.include_router(routes_wallets.router)
 app.include_router(routes_execution.router)
 app.include_router(routes_marketplace.router)
+app.include_router(v1_routes.router)
+app.include_router(v1_routes.admin_router)
+app.include_router(v1_runtime_routes.router)
 app.include_router(routes_launchpad.router)
 
 

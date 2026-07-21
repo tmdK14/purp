@@ -46,13 +46,19 @@ def test_fresh_database_upgrades_to_head(db):
 
 def test_pre_alembic_database_is_adopted(db):
     """The deployed Postgres shape: baseline tables, no alembic_version."""
-    SQLModel.metadata.create_all(
-        db,
-        tables=[
-            t for name, t in SQLModel.metadata.tables.items()
-            if name in database._BASELINE_TABLES
-        ],
-    )
+    database._create_baseline_tables(db)
+    assert {
+        "actor_type",
+        "actor_id",
+        "before",
+        "after",
+        "ip_address",
+        "user_agent",
+        "created_at",
+    }.isdisjoint({
+        column["name"]
+        for column in __import__("sqlalchemy").inspect(db).get_columns("audit_events")
+    })
     assert "alembic_version" not in set(
         __import__("sqlalchemy").inspect(db).get_table_names()
     )

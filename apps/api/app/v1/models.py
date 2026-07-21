@@ -1,0 +1,424 @@
+"""Fixed-precision SQLModel tables for the Purp V1 foundation.
+
+These tables share the existing engine and metadata. Legacy paper-vault and
+execution tables remain intact because they represent different concepts.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Optional
+
+from sqlalchemy import JSON, CheckConstraint, Column, ForeignKey, Index, Numeric
+from sqlmodel import Field, SQLModel
+
+
+DECIMAL_PRECISION = 38
+DECIMAL_SCALE = 18
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def decimal_field(default: str = "0", *, nullable: bool = False):
+    return Field(
+        default=None if nullable else Decimal(default),
+        sa_column=Column(Numeric(DECIMAL_PRECISION, DECIMAL_SCALE), nullable=nullable),
+    )
+
+
+def optional_decimal_field():
+    return Field(
+        default=None,
+        sa_column=Column(Numeric(DECIMAL_PRECISION, DECIMAL_SCALE), nullable=True),
+    )
+
+
+class User(SQLModel, table=True):
+    __tablename__ = "users"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    wallet_address: str = Field(index=True, unique=True)
+    display_name: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentVersion(SQLModel, table=True):
+    __tablename__ = "agent_versions"
+    __table_args__ = (
+        Index("uq_agent_version_number", "agent_id", "version_number", unique=True),
+        CheckConstraint("version_number > 0", name="ck_agent_version_positive"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    version_number: int
+    version_label: str = ""
+    strategy_type: str = "custom"
+    strategy_config: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    runtime_protocol_version: str = "1.0"
+    system_prompt: str = ""
+    model_provider: str = ""
+    model_name: str = ""
+    source_commit: str = ""
+    source_repository: str = ""
+    changelog: str = ""
+    created_by: Optional[int] = Field(default=None, foreign_key="users.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    activated_at: Optional[datetime] = None
+    retired_at: Optional[datetime] = None
+
+
+class Runtime(SQLModel, table=True):
+    __tablename__ = "agent_runtimes"
+    __table_args__ = (Index("ix_runtime_agent_status", "agent_id", "status"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    name: str
+    protocol_version: str = "1.0"
+    endpoint_url: str = ""
+    environment: str = "paper"
+    status: str = "registered"
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentApiKey(SQLModel, table=True):
+    __tablename__ = "agent_api_keys"
+    __table_args__ = (
+        Index("ix_agent_api_key_prefix", "key_prefix", unique=True),
+        CheckConstraint("environment IN ('paper','shadow','restricted_live')", name="ck_agent_api_key_environment"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    deployment_id: Optional[int] = Field(default=None, foreign_key="agent_deployments.id", index=True)
+    key_prefix: str
+    key_hash: str = Field(index=True, unique=True)
+    scopes: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    environment: str = "paper"
+    last_used_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Vault(SQLModel, table=True):
+    __tablename__ = "vaults"
+    __table_args__ = (
+        Index("uq_vault_agent", "agent_id", unique=True),
+        CheckConstraint("capacity >= 0", name="ck_vault_capacity_nonnegative"),
+        CheckConstraint("total_shares >= 0", name="ck_vault_total_shares_nonnegative"),
+        CheckConstraint("performance_fee_bps >= 0 AND performance_fee_bps <= 10000", name="ck_vault_performance_fee_bps"),
+        CheckConstraint("protocol_fee_share_bps >= 0 AND protocol_fee_share_bps <= 10000", name="ck_vault_protocol_fee_share_bps"),
+        CheckConstraint("mode IN ('paper','shadow','restricted_live')", name="ck_vault_mode"),
+        CheckConstraint("status IN ('draft','active','paused','closing','closed')", name="ck_vault_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id")
+    name: str
+    base_asset: str = "USDC"
+    mode: str = "paper"
+    status: str = Field(default="draft", index=True)
+    capacity: Decimal = decimal_field("0")
+    minimum_deposit: Decimal = decimal_field("0")
+    maximum_deposit_per_user: Decimal = decimal_field("0")
+    total_shares: Decimal = decimal_field("0")
+    gross_asset_value: Decimal = decimal_field("0")
+    net_asset_value: Decimal = decimal_field("0")
+    share_price: Decimal = decimal_field("1")
+    high_water_mark: Decimal = decimal_field("1")
+    performance_fee_bps: int = 0
+    protocol_fee_share_bps: int = 0
+    deposits_enabled: bool = False
+    withdrawals_enabled: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class VaultRiskLimits(SQLModel, table=True):
+    __tablename__ = "vault_risk_limits"
+
+    vault_id: int = Field(foreign_key="vaults.id", primary_key=True)
+    max_leverage: Decimal = decimal_field("1")
+    max_position_notional: Decimal = decimal_field("0")
+    max_position_pct_nav: Decimal = decimal_field("0")
+    max_total_exposure_pct_nav: Decimal = decimal_field("0")
+    max_market_exposure_pct_nav: Decimal = decimal_field("0")
+    max_daily_loss_pct: Decimal = decimal_field("0")
+    max_drawdown_pct: Decimal = decimal_field("0")
+    max_order_notional: Decimal = decimal_field("0")
+    max_orders_per_minute: int = 0
+    max_slippage_bps: int = 0
+    minimum_liquidity: Decimal = decimal_field("0")
+    allowed_markets: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    allowed_order_types: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    cooldown_seconds: int = 0
+    close_only: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class VaultAccount(SQLModel, table=True):
+    __tablename__ = "vault_accounts"
+    __table_args__ = (
+        Index("uq_vault_account_user", "vault_id", "user_id", unique=True),
+        Index("ix_vault_account_user", "user_id"),
+        CheckConstraint("share_balance >= 0", name="ck_vault_account_shares_nonnegative"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    user_id: int = Field(foreign_key="users.id")
+    share_balance: Decimal = decimal_field("0")
+    average_entry_share_price: Decimal = decimal_field("0")
+    total_deposited: Decimal = decimal_field("0")
+    total_withdrawn: Decimal = decimal_field("0")
+    realized_pnl: Decimal = decimal_field("0")
+    fees_paid: Decimal = decimal_field("0")
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class VaultTransaction(SQLModel, table=True):
+    __tablename__ = "vault_transactions"
+    __table_args__ = (
+        Index("ix_vault_transaction_created", "vault_id", "created_at"),
+        Index("uq_vault_transaction_idempotency", "vault_id", "user_id", "idempotency_key", unique=True),
+        CheckConstraint("status IN ('pending','processing','completed','failed','cancelled')", name="ck_vault_transaction_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    transaction_type: str
+    asset: str = "USDC"
+    asset_amount: Decimal = decimal_field("0")
+    share_amount: Decimal = decimal_field("0")
+    share_price: Decimal = decimal_field("0")
+    status: str = "pending"
+    idempotency_key: str
+    external_reference: str = ""
+    metadata_: dict = Field(default_factory=dict, sa_column=Column("metadata", JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow)
+    completed_at: Optional[datetime] = None
+    failed_at: Optional[datetime] = None
+    failure_reason: str = ""
+
+
+class TradeIntent(SQLModel, table=True):
+    __tablename__ = "trade_intents"
+    __table_args__ = (
+        Index("ix_trade_intent_deployment_created", "deployment_id", "created_at"),
+        Index("uq_trade_intent_client", "deployment_id", "client_intent_id", unique=True),
+        Index("uq_trade_intent_idempotency", "deployment_id", "idempotency_key", unique=True),
+        CheckConstraint("status IN ('received','validating','approved','rejected','ordered','completed','cancelled','failed')", name="ck_trade_intent_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    agent_version_id: int = Field(foreign_key="agent_versions.id")
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    client_intent_id: str
+    idempotency_key: str
+    market: str
+    side: str
+    intent_type: str = "trade"
+    order_type: str = "market"
+    requested_notional: Optional[Decimal] = optional_decimal_field()
+    requested_quantity: Optional[Decimal] = optional_decimal_field()
+    limit_price: Optional[Decimal] = optional_decimal_field()
+    stop_price: Optional[Decimal] = optional_decimal_field()
+    time_in_force: str = "gtc"
+    reduce_only: bool = False
+    reason: str = ""
+    confidence: Optional[Decimal] = optional_decimal_field()
+    metadata_: dict = Field(default_factory=dict, sa_column=Column("metadata", JSON, nullable=False))
+    status: str = Field(default="received", index=True)
+    # Deliberately not a database FK: RiskDecision already owns the required
+    # one-to-one FK back to this row. A second FK would create a DDL cycle.
+    risk_decision_id: Optional[int] = None
+    created_at: datetime = Field(default_factory=utcnow)
+    processed_at: Optional[datetime] = None
+
+
+class RiskDecision(SQLModel, table=True):
+    __tablename__ = "risk_decisions"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trade_intent_id: int = Field(foreign_key="trade_intents.id", index=True, unique=True)
+    decision: str
+    reason_code: str
+    human_message: str = ""
+    rules_evaluated: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    market_snapshot_id: Optional[int] = Field(default=None, foreign_key="market_snapshots.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Order(SQLModel, table=True):
+    __tablename__ = "orders"
+    __table_args__ = (
+        Index("ix_order_vault_status", "vault_id", "status"),
+        CheckConstraint("status IN ('pending','submitted','partially_filled','filled','cancelled','rejected','failed')", name="ck_order_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trade_intent_id: int = Field(foreign_key="trade_intents.id", index=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    venue: str = "paper"
+    venue_order_id: str = ""
+    market: str
+    side: str
+    order_type: str
+    quantity: Decimal = decimal_field("0")
+    notional: Decimal = decimal_field("0")
+    limit_price: Optional[Decimal] = optional_decimal_field()
+    average_fill_price: Optional[Decimal] = optional_decimal_field()
+    status: str = Field(default="pending", index=True)
+    submitted_at: Optional[datetime] = None
+    updated_at: datetime = Field(default_factory=utcnow)
+    completed_at: Optional[datetime] = None
+
+
+class Fill(SQLModel, table=True):
+    __tablename__ = "fills"
+    __table_args__ = (Index("uq_fill_venue", "order_id", "venue_fill_id", unique=True),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    order_id: int = Field(foreign_key="orders.id", index=True)
+    venue_fill_id: str
+    quantity: Decimal = decimal_field("0")
+    price: Decimal = decimal_field("0")
+    notional: Decimal = decimal_field("0")
+    fee: Decimal = decimal_field("0")
+    fee_asset: str = "USDC"
+    liquidity_type: str = "simulated"
+    filled_at: datetime
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Position(SQLModel, table=True):
+    __tablename__ = "positions"
+    __table_args__ = (
+        Index("ix_position_vault_status", "vault_id", "status"),
+        Index("uq_position_vault_market", "vault_id", "market", unique=True),
+        CheckConstraint("status IN ('open','closed')", name="ck_position_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    market: str
+    side: str
+    quantity: Decimal = decimal_field("0")
+    entry_price: Decimal = decimal_field("0")
+    mark_price: Decimal = decimal_field("0")
+    notional: Decimal = decimal_field("0")
+    leverage: Decimal = decimal_field("1")
+    unrealized_pnl: Decimal = decimal_field("0")
+    realized_pnl: Decimal = decimal_field("0")
+    liquidation_price: Optional[Decimal] = optional_decimal_field()
+    status: str = Field(default="open", index=True)
+    opened_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    closed_at: Optional[datetime] = None
+
+
+class NavSnapshot(SQLModel, table=True):
+    __tablename__ = "nav_snapshots"
+    __table_args__ = (Index("ix_nav_vault_timestamp", "vault_id", "timestamp"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)
+    cash_balance: Decimal = decimal_field("0")
+    position_value: Decimal = decimal_field("0")
+    unrealized_pnl: Decimal = decimal_field("0")
+    realized_pnl: Decimal = decimal_field("0")
+    accrued_fees: Decimal = decimal_field("0")
+    gross_assets: Decimal = decimal_field("0")
+    net_assets: Decimal = decimal_field("0")
+    total_shares: Decimal = decimal_field("0")
+    share_price: Decimal = decimal_field("1")
+    high_water_mark: Decimal = decimal_field("1")
+    drawdown_pct: Decimal = decimal_field("0")
+
+
+class FeeAccrual(SQLModel, table=True):
+    __tablename__ = "fee_accruals"
+    __table_args__ = (
+        Index("ix_fee_accrual_vault_period", "vault_id", "period_start", "period_end"),
+        CheckConstraint("status IN ('pending','settled','cancelled')", name="ck_fee_accrual_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    period_start: datetime
+    period_end: datetime
+    starting_high_water_mark: Decimal = decimal_field("0")
+    ending_share_price: Decimal = decimal_field("0")
+    eligible_profit: Decimal = decimal_field("0")
+    performance_fee_rate: Decimal = decimal_field("0")
+    gross_performance_fee: Decimal = decimal_field("0")
+    developer_fee: Decimal = decimal_field("0")
+    protocol_fee: Decimal = decimal_field("0")
+    status: str = "pending"
+    created_at: datetime = Field(default_factory=utcnow)
+    settled_at: Optional[datetime] = None
+
+
+class V1AgentDecision(SQLModel, table=True):
+    __tablename__ = "v1_agent_decisions"
+    __table_args__ = (Index("ix_v1_agent_decision_created", "agent_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    agent_version_id: int = Field(foreign_key="agent_versions.id")
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    trade_intent_id: Optional[int] = Field(default=None, foreign_key="trade_intents.id")
+    decision_type: str
+    summary: str
+    reasoning: str = ""
+    evidence: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    confidence: Optional[Decimal] = optional_decimal_field()
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class RuntimeEvent(SQLModel, table=True):
+    __tablename__ = "runtime_events"
+    __table_args__ = (Index("ix_runtime_event_deployment_created", "deployment_id", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    event_type: str
+    severity: str = "info"
+    message: str = ""
+    payload: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class FeatureFlagOverride(SQLModel, table=True):
+    __tablename__ = "feature_flag_overrides"
+    __table_args__ = (
+        Index("uq_feature_flag_subject", "flag_name", "subject_type", "subject_id", unique=True),
+        Index("uq_feature_flag_idempotency", "idempotency_key", unique=True),
+        CheckConstraint("subject_type IN ('global','user','agent')", name="ck_feature_flag_subject_type"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    flag_name: str
+    subject_type: str = "global"
+    subject_id: str = "*"
+    enabled: bool
+    created_by: str
+    idempotency_key: str
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)

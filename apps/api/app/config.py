@@ -244,6 +244,22 @@ class Settings(BaseSettings):
     llm_agent_budget_usd: float = 5.0
     # Launchpad is opt-in per deployment; the routes 404 while it is off.
     launchpad_enabled: bool = True
+    # V1 product gates are enforced in backend dependencies and services. The
+    # two live modes stay off even when the legacy execution adapter is enabled.
+    agent_creation_enabled: bool = True
+    custom_agents_enabled: bool = True
+    template_agents_enabled: bool = True
+    paper_trading_enabled: bool = True
+    shadow_mode_enabled: bool = True
+    paper_deposits_enabled: bool = False
+    paper_withdrawals_enabled: bool = False
+    developer_fees_enabled: bool = False
+    restricted_live_enabled: bool = False
+    public_live_enabled: bool = False
+    # JSON maps from flag name to subject IDs. Allowlists can enable a subject
+    # while the global default is false; malformed input fails closed.
+    feature_flag_user_allowlists: str = "{}"
+    feature_flag_agent_allowlists: str = "{}"
     # Paper agent worker. Each pass claims at most a handful of due deployments
     # and evaluates them in a worker thread. 0 disables the loop entirely, which
     # is what a deployment that only wants the read APIs should set.

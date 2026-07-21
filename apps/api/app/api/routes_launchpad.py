@@ -42,6 +42,7 @@ from ..services import (
     route_testing, source_ingestion,
 )
 from ..services.auth import Principal, audit, require_principal, require_scope
+from ..v1.feature_flags import FeatureContext, FeatureFlag, resolve_feature_flag
 
 router = APIRouter(prefix="/launchpad", tags=["launchpad"])
 
@@ -284,6 +285,13 @@ async def create_agent(
 ):
     """Create an agent from one natural-language message, and interpret it."""
     require_scope(principal, "account:trade")
+    if not resolve_feature_flag(
+        session,
+        FeatureFlag.AGENT_CREATION,
+        FeatureContext(user_id=principal.address),
+        config=settings,
+    ):
+        raise HTTPException(status_code=404, detail="feature disabled: agent_creation_enabled")
     if not req.goal_text.strip():
         raise HTTPException(status_code=400, detail="describe what the agent should do")
 
@@ -378,6 +386,7 @@ def archive_agent(
     """Archive, never hard-delete: the audit trail must survive the agent."""
     require_scope(principal, "account:trade")
     agent = _owned_agent(session, agent_id, principal)
+
     agent.archived_at = utcnow()
     agent.status = "paused"
     session.add(agent)
@@ -1076,6 +1085,19 @@ def create_deployment(
     require_scope(principal, "account:trade")
     agent = _owned_agent(session, agent_id, principal)
 
+    mode_flag = {
+        "paper": FeatureFlag.PAPER_TRADING,
+        "shadow": FeatureFlag.SHADOW_MODE,
+        "live": FeatureFlag.RESTRICTED_LIVE,
+    }.get(req.mode)
+    if mode_flag is not None and not resolve_feature_flag(
+        session,
+        mode_flag,
+        FeatureContext(user_id=principal.address, agent_id=agent.id),
+        config=settings,
+    ):
+        raise HTTPException(status_code=404, detail=f"feature disabled: {mode_flag.value}")
+
     if req.mode not in agent_live.MODES:
         raise HTTPException(
             status_code=400,
@@ -1164,7 +1186,11 @@ def create_deployment(
     )
     session.add(deployment)
     session.flush()
-    agent.status = "paper" if req.mode == "paper" else "live"
+    agent.status = {
+        "paper": "paper",
+        "shadow": "shadow",
+        "live": "restricted_live",
+    }[req.mode]
     agent.updated_at = now
     session.add(agent)
     session.add(AgentConversationMessage(
@@ -1220,7 +1246,9 @@ def _set_deployment_status(
     agent = session.get(StrategyAgent, deployment.agent_id)
     if agent is not None:
         agent.status = {
-            "running": "paper" if deployment.mode == "paper" else "live",
+            "running": {
+                "paper": "paper", "shadow": "shadow", "live": "restricted_live",
+            }.get(deployment.mode, "failed"),
             "paused": "paused", "killed": "paused", "failed": "failed",
         }.get(status, agent.status)
         agent.updated_at = utcnow()

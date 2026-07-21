@@ -1,0 +1,194 @@
+"""Pydantic contracts for the versioned V1 API."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .domain import AgentStatus, VaultStatus
+from .feature_flags import FeatureFlag
+
+
+class AgentCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    slug: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
+    ticker: str = Field(default="", max_length=12)
+    description: str = Field(default="", max_length=4000)
+    visibility: Literal["private", "unlisted", "public"] = "private"
+    agent_type: Literal["custom", "template"] = "custom"
+
+
+class AgentUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    slug: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
+    ticker: str | None = Field(default=None, max_length=12)
+    description: str | None = Field(default=None, max_length=4000)
+    avatar_url: str | None = Field(default=None, max_length=2000)
+    visibility: Literal["private", "unlisted", "public"] | None = None
+
+
+class AgentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    owner_user_id: int | None
+    owner_wallet_address: str
+    name: str
+    slug: str | None
+    ticker: str
+    description: str
+    avatar_url: str
+    status: AgentStatus
+    visibility: str
+    current_version_id: int | None
+    vault_id: int | None
+    created_at: datetime
+    updated_at: datetime
+    published_at: datetime | None
+    archived_at: datetime | None
+
+
+class AgentVersionCreateRequest(BaseModel):
+    version_number: int = Field(ge=1)
+    version_label: str = Field(default="", max_length=80)
+    strategy_type: str = Field(default="custom", max_length=80)
+    strategy_config: dict = Field(default_factory=dict)
+    runtime_protocol_version: str = Field(default="1.0", max_length=40)
+    system_prompt: str = Field(default="", max_length=100_000)
+    model_provider: str = Field(default="", max_length=80)
+    model_name: str = Field(default="", max_length=120)
+    source_commit: str = Field(default="", max_length=128)
+    source_repository: str = Field(default="", max_length=500)
+    changelog: str = Field(default="", max_length=4000)
+
+
+class AgentVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    agent_id: int
+    version_number: int
+    version_label: str
+    strategy_type: str
+    strategy_config: dict
+    runtime_protocol_version: str
+    system_prompt: str
+    model_provider: str
+    model_name: str
+    source_commit: str
+    source_repository: str
+    changelog: str
+    created_by: int | None
+    created_at: datetime
+    activated_at: datetime | None
+    retired_at: datetime | None
+
+
+class AgentApiKeyCreateRequest(BaseModel):
+    scopes: list[str] = Field(min_length=1, max_length=8)
+    environment: Literal["paper", "shadow", "restricted_live"] = "paper"
+    deployment_id: int | None = None
+
+
+class AgentApiKeyOut(BaseModel):
+    id: int
+    agent_id: int
+    deployment_id: int | None
+    key_prefix: str
+    scopes: list[str]
+    environment: str
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+    plaintext: str | None = Field(
+        default=None,
+        description="Returned only on first creation and never persisted.",
+    )
+    replayed: bool = False
+
+
+DECIMAL_PATTERN = r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"
+
+
+class VaultCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    capacity: str = Field(pattern=DECIMAL_PATTERN)
+
+
+class VaultOut(BaseModel):
+    id: int
+    agent_id: int
+    name: str
+    base_asset: str
+    mode: str
+    status: VaultStatus
+    capacity: str = Field(description="Fixed-precision decimal string.")
+    minimum_deposit: str = Field(description="Fixed-precision decimal string.")
+    maximum_deposit_per_user: str = Field(description="Fixed-precision decimal string.")
+    total_shares: str = Field(description="Fixed-precision decimal string.")
+    gross_asset_value: str = Field(description="Fixed-precision decimal string.")
+    net_asset_value: str = Field(description="Fixed-precision decimal string.")
+    share_price: str = Field(description="Fixed-precision decimal string.")
+    high_water_mark: str = Field(description="Fixed-precision decimal string.")
+    performance_fee_bps: int
+    protocol_fee_share_bps: int
+    deposits_enabled: bool
+    withdrawals_enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class VaultStateRequest(BaseModel):
+    status: VaultStatus
+
+
+class VaultRiskLimitsRequest(BaseModel):
+    max_leverage: str = Field(pattern=DECIMAL_PATTERN)
+    max_position_notional: str = Field(pattern=DECIMAL_PATTERN)
+    max_position_pct_nav: str = Field(pattern=DECIMAL_PATTERN)
+    max_total_exposure_pct_nav: str = Field(pattern=DECIMAL_PATTERN)
+    max_market_exposure_pct_nav: str = Field(pattern=DECIMAL_PATTERN)
+    max_daily_loss_pct: str = Field(pattern=DECIMAL_PATTERN)
+    max_drawdown_pct: str = Field(pattern=DECIMAL_PATTERN)
+    max_order_notional: str = Field(pattern=DECIMAL_PATTERN)
+    max_orders_per_minute: int = Field(ge=0)
+    max_slippage_bps: int = Field(ge=0, le=10_000)
+    minimum_liquidity: str = Field(pattern=DECIMAL_PATTERN)
+    allowed_markets: list[str] = Field(default_factory=list)
+    allowed_order_types: list[str] = Field(default_factory=list)
+    cooldown_seconds: int = Field(ge=0)
+    close_only: bool = False
+
+
+class VaultRiskLimitsOut(VaultRiskLimitsRequest):
+    vault_id: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class RuntimeCapabilitiesOut(BaseModel):
+    protocol_version: str
+    paper_only: bool
+    allowed_scopes: list[str]
+    forbidden_scopes: list[str]
+
+
+class FeatureFlagOverrideRequest(BaseModel):
+    flag: FeatureFlag
+    subject_type: Literal["global", "user", "agent"] = "global"
+    subject_id: str = "*"
+    enabled: bool
+
+
+class FeatureFlagOverrideOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    flag_name: FeatureFlag
+    subject_type: str
+    subject_id: str
+    enabled: bool
+    created_by: str
+    created_at: datetime
+    updated_at: datetime

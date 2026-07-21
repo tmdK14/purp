@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Index
+from sqlalchemy import JSON, CheckConstraint, Column, Index
 from sqlmodel import Field, SQLModel
 
 
@@ -509,6 +509,13 @@ class AuditEvent(SQLModel, table=True):
     outcome: str = "success"
     request_id: str = ""
     metadata_json: str = "{}"
+    actor_type: str = "user"
+    actor_id: str = ""
+    before: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    after: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    ip_address: str = ""
+    user_agent: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 # ---- Phase 4: strategy marketplace and transparent fees --------------------
@@ -569,11 +576,24 @@ class StrategyAgent(SQLModel, table=True):
     """A user-owned agent identity and its lifecycle position."""
 
     __tablename__ = "strategy_agents"
-    __table_args__ = (Index("ix_agent_owner_created", "owner_address", "created_at"),)
+    __table_args__ = (
+        Index("ix_agent_owner_created", "owner_address", "created_at"),
+        Index("ix_agent_status_published", "status", "published_at"),
+        CheckConstraint(
+            "status IN ('draft','profiling','routing','testing','ready','paper','shadow','live','restricted_live','paused','failed','archived')",
+            name="ck_strategy_agent_status",
+        ),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     owner_address: str = Field(index=True)
+    owner_user_id: Optional[int] = Field(default=None, foreign_key="users.id", index=True)
+    owner_wallet_address: str = Field(default="", index=True)
     name: str = "Untitled agent"
+    slug: Optional[str] = Field(default=None, index=True, unique=True)
+    ticker: str = ""
+    description: str = ""
+    avatar_url: str = ""
     # The user's original words, preserved verbatim. Every downstream profile is
     # an interpretation of this, and interpretations get revised — so the source
     # of truth for "what did they actually ask for" must not be overwritten.
@@ -581,9 +601,15 @@ class StrategyAgent(SQLModel, table=True):
     # draft | profiling | routing | testing | ready | paper | live | paused | failed
     status: str = Field(default="draft", index=True)
     status_reason: str = ""
+    visibility: str = "private"
+    # Logical references. The owned rows point back to the agent with enforced
+    # FKs; duplicating those FKs here would create circular DDL dependencies.
+    current_version_id: Optional[int] = None
+    vault_id: Optional[int] = None
     active_profile_version_id: Optional[int] = None
     approved_route_version_id: Optional[int] = None
     archived_at: Optional[datetime] = None
+    published_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow, index=True)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -784,9 +810,18 @@ class AgentDeployment(SQLModel, table=True):
     __tablename__ = "agent_deployments"
     __table_args__ = (
         Index("ix_deployment_agent_created", "agent_id", "created_at"),
+        Index("ix_deployment_agent_status", "agent_id", "status"),
         # One deployment per idempotency key: a double-clicked Deploy button must
         # not start the same agent twice.
         Index("ix_deployment_idempotency", "agent_id", "idempotency_key", unique=True),
+        CheckConstraint(
+            "mode IN ('paper','shadow','live','restricted_live')",
+            name="ck_agent_deployment_mode",
+        ),
+        CheckConstraint(
+            "status IN ('pending','starting','running','degraded','disconnected','paused','stopping','stopped','killed','failed')",
+            name="ck_agent_deployment_status",
+        ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -794,11 +829,14 @@ class AgentDeployment(SQLModel, table=True):
     # The exact immutable version this deployment approved. Its rules cannot
     # change underneath the running agent.
     route_version_id: int = Field(foreign_key="agent_route_versions.id", index=True)
+    agent_version_id: Optional[int] = Field(default=None, foreign_key="agent_versions.id", index=True)
+    runtime_id: Optional[int] = Field(default=None, foreign_key="agent_runtimes.id", index=True)
     spec_hash: str = Field(index=True)
     owner_address: str = Field(index=True)
     idempotency_key: str = ""
     mode: str = Field(default="paper", index=True)  # paper | live
     status: str = Field(default="running", index=True)  # running | paused | killed | failed
+    environment: str = "paper"
     status_reason: str = ""
     starting_equity_usd: float = 10_000.0
     equity_usd: float = 10_000.0
@@ -818,6 +856,9 @@ class AgentDeployment(SQLModel, table=True):
     # then looks at the newest bar only, rather than replaying all of history.
     last_evaluated_bar_at: Optional[datetime] = Field(default=None, index=True)
     last_run_at: Optional[datetime] = Field(default=None, index=True)
+    started_at: Optional[datetime] = None
+    last_heartbeat_at: Optional[datetime] = Field(default=None, index=True)
+    last_error: str = ""
     next_run_at: Optional[datetime] = Field(default=None, index=True)
     consecutive_errors: int = 0
     consecutive_stale_runs: int = 0
@@ -1178,3 +1219,9 @@ class AgentUsageRecord(SQLModel, table=True):
     duration_ms: int = 0
     outcome: str = "success"  # success | error | budget_exceeded
     created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+# Register the V1 tables on the same SQLModel metadata used by the application
+# and Alembic. This import intentionally sits after all legacy model definitions
+# because V1 foreign keys point at several of them.
+from .v1 import models as v1_models  # noqa: E402,F401

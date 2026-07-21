@@ -9,7 +9,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from sqlalchemy import event, inspect, text
+from sqlalchemy import Column, DateTime, Index, Integer, MetaData, String, Table, event, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -142,6 +142,43 @@ _BASELINE_TABLES = frozenset({
     "wallet_fill_events", "wallet_position_snapshots", "wallet_scores", "wallet_snapshots",
     "wallet_trade_episodes",
 })
+
+
+def _create_baseline_tables(target_engine) -> None:
+    """Create missing pre-Alembic tables at their historical baseline shape.
+
+    Most baseline models have not gained columns since adoption was introduced.
+    ``audit_events`` has, so using today's live model for a missing historical
+    table would create Phase 1 columns before the Phase 1 revision runs and make
+    the migration doctor correctly report a partial revision.
+    """
+    historical = MetaData()
+    audit_events = Table(
+        "audit_events",
+        historical,
+        Column("id", Integer(), primary_key=True, nullable=False),
+        Column("timestamp", DateTime(), nullable=False),
+        Column("actor_address", String(), nullable=False),
+        Column("action", String(), nullable=False),
+        Column("resource_type", String(), nullable=False),
+        Column("resource_id", String(), nullable=False),
+        Column("outcome", String(), nullable=False),
+        Column("request_id", String(), nullable=False),
+        Column("metadata_json", String(), nullable=False),
+    )
+    Index("ix_audit_events_action", audit_events.c.action)
+    Index("ix_audit_events_actor_address", audit_events.c.actor_address)
+    Index("ix_audit_events_timestamp", audit_events.c.timestamp)
+    historical.create_all(target_engine, checkfirst=True)
+
+    SQLModel.metadata.create_all(
+        target_engine,
+        tables=[
+            table
+            for name, table in SQLModel.metadata.tables.items()
+            if name in _BASELINE_TABLES and name != "audit_events"
+        ],
+    )
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -375,10 +412,7 @@ def migrate() -> None:
         # Only an already-populated database gets stamped. Stamping an empty one
         # would assert the baseline is applied when nothing has been created,
         # leaving `upgrade` with nothing to do and the schema empty.
-        SQLModel.metadata.create_all(
-            engine,
-            tables=[t for name, t in SQLModel.metadata.tables.items() if name in _BASELINE_TABLES],
-        )
+        _create_baseline_tables(engine)
         ensure_schema()
         print("[db] adopting pre-Alembic database; stamping baseline")
     # Hand Alembic this engine's connection rather than letting env.py construct
