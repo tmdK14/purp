@@ -822,13 +822,19 @@ class AgentDeployment(SQLModel, table=True):
             "status IN ('pending','starting','running','degraded','disconnected','paused','stopping','stopped','killed','failed')",
             name="ck_agent_deployment_status",
         ),
+        CheckConstraint(
+            "route_version_id IS NOT NULL OR agent_version_id IS NOT NULL",
+            name="ck_agent_deployment_version_reference",
+        ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
     # The exact immutable version this deployment approved. Its rules cannot
     # change underneath the running agent.
-    route_version_id: int = Field(foreign_key="agent_route_versions.id", index=True)
+    route_version_id: Optional[int] = Field(
+        default=None, foreign_key="agent_route_versions.id", index=True
+    )
     agent_version_id: Optional[int] = Field(default=None, foreign_key="agent_versions.id", index=True)
     runtime_id: Optional[int] = Field(default=None, foreign_key="agent_runtimes.id", index=True)
     spec_hash: str = Field(index=True)

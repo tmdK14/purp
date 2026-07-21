@@ -19,6 +19,10 @@ class AgentCreateRequest(BaseModel):
     agent_type: Literal["custom", "template"] = "custom"
 
 
+class AgentIdentityCreate(AgentCreateRequest):
+    """Identity portion of a transactionally created agent aggregate."""
+
+
 class AgentUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     slug: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
@@ -61,6 +65,10 @@ class AgentVersionCreateRequest(BaseModel):
     source_commit: str = Field(default="", max_length=128)
     source_repository: str = Field(default="", max_length=500)
     changelog: str = Field(default="", max_length=4000)
+
+
+class InitialAgentVersionCreate(AgentVersionCreateRequest):
+    version_number: Literal[1] = 1
 
 
 class AgentVersionOut(BaseModel):
@@ -151,6 +159,10 @@ class VaultCreateRequest(BaseModel):
     capacity: str = Field(pattern=DECIMAL_PATTERN)
 
 
+class PaperVaultCreate(VaultCreateRequest):
+    base_asset: Literal["USDC"] = "USDC"
+
+
 class VaultOut(BaseModel):
     id: int
     agent_id: int
@@ -200,6 +212,50 @@ class VaultRiskLimitsOut(VaultRiskLimitsRequest):
     vault_id: int
     created_at: datetime
     updated_at: datetime
+
+
+class DraftDeploymentCreate(BaseModel):
+    agent_version_id: int | None = None
+    environment: Literal["paper"] = "paper"
+    mode: Literal["paper"] = "paper"
+    spec_hash: str = Field(min_length=1, max_length=128)
+
+
+class DeploymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    agent_id: int
+    agent_version_id: int | None
+    runtime_id: int | None
+    spec_hash: str
+    owner_address: str
+    mode: str
+    environment: str
+    status: str
+    status_reason: str
+    state_version: int
+    last_heartbeat_at: datetime | None
+    started_at: datetime | None
+    stopped_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentAggregateCreateRequest(BaseModel):
+    identity: AgentIdentityCreate
+    version: InitialAgentVersionCreate
+    vault: PaperVaultCreate
+    risk_limits: VaultRiskLimitsRequest
+    deployment: DraftDeploymentCreate
+
+
+class AgentAggregateOut(BaseModel):
+    agent: AgentOut
+    version: AgentVersionOut
+    vault: VaultOut
+    risk_limits: VaultRiskLimitsOut
+    deployment: DeploymentOut
 
 
 class RuntimeCapabilitiesOut(BaseModel):

@@ -181,6 +181,13 @@ def upgrade() -> None:
         )
 
     with op.batch_alter_table("agent_deployments", schema=None) as batch_op:
+        batch_op.alter_column(
+            "route_version_id", existing_type=sa.Integer(), nullable=True
+        )
+        batch_op.create_check_constraint(
+            "ck_agent_deployment_version_reference",
+            "route_version_id IS NOT NULL OR agent_version_id IS NOT NULL",
+        )
         batch_op.add_column(
             sa.Column("state_version", sa.Integer(), nullable=False, server_default="0")
         )
@@ -333,6 +340,14 @@ def downgrade() -> None:
     has_readiness_result = connection.execute(
         sa.text("SELECT EXISTS (SELECT 1 FROM readiness_results)")
     ).scalar()
+    has_custom_deployment = connection.execute(
+        sa.text(
+            "SELECT EXISTS (SELECT 1 FROM agent_deployments "
+            "WHERE route_version_id IS NULL)"
+        )
+    ).scalar()
+    if has_custom_deployment:
+        raise RuntimeError("Phase 2 custom deployment requires a forward fix")
     if has_schema_v2_credential or has_readiness_run or has_readiness_result:
         raise RuntimeError(
             "Phase 2 credential or readiness evidence requires a forward fix"
@@ -363,6 +378,12 @@ def downgrade() -> None:
         batch_op.drop_column("credential_id")
 
     with op.batch_alter_table("agent_deployments", schema=None) as batch_op:
+        batch_op.drop_constraint(
+            "ck_agent_deployment_version_reference", type_="check"
+        )
+        batch_op.alter_column(
+            "route_version_id", existing_type=sa.Integer(), nullable=False
+        )
         batch_op.drop_column("last_healthy_sample_at")
         batch_op.drop_column("last_heartbeat_persisted_at")
         batch_op.drop_column("runtime_metadata")

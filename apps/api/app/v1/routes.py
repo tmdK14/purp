@@ -1,6 +1,7 @@
 """Versioned Purp V1 foundation endpoints."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
@@ -8,8 +9,8 @@ from sqlmodel import Session, select
 
 from ..config import settings
 from ..database import get_session
-from ..models import AgentDeployment, StrategyAgent
-from ..services.auth import Principal, require_principal, require_scope
+from ..models import AgentDeployment, StrategyAgent, UserSession
+from ..services.auth import Principal, _hash, require_principal, require_scope
 from .domain import InvalidStateTransition
 from .credentials import (
     issue_credential,
@@ -21,7 +22,19 @@ from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
 from .feature_flags import set_feature_override
 from .models import AgentApiKey, AgentVersion, Vault, VaultRiskLimits
+from .lifecycle import (
+    LifecycleValidationError,
+    activate_version,
+    create_agent_aggregate,
+    create_deployment,
+    create_version,
+    edit_agent,
+    lifecycle_conflict,
+    transition_owner_deployment,
+)
 from .schemas import (
+    AgentAggregateCreateRequest,
+    AgentAggregateOut,
     AgentApiKeyCreateRequest,
     AgentApiKeyCreatedOut,
     AgentApiKeyMetadataOut,
@@ -32,6 +45,8 @@ from .schemas import (
     AgentUpdateRequest,
     AgentVersionCreateRequest,
     AgentVersionOut,
+    DeploymentOut,
+    DraftDeploymentCreate,
     VaultCreateRequest,
     VaultOut,
     VaultRiskLimitsOut,
@@ -41,13 +56,10 @@ from .schemas import (
     FeatureFlagOverrideRequest,
 )
 from .services import (
-    activate_agent_version,
     create_agent_identity,
-    create_agent_version,
     create_vault,
     transition_vault,
     set_vault_risk_limits,
-    edit_agent_identity,
 )
 
 
@@ -57,6 +69,32 @@ admin_router = APIRouter(prefix="/v1/admin", tags=["admin"])
 
 def _idempotency_key(value: str = Header(alias="Idempotency-Key", min_length=8, max_length=128)) -> str:
     return value
+
+
+def _optional_principal(
+    authorization: str | None = Header(default=None),
+    x_admin_token: str | None = Header(default=None),
+    session: Session = Depends(get_session),
+) -> Principal | None:
+    if settings.admin_token and x_admin_token == settings.admin_token:
+        return Principal(address="admin", scopes=frozenset({"*"}), is_admin=True)
+    if authorization is None:
+        return None
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="invalid or expired session")
+    raw = authorization.split(" ", 1)[1].strip()
+    record = session.exec(select(UserSession).where(UserSession.token_hash == _hash(raw))).first()
+    now = datetime.now(timezone.utc)
+    expires_at = record.expires_at if record is not None else now
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if record is None or record.revoked_at is not None or expires_at <= now:
+        raise HTTPException(status_code=401, detail="invalid or expired session")
+    return Principal(
+        address=record.address,
+        scopes=frozenset(scope for scope in record.scopes.split(",") if scope),
+        session_id=record.id,
+    )
 
 
 def _owned_agent(session: Session, agent_id: int, principal: Principal) -> StrategyAgent:
@@ -172,13 +210,13 @@ def _credential_created_out(record: AgentApiKey, plaintext: str) -> AgentApiKeyC
 
 @router.post(
     "/agents",
-    response_model=AgentOut,
+    response_model=AgentAggregateOut | AgentOut,
     status_code=status.HTTP_201_CREATED,
     summary="Create a V1 agent identity",
     description="Creates a paper-first V1 agent identity. No runtime or capital permission is granted.",
 )
 def create_agent_endpoint(
-    request: AgentCreateRequest,
+    request: AgentAggregateCreateRequest | AgentCreateRequest,
     principal: Principal = Depends(require_principal),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
@@ -187,9 +225,15 @@ def create_agent_endpoint(
     context = FeatureContext(user_id=principal.address)
     if not is_feature_enabled(FeatureFlag.AGENT_CREATION, context, config=settings):
         raise HTTPException(status_code=404, detail="feature disabled: agent_creation_enabled")
-    type_flag = FeatureFlag.CUSTOM_AGENTS if request.agent_type == "custom" else FeatureFlag.TEMPLATE_AGENTS
+    identity = request.identity if isinstance(request, AgentAggregateCreateRequest) else request
+    type_flag = FeatureFlag.CUSTOM_AGENTS if identity.agent_type == "custom" else FeatureFlag.TEMPLATE_AGENTS
     if not is_feature_enabled(type_flag, context, config=settings):
         raise HTTPException(status_code=404, detail=f"feature disabled: {type_flag.value}")
+    if isinstance(request, AgentAggregateCreateRequest):
+        try:
+            return create_agent_aggregate(session, principal, request, idempotency_key)
+        except LifecycleValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         return create_agent_identity(
             session,
@@ -205,6 +249,23 @@ def create_agent_endpoint(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.get("/agents/{agent_id}", response_model=AgentOut, summary="Read an agent identity")
+def get_agent_endpoint(
+    agent_id: int,
+    principal: Principal | None = Depends(_optional_principal),
+    session: Session = Depends(get_session),
+):
+    agent = session.get(StrategyAgent, agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="agent not found")
+    manages = principal is not None and (
+        principal.is_admin or agent.owner_address == principal.address
+    )
+    if not manages and not (agent.visibility == "public" and agent.published_at is not None):
+        raise HTTPException(status_code=404, detail="agent not found")
+    return agent
+
+
 @router.patch("/agents/{agent_id}", response_model=AgentOut, summary="Edit a V1 agent identity")
 def edit_agent_endpoint(
     agent_id: int,
@@ -216,15 +277,28 @@ def edit_agent_endpoint(
     require_scope(principal, "account:trade")
     agent = _owned_agent(session, agent_id, principal)
     try:
-        return edit_agent_identity(
-            session,
-            agent=agent,
-            changes=request.model_dump(exclude_none=True),
-            actor_id=principal.address,
-            idempotency_key=idempotency_key,
-        )
-    except ValueError as exc:
+        return edit_agent(session, principal, agent, request, idempotency_key)
+    except LifecycleValidationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get(
+    "/agents/{agent_id}/versions",
+    response_model=list[AgentVersionOut],
+    summary="List an agent's immutable versions",
+)
+def list_versions_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    return session.exec(
+        select(AgentVersion)
+        .where(AgentVersion.agent_id == agent.id)
+        .order_by(AgentVersion.version_number)
+    ).all()
 
 
 @router.post(
@@ -242,14 +316,10 @@ def create_version_endpoint(
 ):
     require_scope(principal, "account:trade")
     agent = _owned_agent(session, agent_id, principal)
-    return create_agent_version(
-        session,
-        agent=agent,
-        actor_id=principal.address,
-        idempotency_key=idempotency_key,
-        created_by=agent.owner_user_id,
-        **request.model_dump(),
-    )
+    try:
+        return create_version(session, principal, agent, request, idempotency_key)
+    except LifecycleValidationError as exc:
+        raise lifecycle_conflict(exc) from exc
 
 
 @router.post(
@@ -264,16 +334,92 @@ def activate_version_endpoint(
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
-    del idempotency_key  # activation is naturally idempotent on the same version
     require_scope(principal, "account:trade")
     agent = _owned_agent(session, agent_id, principal)
     version = session.get(AgentVersion, version_id)
-    if version is None:
+    if version is None or version.agent_id != agent.id:
         raise HTTPException(status_code=404, detail="agent version not found")
     try:
-        return activate_agent_version(session, agent=agent, version=version, actor_id=principal.address)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return activate_version(session, principal, agent, version, idempotency_key)
+    except LifecycleValidationError as exc:
+        raise lifecycle_conflict(exc) from exc
+
+
+@router.get(
+    "/agents/{agent_id}/deployments",
+    response_model=list[DeploymentOut],
+    summary="List an agent's deployments",
+)
+def list_deployments_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    return session.exec(
+        select(AgentDeployment)
+        .where(AgentDeployment.agent_id == agent.id)
+        .order_by(AgentDeployment.created_at, AgentDeployment.id)
+    ).all()
+
+
+@router.post(
+    "/agents/{agent_id}/deployments",
+    response_model=DeploymentOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a version-bound draft deployment",
+)
+def create_deployment_endpoint(
+    agent_id: int,
+    request: DraftDeploymentCreate,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+    try:
+        return create_deployment(session, principal, agent, request, idempotency_key)
+    except LifecycleValidationError as exc:
+        raise lifecycle_conflict(exc) from exc
+
+
+def _owner_deployment_transition(
+    agent_id: int,
+    action: str,
+    principal: Principal,
+    idempotency_key: str,
+    session: Session,
+) -> AgentDeployment:
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+    try:
+        return transition_owner_deployment(
+            session, principal, agent, action=action, idempotency_key=idempotency_key
+        )
+    except LifecycleValidationError as exc:
+        raise lifecycle_conflict(exc) from exc
+
+
+@router.post("/agents/{agent_id}/pause", response_model=DeploymentOut)
+def pause_agent_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    return _owner_deployment_transition(agent_id, "pause", principal, idempotency_key, session)
+
+
+@router.post("/agents/{agent_id}/resume", response_model=DeploymentOut)
+def resume_agent_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    return _owner_deployment_transition(agent_id, "resume", principal, idempotency_key, session)
 
 
 @router.post(

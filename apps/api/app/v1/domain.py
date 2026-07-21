@@ -92,7 +92,7 @@ _TRANSITIONS: dict[StrEnum, frozenset[StrEnum]] = {
     AgentStatus.PAUSED: frozenset({AgentStatus.TESTING, AgentStatus.PAPER, AgentStatus.SHADOW, AgentStatus.RESTRICTED_LIVE, AgentStatus.ARCHIVED}),
     AgentStatus.FAILED: frozenset({AgentStatus.TESTING, AgentStatus.PAUSED, AgentStatus.ARCHIVED}),
     AgentStatus.ARCHIVED: frozenset(),
-    DeploymentStatus.PENDING: frozenset({DeploymentStatus.STARTING, DeploymentStatus.STOPPED, DeploymentStatus.FAILED}),
+    DeploymentStatus.PENDING: frozenset({DeploymentStatus.STARTING, DeploymentStatus.RUNNING, DeploymentStatus.STOPPED, DeploymentStatus.FAILED}),
     DeploymentStatus.STARTING: frozenset({DeploymentStatus.RUNNING, DeploymentStatus.DEGRADED, DeploymentStatus.DISCONNECTED, DeploymentStatus.STOPPING, DeploymentStatus.FAILED}),
     DeploymentStatus.RUNNING: frozenset({DeploymentStatus.DEGRADED, DeploymentStatus.DISCONNECTED, DeploymentStatus.PAUSED, DeploymentStatus.STOPPING, DeploymentStatus.FAILED}),
     DeploymentStatus.DEGRADED: frozenset({DeploymentStatus.RUNNING, DeploymentStatus.DISCONNECTED, DeploymentStatus.PAUSED, DeploymentStatus.STOPPING, DeploymentStatus.FAILED}),
@@ -149,7 +149,7 @@ _TYPED_TRANSITIONS: dict[type[StrEnum], dict[StrEnum, frozenset[StrEnum]]] = {
         AgentStatus.ARCHIVED: frozenset(),
     },
     DeploymentStatus: {
-        DeploymentStatus.PENDING: frozenset({DeploymentStatus.STARTING, DeploymentStatus.STOPPED, DeploymentStatus.FAILED}),
+        DeploymentStatus.PENDING: frozenset({DeploymentStatus.STARTING, DeploymentStatus.RUNNING, DeploymentStatus.STOPPED, DeploymentStatus.FAILED}),
         DeploymentStatus.STARTING: frozenset({DeploymentStatus.RUNNING, DeploymentStatus.DEGRADED, DeploymentStatus.DISCONNECTED, DeploymentStatus.STOPPING, DeploymentStatus.FAILED}),
         DeploymentStatus.RUNNING: frozenset({DeploymentStatus.DEGRADED, DeploymentStatus.DISCONNECTED, DeploymentStatus.PAUSED, DeploymentStatus.STOPPING, DeploymentStatus.FAILED}),
         DeploymentStatus.DEGRADED: frozenset({DeploymentStatus.RUNNING, DeploymentStatus.DISCONNECTED, DeploymentStatus.PAUSED, DeploymentStatus.STOPPING, DeploymentStatus.FAILED}),

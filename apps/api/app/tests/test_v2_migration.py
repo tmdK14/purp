@@ -55,6 +55,24 @@ def index_sql(database: Path, index: str) -> str:
     return row[0]
 
 
+def table_sql(database: Path, table: str) -> str:
+    with sqlite3.connect(database) as connection:
+        row = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", (table,)
+        ).fetchone()
+    assert row is not None
+    return row[0]
+
+
+def column_notnull(database: Path, table: str, column: str) -> int:
+    with sqlite3.connect(database) as connection:
+        row = next(
+            item for item in connection.execute(f"PRAGMA table_info({table})")
+            if item[1] == column
+        )
+    return row[3]
+
+
 def insert_legacy_credential(database: Path) -> None:
     with sqlite3.connect(database) as connection:
         connection.execute(
@@ -66,10 +84,30 @@ def insert_legacy_credential(database: Path) -> None:
         )
 
 
+def insert_legacy_deployment(database: Path) -> None:
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            INSERT INTO agent_deployments (
+                id, agent_id, route_version_id, spec_hash, owner_address,
+                idempotency_key, mode, status, status_reason, starting_equity_usd,
+                equity_usd, peak_equity_usd, day_start_equity_usd, day_started_on,
+                evaluation_interval_seconds, consecutive_errors, consecutive_stale_runs,
+                created_at, updated_at
+            ) VALUES (
+                1, 999, 999, 'legacy-route', '0xowner', 'legacy-route-deployment',
+                'paper', 'running', '', 10000, 10000, 10000, 10000, '', 3600, 0, 0,
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+
 def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
     database = tmp_path / "migration.db"
     alembic(database, "upgrade", PHASE1_REVISION)
     insert_legacy_credential(database)
+    insert_legacy_deployment(database)
 
     alembic(database, "upgrade", PHASE2_REVISION)
     assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
@@ -83,6 +121,14 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
         "runtime_language", "runtime_metadata", "last_heartbeat_persisted_at",
         "last_healthy_sample_at",
     } <= column_names(database, "agent_deployments")
+    assert column_notnull(database, "agent_deployments", "route_version_id") == 0
+    deployment_sql = table_sql(database, "agent_deployments")
+    assert "ck_agent_deployment_version_reference" in deployment_sql
+    assert "route_version_id IS NOT NULL OR agent_version_id IS NOT NULL" in deployment_sql
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT route_version_id, agent_version_id FROM agent_deployments WHERE id = 1"
+        ).fetchone() == (999, None)
     with sqlite3.connect(database) as connection:
         assert connection.execute(
             """
@@ -105,6 +151,11 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
     alembic(database, "downgrade", PHASE1_REVISION)
     assert "idempotency_records" not in table_names(database)
     assert "digest_algorithm" not in column_names(database, "agent_api_keys")
+    assert column_notnull(database, "agent_deployments", "route_version_id") == 1
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT route_version_id FROM agent_deployments WHERE id = 1"
+        ).fetchone() == (999,)
 
     alembic(database, "upgrade", PHASE2_REVISION)
     assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
@@ -163,3 +214,29 @@ def test_phase2_migration_refuses_to_discard_security_or_readiness_evidence(
     assert result.returncode != 0
     assert UNSAFE_DOWNGRADE_MESSAGE in result.stderr
     assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
+
+
+def test_phase2_migration_refuses_to_downgrade_custom_version_only_deployment(tmp_path):
+    database = tmp_path / "custom-deployment.db"
+    alembic(database, "upgrade", PHASE2_REVISION)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            INSERT INTO agent_deployments (
+                agent_id, route_version_id, agent_version_id, spec_hash, owner_address,
+                idempotency_key, mode, status, status_reason, starting_equity_usd,
+                equity_usd, peak_equity_usd, day_start_equity_usd, day_started_on,
+                evaluation_interval_seconds, consecutive_errors, consecutive_stale_runs,
+                created_at, updated_at
+            ) VALUES (
+                999, NULL, 999, 'custom-version', '0xowner', 'custom-version-only',
+                'paper', 'pending', '', 10000, 10000, 10000, 10000, '', 3600, 0, 0,
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+    result = alembic(database, "downgrade", PHASE1_REVISION, check=False)
+    assert result.returncode != 0
+    assert "custom deployment requires a forward fix" in result.stderr
+    assert column_notnull(database, "agent_deployments", "route_version_id") == 0

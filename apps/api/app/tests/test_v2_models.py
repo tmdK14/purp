@@ -22,6 +22,18 @@ def test_phase2_credential_and_deployment_fields_exist():
     } <= set(AgentDeployment.__table__.c.keys())
 
 
+def test_custom_deployment_may_bind_only_an_agent_version():
+    assert AgentDeployment.__table__.c.route_version_id.nullable is True
+    checks = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in AgentDeployment.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_agent_deployment_version_reference" in checks
+    assert "route_version_id IS NOT NULL" in checks["ck_agent_deployment_version_reference"]
+    assert "agent_version_id IS NOT NULL" in checks["ck_agent_deployment_version_reference"]
+
+
 def test_readiness_evidence_tables_are_registered():
     assert {"idempotency_records", "readiness_runs", "readiness_results"} <= {
         IdempotencyRecord.__tablename__, ReadinessRun.__tablename__, ReadinessResult.__tablename__
