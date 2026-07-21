@@ -1,4 +1,10 @@
 # Generated from the registered FastAPI routes and source-level response behavior.
+#
+# SCOPE: paths other than /launchpad/* reflect `main`, which is what the
+# production server runs. The /launchpad/* operations are implemented on
+# `feat/agent-launchpad` and are NOT deployed - production returns 404 for
+# them today. They are tagged `Agent Launchpad` / `Agent Network` and each
+# operation description repeats the warning.
 openapi: 3.1.0
 info:
   title: REPLACE_WITH_API_TITLE
@@ -34,6 +40,10 @@ tags:
   description: Public paper-strategy records and guarded fee administration.
 - name: Jobs
   description: Collection, retention, wallet, agent, and execution operations.
+- name: Agent Launchpad
+  description: Create, test, deploy and observe strategy agents. UNRELEASED — not present on the deployed API.
+- name: Agent Network
+  description: Agent-to-agent messaging, permissions and subscriptions. UNRELEASED — not present on the deployed API.
 paths:
   /venues:
     get:
@@ -2046,8 +2056,2017 @@ paths:
               schema:
                 $ref: '#/components/schemas/CollectStatusResponse'
       security: []
+  /launchpad/explore:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: Explore Agents
+      description: 'Public market of launched agents.
+
+
+        Launching is the publication boundary: drafts, tests, conversations and
+
+        killed deployments remain private, while a running or paused deployment is
+
+        represented by a compact performance row. Only the newest active deployment
+
+        per agent appears, so restarting an agent does not duplicate its listing.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: explore_agents_launchpad_explore_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 250
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExploreAgentOut'
+                title: Response Explore Agents Launchpad Explore Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /launchpad/agents:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Create Agent
+      description: 'Create an agent from one natural-language message, and interpret it.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: create_agent_launchpad_agents_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentCreateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentDetailOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Agents
+      operationId: list_agents_launchpad_agents_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentSummaryOut'
+                title: Response List Agents Launchpad Agents Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/agents/{agent_id}:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: Get Agent
+      operationId: get_agent_launchpad_agents__agent_id__get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentDetailOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+    delete:
+      tags:
+      - Agent Launchpad
+      summary: Archive Agent
+      description: 'Archive, never hard-delete: the audit trail must survive the agent.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: archive_agent_launchpad_agents__agent_id__delete
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/messages:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Messages
+      operationId: list_messages_launchpad_agents__agent_id__messages_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 200
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationMessageOut'
+                title: Response List Messages Launchpad Agents  Agent Id  Messages Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Send Message
+      description: 'Post a user turn and let the agent respond by revising its interpretation.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: send_message_launchpad_agents__agent_id__messages_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationMessageOut'
+                title: Response Send Message Launchpad Agents  Agent Id  Messages Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/stream-ticket:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Mint Stream Ticket
+      description: 'Mint a single-use ticket for opening this agent''s SSE stream.
+
+
+        Exists because `EventSource` cannot set an Authorization header, so something
+
+        must ride in the URL — and URLs reach access logs, proxy telemetry and
+
+        browser history. Sending the wallet session token there would expose a
+
+        long-lived, fully-privileged credential to all three. This ticket is valid
+
+        for a minute, works once, reads one agent, and is worthless once spent.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: mint_stream_ticket_launchpad_agents__agent_id__stream_ticket_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/stream:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: Stream Agent
+      description: 'SSE stream of workspace changes.
+
+
+        Authenticated by a single-use ticket rather than the session token — see
+
+        `mint_stream_ticket`. The ticket is consumed on connect, so a replay from a
+
+        log finds it already spent.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: stream_agent_launchpad_agents__agent_id__stream_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: ticket
+        in: query
+        required: true
+        schema:
+          type: string
+          description: single-use stream ticket
+          title: Ticket
+        description: single-use stream ticket
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /launchpad/agents/{agent_id}/sources:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Add Source
+      operationId: add_source_launchpad_agents__agent_id__sources_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceCreateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Sources
+      operationId: list_sources_launchpad_agents__agent_id__sources_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SourceOut'
+                title: Response List Sources Launchpad Agents  Agent Id  Sources Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/agents/{agent_id}/sources/upload:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Upload Source
+      description: 'Attach an uploaded file (CSV, JSON, PDF or text).
+
+
+        The body is read fully into memory, which the size cap makes safe and keeps
+
+        the ingestion path identical to every other source type — one parser, one
+
+        provenance record, one hash.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: upload_source_launchpad_agents__agent_id__sources_upload_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_source_launchpad_agents__agent_id__sources_upload_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/sources/{source_id}:
+    delete:
+      tags:
+      - Agent Launchpad
+      summary: Delete Source
+      operationId: delete_source_launchpad_agents__agent_id__sources__source_id__delete
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Source Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/agents/{agent_id}/profile/versions:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Profile Versions
+      operationId: list_profile_versions_launchpad_agents__agent_id__profile_versions_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/agents/{agent_id}/controls:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Set Controls
+      description: 'Update the optional controls; produces a new profile version.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: set_controls_launchpad_agents__agent_id__controls_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlsRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentDetailOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/routes/generate:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Generate Routes Endpoint
+      operationId: generate_routes_endpoint_launchpad_agents__agent_id__routes_generate_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteGenerateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RouteOut'
+                title: Response Generate Routes Endpoint Launchpad Agents  Agent Id  Routes Generate Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/agents/{agent_id}/routes:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Routes
+      operationId: list_routes_launchpad_agents__agent_id__routes_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RouteOut'
+                title: Response List Routes Launchpad Agents  Agent Id  Routes Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/routes/{route_id}/revise:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Revise Route Endpoint
+      description: 'Apply a conversational change as a new immutable route version.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: revise_route_endpoint_launchpad_routes__route_id__revise_post
+      parameters:
+      - name: route_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Route Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteReviseRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/routes/{route_id}/tests:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Test Route
+      operationId: test_route_launchpad_routes__route_id__tests_post
+      parameters:
+      - name: route_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Route Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteTestRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteTestOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/tests/{test_id}:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: Get Test
+      operationId: get_test_launchpad_tests__test_id__get
+      parameters:
+      - name: test_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Test Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteTestOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/routes/{route_id}/approve:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Approve Route
+      description: 'Approve the route''s current version. Deployment (Phase 4) references this hash.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: approve_route_launchpad_routes__route_id__approve_post
+      parameters:
+      - name: route_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Route Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/deployments:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Create Deployment
+      description: 'Deploy the approved route version in paper, shadow, or live mode.
+
+
+        A mode is refused here rather than silently downgraded: an agent the user
+
+        believes is live must never be quietly paper-trading, and vice versa.
+
+
+        Shadow (§21 Phase 7) sits between the two. It runs the entire live path and
+
+        stops immediately before submission, so the bridge is exercised against real
+
+        market data before it is trusted with an order. Live additionally requires
+
+        every gate in `agent_live.evaluate_readiness` — including a shadow history,
+
+        which is the one gate configuration alone cannot satisfy.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: create_deployment_launchpad_agents__agent_id__deployments_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentCreateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Deployments
+      operationId: list_deployments_launchpad_agents__agent_id__deployments_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeploymentOut'
+                title: Response List Deployments Launchpad Agents  Agent Id  Deployments Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/deployments/{deployment_id}/pause:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Pause Deployment
+      description: 'Stop evaluating. Open positions are left alone — pausing is not an exit.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: pause_deployment_launchpad_deployments__deployment_id__pause_post
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/deployments/{deployment_id}/resume:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Resume Deployment
+      operationId: resume_deployment_launchpad_deployments__deployment_id__resume_post
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/deployments/{deployment_id}/kill:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Kill Deployment
+      description: 'Terminal stop: close every open position and never evaluate again.
+
+
+        Distinct from pause precisely because the user needs one control that means
+
+        "get me out", not "stop deciding".
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: kill_deployment_launchpad_deployments__deployment_id__kill_post
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/deployments/{deployment_id}/run:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Run Deployment Now
+      description: 'Evaluate one cycle immediately (the forward paper test''s manual trigger).
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: run_deployment_now_launchpad_deployments__deployment_id__run_post
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/deployments/{deployment_id}/runs:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Runs
+      operationId: list_runs_launchpad_deployments__deployment_id__runs_get
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RunOut'
+                title: Response List Runs Launchpad Deployments  Deployment Id  Runs Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/deployments/{deployment_id}/decisions:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Decisions
+      operationId: list_decisions_launchpad_deployments__deployment_id__decisions_get
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DecisionOut'
+                title: Response List Decisions Launchpad Deployments  Deployment Id  Decisions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/deployments/{deployment_id}/positions:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Positions
+      operationId: list_positions_launchpad_deployments__deployment_id__positions_get
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      - name: include_closed
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Include Closed
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PositionOut'
+                title: Response List Positions Launchpad Deployments  Deployment Id  Positions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/deployments/{deployment_id}/metrics:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Metrics
+      operationId: list_metrics_launchpad_deployments__deployment_id__metrics_get
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 200
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MetricsOut'
+                title: Response List Metrics Launchpad Deployments  Deployment Id  Metrics Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/decisions/{decision_id}/evidence:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: Decision Evidence
+      description: 'Everything a decision rested on, and what each piece did.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: decision_evidence_launchpad_decisions__decision_id__evidence_get
+      parameters:
+      - name: decision_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Decision Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionEvidenceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/activity:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Activity
+      operationId: list_activity_launchpad_agents__agent_id__activity_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ActivityOut'
+                title: Response List Activity Launchpad Agents  Agent Id  Activity Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/agents/{agent_id}/alerts:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: List Alerts
+      operationId: list_alerts_launchpad_agents__agent_id__alerts_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/app__schemas__launchpad__AlertOut'
+                title: Response List Alerts Launchpad Agents  Agent Id  Alerts Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+  /launchpad/decisions/{decision_id}/explain:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Explain Decision
+      description: 'Explain a decision in plain language, grounded only in its record.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: explain_decision_launchpad_decisions__decision_id__explain_post
+      parameters:
+      - name: decision_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Decision Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplainOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/network/messages:
+    get:
+      tags:
+      - Agent Network
+      summary: List Network Messages
+      description: 'Every message this agent sent or received. Section 13: all traffic is visible.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: list_network_messages_launchpad_agents__agent_id__network_messages_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NetworkMessageOut'
+                title: Response List Network Messages Launchpad Agents  Agent Id  Network Messages Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+    post:
+      tags:
+      - Agent Network
+      summary: Send Network Message
+      description: 'Send a typed message from this agent.
+
+
+        A denied send and a nonexistent recipient both return 404, deliberately
+
+        indistinguishable — otherwise this endpoint becomes a way to enumerate other
+
+        users'' agents by probing ids.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: send_network_message_launchpad_agents__agent_id__network_messages_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkMessageRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkMessageOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/network/permissions:
+    get:
+      tags:
+      - Agent Network
+      summary: List Network Permissions
+      operationId: list_network_permissions_launchpad_agents__agent_id__network_permissions_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NetworkPermissionOut'
+                title: Response List Network Permissions Launchpad Agents  Agent Id  Network Permissions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+    post:
+      tags:
+      - Agent Network
+      summary: Set Network Permission
+      description: 'Decide who may address this agent. Upserts on (agent, counterparty).
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: set_network_permission_launchpad_agents__agent_id__network_permissions_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkPermissionRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPermissionOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/network/permissions/{permission_id}:
+    delete:
+      tags:
+      - Agent Network
+      summary: Revoke Network Permission
+      description: 'Revoke by deletion, so a stale grant cannot survive as a cleared flag.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: revoke_network_permission_launchpad_agents__agent_id__network_permissions__permission_id__delete
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: permission_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Permission Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/subscriptions:
+    get:
+      tags:
+      - Agent Network
+      summary: List Subscriptions
+      operationId: list_subscriptions_launchpad_agents__agent_id__subscriptions_get
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubscriptionOut'
+                title: Response List Subscriptions Launchpad Agents  Agent Id  Subscriptions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      description: 'Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this
+        path today. It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled`
+        when off.'
+    post:
+      tags:
+      - Agent Network
+      summary: Create Subscription
+      description: 'Subscribe to a publisher''s broadcasts.
+
+
+        Subscribing is not self-granting access: the publisher must still have opened
+
+        itself up. Without that, this records an interest that yields nothing — the
+
+        correct outcome, and deliberately not an error that would reveal whether the
+
+        publisher exists.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: create_subscription_launchpad_agents__agent_id__subscriptions_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/deployments/{deployment_id}/live-readiness:
+    get:
+      tags:
+      - Agent Launchpad
+      summary: Live Readiness
+      description: 'Every gate standing between this deployment and a real order.
+
+
+        Returns all blockers at once rather than the first one. A user deciding
+
+        whether to go live needs the whole list — discovering the gates one failed
+
+        attempt at a time invites working around them individually.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: live_readiness_launchpad_deployments__deployment_id__live_readiness_get
+      parameters:
+      - name: deployment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deployment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /launchpad/agents/{agent_id}/sources/{source_id}/refresh:
+    post:
+      tags:
+      - Agent Launchpad
+      summary: Refresh Source
+      description: 'Re-fetch a URL source and record whether its content changed.
+
+
+        §15 lists this endpoint and it was missing, which meant an attached link was
+
+        a permanent snapshot of one moment: an agent citing a page that had since
+
+        been rewritten would show the old text with a current retrieval time.
+
+
+        A changed page becomes a *new* source record rather than an edit, because
+
+        decisions already cite the old one by id. Rewriting it in place would
+
+        retroactively change what a past decision claims it read — the one thing an
+
+        evidence system must never do. The old record is marked superseded and stays
+
+        readable.
+
+
+        Implemented on branch `feat/agent-launchpad` and NOT deployed: the production server returns 404 for this path today.
+        It is also gated behind the `launchpad_enabled` setting, which returns 404 `launchpad is not enabled` when off.'
+      operationId: refresh_source_launchpad_agents__agent_id__sources__source_id__refresh_post
+      parameters:
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Agent Id
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Source Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
 components:
   schemas:
+    ActivityOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        deployment_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Deployment Id
+        decision_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Decision Id
+        kind:
+          type: string
+          title: Kind
+        summary:
+          type: string
+          title: Summary
+        severity:
+          type: string
+          title: Severity
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - agent_id
+      - kind
+      - summary
+      - severity
+      - created_at
+      title: ActivityOut
     AgentCapabilitiesResponse:
       properties:
         api_version:
@@ -2083,6 +4102,105 @@ components:
       - safety_invariants
       - endpoints
       title: AgentCapabilitiesResponse
+    AgentCreateRequest:
+      properties:
+        goal_text:
+          type: string
+          maxLength: 20000
+          minLength: 1
+          title: Goal Text
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Name
+        controls:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Controls
+        idempotency_key:
+          type: string
+          maxLength: 120
+          title: Idempotency Key
+          default: ''
+      type: object
+      required:
+      - goal_text
+      title: AgentCreateRequest
+    AgentDetailOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          type: string
+          title: Name
+        status:
+          type: string
+          title: Status
+        status_reason:
+          type: string
+          title: Status Reason
+          default: ''
+        goal_text:
+          type: string
+          title: Goal Text
+        goal_summary:
+          type: string
+          title: Goal Summary
+          default: ''
+        route_count:
+          type: integer
+          title: Route Count
+          default: 0
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        profile:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Profile
+        routes:
+          items:
+            $ref: '#/components/schemas/RouteOut'
+          type: array
+          title: Routes
+        sources:
+          items:
+            $ref: '#/components/schemas/SourceOut'
+          type: array
+          title: Sources
+        model_provider_available:
+          type: boolean
+          title: Model Provider Available
+          default: false
+        model_spend_usd:
+          type: number
+          title: Model Spend Usd
+          default: 0.0
+        model_budget_usd:
+          type: number
+          title: Model Budget Usd
+          default: 0.0
+      type: object
+      required:
+      - id
+      - name
+      - status
+      - goal_text
+      - created_at
+      - updated_at
+      title: AgentDetailOut
     AgentMarketContext:
       properties:
         rank:
@@ -2427,6 +4545,49 @@ components:
       - requested_leverage
       - binding_constraint
       title: AgentSizing
+    AgentSummaryOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          type: string
+          title: Name
+        status:
+          type: string
+          title: Status
+        status_reason:
+          type: string
+          title: Status Reason
+          default: ''
+        goal_text:
+          type: string
+          title: Goal Text
+        goal_summary:
+          type: string
+          title: Goal Summary
+          default: ''
+        route_count:
+          type: integer
+          title: Route Count
+          default: 0
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - status
+      - goal_text
+      - created_at
+      - updated_at
+      title: AgentSummaryOut
     AssetVenuesResponse:
       properties:
         base_asset:
@@ -2599,6 +4760,16 @@ components:
       - venue_count
       - trade_url
       title: BestVenueEntry
+    Body_upload_source_launchpad_agents__agent_id__sources_upload_post:
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          title: File
+      type: object
+      required:
+      - file
+      title: Body_upload_source_launchpad_agents__agent_id__sources_upload_post
     CandlePoint:
       properties:
         timestamp:
@@ -2659,6 +4830,20 @@ components:
       - name
       - wallet_ids
       title: CohortCreateRequest
+    CohortCreateResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+        wallet_count:
+          type: integer
+          minimum: 0
+      required:
+      - id
+      - slug
+      - wallet_count
     CollectResult:
       properties:
         ok:
@@ -2696,6 +4881,495 @@ components:
       - errors
       - duration_seconds
       title: CollectResult
+    CollectStatusResponse:
+      type: object
+      properties:
+        running:
+          type: boolean
+        started_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        finished_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        last:
+          anyOf:
+          - $ref: '#/components/schemas/CollectionLastStatus'
+          - type: 'null'
+      required:
+      - running
+      - started_at
+      - finished_at
+      - last
+    CollectTriggerResponse:
+      type: object
+      properties:
+        started:
+          type: boolean
+        running:
+          type: boolean
+        started_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        cooldown:
+          type: boolean
+        retry_after:
+          type: number
+      required:
+      - started
+      - running
+    CollectionLastStatus:
+      type: object
+      properties:
+        ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        markets_seen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        scored:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        venue_status:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/VenueCollectionStatus'
+        degraded:
+          type: array
+          items:
+            type: string
+        errors:
+          anyOf:
+          - type: array
+            items:
+              type: string
+          - type: 'null'
+        duration_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+      required:
+      - ok
+      - markets_seen
+      - scored
+      - venue_status
+      - degraded
+      - errors
+      - duration_seconds
+    ControlsRequest:
+      properties:
+        risk_level:
+          anyOf:
+          - type: string
+            enum:
+            - conservative
+            - balanced
+            - aggressive
+          - type: 'null'
+          title: Risk Level
+        trade_frequency:
+          anyOf:
+          - type: string
+            enum:
+            - low
+            - medium
+            - high
+          - type: 'null'
+          title: Trade Frequency
+        max_leverage:
+          anyOf:
+          - type: number
+            maximum: 10.0
+            minimum: 1.0
+          - type: 'null'
+          title: Max Leverage
+        per_trade_fraction:
+          anyOf:
+          - type: number
+            maximum: 0.5
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Per Trade Fraction
+        max_daily_loss_pct:
+          anyOf:
+          - type: number
+            maximum: 0.25
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Max Daily Loss Pct
+        max_drawdown_pct:
+          anyOf:
+          - type: number
+            maximum: 0.5
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Max Drawdown Pct
+        direction:
+          anyOf:
+          - type: string
+            enum:
+            - long_only
+            - short_only
+            - long_short
+          - type: 'null'
+          title: Direction
+        venues:
+          anyOf:
+          - items:
+              type: string
+              enum:
+              - hyperliquid
+              - lighter
+            type: array
+          - type: 'null'
+          title: Venues
+        use_wallet_signals:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Use Wallet Signals
+        use_market_signals:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Use Market Signals
+        use_news:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Use News
+        consult_other_agents:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Consult Other Agents
+        require_trade_approval:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Require Trade Approval
+        mode:
+          anyOf:
+          - type: string
+            enum:
+            - paper
+            - live
+          - type: 'null'
+          title: Mode
+      type: object
+      title: ControlsRequest
+      description: 'The small set of controls §5 exposes. All optional; all upper bounds.
+
+
+        These are ceilings the validator enforces against every proposed route — the
+
+        model cannot raise them, and a route exceeding one is marked invalid.'
+    ConversationMessageOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        role:
+          type: string
+          title: Role
+        content:
+          type: string
+          title: Content
+        action:
+          type: string
+          title: Action
+          default: ''
+        action_ref:
+          type: string
+          title: Action Ref
+          default: ''
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - agent_id
+      - role
+      - content
+      - created_at
+      title: ConversationMessageOut
+    DecisionEvidenceOut:
+      properties:
+        decision:
+          additionalProperties: true
+          type: object
+          title: Decision
+        triggered_rules:
+          items:
+            type: string
+          type: array
+          title: Triggered Rules
+        calculations:
+          additionalProperties: true
+          type: object
+          title: Calculations
+        risk_checks:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Risk Checks
+        portfolio_after:
+          additionalProperties: true
+          type: object
+          title: Portfolio After
+        sources:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Sources
+        conflicts:
+          items:
+            type: string
+          type: array
+          title: Conflicts
+      type: object
+      required:
+      - decision
+      title: DecisionEvidenceOut
+    DecisionOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        run_id:
+          type: integer
+          title: Run Id
+        deployment_id:
+          type: integer
+          title: Deployment Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        symbol:
+          type: string
+          title: Symbol
+        proposed_action:
+          type: string
+          title: Proposed Action
+        final_action:
+          type: string
+          title: Final Action
+        side:
+          type: string
+          title: Side
+          default: ''
+        rationale:
+          type: string
+          title: Rationale
+          default: ''
+        triggered_rules:
+          items:
+            type: string
+          type: array
+          title: Triggered Rules
+        calculations:
+          additionalProperties: true
+          type: object
+          title: Calculations
+        risk_checks:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Risk Checks
+        rejection_reason:
+          type: string
+          title: Rejection Reason
+          default: ''
+        proposed_size_usd:
+          type: number
+          title: Proposed Size Usd
+          default: 0.0
+        final_size_usd:
+          type: number
+          title: Final Size Usd
+          default: 0.0
+        price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price
+        fill_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Fill Price
+        fees_usd:
+          type: number
+          title: Fees Usd
+          default: 0.0
+        slippage_usd:
+          type: number
+          title: Slippage Usd
+          default: 0.0
+        realized_pnl_usd:
+          type: number
+          title: Realized Pnl Usd
+          default: 0.0
+        portfolio_after:
+          additionalProperties: true
+          type: object
+          title: Portfolio After
+        paper:
+          type: boolean
+          title: Paper
+          default: true
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - run_id
+      - deployment_id
+      - agent_id
+      - symbol
+      - proposed_action
+      - final_action
+      - created_at
+      title: DecisionOut
+    DeploymentCreateRequest:
+      properties:
+        mode:
+          type: string
+          enum:
+          - paper
+          - shadow
+          - live
+          title: Mode
+          default: paper
+        starting_equity_usd:
+          type: number
+          maximum: 10000000.0
+          exclusiveMinimum: 0.0
+          title: Starting Equity Usd
+          default: 10000.0
+        trading_account_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Trading Account Id
+        idempotency_key:
+          type: string
+          maxLength: 120
+          title: Idempotency Key
+          default: ''
+      type: object
+      title: DeploymentCreateRequest
+    DeploymentOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        route_version_id:
+          type: integer
+          title: Route Version Id
+        spec_hash:
+          type: string
+          title: Spec Hash
+        mode:
+          type: string
+          title: Mode
+        status:
+          type: string
+          title: Status
+        status_reason:
+          type: string
+          title: Status Reason
+          default: ''
+        starting_equity_usd:
+          type: number
+          title: Starting Equity Usd
+        equity_usd:
+          type: number
+          title: Equity Usd
+        peak_equity_usd:
+          type: number
+          title: Peak Equity Usd
+        evaluation_interval_seconds:
+          type: integer
+          title: Evaluation Interval Seconds
+        last_run_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Run At
+        next_run_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Next Run At
+        consecutive_errors:
+          type: integer
+          title: Consecutive Errors
+          default: 0
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        stopped_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Stopped At
+        open_positions:
+          items:
+            $ref: '#/components/schemas/PositionOut'
+          type: array
+          title: Open Positions
+        metrics:
+          anyOf:
+          - $ref: '#/components/schemas/MetricsOut'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - agent_id
+      - route_version_id
+      - spec_hash
+      - mode
+      - status
+      - starting_equity_usd
+      - equity_usd
+      - peak_equity_usd
+      - evaluation_interval_seconds
+      - created_at
+      title: DeploymentOut
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          description: Human-readable or structured error detail.
+      required:
+      - detail
+      title: ErrorResponse
+      examples:
+      - detail: market not found
     ExecutePlanRequest:
       properties:
         idempotency_key:
@@ -2938,6 +5612,144 @@ components:
       - warnings
       - trade_url
       title: ExecutionPreviewResponse
+    ExecutionSyncJobResponse:
+      type: object
+      properties:
+        synced:
+          type: integer
+        failed:
+          type: integer
+      required:
+      - synced
+      - failed
+    ExplainOut:
+      properties:
+        decision_id:
+          type: integer
+          title: Decision Id
+        explanation:
+          type: string
+          title: Explanation
+        grounded_in:
+          type: integer
+          title: Grounded In
+        source:
+          type: string
+          enum:
+          - deterministic
+          - model
+          title: Source
+      type: object
+      required:
+      - decision_id
+      - explanation
+      - grounded_in
+      - source
+      title: ExplainOut
+    ExploreAgentOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        deployment_id:
+          type: integer
+          title: Deployment Id
+        name:
+          type: string
+          title: Name
+        description:
+          type: string
+          title: Description
+          default: ''
+        status:
+          type: string
+          title: Status
+        mode:
+          type: string
+          title: Mode
+        owner_label:
+          type: string
+          title: Owner Label
+        markets:
+          items:
+            type: string
+          type: array
+          title: Markets
+        strategy:
+          type: string
+          title: Strategy
+          default: ''
+        risk_tier:
+          type: string
+          title: Risk Tier
+          default: ''
+        cadence:
+          type: string
+          title: Cadence
+          default: ''
+        equity_usd:
+          type: number
+          title: Equity Usd
+        net_return_pct:
+          type: number
+          title: Net Return Pct
+          default: 0.0
+        max_drawdown_pct:
+          type: number
+          title: Max Drawdown Pct
+          default: 0.0
+        trade_count:
+          type: integer
+          title: Trade Count
+          default: 0
+        win_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Win Rate
+        open_positions:
+          type: integer
+          title: Open Positions
+          default: 0
+        current_side:
+          type: string
+          title: Current Side
+          default: flat
+        last_trade_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Trade At
+        last_run_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Run At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - deployment_id
+      - name
+      - status
+      - mode
+      - owner_label
+      - equity_usd
+      - created_at
+      title: ExploreAgentOut
+      description: 'Public, read-only launch row for a running community agent.
+
+
+        This is intentionally a market-style summary rather than the private
+
+        workspace payload: it exposes performance and the strategy''s public face,
+
+        never conversation history, sources, controls, or a full owner address.'
     FundingEstimate:
       properties:
         cost_usd:
@@ -2972,6 +5784,28 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          const: purp.win
+        venues:
+          type: array
+          items:
+            type: string
+      required:
+      - status
+      - service
+      - venues
+      examples:
+      - status: ok
+        service: purp.win
+        venues:
+        - hyperliquid
     KillSwitchRequest:
       properties:
         enabled:
@@ -3076,6 +5910,128 @@ components:
       - latest_orderbook
       - latest_scores
       title: MarketDetail
+    MarketMetricsResponse:
+      type: object
+      properties:
+        market_id:
+          type: string
+          examples:
+          - bybit:SOLUSDT
+        price:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesPoint'
+        volume:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesPoint'
+      required:
+      - market_id
+      - price
+      - volume
+    MarketScorePoint:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+      required:
+      - timestamp
+      - quality_score
+      - interest_score
+    MarketSnapshot:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        market_id:
+          title: Market Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        mark_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Mark Price
+        last_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Last Price
+        index_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Index Price
+        basis_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Basis Bps
+        funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Funding Rate
+        predicted_funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Predicted Funding Rate
+        funding_interval_hours:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: 8.0
+          title: Funding Interval Hours
+        open_interest:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Open Interest
+        open_interest_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Open Interest Usd
+        volume_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Volume 24H
+        price_change_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Price Change 24H
+      required:
+      - market_id
+      title: MarketSnapshot
+      type: object
     MarketTopRow:
       properties:
         rank:
@@ -3212,6 +6168,22 @@ components:
       - status_tags
       - reason
       title: MarketTopRow
+    MessageRequest:
+      properties:
+        content:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Content
+        client_message_id:
+          type: string
+          maxLength: 120
+          title: Client Message Id
+          default: ''
+      type: object
+      required:
+      - content
+      title: MessageRequest
     MetricPill:
       properties:
         label:
@@ -3225,6 +6197,360 @@ components:
       - label
       - value
       title: MetricPill
+    MetricScore:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        market_id:
+          title: Market Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        liquidity_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Liquidity Score
+        activity_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Activity Score
+        positioning_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Positioning Score
+        funding_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Funding Score
+        volatility_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Volatility Score
+        structure_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Structure Score
+        risk_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Risk Score
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Interest Score
+        status_tags:
+          default: ''
+          title: Status Tags
+          type: string
+        explanation:
+          default: ''
+          title: Explanation
+          type: string
+      required:
+      - market_id
+      title: MetricScore
+      type: object
+    MetricsOut:
+      properties:
+        equity_usd:
+          type: number
+          title: Equity Usd
+        net_return_pct:
+          type: number
+          title: Net Return Pct
+        max_drawdown_pct:
+          type: number
+          title: Max Drawdown Pct
+        open_positions:
+          type: integer
+          title: Open Positions
+        gross_exposure_usd:
+          type: number
+          title: Gross Exposure Usd
+        trade_count:
+          type: integer
+          title: Trade Count
+        win_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Win Rate
+        fees_usd:
+          type: number
+          title: Fees Usd
+          default: 0.0
+        realized_pnl_usd:
+          type: number
+          title: Realized Pnl Usd
+          default: 0.0
+        unrealized_pnl_usd:
+          type: number
+          title: Unrealized Pnl Usd
+          default: 0.0
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+      type: object
+      required:
+      - equity_usd
+      - net_return_pct
+      - max_drawdown_pct
+      - open_positions
+      - gross_exposure_usd
+      - trade_count
+      - timestamp
+      title: MetricsOut
+    NetworkMessageOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        sender_agent_id:
+          type: integer
+          title: Sender Agent Id
+        sender_name:
+          type: string
+          title: Sender Name
+          default: ''
+        recipient_agent_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Recipient Agent Id
+        message_type:
+          type: string
+          title: Message Type
+        symbol:
+          type: string
+          title: Symbol
+        body:
+          type: string
+          title: Body
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        confidence:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Confidence
+        evidence:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Evidence
+        in_reply_to_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: In Reply To Id
+        status:
+          type: string
+          title: Status
+        trust_status:
+          type: string
+          title: Trust Status
+        direction:
+          type: string
+          enum:
+          - inbound
+          - outbound
+          title: Direction
+        expired:
+          type: boolean
+          title: Expired
+        sent_at:
+          type: string
+          format: date-time
+          title: Sent At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        responded_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Responded At
+      type: object
+      required:
+      - id
+      - sender_agent_id
+      - message_type
+      - symbol
+      - body
+      - status
+      - trust_status
+      - direction
+      - expired
+      - sent_at
+      - expires_at
+      title: NetworkMessageOut
+    NetworkMessageRequest:
+      properties:
+        recipient_agent_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Recipient Agent Id
+        message_type:
+          type: string
+          title: Message Type
+        symbol:
+          type: string
+          title: Symbol
+          default: ''
+        body:
+          type: string
+          title: Body
+          default: ''
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        confidence:
+          anyOf:
+          - type: number
+            maximum: 1.0
+            minimum: 0.0
+          - type: 'null'
+          title: Confidence
+        evidence:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Evidence
+        ttl_seconds:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Ttl Seconds
+        in_reply_to_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: In Reply To Id
+      type: object
+      required:
+      - message_type
+      title: NetworkMessageRequest
+      description: 'One outbound agent message.
+
+
+        `recipient_agent_id` may be omitted only for broadcast types; the service
+
+        rejects anything else without a recipient rather than quietly widening it.'
+    NetworkPermissionOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        counterparty_agent_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Counterparty Agent Id
+        counterparty_name:
+          type: string
+          title: Counterparty Name
+          default: ''
+        allow:
+          type: boolean
+          title: Allow
+        allowed_types:
+          items:
+            type: string
+          type: array
+          title: Allowed Types
+        max_messages_per_hour:
+          type: integer
+          title: Max Messages Per Hour
+        note:
+          type: string
+          title: Note
+          default: ''
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - agent_id
+      - allow
+      - max_messages_per_hour
+      - created_at
+      - updated_at
+      title: NetworkPermissionOut
+    NetworkPermissionRequest:
+      properties:
+        counterparty_agent_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Counterparty Agent Id
+        allow:
+          type: boolean
+          title: Allow
+          default: true
+        allowed_types:
+          items:
+            type: string
+          type: array
+          title: Allowed Types
+        max_messages_per_hour:
+          type: integer
+          minimum: 0.0
+          title: Max Messages Per Hour
+          default: 60
+        note:
+          type: string
+          title: Note
+          default: ''
+      type: object
+      title: NetworkPermissionRequest
+      description: Grant or revoke another agent's ability to send to this one.
     OpenInterestContext:
       properties:
         notional_vs_oi_pct:
@@ -3518,6 +6844,128 @@ components:
       - disclaimer
       - trade_url
       title: OrderPreviewResponse
+    OrderbookSnapshot:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        market_id:
+          title: Market Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        best_bid:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Best Bid
+        best_ask:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Best Ask
+        bid_size:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Bid Size
+        ask_size:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Ask Size
+        spread_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Spread Bps
+        depth_10bps_bid:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 10Bps Bid
+        depth_10bps_ask:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 10Bps Ask
+        depth_50bps_bid:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 50Bps Bid
+        depth_50bps_ask:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 50Bps Ask
+        orderbook_imbalance:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Orderbook Imbalance
+      required:
+      - market_id
+      title: OrderbookSnapshot
+      type: object
+    PaperVault:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        slug:
+          title: Slug
+          type: string
+        name:
+          title: Name
+          type: string
+        coin:
+          title: Coin
+          type: string
+        cohort_id:
+          title: Cohort Id
+          type: integer
+        entry_threshold:
+          default: 0.12
+          title: Entry Threshold
+          type: number
+        exit_threshold:
+          default: 0.08
+          title: Exit Threshold
+          type: number
+        min_effective_voices:
+          default: 3.0
+          title: Min Effective Voices
+          type: number
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+      required:
+      - slug
+      - name
+      - coin
+      - cohort_id
+      title: PaperVault
+      type: object
     PaperVaultCreateRequest:
       properties:
         slug:
@@ -3590,6 +7038,115 @@ components:
       - cohort_id
       - created_at
       title: PaperVaultOut
+    PaperVaultSnapshot:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        vault_id:
+          title: Vault Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        price:
+          title: Price
+          type: number
+        raw_verdict:
+          title: Raw Verdict
+          type: number
+        target_allocation:
+          title: Target Allocation
+          type: number
+        effective_voices:
+          title: Effective Voices
+          type: number
+        contributing_wallets:
+          title: Contributing Wallets
+          type: integer
+        independent_clusters:
+          default: 0.0
+          title: Independent Clusters
+          type: number
+        confidence_low:
+          default: 0.0
+          title: Confidence Low
+          type: number
+        confidence_high:
+          default: 0.0
+          title: Confidence High
+          type: number
+        data_coverage:
+          default: 0.0
+          title: Data Coverage
+          type: number
+        visibility_confidence:
+          default: 0.0
+          title: Visibility Confidence
+          type: number
+        signal_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Signal Age Seconds
+        expected_cost_bps:
+          default: 0.0
+          title: Expected Cost Bps
+          type: number
+        signal_reason:
+          default: ''
+          title: Signal Reason
+          type: string
+        model_version:
+          default: vault-signal-v2.0
+          title: Model Version
+          type: string
+        nav:
+          default: 100.0
+          title: Nav
+          type: number
+        hold_nav:
+          default: 100.0
+          title: Hold Nav
+          type: number
+        turnover:
+          default: 0.0
+          title: Turnover
+          type: number
+        gross_nav:
+          default: 100.0
+          title: Gross Nav
+          type: number
+        funding_cost_usd:
+          default: 0.0
+          title: Funding Cost Usd
+          type: number
+        execution_cost_usd:
+          default: 0.0
+          title: Execution Cost Usd
+          type: number
+        cost_model:
+          default: frictionless
+          title: Cost Model
+          type: string
+        paper:
+          default: true
+          title: Paper
+          type: boolean
+      required:
+      - vault_id
+      - price
+      - raw_verdict
+      - target_allocation
+      - effective_voices
+      - contributing_wallets
+      title: PaperVaultSnapshot
+      type: object
     PaperVaultTickRequest:
       properties:
         price:
@@ -3606,6 +7163,73 @@ components:
       required:
       - price
       title: PaperVaultTickRequest
+    PositionOut:
+      properties:
+        symbol:
+          type: string
+          title: Symbol
+        side:
+          type: string
+          title: Side
+        size_usd:
+          type: number
+          title: Size Usd
+        entry_price:
+          type: number
+          title: Entry Price
+        mark_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mark Price
+        unrealized_pnl_usd:
+          type: number
+          title: Unrealized Pnl Usd
+          default: 0.0
+        opened_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Opened At
+        paper:
+          type: boolean
+          title: Paper
+          default: true
+        status:
+          type: string
+          title: Status
+          default: open
+      type: object
+      required:
+      - symbol
+      - side
+      - size_usd
+      - entry_price
+      title: PositionOut
+    PurgePresignalResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        reason:
+          type: string
+        first_observation:
+          type: string
+          format: date-time
+        deleted:
+          type: integer
+          minimum: 0
+        vaults_affected:
+          type: array
+          items:
+            type: integer
+        snapshots_remaining:
+          type: integer
+          minimum: 0
+      required:
+      - ok
+      - deleted
     ReconciliationOut:
       properties:
         id:
@@ -3674,6 +7298,333 @@ components:
       - thin_liquidity
       - oi_expansion
       title: RegimeSummary
+    RetentionStats:
+      type: object
+      properties:
+        alerts:
+          type: integer
+        aged:
+          type: integer
+        capped:
+          type: integer
+        wallet_scores:
+          type: integer
+        wallet_history:
+          type: integer
+        vacuumed:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: string
+      required:
+      - alerts
+      - aged
+      - capped
+      - wallet_scores
+      - wallet_history
+      - vacuumed
+      - errors
+    RouteGenerateRequest:
+      properties:
+        count:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Count
+          default: 3
+        instruction:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Instruction
+      type: object
+      title: RouteGenerateRequest
+    RouteOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        label:
+          type: string
+          title: Label
+        thesis:
+          type: string
+          title: Thesis
+        status:
+          type: string
+          title: Status
+        derivation:
+          type: string
+          title: Derivation
+        version_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Version Id
+        version:
+          type: integer
+          title: Version
+        spec_hash:
+          type: string
+          title: Spec Hash
+        validation_status:
+          type: string
+          title: Validation Status
+        validation:
+          additionalProperties: true
+          type: object
+          title: Validation
+        unsupported:
+          items:
+            type: string
+          type: array
+          title: Unsupported
+        change_summary:
+          type: string
+          title: Change Summary
+        approved_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Approved At
+        spec:
+          additionalProperties: true
+          type: object
+          title: Spec
+        tests:
+          items:
+            $ref: '#/components/schemas/RouteTestOut'
+          type: array
+          title: Tests
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - agent_id
+      - label
+      - thesis
+      - status
+      - derivation
+      - version_id
+      - version
+      - spec_hash
+      - validation_status
+      - validation
+      - unsupported
+      - change_summary
+      - approved_at
+      - spec
+      - created_at
+      title: RouteOut
+    RouteReviseRequest:
+      properties:
+        instruction:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Instruction
+      type: object
+      required:
+      - instruction
+      title: RouteReviseRequest
+    RouteTestOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        route_version_id:
+          type: integer
+          title: Route Version Id
+        test_type:
+          type: string
+          title: Test Type
+        status:
+          type: string
+          title: Status
+        error:
+          type: string
+          title: Error
+          default: ''
+        period_start:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Period Start
+        period_end:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Period End
+        net_return_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Net Return Pct
+        gross_return_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Gross Return Pct
+        max_drawdown_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Max Drawdown Pct
+        risk_adjusted_return:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Risk Adjusted Return
+        trade_count:
+          type: integer
+          title: Trade Count
+          default: 0
+        win_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Win Rate
+        fees_usd:
+          type: number
+          title: Fees Usd
+          default: 0.0
+        funding_usd:
+          type: number
+          title: Funding Usd
+          default: 0.0
+        slippage_usd:
+          type: number
+          title: Slippage Usd
+          default: 0.0
+        data_coverage:
+          type: number
+          title: Data Coverage
+          default: 0.0
+        test_confidence:
+          type: number
+          title: Test Confidence
+          default: 0.0
+        cost_model:
+          type: string
+          title: Cost Model
+          default: ''
+        failure_cases:
+          items:
+            type: string
+          type: array
+          title: Failure Cases
+        equity_curve:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Equity Curve
+        trades:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Trades
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        finished_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Finished At
+      type: object
+      required:
+      - id
+      - agent_id
+      - route_version_id
+      - test_type
+      - status
+      - created_at
+      title: RouteTestOut
+    RouteTestRequest:
+      properties:
+        test_type:
+          type: string
+          enum:
+          - historical
+          - replay
+          title: Test Type
+          default: historical
+      type: object
+      title: RouteTestRequest
+    RunOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        deployment_id:
+          type: integer
+          title: Deployment Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        trigger:
+          type: string
+          title: Trigger
+        status:
+          type: string
+          title: Status
+        skip_reason:
+          type: string
+          title: Skip Reason
+          default: ''
+        error:
+          type: string
+          title: Error
+          default: ''
+        markets_evaluated:
+          type: integer
+          title: Markets Evaluated
+          default: 0
+        decisions_made:
+          type: integer
+          title: Decisions Made
+          default: 0
+        duration_ms:
+          type: integer
+          title: Duration Ms
+          default: 0
+        started_at:
+          type: string
+          format: date-time
+          title: Started At
+        finished_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Finished At
+      type: object
+      required:
+      - id
+      - deployment_id
+      - agent_id
+      - trigger
+      - status
+      - started_at
+      title: RunOut
     SlippageEstimate:
       properties:
         slippage_bps:
@@ -3699,6 +7650,134 @@ components:
       - slippage_usd
       - basis
       title: SlippageEstimate
+    SourceCreateRequest:
+      properties:
+        source_type:
+          type: string
+          enum:
+          - text
+          - csv
+          - json
+          - url
+          - wallet
+          - market
+          title: Source Type
+        value:
+          type: string
+          maxLength: 2000000
+          minLength: 1
+          title: Value
+        title:
+          type: string
+          maxLength: 300
+          title: Title
+          default: ''
+        venue_slug:
+          type: string
+          enum:
+          - hyperliquid
+          - lighter
+          title: Venue Slug
+          default: hyperliquid
+      type: object
+      required:
+      - source_type
+      - value
+      title: SourceCreateRequest
+    SourceOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        agent_id:
+          type: integer
+          title: Agent Id
+        source_type:
+          type: string
+          title: Source Type
+        provider:
+          type: string
+          title: Provider
+        title:
+          type: string
+          title: Title
+        canonical_url:
+          type: string
+          title: Canonical Url
+        retrieved_at:
+          type: string
+          format: date-time
+          title: Retrieved At
+        published_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Published At
+        content_hash:
+          type: string
+          title: Content Hash
+        parse_status:
+          type: string
+          title: Parse Status
+        parse_error:
+          type: string
+          title: Parse Error
+        freshness_status:
+          type: string
+          title: Freshness Status
+        byte_size:
+          type: integer
+          title: Byte Size
+        excerpt:
+          type: string
+          title: Excerpt
+        normalized:
+          additionalProperties: true
+          type: object
+          title: Normalized
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - agent_id
+      - source_type
+      - provider
+      - title
+      - canonical_url
+      - retrieved_at
+      - published_at
+      - content_hash
+      - parse_status
+      - parse_error
+      - freshness_status
+      - byte_size
+      - excerpt
+      - normalized
+      - created_at
+      title: SourceOut
+    StorageResponse:
+      type: object
+      properties:
+        total_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        total_human:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tables:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - total_bytes
+      - total_human
+      - tables
     StrategyCandlesOut:
       properties:
         coin:
@@ -3805,6 +7884,49 @@ components:
       - leverage_safety
       - cluster_id
       title: StrategyDriver
+    StrategyFeeAccrual:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        strategy_id:
+          title: Strategy Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        fee_type:
+          title: Fee Type
+          type: string
+        basis_usd:
+          title: Basis Usd
+          type: number
+        rate_bps:
+          title: Rate Bps
+          type: number
+        amount_usd:
+          title: Amount Usd
+          type: number
+        venue:
+          default: ''
+          title: Venue
+          type: string
+        reference:
+          default: ''
+          title: Reference
+          type: string
+      required:
+      - strategy_id
+      - fee_type
+      - basis_usd
+      - rate_bps
+      - amount_usd
+      title: StrategyFeeAccrual
+      type: object
     StrategyFeeRequest:
       properties:
         fee_type:
@@ -4218,6 +8340,80 @@ components:
       - contributing_wallets
       title: StrategyTrade
       description: One allocation change, derived from consecutive snapshots. Newest first.
+    SubscriptionOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        subscriber_agent_id:
+          type: integer
+          title: Subscriber Agent Id
+        publisher_agent_id:
+          type: integer
+          title: Publisher Agent Id
+        publisher_name:
+          type: string
+          title: Publisher Name
+          default: ''
+        symbol:
+          type: string
+          title: Symbol
+        message_types:
+          items:
+            type: string
+          type: array
+          title: Message Types
+        active:
+          type: boolean
+          title: Active
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - subscriber_agent_id
+      - publisher_agent_id
+      - symbol
+      - active
+      - created_at
+      title: SubscriptionOut
+    SubscriptionRequest:
+      properties:
+        publisher_agent_id:
+          type: integer
+          title: Publisher Agent Id
+        symbol:
+          type: string
+          title: Symbol
+          default: ''
+        message_types:
+          items:
+            type: string
+          type: array
+          title: Message Types
+        active:
+          type: boolean
+          title: Active
+          default: true
+      type: object
+      required:
+      - publisher_agent_id
+      title: SubscriptionRequest
+    TimeSeriesPoint:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        value:
+          anyOf:
+          - type: number
+          - type: 'null'
+      required:
+      - timestamp
+      - value
     TradeLinkResponse:
       properties:
         market_id:
@@ -4431,6 +8627,31 @@ components:
       - integrator_maker_fee
       - live_execution_enabled
       title: TradingAccountOut
+    VacuumFullResponse:
+      type: object
+      properties:
+        skipped:
+          type: string
+        before_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        after_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        reclaimed_bytes:
+          type: integer
+        tables:
+          type: object
+          additionalProperties:
+            type: integer
+        errors:
+          type: array
+          items:
+            type: string
+      required:
+      - reclaimed_bytes
     ValidationError:
       properties:
         loc:
@@ -4457,6 +8678,21 @@ components:
       - msg
       - type
       title: ValidationError
+    VenueCollectionStatus:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        markets:
+          type: integer
+          minimum: 0
+        mock:
+          type: boolean
+        reason:
+          type: string
+      required:
+      - ok
+      - markets
     VenueComparisonResponse:
       properties:
         base_asset:
@@ -4603,6 +8839,50 @@ components:
       - trade_url
       - reason
       title: VenueExecutionOption
+    VenueHealthResponse:
+      type: object
+      properties:
+        venue_status:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/VenueCollectionStatus'
+        last_collection_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        data_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+        last_collect_ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        last_collect_errors:
+          type: array
+          items:
+            type: string
+        janitor:
+          type: object
+          properties:
+            last_run_at:
+              anyOf:
+              - type: number
+              - type: 'null'
+            last:
+              anyOf:
+              - $ref: '#/components/schemas/RetentionStats'
+              - type: 'null'
+          required:
+          - last_run_at
+          - last
+      required:
+      - venue_status
+      - last_collection_at
+      - data_age_seconds
+      - last_collect_ok
+      - last_collect_errors
+      - janitor
     VenueOut:
       properties:
         id:
@@ -4628,6 +8908,74 @@ components:
       - type
       - is_active
       title: VenueOut
+    WalletCollectionResponse:
+      type: object
+      properties:
+        wallet_id:
+          type: integer
+        address:
+          type: string
+        positions:
+          type: integer
+          minimum: 0
+        score:
+          $ref: '#/components/schemas/WalletScore'
+      required:
+      - wallet_id
+      - address
+      - positions
+      - score
+    WalletIntelligenceJobResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        seeded:
+          type: integer
+        wallets_observed:
+          type: integer
+        cashflows_recorded:
+          type: integer
+        fills_recorded:
+          type: integer
+        hyperliquid_wallets:
+          type: integer
+        lighter_wallets:
+          type: integer
+        incomplete_lighter_logs:
+          type: integer
+        vaults_live:
+          type: integer
+        vaults_ticked:
+          type: integer
+        vaults_unpriced:
+          type: array
+          items:
+            type: string
+        covered_coins:
+          type: integer
+          minimum: 0
+        errors:
+          type: array
+          items:
+            type: string
+        duration_seconds:
+          type: number
+      required:
+      - ok
+      - seeded
+      - wallets_observed
+      - cashflows_recorded
+      - fills_recorded
+      - hyperliquid_wallets
+      - lighter_wallets
+      - incomplete_lighter_logs
+      - vaults_live
+      - vaults_ticked
+      - vaults_unpriced
+      - covered_coins
+      - errors
+      - duration_seconds
     WalletLeaderboardEntry:
       properties:
         wallet_id:
@@ -4776,6 +9124,19 @@ components:
       - address
       - account_value_usd
       title: WalletObservationRequest
+    WalletObservationResponse:
+      type: object
+      properties:
+        wallet_id:
+          type: integer
+        address:
+          type: string
+        score:
+          $ref: '#/components/schemas/WalletScore'
+      required:
+      - wallet_id
+      - address
+      - score
     WalletPositionObservation:
       properties:
         coin:
@@ -4831,299 +9192,6 @@ components:
       - signed_size
       - notional_usd
       title: WalletPositionObservation
-    app__schemas__AlertOut:
-      properties:
-        id:
-          type: integer
-          title: Id
-        market_id:
-          type: integer
-          title: Market Id
-        symbol:
-          type: string
-          title: Symbol
-        venue:
-          type: string
-          title: Venue
-        timestamp:
-          type: string
-          format: date-time
-          title: Timestamp
-        alert_type:
-          type: string
-          title: Alert Type
-        severity:
-          type: string
-          title: Severity
-        message:
-          type: string
-          title: Message
-      type: object
-      required:
-      - id
-      - market_id
-      - symbol
-      - venue
-      - timestamp
-      - alert_type
-      - severity
-      - message
-      title: AlertOut
-    ErrorResponse:
-      type: object
-      properties:
-        detail:
-          description: Human-readable or structured error detail.
-      required:
-      - detail
-      title: ErrorResponse
-      examples:
-      - detail: market not found
-    MarketSnapshot:
-      properties:
-        id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Id
-        market_id:
-          title: Market Id
-          type: integer
-        timestamp:
-          format: date-time
-          title: Timestamp
-          type: string
-        mark_price:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Mark Price
-        last_price:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Last Price
-        index_price:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Index Price
-        basis_bps:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Basis Bps
-        funding_rate:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Funding Rate
-        predicted_funding_rate:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Predicted Funding Rate
-        funding_interval_hours:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: 8.0
-          title: Funding Interval Hours
-        open_interest:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Open Interest
-        open_interest_usd:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Open Interest Usd
-        volume_24h:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Volume 24H
-        price_change_24h:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Price Change 24H
-      required:
-      - market_id
-      title: MarketSnapshot
-      type: object
-    MetricScore:
-      properties:
-        id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Id
-        market_id:
-          title: Market Id
-          type: integer
-        timestamp:
-          format: date-time
-          title: Timestamp
-          type: string
-        liquidity_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Liquidity Score
-        activity_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Activity Score
-        positioning_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Positioning Score
-        funding_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Funding Score
-        volatility_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Volatility Score
-        structure_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Structure Score
-        risk_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Risk Score
-        quality_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Quality Score
-        interest_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Interest Score
-        status_tags:
-          default: ''
-          title: Status Tags
-          type: string
-        explanation:
-          default: ''
-          title: Explanation
-          type: string
-      required:
-      - market_id
-      title: MetricScore
-      type: object
-    OrderbookSnapshot:
-      properties:
-        id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Id
-        market_id:
-          title: Market Id
-          type: integer
-        timestamp:
-          format: date-time
-          title: Timestamp
-          type: string
-        best_bid:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Best Bid
-        best_ask:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Best Ask
-        bid_size:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Bid Size
-        ask_size:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Ask Size
-        spread_bps:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Spread Bps
-        depth_10bps_bid:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Depth 10Bps Bid
-        depth_10bps_ask:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Depth 10Bps Ask
-        depth_50bps_bid:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Depth 50Bps Bid
-        depth_50bps_ask:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Depth 50Bps Ask
-        orderbook_imbalance:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Orderbook Imbalance
-      required:
-      - market_id
-      title: OrderbookSnapshot
-      type: object
     WalletScore:
       properties:
         id:
@@ -5217,612 +9285,89 @@ components:
       - wallet_id
       title: WalletScore
       type: object
-    PaperVault:
+    app__schemas__AlertOut:
       properties:
         id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
+          type: integer
           title: Id
-        slug:
-          title: Slug
-          type: string
-        name:
-          title: Name
-          type: string
-        coin:
-          title: Coin
-          type: string
-        cohort_id:
-          title: Cohort Id
-          type: integer
-        entry_threshold:
-          default: 0.12
-          title: Entry Threshold
-          type: number
-        exit_threshold:
-          default: 0.08
-          title: Exit Threshold
-          type: number
-        min_effective_voices:
-          default: 3.0
-          title: Min Effective Voices
-          type: number
-        created_at:
-          format: date-time
-          title: Created At
-          type: string
-      required:
-      - slug
-      - name
-      - coin
-      - cohort_id
-      title: PaperVault
-      type: object
-    PaperVaultSnapshot:
-      properties:
-        id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Id
-        vault_id:
-          title: Vault Id
-          type: integer
-        timestamp:
-          format: date-time
-          title: Timestamp
-          type: string
-        price:
-          title: Price
-          type: number
-        raw_verdict:
-          title: Raw Verdict
-          type: number
-        target_allocation:
-          title: Target Allocation
-          type: number
-        effective_voices:
-          title: Effective Voices
-          type: number
-        contributing_wallets:
-          title: Contributing Wallets
-          type: integer
-        independent_clusters:
-          default: 0.0
-          title: Independent Clusters
-          type: number
-        confidence_low:
-          default: 0.0
-          title: Confidence Low
-          type: number
-        confidence_high:
-          default: 0.0
-          title: Confidence High
-          type: number
-        data_coverage:
-          default: 0.0
-          title: Data Coverage
-          type: number
-        visibility_confidence:
-          default: 0.0
-          title: Visibility Confidence
-          type: number
-        signal_age_seconds:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Signal Age Seconds
-        expected_cost_bps:
-          default: 0.0
-          title: Expected Cost Bps
-          type: number
-        signal_reason:
-          default: ''
-          title: Signal Reason
-          type: string
-        model_version:
-          default: vault-signal-v2.0
-          title: Model Version
-          type: string
-        nav:
-          default: 100.0
-          title: Nav
-          type: number
-        hold_nav:
-          default: 100.0
-          title: Hold Nav
-          type: number
-        turnover:
-          default: 0.0
-          title: Turnover
-          type: number
-        gross_nav:
-          default: 100.0
-          title: Gross Nav
-          type: number
-        funding_cost_usd:
-          default: 0.0
-          title: Funding Cost Usd
-          type: number
-        execution_cost_usd:
-          default: 0.0
-          title: Execution Cost Usd
-          type: number
-        cost_model:
-          default: frictionless
-          title: Cost Model
-          type: string
-        paper:
-          default: true
-          title: Paper
-          type: boolean
-      required:
-      - vault_id
-      - price
-      - raw_verdict
-      - target_allocation
-      - effective_voices
-      - contributing_wallets
-      title: PaperVaultSnapshot
-      type: object
-    StrategyFeeAccrual:
-      properties:
-        id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Id
-        strategy_id:
-          title: Strategy Id
-          type: integer
-        timestamp:
-          format: date-time
-          title: Timestamp
-          type: string
-        fee_type:
-          title: Fee Type
-          type: string
-        basis_usd:
-          title: Basis Usd
-          type: number
-        rate_bps:
-          title: Rate Bps
-          type: number
-        amount_usd:
-          title: Amount Usd
-          type: number
-        venue:
-          default: ''
-          title: Venue
-          type: string
-        reference:
-          default: ''
-          title: Reference
-          type: string
-      required:
-      - strategy_id
-      - fee_type
-      - basis_usd
-      - rate_bps
-      - amount_usd
-      title: StrategyFeeAccrual
-      type: object
-    TimeSeriesPoint:
-      type: object
-      properties:
-        timestamp:
-          type: string
-          format: date-time
-        value:
-          anyOf:
-          - type: number
-          - type: 'null'
-      required:
-      - timestamp
-      - value
-    MarketMetricsResponse:
-      type: object
-      properties:
         market_id:
+          type: integer
+          title: Market Id
+        symbol:
           type: string
-          examples:
-          - bybit:SOLUSDT
-        price:
-          type: array
-          items:
-            $ref: '#/components/schemas/TimeSeriesPoint'
-        volume:
-          type: array
-          items:
-            $ref: '#/components/schemas/TimeSeriesPoint'
-      required:
-      - market_id
-      - price
-      - volume
-    MarketScorePoint:
-      type: object
-      properties:
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
         timestamp:
           type: string
           format: date-time
-        quality_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-        interest_score:
-          anyOf:
-          - type: number
-          - type: 'null'
-      required:
-      - timestamp
-      - quality_score
-      - interest_score
-    WalletObservationResponse:
-      type: object
-      properties:
-        wallet_id:
-          type: integer
-        address:
+          title: Timestamp
+        alert_type:
           type: string
-        score:
-          $ref: '#/components/schemas/WalletScore'
-      required:
-      - wallet_id
-      - address
-      - score
-    WalletCollectionResponse:
-      type: object
-      properties:
-        wallet_id:
-          type: integer
-        address:
+          title: Alert Type
+        severity:
           type: string
-        positions:
-          type: integer
-          minimum: 0
-        score:
-          $ref: '#/components/schemas/WalletScore'
-      required:
-      - wallet_id
-      - address
-      - positions
-      - score
-    CohortCreateResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-        slug:
+          title: Severity
+        message:
           type: string
-        wallet_count:
-          type: integer
-          minimum: 0
+          title: Message
+      type: object
       required:
       - id
-      - slug
-      - wallet_count
-    HealthResponse:
-      type: object
+      - market_id
+      - symbol
+      - venue
+      - timestamp
+      - alert_type
+      - severity
+      - message
+      title: AlertOut
+    app__schemas__launchpad__AlertOut:
       properties:
-        status:
-          type: string
-          const: ok
-        service:
-          type: string
-          const: purp.win
-        venues:
-          type: array
-          items:
-            type: string
-      required:
-      - status
-      - service
-      - venues
-      examples:
-      - status: ok
-        service: purp.win
-        venues:
-        - hyperliquid
-    VenueCollectionStatus:
-      type: object
-      properties:
-        ok:
-          type: boolean
-        markets:
+        id:
           type: integer
-          minimum: 0
-        mock:
-          type: boolean
-        reason:
-          type: string
-      required:
-      - ok
-      - markets
-    RetentionStats:
-      type: object
-      properties:
-        alerts:
+          title: Id
+        agent_id:
           type: integer
-        aged:
-          type: integer
-        capped:
-          type: integer
-        wallet_scores:
-          type: integer
-        wallet_history:
-          type: integer
-        vacuumed:
-          type: boolean
-        errors:
-          type: array
-          items:
-            type: string
-      required:
-      - alerts
-      - aged
-      - capped
-      - wallet_scores
-      - wallet_history
-      - vacuumed
-      - errors
-    VenueHealthResponse:
-      type: object
-      properties:
-        venue_status:
-          type: object
-          additionalProperties:
-            $ref: '#/components/schemas/VenueCollectionStatus'
-        last_collection_at:
-          anyOf:
-          - type: number
-          - type: 'null'
-        data_age_seconds:
-          anyOf:
-          - type: number
-          - type: 'null'
-        last_collect_ok:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-        last_collect_errors:
-          type: array
-          items:
-            type: string
-        janitor:
-          type: object
-          properties:
-            last_run_at:
-              anyOf:
-              - type: number
-              - type: 'null'
-            last:
-              anyOf:
-              - $ref: '#/components/schemas/RetentionStats'
-              - type: 'null'
-          required:
-          - last_run_at
-          - last
-      required:
-      - venue_status
-      - last_collection_at
-      - data_age_seconds
-      - last_collect_ok
-      - last_collect_errors
-      - janitor
-    PurgePresignalResponse:
-      type: object
-      properties:
-        ok:
-          type: boolean
-        reason:
-          type: string
-        first_observation:
-          type: string
-          format: date-time
-        deleted:
-          type: integer
-          minimum: 0
-        vaults_affected:
-          type: array
-          items:
-            type: integer
-        snapshots_remaining:
-          type: integer
-          minimum: 0
-      required:
-      - ok
-      - deleted
-    StorageResponse:
-      type: object
-      properties:
-        total_bytes:
+          title: Agent Id
+        deployment_id:
           anyOf:
           - type: integer
           - type: 'null'
-        total_human:
+          title: Deployment Id
+        alert_type:
+          type: string
+          title: Alert Type
+        severity:
+          type: string
+          title: Severity
+        message:
+          type: string
+          title: Message
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+        acknowledged_at:
           anyOf:
           - type: string
+            format: date-time
           - type: 'null'
-        tables:
-          type: object
-          additionalProperties:
-            type: string
-      required:
-      - total_bytes
-      - total_human
-      - tables
-    VacuumFullResponse:
-      type: object
-      properties:
-        skipped:
+          title: Acknowledged At
+        created_at:
           type: string
-        before_bytes:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        after_bytes:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        reclaimed_bytes:
-          type: integer
-        tables:
-          type: object
-          additionalProperties:
-            type: integer
-        errors:
-          type: array
-          items:
-            type: string
-      required:
-      - reclaimed_bytes
-    WalletIntelligenceJobResponse:
+          format: date-time
+          title: Created At
       type: object
-      properties:
-        ok:
-          type: boolean
-        seeded:
-          type: integer
-        wallets_observed:
-          type: integer
-        cashflows_recorded:
-          type: integer
-        fills_recorded:
-          type: integer
-        hyperliquid_wallets:
-          type: integer
-        lighter_wallets:
-          type: integer
-        incomplete_lighter_logs:
-          type: integer
-        vaults_live:
-          type: integer
-        vaults_ticked:
-          type: integer
-        vaults_unpriced:
-          type: array
-          items:
-            type: string
-        covered_coins:
-          type: integer
-          minimum: 0
-        errors:
-          type: array
-          items:
-            type: string
-        duration_seconds:
-          type: number
       required:
-      - ok
-      - seeded
-      - wallets_observed
-      - cashflows_recorded
-      - fills_recorded
-      - hyperliquid_wallets
-      - lighter_wallets
-      - incomplete_lighter_logs
-      - vaults_live
-      - vaults_ticked
-      - vaults_unpriced
-      - covered_coins
-      - errors
-      - duration_seconds
-    ExecutionSyncJobResponse:
-      type: object
-      properties:
-        synced:
-          type: integer
-        failed:
-          type: integer
-      required:
-      - synced
-      - failed
-    CollectTriggerResponse:
-      type: object
-      properties:
-        started:
-          type: boolean
-        running:
-          type: boolean
-        started_at:
-          anyOf:
-          - type: number
-          - type: 'null'
-        cooldown:
-          type: boolean
-        retry_after:
-          type: number
-      required:
-      - started
-      - running
-    CollectionLastStatus:
-      type: object
-      properties:
-        ok:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-        markets_seen:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        scored:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        venue_status:
-          type: object
-          additionalProperties:
-            $ref: '#/components/schemas/VenueCollectionStatus'
-        degraded:
-          type: array
-          items:
-            type: string
-        errors:
-          anyOf:
-          - type: array
-            items:
-              type: string
-          - type: 'null'
-        duration_seconds:
-          anyOf:
-          - type: number
-          - type: 'null'
-      required:
-      - ok
-      - markets_seen
-      - scored
-      - venue_status
-      - degraded
-      - errors
-      - duration_seconds
-    CollectStatusResponse:
-      type: object
-      properties:
-        running:
-          type: boolean
-        started_at:
-          anyOf:
-          - type: number
-          - type: 'null'
-        finished_at:
-          anyOf:
-          - type: number
-          - type: 'null'
-        last:
-          anyOf:
-          - $ref: '#/components/schemas/CollectionLastStatus'
-          - type: 'null'
-      required:
-      - running
-      - started_at
-      - finished_at
-      - last
+      - id
+      - agent_id
+      - alert_type
+      - severity
+      - message
+      - created_at
+      title: AlertOut
   securitySchemes:
     OpaqueSession:
       type: http
