@@ -1,0 +1,5893 @@
+# Generated from the registered FastAPI routes and source-level response behavior.
+openapi: 3.1.0
+info:
+  title: REPLACE_WITH_API_TITLE
+  version: REPLACE_WITH_API_VERSION
+  description: Market-intelligence, venue-routing, guarded execution, wallet-intelligence, paper-vault, and strategy-agent
+    API for purp.win. Market and planning endpoints are informational; routes that can reach execution are separately authenticated
+    and deployment-gated.
+servers:
+- url: http://localhost:8000
+  description: Local development server
+- url: https://purp-api-production.up.railway.app
+  description: Production API server
+tags:
+- name: Health
+  description: Service, collection, and venue health.
+- name: Venues
+  description: Configured perpetual-futures venues.
+- name: Markets
+  description: Market ranking, detail, time series, routing, and hypothetical order previews.
+- name: Assets
+  description: Cross-venue views grouped by canonical base asset.
+- name: Alerts
+  description: Recent market-condition alerts.
+- name: Agent Intelligence
+  description: Read-only autonomous-client market context and deterministic planning.
+- name: Authentication
+  description: EIP-191 wallet-signature nonce exchange and opaque sessions.
+- name: Wallet Intelligence
+  description: Tracked-wallet observations, scoring, cohorts, and paper vaults.
+- name: Execution
+  description: Authenticated trading-account and guarded execution-intent control plane.
+- name: Marketplace
+  description: Public paper-strategy records and guarded fee administration.
+- name: Jobs
+  description: Collection, retention, wallet, agent, and execution operations.
+paths:
+  /venues:
+    get:
+      tags:
+      - Venues
+      summary: List Venues
+      operationId: list_venues_venues_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/VenueOut'
+                type: array
+                title: Response List Venues Venues Get
+      security: []
+  /markets:
+    get:
+      tags:
+      - Markets
+      summary: List Markets
+      operationId: list_markets_markets_get
+      parameters:
+      - name: venue
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Venue
+      - name: asset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Asset
+      - name: asset_class
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: crypto or pre_ipo
+          title: Asset Class
+        description: crypto or pre_ipo
+      - name: min_quality
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Quality
+      - name: min_interest
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Interest
+      - name: market_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: CEX or DEX
+          title: Market Type
+        description: CEX or DEX
+      - name: hide_dead
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Hide Dead
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          default: quality
+          title: Sort By
+        description: 'Sort key: quality, interest, volume, oi_change, or funding. Unknown values fall back to quality.'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+          description: page size (max 2000)
+          title: Limit
+        description: page size (max 2000)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MarketTopRow'
+                title: Response List Markets Markets Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /markets/top:
+    get:
+      tags:
+      - Markets
+      summary: Top Markets
+      operationId: top_markets_markets_top_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 25
+          title: Limit
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          default: interest
+          title: Sort By
+        description: 'Sort key: quality, interest, volume, oi_change, or funding. Unknown values fall back to quality.'
+      - name: venue
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Venue
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MarketTopRow'
+                title: Response Top Markets Markets Top Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /markets/opportunities:
+    get:
+      tags:
+      - Markets
+      summary: Opportunities
+      description: Ranked, explained opportunities for the Hot-Right-Now homepage feed.
+      operationId: opportunities_markets_opportunities_get
+      parameters:
+      - name: bucket
+        in: query
+        required: false
+        schema:
+          type: string
+          description: hot|clean|crowded_long|crowded_short|oi_expansion|high_risk
+          default: hot
+          title: Bucket
+        description: 'Feed bucket: hot, movers, clean, crowded_long, crowded_short, oi_expansion, or high_risk. Unknown values
+          fall back to hot.'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 30
+          title: Limit
+      - name: asset_class
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: crypto (default feed) or pre_ipo (dedicated category)
+          title: Asset Class
+        description: crypto (default feed) or pre_ipo (dedicated category)
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OpportunityCard'
+                title: Response Opportunities Markets Opportunities Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /markets/regime:
+    get:
+      tags:
+      - Markets
+      summary: Regime
+      description: Market-regime summary stats for the intelligence header.
+      operationId: regime_markets_regime_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegimeSummary'
+      security: []
+  /markets/best-venues:
+    get:
+      tags:
+      - Markets
+      summary: Best Venues
+      description: 'Best venue per base asset across the universe, for feed Trade-routing.
+
+
+        Declared before `/markets/{market_id}` so the literal path wins the match.'
+      operationId: best_venues_markets_best_venues_get
+      parameters:
+      - name: asset_class
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: crypto or pre_ipo
+          title: Asset Class
+        description: crypto or pre_ipo
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BestVenueEntry'
+                title: Response Best Venues Markets Best Venues Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /markets/{market_id}:
+    get:
+      tags:
+      - Markets
+      summary: Market Detail
+      operationId: market_detail_markets__market_id__get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/venue-comparison:
+    get:
+      tags:
+      - Markets
+      summary: Venue Comparison
+      description: Compare every venue carrying this market's asset and pick the best one.
+      operationId: venue_comparison_markets__market_id__venue_comparison_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueComparisonResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/execution-preview:
+    get:
+      tags:
+      - Markets
+      summary: Execution Preview
+      description: Pre-trade intelligence panel for one market (NOT an order ticket).
+      operationId: execution_preview_markets__market_id__execution_preview_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionPreviewResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/order-preview:
+    post:
+      tags:
+      - Markets
+      summary: Order Preview
+      description: 'Estimate a hypothetical order''s cost (slippage/funding/liq) — no order placed.
+
+
+        Pure calc over the cached row + order book; nothing is stored. Invalid inputs
+
+        (bad side, no/both sizes, leverage < 1) return 400.'
+      operationId: order_preview_markets__market_id__order_preview_post
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderPreviewRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPreviewResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security: []
+  /trade-links/{market_id}:
+    get:
+      tags:
+      - Markets
+      summary: Trade Link
+      description: Resolve the external venue link for a market (deep link or venue home).
+      operationId: trade_link_trade_links__market_id__get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradeLinkResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/metrics:
+    get:
+      tags:
+      - Markets
+      summary: Market Metrics
+      operationId: market_metrics_markets__market_id__metrics_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketMetricsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/score:
+    get:
+      tags:
+      - Markets
+      summary: Market Score
+      operationId: market_score_markets__market_id__score_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MarketScorePoint'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/funding:
+    get:
+      tags:
+      - Markets
+      summary: Market Funding
+      operationId: market_funding_markets__market_id__funding_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TimeSeriesPoint'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/open-interest:
+    get:
+      tags:
+      - Markets
+      summary: Market Open Interest
+      operationId: market_open_interest_markets__market_id__open_interest_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TimeSeriesPoint'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /markets/{market_id}/orderbook:
+    get:
+      tags:
+      - Markets
+      summary: Market Orderbook
+      operationId: market_orderbook_markets__market_id__orderbook_get
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderbookSnapshot'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /assets/{base_asset}/venues:
+    get:
+      tags:
+      - Assets
+      summary: Asset Venues
+      description: List every venue where `base_asset` trades, ranked by execution score.
+      operationId: asset_venues_assets__base_asset__venues_get
+      parameters:
+      - name: base_asset
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Base Asset
+        example: SOL
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetVenuesResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /alerts:
+    get:
+      tags:
+      - Alerts
+      summary: List Alerts
+      operationId: list_alerts_alerts_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/app__schemas__AlertOut'
+                title: Response List Alerts Alerts Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /agent/capabilities:
+    get:
+      tags:
+      - Agent Intelligence
+      summary: Capabilities
+      operationId: capabilities_agent_capabilities_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentCapabilitiesResponse'
+      security: []
+  /agent/markets:
+    get:
+      tags:
+      - Agent Intelligence
+      summary: Agent Markets
+      operationId: agent_markets_agent_markets_get
+      parameters:
+      - name: bucket
+        in: query
+        required: false
+        schema:
+          type: string
+          default: hot
+          title: Bucket
+        description: 'Feed bucket: hot, movers, clean, crowded_long, crowded_short, oi_expansion, or high_risk. Unknown values
+          fall back to hot.'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: asset_class
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Asset Class
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentMarketContext'
+                title: Response Agent Markets Agent Markets Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /agent/markets/{market_id}/plan:
+    post:
+      tags:
+      - Agent Intelligence
+      summary: Plan Market
+      operationId: plan_market_agent_markets__market_id__plan_post
+      parameters:
+      - name: market_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Market Id
+        example: bybit:SOLUSDT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentPlanRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPlanResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security: []
+  /auth/nonce:
+    post:
+      tags:
+      - Authentication
+      summary: Nonce
+      operationId: nonce_auth_nonce_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthNonceRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthNonceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security: []
+  /auth/verify:
+    post:
+      tags:
+      - Authentication
+      summary: Verify
+      operationId: verify_auth_verify_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthVerifyRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security: []
+  /auth/me:
+    get:
+      tags:
+      - Authentication
+      summary: Me
+      operationId: me_auth_me_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMeOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+  /wallets/observations:
+    post:
+      tags:
+      - Wallet Intelligence
+      summary: Observe Wallet
+      operationId: observe_wallet_wallets_observations_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalletObservationRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletObservationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+  /wallets/hyperliquid/{address}/collect:
+    post:
+      tags:
+      - Wallet Intelligence
+      summary: Collect Hyperliquid Wallet
+      description: 'Snapshot one explicitly tracked public wallet; never scans arbitrary addresses.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: collect_hyperliquid_wallet_wallets_hyperliquid__address__collect_post
+      parameters:
+      - name: address
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Address
+        example: '0x1111111111111111111111111111111111111111'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletCollectionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /wallets/{wallet_id}/score:
+    post:
+      tags:
+      - Wallet Intelligence
+      summary: Rescore Wallet
+      operationId: rescore_wallet_wallets__wallet_id__score_post
+      parameters:
+      - name: wallet_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Wallet Id
+        example: 1
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletScore'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+  /wallets/leaderboard:
+    get:
+      tags:
+      - Wallet Intelligence
+      summary: Wallet Leaderboard
+      operationId: wallet_leaderboard_wallets_leaderboard_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: eligible_only
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Eligible Only
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WalletLeaderboardEntry'
+                title: Response Wallet Leaderboard Wallets Leaderboard Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /cohorts:
+    post:
+      tags:
+      - Wallet Intelligence
+      summary: Create Cohort
+      operationId: create_cohort_cohorts_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CohortCreateRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CohortCreateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+  /paper-vaults:
+    post:
+      tags:
+      - Wallet Intelligence
+      summary: Create Paper Vault
+      operationId: create_paper_vault_paper_vaults_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaperVaultCreateRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperVault'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+    get:
+      tags:
+      - Wallet Intelligence
+      summary: List Paper Vaults
+      operationId: list_paper_vaults_paper_vaults_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PaperVaultOut'
+                title: Response List Paper Vaults Paper Vaults Get
+      security: []
+  /paper-vaults/{vault_id}/tick:
+    post:
+      tags:
+      - Wallet Intelligence
+      summary: Paper Vault Tick
+      operationId: paper_vault_tick_paper_vaults__vault_id__tick_post
+      parameters:
+      - name: vault_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Vault Id
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaperVaultTickRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperVaultSnapshot'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+  /execution/accounts:
+    post:
+      tags:
+      - Execution
+      summary: Create Account
+      operationId: create_account_execution_accounts_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradingAccountCreateRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradingAccountOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:trade
+      description: Requires `account:trade` scope, or the configured admin token.
+    get:
+      tags:
+      - Execution
+      summary: List Accounts
+      operationId: list_accounts_execution_accounts_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TradingAccountOut'
+                title: Response List Accounts Execution Accounts Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:read
+      description: Requires `account:read` scope, or the configured admin token.
+  /execution/accounts/{account_id}/kill-switch:
+    post:
+      tags:
+      - Execution
+      summary: Set Kill Switch
+      operationId: set_kill_switch_execution_accounts__account_id__kill_switch_post
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KillSwitchRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradingAccountOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:trade
+      description: Requires `account:trade` scope, or the configured admin token.
+  /execution/accounts/{account_id}/intents:
+    post:
+      tags:
+      - Execution
+      summary: Execute Plan
+      operationId: execute_plan_execution_accounts__account_id__intents_post
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecutePlanRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionIntentOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:trade
+      description: Requires `account:trade` scope, or the configured admin token.
+  /execution/intents:
+    get:
+      tags:
+      - Execution
+      summary: List Intents
+      operationId: list_intents_execution_intents_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExecutionIntentOut'
+                title: Response List Intents Execution Intents Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:read
+      description: Requires `account:read` scope, or the configured admin token.
+  /execution/intents/{intent_id}/fills:
+    get:
+      tags:
+      - Execution
+      summary: List Fills
+      operationId: list_fills_execution_intents__intent_id__fills_get
+      parameters:
+      - name: intent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Intent Id
+        example: 1
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExecutionFillOut'
+                title: Response List Fills Execution Intents  Intent Id  Fills Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:read
+      description: Requires `account:read` scope, or the configured admin token.
+  /execution/intents/{intent_id}/sync:
+    post:
+      tags:
+      - Execution
+      summary: Sync Intent
+      operationId: sync_intent_execution_intents__intent_id__sync_post
+      parameters:
+      - name: intent_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Intent Id
+        example: 1
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionIntentOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:trade
+      description: Requires `account:trade` scope, or the configured admin token.
+  /execution/accounts/{account_id}/reconcile:
+    post:
+      tags:
+      - Execution
+      summary: Reconcile
+      operationId: reconcile_execution_accounts__account_id__reconcile_post
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+        example: 1
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+      security:
+      - OpaqueSession: []
+      - AdminToken: []
+      x-required-scope: account:trade
+      description: Requires `account:trade` scope, or the configured admin token.
+  /marketplace/strategies:
+    post:
+      tags:
+      - Marketplace
+      summary: Create Listing
+      operationId: create_listing_marketplace_strategies_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrategyListingCreateRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrategyMarketplaceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+    get:
+      tags:
+      - Marketplace
+      summary: List Strategies
+      operationId: list_strategies_marketplace_strategies_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: featured
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Featured
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          description: return|drawdown|track_record|featured
+          default: return
+          title: Sort By
+        description: 'Sort key: return, drawdown, track_record, or featured. Unknown values fall back to return.'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StrategyMarketplaceOut'
+                title: Response List Strategies Marketplace Strategies Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+  /marketplace/strategies/{strategy_id}:
+    get:
+      tags:
+      - Marketplace
+      summary: Strategy Detail
+      operationId: strategy_detail_marketplace_strategies__strategy_id__get
+      parameters:
+      - name: strategy_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Strategy Id
+        example: 1
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrategyMarketplaceOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /marketplace/strategies/{strategy_id}/detail:
+    get:
+      tags:
+      - Marketplace
+      summary: Strategy Full Detail
+      operationId: strategy_full_detail_marketplace_strategies__strategy_id__detail_get
+      parameters:
+      - name: strategy_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Strategy Id
+        example: 1
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrategyDetailOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /marketplace/strategies/{strategy_id}/candles:
+    get:
+      tags:
+      - Marketplace
+      summary: Strategy Candle Series
+      description: OHLC for the vault's coin — real Hyperliquid candles, else our tick prices.
+      operationId: strategy_candle_series_marketplace_strategies__strategy_id__candles_get
+      parameters:
+      - name: strategy_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Strategy Id
+        example: 1
+      - name: interval
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^(15m|1h|4h|1d)$
+          default: 1h
+          title: Interval
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 90
+          minimum: 1
+          default: 7
+          title: Days
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrategyCandlesOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security: []
+  /marketplace/strategies/{strategy_id}/fees:
+    post:
+      tags:
+      - Marketplace
+      summary: Record Fee
+      operationId: record_fee_marketplace_strategies__strategy_id__fees_post
+      parameters:
+      - name: strategy_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Strategy Id
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrategyFeeRequest'
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrategyFeeAccrual'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+      description: Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.
+  /health:
+    get:
+      tags:
+      - Health
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+      security: []
+  /health/venues:
+    get:
+      tags:
+      - Health
+      summary: Venue Health
+      description: 'Per-venue status from the last collection, so the UI/ops can tell which
+
+        sources are live vs degraded (a skipped venue reports ok=False).'
+      operationId: venue_health_health_venues_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueHealthResponse'
+      security: []
+  /jobs/collect-once:
+    post:
+      tags:
+      - Jobs
+      summary: Collect Once Endpoint
+      description: 'Synchronously run one full collection + scoring pass (CLI/cron convenience).
+
+
+        With the full multi-venue universe this can take minutes, so the UI uses the
+
+        fire-and-forget /jobs/collect endpoint instead.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: collect_once_endpoint_jobs_collect_once_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/retention-once:
+    post:
+      tags:
+      - Jobs
+      summary: Retention Once Endpoint
+      description: 'Force a retention pass now (ops escape hatch for a filling volume).
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: retention_once_endpoint_jobs_retention_once_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionStats'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/purge-presignal-vault-history:
+    post:
+      tags:
+      - Jobs
+      summary: Purge Presignal Vault History Endpoint
+      description: 'One-time: drop vault marks recorded before the first wallet was observed.
+
+
+        Kept off any timer. It is a correction for the window when vaults ticked with
+
+        no cohort seeded, not routine maintenance — once the cutoff has passed there
+
+        is nothing left for it to remove.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: purge_presignal_vault_history_endpoint_jobs_purge_presignal_vault_history_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgePresignalResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/storage:
+    get:
+      tags:
+      - Jobs
+      summary: Storage Endpoint
+      description: 'Bytes on disk, total and per table — i.e. what the volume is billed for.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: storage_endpoint_jobs_storage_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/vacuum-full:
+    post:
+      tags:
+      - Jobs
+      summary: Vacuum Full Endpoint
+      description: 'Return dead space to the OS (lowers billed volume usage).
+
+
+        Blocking and lock-heavy: VACUUM FULL holds an ACCESS EXCLUSIVE lock per table,
+
+        so the feed stalls while it runs. Intended as a deliberate one-time reclaim
+
+        after a bloat incident, which is why it is a manual endpoint and not on the
+
+        janitor''s timer.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: vacuum_full_endpoint_jobs_vacuum_full_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VacuumFullResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/wallet-intelligence-once:
+    post:
+      tags:
+      - Jobs
+      summary: Wallet Intelligence Once Endpoint
+      description: 'Run wallet observations, scoring, cohort maintenance and paper ticks now.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: wallet_intelligence_once_endpoint_jobs_wallet_intelligence_once_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletIntelligenceJobResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/execution-sync-once:
+    post:
+      tags:
+      - Jobs
+      summary: Execution Sync Once Endpoint
+      description: 'Synchronize all nonterminal live order intents now.
+
+
+        Requires the configured `X-Admin-Token`; returns 503 when admin endpoints are disabled.'
+      operationId: execution_sync_once_endpoint_jobs_execution_sync_once_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionSyncJobResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - AdminToken: []
+  /jobs/collect:
+    post:
+      tags:
+      - Jobs
+      summary: Collect Async Endpoint
+      description: 'Kick off a collection in the background and return immediately.
+
+
+        The UI''s "Refresh data" calls this so it never blocks on the multi-minute
+
+        full run; it then reloads markets once the job reports done.'
+      operationId: collect_async_endpoint_jobs_collect_post
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectTriggerResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      security: []
+  /jobs/collect/status:
+    get:
+      tags:
+      - Jobs
+      summary: Collect Status Endpoint
+      description: Report whether a background collection is in progress and its last result.
+      operationId: collect_status_endpoint_jobs_collect_status_get
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectStatusResponse'
+      security: []
+components:
+  schemas:
+    AgentCapabilitiesResponse:
+      properties:
+        api_version:
+          type: string
+          title: Api Version
+        mode:
+          type: string
+          title: Mode
+        live_execution:
+          type: boolean
+          title: Live Execution
+        capabilities:
+          items:
+            type: string
+          type: array
+          title: Capabilities
+        safety_invariants:
+          items:
+            type: string
+          type: array
+          title: Safety Invariants
+        endpoints:
+          additionalProperties:
+            type: string
+          type: object
+          title: Endpoints
+      type: object
+      required:
+      - api_version
+      - mode
+      - live_execution
+      - capabilities
+      - safety_invariants
+      - endpoints
+      title: AgentCapabilitiesResponse
+    AgentMarketContext:
+      properties:
+        rank:
+          type: integer
+          title: Rank
+        market_id:
+          type: string
+          title: Market Id
+        base_asset:
+          type: string
+          title: Base Asset
+        symbol:
+          type: string
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Interest Score
+        risk_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Risk Score
+        execution_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Execution Score
+        risk_level:
+          type: string
+          title: Risk Level
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+        low_confidence:
+          type: boolean
+          title: Low Confidence
+          default: false
+        confidence_note:
+          type: string
+          title: Confidence Note
+          default: ''
+        main_reason:
+          type: string
+          title: Main Reason
+        risk_summary:
+          type: string
+          title: Risk Summary
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+      type: object
+      required:
+      - rank
+      - market_id
+      - base_asset
+      - symbol
+      - venue
+      - venue_slug
+      - price
+      - quality_score
+      - interest_score
+      - risk_score
+      - execution_score
+      - risk_level
+      - main_reason
+      - risk_summary
+      - warnings
+      title: AgentMarketContext
+    AgentMonitorSpec:
+      properties:
+        market_id:
+          type: string
+          title: Market Id
+        target_notional_usd:
+          type: number
+          title: Target Notional Usd
+        max_loss_usd:
+          type: number
+          title: Max Loss Usd
+        max_data_age_seconds:
+          type: number
+          title: Max Data Age Seconds
+        max_slippage_bps:
+          type: number
+          title: Max Slippage Bps
+        max_abs_annualized_funding:
+          type: number
+          title: Max Abs Annualized Funding
+        reevaluate_on:
+          items:
+            type: string
+          type: array
+          title: Reevaluate On
+      type: object
+      required:
+      - market_id
+      - target_notional_usd
+      - max_loss_usd
+      - max_data_age_seconds
+      - max_slippage_bps
+      - max_abs_annualized_funding
+      - reevaluate_on
+      title: AgentMonitorSpec
+    AgentPlanRequest:
+      properties:
+        side:
+          type: string
+          title: Side
+          enum:
+          - long
+          - short
+        account_equity_usd:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Account Equity Usd
+        signal_confidence:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Signal Confidence
+          default: 1.0
+        requested_leverage:
+          type: number
+          maximum: 100.0
+          minimum: 1.0
+          title: Requested Leverage
+          default: 1.0
+        max_leverage:
+          type: number
+          maximum: 100.0
+          minimum: 1.0
+          title: Max Leverage
+          default: 3.0
+        max_position_pct:
+          type: number
+          maximum: 1.0
+          exclusiveMinimum: 0.0
+          title: Max Position Pct
+          default: 0.1
+        risk_budget_pct:
+          type: number
+          maximum: 0.25
+          exclusiveMinimum: 0.0
+          title: Risk Budget Pct
+          default: 0.01
+        stop_distance_pct:
+          type: number
+          maximum: 1.0
+          exclusiveMinimum: 0.0
+          title: Stop Distance Pct
+          default: 0.05
+        holding_hours:
+          type: number
+          maximum: 8760.0
+          exclusiveMinimum: 0.0
+          title: Holding Hours
+          default: 8.0
+        max_slippage_bps:
+          type: number
+          maximum: 10000.0
+          exclusiveMinimum: 0.0
+          title: Max Slippage Bps
+          default: 30.0
+        max_abs_annualized_funding:
+          type: number
+          minimum: 0.0
+          title: Max Abs Annualized Funding
+          default: 1.0
+        min_execution_score:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Min Execution Score
+          default: 40.0
+        require_fresh:
+          type: boolean
+          title: Require Fresh
+          default: true
+        reject_low_confidence:
+          type: boolean
+          title: Reject Low Confidence
+          default: true
+      type: object
+      required:
+      - side
+      - account_equity_usd
+      title: AgentPlanRequest
+      description: Capital and policy supplied by an autonomous client; no order is placed.
+      examples:
+      - side: long
+        account_equity_usd: 25000
+        signal_confidence: 0.8
+        requested_leverage: 2
+        max_leverage: 3
+        max_position_pct: 0.1
+        risk_budget_pct: 0.01
+        stop_distance_pct: 0.05
+    AgentPlanResponse:
+      properties:
+        plan_id:
+          type: string
+          title: Plan Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        market_id:
+          type: string
+          title: Market Id
+        side:
+          type: string
+          title: Side
+        status:
+          type: string
+          title: Status
+        approved:
+          type: boolean
+          title: Approved
+        sizing:
+          $ref: '#/components/schemas/AgentSizing'
+        preview:
+          $ref: '#/components/schemas/OrderPreviewResponse'
+        checks:
+          items:
+            $ref: '#/components/schemas/AgentPolicyCheck'
+          type: array
+          title: Checks
+        blocking_reasons:
+          items:
+            type: string
+          type: array
+          title: Blocking Reasons
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+        monitor:
+          $ref: '#/components/schemas/AgentMonitorSpec'
+        execution:
+          additionalProperties: true
+          type: object
+          title: Execution
+      type: object
+      required:
+      - plan_id
+      - created_at
+      - market_id
+      - side
+      - status
+      - approved
+      - sizing
+      - preview
+      - checks
+      - blocking_reasons
+      - warnings
+      - monitor
+      - execution
+      title: AgentPlanResponse
+    AgentPolicyCheck:
+      properties:
+        name:
+          type: string
+          title: Name
+        passed:
+          type: boolean
+          title: Passed
+        observed:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Observed
+        limit:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Limit
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - name
+      - passed
+      - reason
+      title: AgentPolicyCheck
+    AgentSizing:
+      properties:
+        account_equity_usd:
+          type: number
+          title: Account Equity Usd
+        confidence_multiplier:
+          type: number
+          title: Confidence Multiplier
+        position_cap_usd:
+          type: number
+          title: Position Cap Usd
+        risk_cap_usd:
+          type: number
+          title: Risk Cap Usd
+        proposed_notional_usd:
+          type: number
+          title: Proposed Notional Usd
+        proposed_margin_usd:
+          type: number
+          title: Proposed Margin Usd
+        requested_leverage:
+          type: number
+          title: Requested Leverage
+        binding_constraint:
+          type: string
+          title: Binding Constraint
+      type: object
+      required:
+      - account_equity_usd
+      - confidence_multiplier
+      - position_cap_usd
+      - risk_cap_usd
+      - proposed_notional_usd
+      - proposed_margin_usd
+      - requested_leverage
+      - binding_constraint
+      title: AgentSizing
+    AssetVenuesResponse:
+      properties:
+        base_asset:
+          type: string
+          title: Base Asset
+        venue_count:
+          type: integer
+          title: Venue Count
+        venues:
+          items:
+            $ref: '#/components/schemas/VenueExecutionOption'
+          type: array
+          title: Venues
+      type: object
+      required:
+      - base_asset
+      - venue_count
+      - venues
+      title: AssetVenuesResponse
+    AuthMeOut:
+      properties:
+        address:
+          type: string
+          title: Address
+        scopes:
+          items:
+            type: string
+          type: array
+          title: Scopes
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - address
+      - scopes
+      - expires_at
+      title: AuthMeOut
+    AuthNonceOut:
+      properties:
+        nonce:
+          type: string
+          title: Nonce
+        message:
+          type: string
+          title: Message
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - nonce
+      - message
+      - expires_at
+      title: AuthNonceOut
+    AuthNonceRequest:
+      properties:
+        address:
+          type: string
+          title: Address
+          pattern: ^0x[0-9a-fA-F]{40}$
+          examples:
+          - '0x1111111111111111111111111111111111111111'
+      type: object
+      required:
+      - address
+      title: AuthNonceRequest
+      examples:
+      - address: '0x1111111111111111111111111111111111111111'
+    AuthSessionOut:
+      properties:
+        token:
+          type: string
+          title: Token
+        address:
+          type: string
+          title: Address
+        scopes:
+          items:
+            type: string
+          type: array
+          title: Scopes
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - token
+      - address
+      - scopes
+      - expires_at
+      title: AuthSessionOut
+    AuthVerifyRequest:
+      properties:
+        address:
+          type: string
+          title: Address
+          pattern: ^0x[0-9a-fA-F]{40}$
+          examples:
+          - '0x1111111111111111111111111111111111111111'
+        nonce:
+          type: string
+          title: Nonce
+        signature:
+          type: string
+          title: Signature
+      type: object
+      required:
+      - address
+      - nonce
+      - signature
+      title: AuthVerifyRequest
+      examples:
+      - address: '0x1111111111111111111111111111111111111111'
+        nonce: fictional-nonce
+        signature: '0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab'
+    BestVenueEntry:
+      properties:
+        base_asset:
+          type: string
+          title: Base Asset
+        market_id:
+          type: string
+          title: Market Id
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        symbol:
+          type: string
+          title: Symbol
+        execution_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Execution Score
+        venue_count:
+          type: integer
+          title: Venue Count
+        low_confidence:
+          type: boolean
+          title: Low Confidence
+          default: false
+        confidence_note:
+          type: string
+          title: Confidence Note
+          default: ''
+        trade_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trade Url
+        is_deep_link:
+          type: boolean
+          title: Is Deep Link
+          default: false
+      type: object
+      required:
+      - base_asset
+      - market_id
+      - venue
+      - venue_slug
+      - symbol
+      - execution_score
+      - venue_count
+      - trade_url
+      title: BestVenueEntry
+    CandlePoint:
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+        open:
+          type: number
+          title: Open
+        high:
+          type: number
+          title: High
+        low:
+          type: number
+          title: Low
+        close:
+          type: number
+          title: Close
+      type: object
+      required:
+      - timestamp
+      - open
+      - high
+      - low
+      - close
+      title: CandlePoint
+    CohortCreateRequest:
+      properties:
+        slug:
+          type: string
+          title: Slug
+        name:
+          type: string
+          title: Name
+        description:
+          type: string
+          title: Description
+          default: ''
+        wallet_ids:
+          items:
+            type: integer
+          type: array
+          title: Wallet Ids
+        min_skill_score:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Min Skill Score
+          default: 50.0
+        min_observations:
+          type: integer
+          minimum: 2.0
+          title: Min Observations
+          default: 24
+      type: object
+      required:
+      - slug
+      - name
+      - wallet_ids
+      title: CohortCreateRequest
+    CollectResult:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        venues:
+          items:
+            type: string
+          type: array
+          title: Venues
+        markets_seen:
+          type: integer
+          title: Markets Seen
+        snapshots_written:
+          type: integer
+          title: Snapshots Written
+        scored:
+          type: integer
+          title: Scored
+        errors:
+          items:
+            type: string
+          type: array
+          title: Errors
+        duration_seconds:
+          type: number
+          title: Duration Seconds
+      type: object
+      required:
+      - ok
+      - venues
+      - markets_seen
+      - snapshots_written
+      - scored
+      - errors
+      - duration_seconds
+      title: CollectResult
+    ExecutePlanRequest:
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Idempotency Key
+        market_id:
+          type: string
+          title: Market Id
+        policy:
+          $ref: '#/components/schemas/AgentPlanRequest'
+        reduce_only:
+          type: boolean
+          title: Reduce Only
+          default: false
+      type: object
+      required:
+      - idempotency_key
+      - market_id
+      - policy
+      title: ExecutePlanRequest
+    ExecutionFillOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        intent_id:
+          type: integer
+          title: Intent Id
+        account_id:
+          type: integer
+          title: Account Id
+        venue_fill_id:
+          type: string
+          title: Venue Fill Id
+        venue_order_id:
+          type: string
+          title: Venue Order Id
+        coin:
+          type: string
+          title: Coin
+        side:
+          type: string
+          title: Side
+        size:
+          type: number
+          title: Size
+        price:
+          type: number
+          title: Price
+        fee_usd:
+          type: number
+          title: Fee Usd
+        realized_pnl_usd:
+          type: number
+          title: Realized Pnl Usd
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+      type: object
+      required:
+      - id
+      - intent_id
+      - account_id
+      - venue_fill_id
+      - venue_order_id
+      - coin
+      - side
+      - size
+      - price
+      - fee_usd
+      - realized_pnl_usd
+      - timestamp
+      title: ExecutionFillOut
+    ExecutionIntentOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        account_id:
+          type: integer
+          title: Account Id
+        idempotency_key:
+          type: string
+          title: Idempotency Key
+        plan_id:
+          type: string
+          title: Plan Id
+        market_id:
+          type: string
+          title: Market Id
+        coin:
+          type: string
+          title: Coin
+        side:
+          type: string
+          title: Side
+        notional_usd:
+          type: number
+          title: Notional Usd
+        base_size:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Base Size
+        limit_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Limit Price
+        leverage:
+          type: number
+          title: Leverage
+        reduce_only:
+          type: boolean
+          title: Reduce Only
+        status:
+          type: string
+          title: Status
+        venue_order_id:
+          type: string
+          title: Venue Order Id
+        filled_size:
+          type: number
+          title: Filled Size
+        average_fill_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Average Fill Price
+        fees_usd:
+          type: number
+          title: Fees Usd
+        last_synced_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Synced At
+        error:
+          type: string
+          title: Error
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - account_id
+      - idempotency_key
+      - plan_id
+      - market_id
+      - coin
+      - side
+      - notional_usd
+      - base_size
+      - limit_price
+      - leverage
+      - reduce_only
+      - status
+      - venue_order_id
+      - filled_size
+      - average_fill_price
+      - fees_usd
+      - last_synced_at
+      - error
+      - created_at
+      title: ExecutionIntentOut
+    ExecutionPreviewResponse:
+      properties:
+        market_id:
+          type: string
+          title: Market Id
+        symbol:
+          type: string
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
+        execution_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Execution Score
+        risk_level:
+          type: string
+          title: Risk Level
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+        low_confidence:
+          type: boolean
+          title: Low Confidence
+          default: false
+        confidence_note:
+          type: string
+          title: Confidence Note
+          default: ''
+        estimated_slippage_note:
+          type: string
+          title: Estimated Slippage Note
+        funding_note:
+          type: string
+          title: Funding Note
+        liquidity_note:
+          type: string
+          title: Liquidity Note
+        crowding_note:
+          type: string
+          title: Crowding Note
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+        trade_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trade Url
+        is_deep_link:
+          type: boolean
+          title: Is Deep Link
+          default: false
+      type: object
+      required:
+      - market_id
+      - symbol
+      - venue
+      - execution_score
+      - risk_level
+      - estimated_slippage_note
+      - funding_note
+      - liquidity_note
+      - crowding_note
+      - warnings
+      - trade_url
+      title: ExecutionPreviewResponse
+    FundingEstimate:
+      properties:
+        cost_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cost Usd
+        annualized_funding:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Annualized Funding
+        holding_hours:
+          type: number
+          title: Holding Hours
+        basis:
+          type: string
+          title: Basis
+      type: object
+      required:
+      - cost_usd
+      - annualized_funding
+      - holding_hours
+      - basis
+      title: FundingEstimate
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    KillSwitchRequest:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+      type: object
+      required:
+      - enabled
+      title: KillSwitchRequest
+    LiquidationEstimate:
+      properties:
+        liquidation_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Liquidation Price
+        distance_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Distance Pct
+        basis:
+          type: string
+          title: Basis
+      type: object
+      required:
+      - liquidation_price
+      - distance_pct
+      - basis
+      title: LiquidationEstimate
+    MarketDetail:
+      properties:
+        db_id:
+          type: integer
+          title: Db Id
+        market_id:
+          type: string
+          title: Market Id
+        symbol:
+          type: string
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        base_asset:
+          type: string
+          title: Base Asset
+        quote_asset:
+          type: string
+          title: Quote Asset
+        contract_type:
+          type: string
+          title: Contract Type
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Interest Score
+        explanation:
+          type: string
+          title: Explanation
+        status_tags:
+          items:
+            type: string
+          type: array
+          title: Status Tags
+        latest_snapshot:
+          anyOf:
+          - $ref: '#/components/schemas/MarketSnapshot'
+          - type: 'null'
+        latest_orderbook:
+          anyOf:
+          - $ref: '#/components/schemas/OrderbookSnapshot'
+          - type: 'null'
+        latest_scores:
+          anyOf:
+          - $ref: '#/components/schemas/MetricScore'
+          - type: 'null'
+      type: object
+      required:
+      - db_id
+      - market_id
+      - symbol
+      - venue
+      - venue_slug
+      - base_asset
+      - quote_asset
+      - contract_type
+      - quality_score
+      - interest_score
+      - explanation
+      - status_tags
+      - latest_snapshot
+      - latest_orderbook
+      - latest_scores
+      title: MarketDetail
+    MarketTopRow:
+      properties:
+        rank:
+          type: integer
+          title: Rank
+        market_id:
+          type: string
+          title: Market Id
+        db_id:
+          type: integer
+          title: Db Id
+        symbol:
+          type: string
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        venue_type:
+          type: string
+          title: Venue Type
+        base_asset:
+          type: string
+          title: Base Asset
+        quote_asset:
+          type: string
+          title: Quote Asset
+        asset_class:
+          type: string
+          title: Asset Class
+          default: crypto
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Interest Score
+        price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price
+        price_change_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price Change 24H
+        volume_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Volume 24H
+        open_interest:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Open Interest
+        open_interest_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Open Interest Usd
+        oi_change_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Oi Change Pct
+        funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Funding Rate
+        annualized_funding:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Annualized Funding
+        spread_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Spread Bps
+        basis_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Basis Bps
+        age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Age Seconds
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+        status_tags:
+          items:
+            type: string
+          type: array
+          title: Status Tags
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - rank
+      - market_id
+      - db_id
+      - symbol
+      - venue
+      - venue_slug
+      - venue_type
+      - base_asset
+      - quote_asset
+      - quality_score
+      - interest_score
+      - price
+      - price_change_24h
+      - volume_24h
+      - open_interest
+      - open_interest_usd
+      - oi_change_pct
+      - funding_rate
+      - annualized_funding
+      - spread_bps
+      - basis_bps
+      - status_tags
+      - reason
+      title: MarketTopRow
+    MetricPill:
+      properties:
+        label:
+          type: string
+          title: Label
+        value:
+          type: string
+          title: Value
+      type: object
+      required:
+      - label
+      - value
+      title: MetricPill
+    OpenInterestContext:
+      properties:
+        notional_vs_oi_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Notional Vs Oi Pct
+        basis:
+          type: string
+          title: Basis
+      type: object
+      required:
+      - notional_vs_oi_pct
+      - basis
+      title: OpenInterestContext
+    OpportunityCard:
+      properties:
+        rank:
+          type: integer
+          title: Rank
+        market_id:
+          type: string
+          title: Market Id
+        symbol:
+          type: string
+          title: Symbol
+        base_asset:
+          type: string
+          title: Base Asset
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        asset_class:
+          type: string
+          title: Asset Class
+          default: crypto
+        price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price
+        price_change_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price Change 24H
+        price_change_window:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price Change Window
+        volume_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Volume 24H
+        open_interest_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Open Interest Usd
+        oi_change_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Oi Change Pct
+        funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Funding Rate
+        annualized_funding:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Annualized Funding
+        spread_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Spread Bps
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Interest Score
+        risk_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Risk Score
+        age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Age Seconds
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+        risk_level:
+          type: string
+          title: Risk Level
+        main_reason:
+          type: string
+          title: Main Reason
+        risk_summary:
+          type: string
+          title: Risk Summary
+        metric_pills:
+          items:
+            $ref: '#/components/schemas/MetricPill'
+          type: array
+          title: Metric Pills
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+      type: object
+      required:
+      - rank
+      - market_id
+      - symbol
+      - base_asset
+      - venue
+      - venue_slug
+      - price
+      - quality_score
+      - interest_score
+      - risk_score
+      - risk_level
+      - main_reason
+      - risk_summary
+      - metric_pills
+      - tags
+      title: OpportunityCard
+    OrderPreviewRequest:
+      properties:
+        side:
+          type: string
+          title: Side
+          enum:
+          - long
+          - short
+        size_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Size Usd
+        size_base:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Size Base
+        leverage:
+          type: number
+          title: Leverage
+          default: 1.0
+          minimum: 1
+        holding_hours:
+          type: number
+          title: Holding Hours
+          default: 8.0
+          exclusiveMinimum: 0
+      type: object
+      required:
+      - side
+      title: OrderPreviewRequest
+      description: Hypothetical order to estimate. No order is placed; nothing is stored. Exactly one of `size_usd` and `size_base`
+        must be positive.
+      examples:
+      - side: long
+        size_usd: 1000
+        leverage: 2
+        holding_hours: 8
+    OrderPreviewResponse:
+      properties:
+        market_id:
+          type: string
+          title: Market Id
+        symbol:
+          type: string
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
+        side:
+          type: string
+          title: Side
+        leverage:
+          type: number
+          title: Leverage
+        holding_hours:
+          type: number
+          title: Holding Hours
+        reference_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Reference Price
+        notional_usd:
+          type: number
+          title: Notional Usd
+        base_size:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Base Size
+        margin_required_usd:
+          type: number
+          title: Margin Required Usd
+        estimated_entry_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Estimated Entry Price
+        slippage:
+          $ref: '#/components/schemas/SlippageEstimate'
+        funding:
+          $ref: '#/components/schemas/FundingEstimate'
+        liquidation:
+          $ref: '#/components/schemas/LiquidationEstimate'
+        open_interest_context:
+          $ref: '#/components/schemas/OpenInterestContext'
+        execution_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Execution Score
+        risk_level:
+          type: string
+          title: Risk Level
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+        low_confidence:
+          type: boolean
+          title: Low Confidence
+          default: false
+        confidence_note:
+          type: string
+          title: Confidence Note
+          default: ''
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+        disclaimer:
+          type: string
+          title: Disclaimer
+        trade_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trade Url
+        is_deep_link:
+          type: boolean
+          title: Is Deep Link
+          default: false
+      type: object
+      required:
+      - market_id
+      - symbol
+      - venue
+      - side
+      - leverage
+      - holding_hours
+      - reference_price
+      - notional_usd
+      - base_size
+      - margin_required_usd
+      - estimated_entry_price
+      - slippage
+      - funding
+      - liquidation
+      - open_interest_context
+      - execution_score
+      - risk_level
+      - warnings
+      - disclaimer
+      - trade_url
+      title: OrderPreviewResponse
+    PaperVaultCreateRequest:
+      properties:
+        slug:
+          type: string
+          title: Slug
+        name:
+          type: string
+          title: Name
+        coin:
+          type: string
+          title: Coin
+        cohort_id:
+          type: integer
+          title: Cohort Id
+        entry_threshold:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Entry Threshold
+          default: 0.12
+        exit_threshold:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Exit Threshold
+          default: 0.08
+        min_effective_voices:
+          type: number
+          minimum: 1.0
+          title: Min Effective Voices
+          default: 3.0
+      type: object
+      required:
+      - slug
+      - name
+      - coin
+      - cohort_id
+      title: PaperVaultCreateRequest
+    PaperVaultOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        slug:
+          type: string
+          title: Slug
+        name:
+          type: string
+          title: Name
+        coin:
+          type: string
+          title: Coin
+        cohort_id:
+          type: integer
+          title: Cohort Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        latest:
+          anyOf:
+          - $ref: '#/components/schemas/PaperVaultSnapshot'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - slug
+      - name
+      - coin
+      - cohort_id
+      - created_at
+      title: PaperVaultOut
+    PaperVaultTickRequest:
+      properties:
+        price:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Price
+        observed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Observed At
+      type: object
+      required:
+      - price
+      title: PaperVaultTickRequest
+    ReconciliationOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        account_id:
+          type: integer
+          title: Account Id
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+        account_value_usd:
+          type: number
+          title: Account Value Usd
+        total_notional_usd:
+          type: number
+          title: Total Notional Usd
+        position_count:
+          type: integer
+          title: Position Count
+        drift_status:
+          type: string
+          title: Drift Status
+        details:
+          additionalProperties: true
+          type: object
+          title: Details
+      type: object
+      required:
+      - id
+      - account_id
+      - timestamp
+      - account_value_usd
+      - total_notional_usd
+      - position_count
+      - drift_status
+      - details
+      title: ReconciliationOut
+    RegimeSummary:
+      properties:
+        markets_scanned:
+          type: integer
+          title: Markets Scanned
+        hot:
+          type: integer
+          title: Hot
+        crowded_longs:
+          type: integer
+          title: Crowded Longs
+        crowded_shorts:
+          type: integer
+          title: Crowded Shorts
+        thin_liquidity:
+          type: integer
+          title: Thin Liquidity
+        oi_expansion:
+          type: integer
+          title: Oi Expansion
+      type: object
+      required:
+      - markets_scanned
+      - hot
+      - crowded_longs
+      - crowded_shorts
+      - thin_liquidity
+      - oi_expansion
+      title: RegimeSummary
+    SlippageEstimate:
+      properties:
+        slippage_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Slippage Bps
+        slippage_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Slippage Usd
+        beyond_book:
+          type: boolean
+          title: Beyond Book
+          default: false
+        basis:
+          type: string
+          title: Basis
+      type: object
+      required:
+      - slippage_bps
+      - slippage_usd
+      - basis
+      title: SlippageEstimate
+    StrategyCandlesOut:
+      properties:
+        coin:
+          type: string
+          title: Coin
+        interval:
+          type: string
+          title: Interval
+        source:
+          type: string
+          title: Source
+        candles:
+          items:
+            $ref: '#/components/schemas/CandlePoint'
+          type: array
+          title: Candles
+      type: object
+      required:
+      - coin
+      - interval
+      - source
+      - candles
+      title: StrategyCandlesOut
+    StrategyDetailOut:
+      properties:
+        strategy:
+          $ref: '#/components/schemas/StrategyMarketplaceOut'
+        history:
+          items:
+            $ref: '#/components/schemas/StrategyHistoryPoint'
+          type: array
+          title: History
+        trades:
+          items:
+            $ref: '#/components/schemas/StrategyTrade'
+          type: array
+          title: Trades
+        drivers:
+          items:
+            $ref: '#/components/schemas/StrategyDriver'
+          type: array
+          title: Drivers
+      type: object
+      required:
+      - strategy
+      - history
+      - trades
+      - drivers
+      title: StrategyDetailOut
+    StrategyDriver:
+      properties:
+        wallet_id:
+          type: integer
+          title: Wallet Id
+        address:
+          type: string
+          title: Address
+        label:
+          type: string
+          title: Label
+        side:
+          type: string
+          title: Side
+        notional_usd:
+          type: number
+          title: Notional Usd
+        account_value_usd:
+          type: number
+          title: Account Value Usd
+        conviction:
+          type: number
+          title: Conviction
+        skill_score:
+          type: number
+          title: Skill Score
+        copyability_score:
+          type: number
+          title: Copyability Score
+        score_confidence:
+          type: number
+          title: Score Confidence
+        visibility_confidence:
+          type: number
+          title: Visibility Confidence
+        leverage_safety:
+          type: number
+          title: Leverage Safety
+        cluster_id:
+          type: string
+          title: Cluster Id
+      type: object
+      required:
+      - wallet_id
+      - address
+      - label
+      - side
+      - notional_usd
+      - account_value_usd
+      - conviction
+      - skill_score
+      - copyability_score
+      - score_confidence
+      - visibility_confidence
+      - leverage_safety
+      - cluster_id
+      title: StrategyDriver
+    StrategyFeeRequest:
+      properties:
+        fee_type:
+          type: string
+          title: Fee Type
+          enum:
+          - execution
+          - performance
+          - management
+          - referral
+        basis_usd:
+          type: number
+          minimum: 0.0
+          title: Basis Usd
+        rate_bps:
+          type: number
+          maximum: 10000.0
+          minimum: 0.0
+          title: Rate Bps
+        venue:
+          type: string
+          title: Venue
+          default: ''
+        reference:
+          type: string
+          title: Reference
+          default: ''
+      type: object
+      required:
+      - fee_type
+      - basis_usd
+      - rate_bps
+      title: StrategyFeeRequest
+    StrategyHistoryPoint:
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+        price:
+          type: number
+          title: Price
+        raw_verdict:
+          type: number
+          title: Raw Verdict
+        target_allocation:
+          type: number
+          title: Target Allocation
+        effective_voices:
+          type: number
+          title: Effective Voices
+        contributing_wallets:
+          type: integer
+          title: Contributing Wallets
+        independent_clusters:
+          type: number
+          title: Independent Clusters
+        confidence_low:
+          type: number
+          title: Confidence Low
+        confidence_high:
+          type: number
+          title: Confidence High
+        data_coverage:
+          type: number
+          title: Data Coverage
+        visibility_confidence:
+          type: number
+          title: Visibility Confidence
+        signal_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Signal Age Seconds
+        expected_cost_bps:
+          type: number
+          title: Expected Cost Bps
+        signal_reason:
+          type: string
+          title: Signal Reason
+        model_version:
+          type: string
+          title: Model Version
+        nav:
+          type: number
+          title: Nav
+        gross_nav:
+          type: number
+          title: Gross Nav
+        hold_nav:
+          type: number
+          title: Hold Nav
+        turnover:
+          type: number
+          title: Turnover
+        funding_cost_usd:
+          type: number
+          title: Funding Cost Usd
+        execution_cost_usd:
+          type: number
+          title: Execution Cost Usd
+      type: object
+      required:
+      - timestamp
+      - price
+      - raw_verdict
+      - target_allocation
+      - effective_voices
+      - contributing_wallets
+      - independent_clusters
+      - confidence_low
+      - confidence_high
+      - data_coverage
+      - visibility_confidence
+      - signal_age_seconds
+      - expected_cost_bps
+      - signal_reason
+      - model_version
+      - nav
+      - gross_nav
+      - hold_nav
+      - turnover
+      - funding_cost_usd
+      - execution_cost_usd
+      title: StrategyHistoryPoint
+    StrategyListingCreateRequest:
+      properties:
+        slug:
+          type: string
+          title: Slug
+        name:
+          type: string
+          title: Name
+        description:
+          type: string
+          title: Description
+          default: ''
+        paper_vault_id:
+          type: integer
+          title: Paper Vault Id
+        status:
+          type: string
+          title: Status
+          default: paper
+          enum:
+          - paper
+          - guarded_live
+          - paused
+          - closed
+        risk_tier:
+          type: string
+          title: Risk Tier
+          default: balanced
+        management_fee_bps_annual:
+          type: number
+          minimum: 0.0
+          title: Management Fee Bps Annual
+          default: 0
+        performance_fee_bps:
+          type: number
+          maximum: 10000.0
+          minimum: 0.0
+          title: Performance Fee Bps
+          default: 1000
+        execution_fee_bps:
+          type: number
+          maximum: 1000.0
+          minimum: 0.0
+          title: Execution Fee Bps
+          default: 0
+        minimum_allocation_usd:
+          type: number
+          minimum: 0.0
+          title: Minimum Allocation Usd
+          default: 100
+        capacity_usd:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Capacity Usd
+        featured:
+          type: boolean
+          title: Featured
+          default: false
+      type: object
+      required:
+      - slug
+      - name
+      - paper_vault_id
+      title: StrategyListingCreateRequest
+    StrategyMarketplaceOut:
+      properties:
+        strategy_id:
+          type: integer
+          title: Strategy Id
+        slug:
+          type: string
+          title: Slug
+        name:
+          type: string
+          title: Name
+        description:
+          type: string
+          title: Description
+        status:
+          type: string
+          title: Status
+        paper:
+          type: boolean
+          title: Paper
+        risk_tier:
+          type: string
+          title: Risk Tier
+        coin:
+          type: string
+          title: Coin
+        track_days:
+          type: number
+          title: Track Days
+        observations:
+          type: integer
+          title: Observations
+        nav:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Nav
+        return_pct:
+          type: number
+          title: Return Pct
+        gross_return_pct:
+          type: number
+          title: Gross Return Pct
+        hold_return_pct:
+          type: number
+          title: Hold Return Pct
+        vs_hold_pct:
+          type: number
+          title: Vs Hold Pct
+        max_drawdown_pct:
+          type: number
+          title: Max Drawdown Pct
+        turnover:
+          type: number
+          title: Turnover
+        current_allocation:
+          type: number
+          title: Current Allocation
+        effective_voices:
+          type: number
+          title: Effective Voices
+        min_effective_voices:
+          type: number
+          title: Min Effective Voices
+        contributing_wallets:
+          type: integer
+          title: Contributing Wallets
+        independent_clusters:
+          type: number
+          title: Independent Clusters
+        confidence_low:
+          type: number
+          title: Confidence Low
+        confidence_high:
+          type: number
+          title: Confidence High
+        data_coverage:
+          type: number
+          title: Data Coverage
+        visibility_confidence:
+          type: number
+          title: Visibility Confidence
+        signal_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Signal Age Seconds
+        expected_cost_bps:
+          type: number
+          title: Expected Cost Bps
+        signal_reason:
+          type: string
+          title: Signal Reason
+        model_version:
+          type: string
+          title: Model Version
+        fees:
+          additionalProperties: true
+          type: object
+          title: Fees
+        modeled_costs:
+          additionalProperties: true
+          type: object
+          title: Modeled Costs
+        minimum_allocation_usd:
+          type: number
+          title: Minimum Allocation Usd
+        capacity_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Capacity Usd
+        featured:
+          type: boolean
+          title: Featured
+        disclaimer:
+          type: string
+          title: Disclaimer
+      type: object
+      required:
+      - strategy_id
+      - slug
+      - name
+      - description
+      - status
+      - paper
+      - risk_tier
+      - coin
+      - track_days
+      - observations
+      - nav
+      - return_pct
+      - gross_return_pct
+      - hold_return_pct
+      - vs_hold_pct
+      - max_drawdown_pct
+      - turnover
+      - current_allocation
+      - effective_voices
+      - min_effective_voices
+      - contributing_wallets
+      - independent_clusters
+      - confidence_low
+      - confidence_high
+      - data_coverage
+      - visibility_confidence
+      - signal_age_seconds
+      - expected_cost_bps
+      - signal_reason
+      - model_version
+      - fees
+      - modeled_costs
+      - minimum_allocation_usd
+      - capacity_usd
+      - featured
+      - disclaimer
+      title: StrategyMarketplaceOut
+    StrategyTrade:
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+        action:
+          type: string
+          title: Action
+        side:
+          type: string
+          title: Side
+        price:
+          type: number
+          title: Price
+        delta_allocation:
+          type: number
+          title: Delta Allocation
+        from_allocation:
+          type: number
+          title: From Allocation
+        to_allocation:
+          type: number
+          title: To Allocation
+        notional_usd:
+          type: number
+          title: Notional Usd
+        nav:
+          type: number
+          title: Nav
+        entry_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Entry Price
+        realized_pnl_usd:
+          type: number
+          title: Realized Pnl Usd
+        execution_cost_usd:
+          type: number
+          title: Execution Cost Usd
+        effective_voices:
+          type: number
+          title: Effective Voices
+        contributing_wallets:
+          type: integer
+          title: Contributing Wallets
+      type: object
+      required:
+      - timestamp
+      - action
+      - side
+      - price
+      - delta_allocation
+      - from_allocation
+      - to_allocation
+      - notional_usd
+      - nav
+      - entry_price
+      - realized_pnl_usd
+      - execution_cost_usd
+      - effective_voices
+      - contributing_wallets
+      title: StrategyTrade
+      description: One allocation change, derived from consecutive snapshots. Newest first.
+    TradeLinkResponse:
+      properties:
+        market_id:
+          type: string
+          title: Market Id
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        symbol:
+          type: string
+          title: Symbol
+        trade_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trade Url
+        is_deep_link:
+          type: boolean
+          title: Is Deep Link
+          default: false
+        venue_home:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Venue Home
+      type: object
+      required:
+      - market_id
+      - venue
+      - venue_slug
+      - symbol
+      - trade_url
+      - venue_home
+      title: TradeLinkResponse
+    TradingAccountCreateRequest:
+      properties:
+        name:
+          type: string
+          title: Name
+        venue_slug:
+          type: string
+          title: Venue Slug
+          default: hyperliquid
+          enum:
+          - hyperliquid
+          - lighter
+        owner_address:
+          type: string
+          title: Owner Address
+          pattern: ^0x.{40}$
+          examples:
+          - '0x1111111111111111111111111111111111111111'
+        agent_address:
+          type: string
+          title: Agent Address
+          default: ''
+        key_ref:
+          type: string
+          title: Key Ref
+          pattern: ^PURP_EXECUTION_KEY_
+        venue_account_index:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Venue Account Index
+        venue_api_key_index:
+          anyOf:
+          - type: integer
+            maximum: 254.0
+            minimum: 0.0
+          - type: 'null'
+          title: Venue Api Key Index
+        max_notional_usd:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Max Notional Usd
+        max_leverage:
+          type: number
+          maximum: 100.0
+          minimum: 1.0
+          title: Max Leverage
+          default: 3.0
+        max_daily_loss_usd:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Max Daily Loss Usd
+        builder_address:
+          type: string
+          title: Builder Address
+          default: ''
+        builder_fee_tenths_bps:
+          type: integer
+          maximum: 1000.0
+          minimum: 0.0
+          title: Builder Fee Tenths Bps
+          default: 0
+        integrator_account_index:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Integrator Account Index
+        integrator_taker_fee:
+          type: integer
+          maximum: 255.0
+          minimum: 0.0
+          title: Integrator Taker Fee
+          default: 0
+        integrator_maker_fee:
+          type: integer
+          maximum: 255.0
+          minimum: 0.0
+          title: Integrator Maker Fee
+          default: 0
+      type: object
+      required:
+      - name
+      - owner_address
+      - key_ref
+      - max_notional_usd
+      - max_daily_loss_usd
+      title: TradingAccountCreateRequest
+    TradingAccountOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          type: string
+          title: Name
+        venue_slug:
+          type: string
+          title: Venue Slug
+        owner_address:
+          type: string
+          title: Owner Address
+        agent_address:
+          type: string
+          title: Agent Address
+        key_ref:
+          type: string
+          title: Key Ref
+        venue_account_index:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Venue Account Index
+        venue_api_key_index:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Venue Api Key Index
+        status:
+          type: string
+          title: Status
+        kill_switch:
+          type: boolean
+          title: Kill Switch
+        max_notional_usd:
+          type: number
+          title: Max Notional Usd
+        max_leverage:
+          type: number
+          title: Max Leverage
+        max_daily_loss_usd:
+          type: number
+          title: Max Daily Loss Usd
+        builder_address:
+          type: string
+          title: Builder Address
+        builder_fee_tenths_bps:
+          type: integer
+          title: Builder Fee Tenths Bps
+        integrator_account_index:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Integrator Account Index
+        integrator_taker_fee:
+          type: integer
+          title: Integrator Taker Fee
+        integrator_maker_fee:
+          type: integer
+          title: Integrator Maker Fee
+        live_execution_enabled:
+          type: boolean
+          title: Live Execution Enabled
+      type: object
+      required:
+      - id
+      - name
+      - venue_slug
+      - owner_address
+      - agent_address
+      - key_ref
+      - venue_account_index
+      - venue_api_key_index
+      - status
+      - kill_switch
+      - max_notional_usd
+      - max_leverage
+      - max_daily_loss_usd
+      - builder_address
+      - builder_fee_tenths_bps
+      - integrator_account_index
+      - integrator_taker_fee
+      - integrator_maker_fee
+      - live_execution_enabled
+      title: TradingAccountOut
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VenueComparisonResponse:
+      properties:
+        base_asset:
+          type: string
+          title: Base Asset
+        selected_market_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Selected Market Id
+        best_market_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Best Market Id
+        best_venue:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Best Venue
+        summary:
+          type: string
+          title: Summary
+        venues:
+          items:
+            $ref: '#/components/schemas/VenueExecutionOption'
+          type: array
+          title: Venues
+      type: object
+      required:
+      - base_asset
+      - selected_market_id
+      - best_market_id
+      - best_venue
+      - summary
+      - venues
+      title: VenueComparisonResponse
+    VenueExecutionOption:
+      properties:
+        rank:
+          type: integer
+          title: Rank
+        market_id:
+          type: string
+          title: Market Id
+        venue:
+          type: string
+          title: Venue
+        venue_slug:
+          type: string
+          title: Venue Slug
+        symbol:
+          type: string
+          title: Symbol
+        execution_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Execution Score
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Interest Score
+        spread_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Spread Bps
+        funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Funding Rate
+        annualized_funding:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Annualized Funding
+        open_interest_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Open Interest Usd
+        volume_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Volume 24H
+        basis_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Basis Bps
+        risk_level:
+          type: string
+          title: Risk Level
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+        low_confidence:
+          type: boolean
+          title: Low Confidence
+          default: false
+        confidence_note:
+          type: string
+          title: Confidence Note
+          default: ''
+        trade_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trade Url
+        is_deep_link:
+          type: boolean
+          title: Is Deep Link
+          default: false
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - rank
+      - market_id
+      - venue
+      - venue_slug
+      - symbol
+      - execution_score
+      - quality_score
+      - interest_score
+      - spread_bps
+      - funding_rate
+      - annualized_funding
+      - open_interest_usd
+      - volume_24h
+      - basis_bps
+      - risk_level
+      - trade_url
+      - reason
+      title: VenueExecutionOption
+    VenueOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          type: string
+          title: Name
+        slug:
+          type: string
+          title: Slug
+        type:
+          type: string
+          title: Type
+        is_active:
+          type: boolean
+          title: Is Active
+      type: object
+      required:
+      - id
+      - name
+      - slug
+      - type
+      - is_active
+      title: VenueOut
+    WalletLeaderboardEntry:
+      properties:
+        wallet_id:
+          type: integer
+          title: Wallet Id
+        venue_slug:
+          type: string
+          title: Venue Slug
+        address:
+          type: string
+          title: Address
+        label:
+          type: string
+          title: Label
+        observations:
+          type: integer
+          title: Observations
+        return_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Return Pct
+        max_drawdown_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Max Drawdown Pct
+        consistency_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Consistency Score
+        risk_adjusted_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Risk Adjusted Score
+        longevity_days:
+          type: number
+          title: Longevity Days
+        completed_episodes:
+          type: integer
+          title: Completed Episodes
+        active_days:
+          type: integer
+          title: Active Days
+        assets_traded:
+          type: integer
+          title: Assets Traded
+        trader_quality_score:
+          type: number
+          title: Trader Quality Score
+        copyability_score:
+          type: number
+          title: Copyability Score
+        copy_alpha_lcb_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Copy Alpha Lcb Pct
+        score_confidence:
+          type: number
+          title: Score Confidence
+        skill_score:
+          type: number
+          title: Skill Score
+        eligible:
+          type: boolean
+          title: Eligible
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - wallet_id
+      - venue_slug
+      - address
+      - label
+      - observations
+      - return_pct
+      - max_drawdown_pct
+      - consistency_score
+      - risk_adjusted_score
+      - longevity_days
+      - completed_episodes
+      - active_days
+      - assets_traded
+      - trader_quality_score
+      - copyability_score
+      - copy_alpha_lcb_pct
+      - score_confidence
+      - skill_score
+      - eligible
+      - reason
+      title: WalletLeaderboardEntry
+    WalletObservationRequest:
+      properties:
+        venue_slug:
+          type: string
+          title: Venue Slug
+          default: hyperliquid
+        address:
+          type: string
+          title: Address
+        label:
+          type: string
+          title: Label
+          default: ''
+        account_value_usd:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Account Value Usd
+        net_deposits_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Net Deposits Usd
+        total_notional_usd:
+          type: number
+          minimum: 0.0
+          title: Total Notional Usd
+          default: 0
+        margin_used_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Margin Used Usd
+        withdrawable_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Withdrawable Usd
+        positions:
+          items:
+            $ref: '#/components/schemas/WalletPositionObservation'
+          type: array
+          title: Positions
+        observed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Observed At
+      type: object
+      required:
+      - address
+      - account_value_usd
+      title: WalletObservationRequest
+    WalletPositionObservation:
+      properties:
+        coin:
+          type: string
+          title: Coin
+        signed_size:
+          type: number
+          title: Signed Size
+        notional_usd:
+          type: number
+          minimum: 0.0
+          title: Notional Usd
+        entry_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Entry Price
+        mark_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mark Price
+        leverage:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Leverage
+        liquidation_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Liquidation Price
+        unrealized_pnl_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Unrealized Pnl Usd
+        source_event_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Source Event At
+        visibility_confidence:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Visibility Confidence
+          default: 0.75
+      type: object
+      required:
+      - coin
+      - signed_size
+      - notional_usd
+      title: WalletPositionObservation
+    app__schemas__AlertOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        market_id:
+          type: integer
+          title: Market Id
+        symbol:
+          type: string
+          title: Symbol
+        venue:
+          type: string
+          title: Venue
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+        alert_type:
+          type: string
+          title: Alert Type
+        severity:
+          type: string
+          title: Severity
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - id
+      - market_id
+      - symbol
+      - venue
+      - timestamp
+      - alert_type
+      - severity
+      - message
+      title: AlertOut
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          description: Human-readable or structured error detail.
+      required:
+      - detail
+      title: ErrorResponse
+      examples:
+      - detail: market not found
+    MarketSnapshot:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        market_id:
+          title: Market Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        mark_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Mark Price
+        last_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Last Price
+        index_price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Index Price
+        basis_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Basis Bps
+        funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Funding Rate
+        predicted_funding_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Predicted Funding Rate
+        funding_interval_hours:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: 8.0
+          title: Funding Interval Hours
+        open_interest:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Open Interest
+        open_interest_usd:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Open Interest Usd
+        volume_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Volume 24H
+        price_change_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Price Change 24H
+      required:
+      - market_id
+      title: MarketSnapshot
+      type: object
+    MetricScore:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        market_id:
+          title: Market Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        liquidity_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Liquidity Score
+        activity_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Activity Score
+        positioning_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Positioning Score
+        funding_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Funding Score
+        volatility_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Volatility Score
+        structure_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Structure Score
+        risk_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Risk Score
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Quality Score
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Interest Score
+        status_tags:
+          default: ''
+          title: Status Tags
+          type: string
+        explanation:
+          default: ''
+          title: Explanation
+          type: string
+      required:
+      - market_id
+      title: MetricScore
+      type: object
+    OrderbookSnapshot:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        market_id:
+          title: Market Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        best_bid:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Best Bid
+        best_ask:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Best Ask
+        bid_size:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Bid Size
+        ask_size:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Ask Size
+        spread_bps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Spread Bps
+        depth_10bps_bid:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 10Bps Bid
+        depth_10bps_ask:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 10Bps Ask
+        depth_50bps_bid:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 50Bps Bid
+        depth_50bps_ask:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Depth 50Bps Ask
+        orderbook_imbalance:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Orderbook Imbalance
+      required:
+      - market_id
+      title: OrderbookSnapshot
+      type: object
+    WalletScore:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        wallet_id:
+          title: Wallet Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        observations:
+          default: 0
+          title: Observations
+          type: integer
+        return_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Return Pct
+        max_drawdown_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Max Drawdown Pct
+        consistency_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Consistency Score
+        risk_adjusted_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Risk Adjusted Score
+        longevity_days:
+          default: 0.0
+          title: Longevity Days
+          type: number
+        completed_episodes:
+          default: 0
+          title: Completed Episodes
+          type: integer
+        active_days:
+          default: 0
+          title: Active Days
+          type: integer
+        assets_traded:
+          default: 0
+          title: Assets Traded
+          type: integer
+        trader_quality_score:
+          default: 0.0
+          title: Trader Quality Score
+          type: number
+        copyability_score:
+          default: 0.0
+          title: Copyability Score
+          type: number
+        copy_alpha_lcb_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Copy Alpha Lcb Pct
+        score_confidence:
+          default: 0.0
+          title: Score Confidence
+          type: number
+        skill_score:
+          default: 0.0
+          title: Skill Score
+          type: number
+        eligible:
+          default: false
+          title: Eligible
+          type: boolean
+        reason:
+          default: ''
+          title: Reason
+          type: string
+      required:
+      - wallet_id
+      title: WalletScore
+      type: object
+    PaperVault:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        slug:
+          title: Slug
+          type: string
+        name:
+          title: Name
+          type: string
+        coin:
+          title: Coin
+          type: string
+        cohort_id:
+          title: Cohort Id
+          type: integer
+        entry_threshold:
+          default: 0.12
+          title: Entry Threshold
+          type: number
+        exit_threshold:
+          default: 0.08
+          title: Exit Threshold
+          type: number
+        min_effective_voices:
+          default: 3.0
+          title: Min Effective Voices
+          type: number
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+      required:
+      - slug
+      - name
+      - coin
+      - cohort_id
+      title: PaperVault
+      type: object
+    PaperVaultSnapshot:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        vault_id:
+          title: Vault Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        price:
+          title: Price
+          type: number
+        raw_verdict:
+          title: Raw Verdict
+          type: number
+        target_allocation:
+          title: Target Allocation
+          type: number
+        effective_voices:
+          title: Effective Voices
+          type: number
+        contributing_wallets:
+          title: Contributing Wallets
+          type: integer
+        independent_clusters:
+          default: 0.0
+          title: Independent Clusters
+          type: number
+        confidence_low:
+          default: 0.0
+          title: Confidence Low
+          type: number
+        confidence_high:
+          default: 0.0
+          title: Confidence High
+          type: number
+        data_coverage:
+          default: 0.0
+          title: Data Coverage
+          type: number
+        visibility_confidence:
+          default: 0.0
+          title: Visibility Confidence
+          type: number
+        signal_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Signal Age Seconds
+        expected_cost_bps:
+          default: 0.0
+          title: Expected Cost Bps
+          type: number
+        signal_reason:
+          default: ''
+          title: Signal Reason
+          type: string
+        model_version:
+          default: vault-signal-v2.0
+          title: Model Version
+          type: string
+        nav:
+          default: 100.0
+          title: Nav
+          type: number
+        hold_nav:
+          default: 100.0
+          title: Hold Nav
+          type: number
+        turnover:
+          default: 0.0
+          title: Turnover
+          type: number
+        gross_nav:
+          default: 100.0
+          title: Gross Nav
+          type: number
+        funding_cost_usd:
+          default: 0.0
+          title: Funding Cost Usd
+          type: number
+        execution_cost_usd:
+          default: 0.0
+          title: Execution Cost Usd
+          type: number
+        cost_model:
+          default: frictionless
+          title: Cost Model
+          type: string
+        paper:
+          default: true
+          title: Paper
+          type: boolean
+      required:
+      - vault_id
+      - price
+      - raw_verdict
+      - target_allocation
+      - effective_voices
+      - contributing_wallets
+      title: PaperVaultSnapshot
+      type: object
+    StrategyFeeAccrual:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Id
+        strategy_id:
+          title: Strategy Id
+          type: integer
+        timestamp:
+          format: date-time
+          title: Timestamp
+          type: string
+        fee_type:
+          title: Fee Type
+          type: string
+        basis_usd:
+          title: Basis Usd
+          type: number
+        rate_bps:
+          title: Rate Bps
+          type: number
+        amount_usd:
+          title: Amount Usd
+          type: number
+        venue:
+          default: ''
+          title: Venue
+          type: string
+        reference:
+          default: ''
+          title: Reference
+          type: string
+      required:
+      - strategy_id
+      - fee_type
+      - basis_usd
+      - rate_bps
+      - amount_usd
+      title: StrategyFeeAccrual
+      type: object
+    TimeSeriesPoint:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        value:
+          anyOf:
+          - type: number
+          - type: 'null'
+      required:
+      - timestamp
+      - value
+    MarketMetricsResponse:
+      type: object
+      properties:
+        market_id:
+          type: string
+          examples:
+          - bybit:SOLUSDT
+        price:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesPoint'
+        volume:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesPoint'
+      required:
+      - market_id
+      - price
+      - volume
+    MarketScorePoint:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        quality_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+        interest_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+      required:
+      - timestamp
+      - quality_score
+      - interest_score
+    WalletObservationResponse:
+      type: object
+      properties:
+        wallet_id:
+          type: integer
+        address:
+          type: string
+        score:
+          $ref: '#/components/schemas/WalletScore'
+      required:
+      - wallet_id
+      - address
+      - score
+    WalletCollectionResponse:
+      type: object
+      properties:
+        wallet_id:
+          type: integer
+        address:
+          type: string
+        positions:
+          type: integer
+          minimum: 0
+        score:
+          $ref: '#/components/schemas/WalletScore'
+      required:
+      - wallet_id
+      - address
+      - positions
+      - score
+    CohortCreateResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+        wallet_count:
+          type: integer
+          minimum: 0
+      required:
+      - id
+      - slug
+      - wallet_count
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          const: purp.win
+        venues:
+          type: array
+          items:
+            type: string
+      required:
+      - status
+      - service
+      - venues
+      examples:
+      - status: ok
+        service: purp.win
+        venues:
+        - hyperliquid
+    VenueCollectionStatus:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        markets:
+          type: integer
+          minimum: 0
+        mock:
+          type: boolean
+        reason:
+          type: string
+      required:
+      - ok
+      - markets
+    RetentionStats:
+      type: object
+      properties:
+        alerts:
+          type: integer
+        aged:
+          type: integer
+        capped:
+          type: integer
+        wallet_scores:
+          type: integer
+        wallet_history:
+          type: integer
+        vacuumed:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: string
+      required:
+      - alerts
+      - aged
+      - capped
+      - wallet_scores
+      - wallet_history
+      - vacuumed
+      - errors
+    VenueHealthResponse:
+      type: object
+      properties:
+        venue_status:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/VenueCollectionStatus'
+        last_collection_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        data_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+        last_collect_ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        last_collect_errors:
+          type: array
+          items:
+            type: string
+        janitor:
+          type: object
+          properties:
+            last_run_at:
+              anyOf:
+              - type: number
+              - type: 'null'
+            last:
+              anyOf:
+              - $ref: '#/components/schemas/RetentionStats'
+              - type: 'null'
+          required:
+          - last_run_at
+          - last
+      required:
+      - venue_status
+      - last_collection_at
+      - data_age_seconds
+      - last_collect_ok
+      - last_collect_errors
+      - janitor
+    PurgePresignalResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        reason:
+          type: string
+        first_observation:
+          type: string
+          format: date-time
+        deleted:
+          type: integer
+          minimum: 0
+        vaults_affected:
+          type: array
+          items:
+            type: integer
+        snapshots_remaining:
+          type: integer
+          minimum: 0
+      required:
+      - ok
+      - deleted
+    StorageResponse:
+      type: object
+      properties:
+        total_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        total_human:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tables:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - total_bytes
+      - total_human
+      - tables
+    VacuumFullResponse:
+      type: object
+      properties:
+        skipped:
+          type: string
+        before_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        after_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        reclaimed_bytes:
+          type: integer
+        tables:
+          type: object
+          additionalProperties:
+            type: integer
+        errors:
+          type: array
+          items:
+            type: string
+      required:
+      - reclaimed_bytes
+    WalletIntelligenceJobResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        seeded:
+          type: integer
+        wallets_observed:
+          type: integer
+        cashflows_recorded:
+          type: integer
+        fills_recorded:
+          type: integer
+        hyperliquid_wallets:
+          type: integer
+        lighter_wallets:
+          type: integer
+        incomplete_lighter_logs:
+          type: integer
+        vaults_live:
+          type: integer
+        vaults_ticked:
+          type: integer
+        vaults_unpriced:
+          type: array
+          items:
+            type: string
+        covered_coins:
+          type: integer
+          minimum: 0
+        errors:
+          type: array
+          items:
+            type: string
+        duration_seconds:
+          type: number
+      required:
+      - ok
+      - seeded
+      - wallets_observed
+      - cashflows_recorded
+      - fills_recorded
+      - hyperliquid_wallets
+      - lighter_wallets
+      - incomplete_lighter_logs
+      - vaults_live
+      - vaults_ticked
+      - vaults_unpriced
+      - covered_coins
+      - errors
+      - duration_seconds
+    ExecutionSyncJobResponse:
+      type: object
+      properties:
+        synced:
+          type: integer
+        failed:
+          type: integer
+      required:
+      - synced
+      - failed
+    CollectTriggerResponse:
+      type: object
+      properties:
+        started:
+          type: boolean
+        running:
+          type: boolean
+        started_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        cooldown:
+          type: boolean
+        retry_after:
+          type: number
+      required:
+      - started
+      - running
+    CollectionLastStatus:
+      type: object
+      properties:
+        ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        markets_seen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        scored:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        venue_status:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/VenueCollectionStatus'
+        degraded:
+          type: array
+          items:
+            type: string
+        errors:
+          anyOf:
+          - type: array
+            items:
+              type: string
+          - type: 'null'
+        duration_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+      required:
+      - ok
+      - markets_seen
+      - scored
+      - venue_status
+      - degraded
+      - errors
+      - duration_seconds
+    CollectStatusResponse:
+      type: object
+      properties:
+        running:
+          type: boolean
+        started_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        finished_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+        last:
+          anyOf:
+          - $ref: '#/components/schemas/CollectionLastStatus'
+          - type: 'null'
+      required:
+      - running
+      - started_at
+      - finished_at
+      - last
+  securitySchemes:
+    OpaqueSession:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque wallet session
+      description: Opaque session token returned once by `POST /auth/verify`. This token is not a JWT.
+    AdminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+      description: Shared operator token. Admin-only endpoints return 503 when the server token is unset.
+  responses:
+    BadRequest:
+      description: The request conflicts with controller or service rules.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: The session or stream ticket is missing, invalid, expired, or already used.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: The authenticated principal lacks the required scope or permission.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: The resource was not found, is not owned by the caller, or the feature is disabled.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: A unique slug or other resource identity already exists.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: The per-client, per-path mutation limit was exceeded.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            detail: mutation rate limit exceeded
+    BadGateway:
+      description: An upstream venue fetch or synchronization failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: The endpoint or required provider is disabled or not configured.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotImplemented:
+      description: The requested venue operation is not implemented on this deployment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
