@@ -1,0 +1,6 @@
+# Cloudflare Pages config for the agent app at app.purp.win.
+# Its own project, separate from purp-win (the marketing + market-data site):
+# `wrangler pages deploy out` reads pages_build_output_dir.
+name = "purp-app"
+compatibility_date = "2024-09-23"
+pages_build_output_dir = "out"

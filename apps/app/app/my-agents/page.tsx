@@ -35,7 +35,7 @@ export default function MyAgentsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight text-ink">My agents</h1>
         <Link
-          href="/launchpad/new"
+          href="/create"
           className="rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-sm text-ink transition-colors hover:bg-accent/20"
         >
           Create agent
@@ -58,7 +58,7 @@ export default function MyAgentsPage() {
           {agents.map((agent) => (
             <li key={agent.id}>
               <Link
-                href={`/launchpad/agents/?id=${agent.id}`}
+                href={`/agents/?id=${agent.id}`}
                 className="block rounded-lg border border-edge bg-card p-4 transition-colors hover:border-accent/40"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">

@@ -11,6 +11,8 @@ __pycache__/
 node_modules/
 .next/
 out/
+# `wrangler pages dev` scratch state (miniflare cache, bundles).
+.wrangler/
 npm-debug.log*
 *.tsbuildinfo
 

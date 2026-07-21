@@ -5,7 +5,7 @@ import {
   Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
-import { DecisionDetail } from "@/components/launchpad/decision-detail";
+import { DecisionDetail } from "@/components/decision-detail";
 import { api } from "@/lib/api";
 import { pct, usd } from "@/lib/launchpad";
 import type {

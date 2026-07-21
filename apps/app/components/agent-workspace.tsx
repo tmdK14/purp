@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { AgentControlsPanel } from "@/components/launchpad/agent-controls";
-import { AgentProfileCard } from "@/components/launchpad/agent-profile";
-import { ConversationPanel } from "@/components/launchpad/conversation-panel";
-import { EvidencePanel } from "@/components/launchpad/evidence-panel";
-import { LiveAgentView } from "@/components/launchpad/live-agent-view";
-import { RouteLab } from "@/components/launchpad/route-lab";
+import { AgentControlsPanel } from "@/components/agent-controls";
+import { AgentProfileCard } from "@/components/agent-profile";
+import { ConversationPanel } from "@/components/conversation-panel";
+import { EvidencePanel } from "@/components/evidence-panel";
+import { LiveAgentView } from "@/components/live-agent-view";
+import { RouteLab } from "@/components/route-lab";
 import { api } from "@/lib/api";
 import { STATUS_LABEL, STATUS_TONE, useAgentStream, usePanelSizes } from "@/lib/launchpad";
 import type {

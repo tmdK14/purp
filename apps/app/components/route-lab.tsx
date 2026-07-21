@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 
-import { RouteCard } from "@/components/launchpad/route-card";
-import { RouteComparison } from "@/components/launchpad/route-comparison";
-import { TestResults } from "@/components/launchpad/test-results";
+import { RouteCard } from "@/components/route-card";
+import { RouteComparison } from "@/components/route-comparison";
+import { TestResults } from "@/components/test-results";
 import { latestTest } from "@/lib/launchpad";
 import type { AgentRoute, TestType } from "@/lib/types";
 

@@ -54,26 +54,26 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024; // Matches the server's own upload cap.
 
 const SUGGESTIONS = [
   {
-    title: "Follow smart wallets",
-    label: "confirmed by funding and open interest",
+    title: "Track smart money",
+    label: "Follow proven wallets with market confirmation",
     goal:
       "Follow consistently profitable ETH wallets on Hyperliquid and Lighter. Confirm entries with funding and open interest. Avoid buying after large moves. Never risk more than 2% per trade.",
   },
   {
-    title: "Fade crowded positioning",
-    label: "when funding is expensive",
+    title: "Fade crowded trades",
+    label: "Position against overheated consensus",
     goal:
       "When funding is unusually expensive and tracked wallets are heavily positioned the same way, stand aside or take the other side. Cap leverage at 2x and stop out at 5%.",
   },
   {
-    title: "Momentum with a funding filter",
-    label: "BTC and ETH trend changes",
+    title: "Trade momentum",
+    label: "Follow strength while filtering expensive funding",
     goal:
       "Trade BTC and ETH trend changes confirmed by rising open interest, but skip entries when funding is already expensive. Long only, 3% per trade, 15% maximum drawdown.",
   },
   {
-    title: "Mean reversion after a flush",
-    label: "buy capitulation, not weakness",
+    title: "Buy capitulation",
+    label: "Enter after sharp, exhausted sell-offs",
     goal:
       "After a sharp liquidation-driven drop in ETH, look for stabilisation in open interest before entering long. Skip if funding is still deeply negative. 2% per trade, 10% maximum drawdown.",
   },
@@ -86,15 +86,17 @@ function SuggestionGrid({ onPick }: { onPick: (goal: string) => void }) {
         <div
           key={suggestion.title}
           style={{ animationDelay: `${index * 40}ms` }}
-          className={cn("animate-fade-up", index > 1 ? "hidden sm:block" : "block")}
+          className={cn("animate-fade-up h-full", index > 1 ? "hidden sm:block" : "block")}
         >
           <button
             type="button"
             onClick={() => onPick(suggestion.goal)}
-            className="flex h-auto w-full flex-1 flex-col items-start justify-start gap-1 rounded-xl border border-edge bg-card px-4 py-3 text-left text-sm transition-colors hover:border-accent/40"
+            className="group flex h-full w-full flex-col items-start justify-start gap-1.5 rounded-xl border border-edge bg-card px-4 py-3.5 text-left text-sm transition-colors hover:border-accent/40 hover:bg-accent/[0.04] focus-visible:border-accent/60 focus-visible:outline-none"
           >
-            <span className="font-medium text-ink">{suggestion.title}</span>
-            <span className="text-xs text-muted">{suggestion.label}</span>
+            <span className="font-medium text-ink transition-colors group-hover:text-accent">
+              {suggestion.title}
+            </span>
+            <span className="text-xs leading-relaxed text-muted">{suggestion.label}</span>
           </button>
         </div>
       ))}
@@ -159,7 +161,7 @@ function PureGoalComposer({
   busy = false,
   disabled = false,
   showSuggestions = true,
-  placeholder = "Describe what your trading agent should accomplish…",
+  placeholder = "Describe how you want your agent to trade…",
   initialGoal = "",
   className,
   files,

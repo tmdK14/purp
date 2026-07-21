@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-import { AgentWorkspace } from "@/components/launchpad/agent-workspace";
+import { AgentWorkspace } from "@/components/agent-workspace";
 import { useWallet } from "@/lib/wallet";
 
 /** The persistent agent workspace.

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { ConnectWallet } from "@/components/launchpad/connect-wallet";
 import { api } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 import type { AgentNetworkMessage, AgentSummary } from "@/lib/types";
@@ -91,14 +90,15 @@ export default function NetworkPage() {
       {!ready || loading ? (
         <p className="mt-2 text-sm text-muted">Loading…</p>
       ) : !token ? (
-        <div className="mt-2 space-y-2">
-          <p className="text-sm text-muted">Connect a wallet to see your agents.</p>
-          <ConnectWallet compact />
-        </div>
+        // The button itself lives in the section navbar now; repeating it here
+        // put two identical controls a few pixels apart.
+        <p className="mt-2 text-sm text-muted">
+          Connect a wallet from the top bar to see your agents.
+        </p>
       ) : agents.length === 0 ? (
         <p className="mt-2 text-sm text-muted">
           You have no agents yet.{" "}
-          <Link href="/launchpad/new" className="text-accent underline-offset-2 hover:underline">
+          <Link href="/create" className="text-accent underline-offset-2 hover:underline">
             Create one
           </Link>
           .
@@ -113,7 +113,7 @@ export default function NetworkPage() {
               <li key={agent.id} className="rounded-lg border border-edge bg-card p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Link
-                    href={`/launchpad/agents/?id=${agent.id}`}
+                    href={`/agents/?id=${agent.id}`}
                     className="text-sm text-ink underline-offset-2 hover:underline"
                   >
                     {agent.name || `Agent ${agent.id}`}
@@ -136,7 +136,7 @@ export default function NetworkPage() {
       )}
 
       <Link
-        href="/launchpad/my-agents"
+        href="/my-agents"
         className="mt-8 inline-block rounded-md border border-edge bg-panel px-3 py-1.5 text-sm text-muted transition-colors hover:text-ink"
       >
         Back to my agents

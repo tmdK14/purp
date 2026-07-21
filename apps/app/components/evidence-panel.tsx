@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 
-import { ActivityFeed, AlertList } from "@/components/launchpad/activity-feed";
-import { AgentNetworkTab } from "@/components/launchpad/agent-network";
-import { SourceList } from "@/components/launchpad/source-list";
+import { ActivityFeed, AlertList } from "@/components/activity-feed";
+import { AgentNetworkTab } from "@/components/agent-network";
+import { SourceList } from "@/components/source-list";
 import type {
   AgentActivity, AgentAlert, AgentConversationMessage, AgentDetail, AgentMessageType,
   AgentNetworkMessage, AgentNetworkPermission, AgentSource,

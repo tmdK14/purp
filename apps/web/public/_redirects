@@ -1,0 +1,5 @@
+# The agent app moved to its own site (apps/app → app.purp.win), so the routes
+# that used to live under /launchpad no longer build into this project at all.
+# Paths map 1:1 apart from the dropped prefix: /launchpad/my-agents → /my-agents.
+/launchpad/*  https://app.purp.win/:splat  301
+/launchpad    https://app.purp.win/        301
