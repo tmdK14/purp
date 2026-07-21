@@ -98,6 +98,9 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
     transition_index = index_sql(database, "uq_runtime_event_transition_version")
     assert "deployment_id, event_type, state_version" in transition_index
     assert "WHERE state_version IS NOT NULL" in transition_index
+    replacement_index = index_sql(database, "uq_agent_api_key_replaced_key_id")
+    assert "UNIQUE INDEX" in replacement_index
+    assert "replaced_key_id" in replacement_index
 
     alembic(database, "downgrade", PHASE1_REVISION)
     assert "idempotency_records" not in table_names(database)

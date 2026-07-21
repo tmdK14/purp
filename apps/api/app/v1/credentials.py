@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Mapping, Sequence
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from ..models import AgentDeployment, StrategyAgent
@@ -359,6 +360,16 @@ def rotate_credential(
     registry: PepperRegistry,
 ) -> IssuedCredential:
     _validate_binding(session, agent=agent, deployment=deployment)
+    old_key_id = old_key.id
+    locked_old_key = session.exec(
+        select(AgentApiKey)
+        .where(AgentApiKey.id == old_key_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if locked_old_key is None:
+        raise V1Error(404, ErrorCode.INVALID_CREDENTIAL, "Credential is unavailable")
+    old_key = locked_old_key
     is_legacy = (
         old_key.digest_algorithm == "sha256_legacy"
         and old_key.credential_schema_version == 1
@@ -390,6 +401,7 @@ def rotate_credential(
             "credentials.rotate",
             idempotency_key,
             payload,
+            use_savepoint=False,
         )
     except V1Error as error:
         if error.code == ErrorCode.IDEMPOTENCY_REPLAY:
@@ -401,13 +413,17 @@ def rotate_credential(
             ) from error
         raise
 
-    if old_key.revoked_at is not None:
-        raise V1Error(409, ErrorCode.CREDENTIAL_REVOKED, "Credential is already revoked")
-    _validate_expiration(old_key.expires_at)
-    canonical_scopes = normalize_runtime_scopes(
-        old_key.scopes,
-        legacy_version=old_key.legacy_scope_version if is_legacy else None,
-    )
+    try:
+        if old_key.revoked_at is not None:
+            raise V1Error(409, ErrorCode.CREDENTIAL_REVOKED, "Credential is already revoked")
+        _validate_expiration(old_key.expires_at)
+        canonical_scopes = normalize_runtime_scopes(
+            old_key.scopes,
+            legacy_version=old_key.legacy_scope_version if is_legacy else None,
+        )
+    except V1Error:
+        session.rollback()
+        raise
 
     generated = generate_agent_key(deployment.environment, registry)
     replacement = AgentApiKey(
@@ -425,7 +441,21 @@ def rotate_credential(
         replaced_key_id=old_key.id,
     )
     session.add(replacement)
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError as error:
+        session.rollback()
+        existing_replacement = session.exec(
+            select(AgentApiKey).where(AgentApiKey.replaced_key_id == old_key_id)
+        ).first()
+        if existing_replacement is not None:
+            raise V1Error(
+                409,
+                ErrorCode.CREDENTIAL_REVOKED,
+                "Credential is already revoked",
+                {"replacement_key_id": existing_replacement.id},
+            ) from error
+        raise
     before = _safe_metadata(old_key)
     old_key.revoked_at = _now()
     old_key.replacement_key_id = replacement.id

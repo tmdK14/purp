@@ -174,6 +174,11 @@ def upgrade() -> None:
             ["replaced_key_id"],
             ["id"],
         )
+        batch_op.create_index(
+            "uq_agent_api_key_replaced_key_id",
+            ["replaced_key_id"],
+            unique=True,
+        )
 
     with op.batch_alter_table("agent_deployments", schema=None) as batch_op:
         batch_op.add_column(
@@ -370,6 +375,7 @@ def downgrade() -> None:
         batch_op.drop_column("state_version")
 
     with op.batch_alter_table("agent_api_keys", schema=None) as batch_op:
+        batch_op.drop_index("uq_agent_api_key_replaced_key_id")
         batch_op.drop_constraint(
             "fk_agent_api_keys_replaced_key_id", type_="foreignkey"
         )

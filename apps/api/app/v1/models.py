@@ -90,6 +90,7 @@ class AgentApiKey(SQLModel, table=True):
     __tablename__ = "agent_api_keys"
     __table_args__ = (
         Index("ix_agent_api_key_prefix", "key_prefix", unique=True),
+        Index("uq_agent_api_key_replaced_key_id", "replaced_key_id", unique=True),
         CheckConstraint("environment IN ('paper','shadow','restricted_live')", name="ck_agent_api_key_environment"),
     )
 

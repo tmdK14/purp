@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -14,6 +15,7 @@ from app.database import get_session
 from app.main import app
 from app.models import AgentDeployment, AuditEvent, StrategyAgent, UserSession
 from app.services.auth import _hash
+from app.v1 import credentials as credential_module
 from app.v1.credentials import (
     CANONICAL_RUNTIME_SCOPES,
     PepperRegistry,
@@ -271,6 +273,132 @@ def test_issue_list_rotate_and_revoke_are_metadata_safe_and_atomic(engine, regis
         assert revoke_credential(session, agent=agent, key=revoked, actor_id=OWNER).id == revoked.id
 
 
+def test_concurrent_rotations_with_distinct_idempotency_keys_have_one_winner(
+    tmp_path, monkeypatch, registry
+):
+    database = tmp_path / "credential-rotation-race.db"
+    concurrent_engine = create_engine(
+        f"sqlite:///{database.as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 10},
+    )
+    SQLModel.metadata.create_all(concurrent_engine)
+    with Session(concurrent_engine) as session:
+        agent, _, deployment = _seed_deployment(session)
+        issued = issue_credential(
+            session,
+            agent=agent,
+            deployment=deployment,
+            scopes=["market:read"],
+            expires_at=None,
+            actor_id=OWNER,
+            idempotency_key="race-source-create",
+            registry=registry,
+        )
+        agent_id = agent.id
+        deployment_id = deployment.id
+        old_key_id = issued.record.id
+
+    original_claim = credential_module.claim_idempotency
+    claim_barrier = threading.Barrier(2)
+
+    def synchronized_claim(*args, **kwargs):
+        claim_barrier.wait(timeout=10)
+        return original_claim(*args, **kwargs)
+
+    generated_plaintexts: list[str] = []
+    generated_lock = threading.Lock()
+    original_generate = credential_module.generate_agent_key
+
+    def tracked_generate(*args, **kwargs):
+        generated = original_generate(*args, **kwargs)
+        with generated_lock:
+            generated_plaintexts.append(generated.plaintext)
+        return generated
+
+    monkeypatch.setattr(credential_module, "claim_idempotency", synchronized_claim)
+    monkeypatch.setattr(credential_module, "generate_agent_key", tracked_generate)
+
+    outcomes: dict[str, tuple[str, object]] = {}
+    outcome_lock = threading.Lock()
+
+    def rotate(idempotency_key: str) -> None:
+        try:
+            with Session(concurrent_engine) as session:
+                result = rotate_credential(
+                    session,
+                    agent=session.get(StrategyAgent, agent_id),
+                    deployment=session.get(AgentDeployment, deployment_id),
+                    old_key=session.get(AgentApiKey, old_key_id),
+                    actor_id=OWNER,
+                    idempotency_key=idempotency_key,
+                    registry=registry,
+                )
+            outcome = ("success", result.plaintext)
+        except V1Error as error:
+            outcome = (
+                "error",
+                {"code": error.code, "message": error.message, "details": error.details},
+            )
+        except Exception as error:  # pragma: no cover - assertion reports unexpected failures
+            outcome = ("unexpected", repr(error))
+        with outcome_lock:
+            outcomes[idempotency_key] = outcome
+
+    threads = [
+        threading.Thread(target=rotate, args=("race-rotate-a",)),
+        threading.Thread(target=rotate, args=("race-rotate-b",)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+
+    successes = {key: value for key, value in outcomes.items() if value[0] == "success"}
+    failures = {key: value for key, value in outcomes.items() if value[0] == "error"}
+    assert len(successes) == 1, outcomes
+    assert len(failures) == 1, outcomes
+    losing_response = next(iter(failures.values()))[1]
+    assert losing_response["code"] == ErrorCode.CREDENTIAL_REVOKED
+
+    with Session(concurrent_engine) as session:
+        old_key = session.get(AgentApiKey, old_key_id)
+        replacements = list(
+            session.exec(
+                select(AgentApiKey).where(AgentApiKey.replaced_key_id == old_key_id)
+            ).all()
+        )
+        assert len(replacements) == 1
+        replacement = replacements[0]
+        assert replacement.revoked_at is None
+        assert old_key.revoked_at is not None
+        assert old_key.replacement_key_id == replacement.id
+        assert replacement.replaced_key_id == old_key.id
+
+        rotation_claims = list(
+            session.exec(
+                select(IdempotencyRecord).where(
+                    IdempotencyRecord.endpoint == "credentials.rotate"
+                )
+            ).all()
+        )
+        assert len(rotation_claims) == 1
+        assert rotation_claims[0].idempotency_key == next(iter(successes))
+        rotation_audits = list(
+            session.exec(
+                select(AuditEvent).where(AuditEvent.action == "api_key.rotate")
+            ).all()
+        )
+        assert len(rotation_audits) == 1
+
+        durable_data = str(
+            [row.model_dump() for row in replacements + rotation_claims + rotation_audits]
+        )
+        assert len(generated_plaintexts) == 2
+        assert all(plaintext not in durable_data for plaintext in generated_plaintexts)
+        assert all(plaintext not in str(losing_response) for plaintext in generated_plaintexts)
+
+
 def test_canonical_routes_show_plaintext_once_and_listing_is_metadata_only(client):
     with Session(client.engine) as session:
         agent, _, deployment = _seed_deployment(session)
@@ -394,6 +522,9 @@ def test_deprecated_adapter_translates_scopes_and_advertises_narrowing(client):
     )
     assert created.status_code == 201, created.text
     assert created.headers["Deprecation"] == "true"
+    assert created.headers["Link"] == (
+        f'</v1/agents/{agent_id}/keys>; rel="successor-version"'
+    )
     assert created.headers["X-Purp-Legacy-Scope-Version"] == "1"
     assert created.json()["scopes"] == ["market:read", "trade:propose"]
     assert created.json()["plaintext"].startswith("purp_test_")

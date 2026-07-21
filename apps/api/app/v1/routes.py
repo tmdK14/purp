@@ -100,9 +100,9 @@ def _credential_deployment(
     return candidates[0]
 
 
-def _deprecated_key_headers(response: Response) -> None:
+def _deprecated_key_headers(response: Response, agent_id: int) -> None:
     response.headers["Deprecation"] = "true"
-    response.headers["Link"] = '</v1/agents/{agent_id}/keys>; rel="successor-version"'
+    response.headers["Link"] = f'</v1/agents/{agent_id}/keys>; rel="successor-version"'
     response.headers["X-Purp-Legacy-Scope-Version"] = "1"
 
 
@@ -422,7 +422,7 @@ def create_api_key_endpoint(
         registry=settings.pepper_registry,
         legacy_scope_version=1,
     )
-    _deprecated_key_headers(response)
+    _deprecated_key_headers(response, agent_id)
     return _api_key_out(issued.record, plaintext=issued.plaintext)
 
 
@@ -461,7 +461,7 @@ def rotate_api_key_endpoint(
         idempotency_key=idempotency_key,
         registry=settings.pepper_registry,
     )
-    _deprecated_key_headers(response)
+    _deprecated_key_headers(response, agent_id)
     return _api_key_out(issued.record, plaintext=issued.plaintext)
 
 
@@ -485,7 +485,7 @@ def revoke_api_key_endpoint(
     key = session.get(AgentApiKey, key_id)
     if key is None or key.agent_id != agent.id:
         raise HTTPException(status_code=404, detail="API key not found")
-    _deprecated_key_headers(response)
+    _deprecated_key_headers(response, agent_id)
     return _api_key_out(
         revoke_credential(session, agent=agent, key=key, actor_id=principal.address)
     )

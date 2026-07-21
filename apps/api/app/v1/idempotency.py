@@ -54,6 +54,8 @@ def claim_idempotency(
     endpoint: str,
     key: str,
     payload: object,
+    *,
+    use_savepoint: bool = True,
 ) -> IdempotencyClaim:
     """Insert a processing claim or raise typed replay/conflict errors."""
     request_hash = canonical_request_hash(payload)
@@ -94,15 +96,37 @@ def claim_idempotency(
         request_hash=request_hash,
         expires_at=utcnow() + timedelta(hours=24),
     )
-    try:
-        with session.begin_nested():
+    if use_savepoint:
+        try:
+            with session.begin_nested():
+                session.add(record)
+                session.flush()
+        except IntegrityError:
+            session.expire_all()
+            return claim_idempotency(
+                session,
+                principal_type,
+                principal_id,
+                endpoint,
+                key,
+                payload,
+                use_savepoint=use_savepoint,
+            )
+    else:
+        try:
             session.add(record)
             session.flush()
-    except IntegrityError:
-        session.expire_all()
-        return claim_idempotency(
-            session, principal_type, principal_id, endpoint, key, payload
-        )
+        except IntegrityError:
+            session.rollback()
+            return claim_idempotency(
+                session,
+                principal_type,
+                principal_id,
+                endpoint,
+                key,
+                payload,
+                use_savepoint=use_savepoint,
+            )
     return IdempotencyClaim(record)
 
 
