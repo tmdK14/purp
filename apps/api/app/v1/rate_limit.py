@@ -16,6 +16,7 @@ if count == 1 then
 end
 return count
 """
+_MAX_LOCAL_KEYS = 10_000
 
 
 class RuntimeRateLimiter:
@@ -34,7 +35,6 @@ class RuntimeRateLimiter:
         self._redis: Any | None = None
         self._local: dict[tuple[str, int, int], int] = {}
         self._lock = threading.Lock()
-        self._next_cleanup_at = 0.0
 
     @staticmethod
     def _default_redis_factory(url: str) -> Any:
@@ -97,15 +97,16 @@ class RuntimeRateLimiter:
 
         local_key = (key, window_seconds, window)
         with self._lock:
-            count = self._local.get(local_key, 0) + 1
-            self._local[local_key] = count
-            if len(self._local) > 10_000 and now >= self._next_cleanup_at:
+            if local_key not in self._local and len(self._local) >= _MAX_LOCAL_KEYS:
                 self._local = {
                     item_key: item_count
                     for item_key, item_count in self._local.items()
                     if (item_key[2] + 1) * item_key[1] > now
                 }
-                self._next_cleanup_at = now + 1.0
+                if len(self._local) >= _MAX_LOCAL_KEYS:
+                    self._raise_if_limited(limit + 1, limit, window_seconds, now)
+            count = self._local.get(local_key, 0) + 1
+            self._local[local_key] = count
         self._raise_if_limited(count, limit, window_seconds, now)
 
     @staticmethod

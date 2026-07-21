@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings
 from app.main import app
+from app.v1 import idempotency
 from app.v1.errors import ErrorCode, V1Error
 from app.v1.idempotency import (
     canonical_request_hash,
@@ -74,6 +76,47 @@ def test_bounded_details_handles_pathologically_large_integers():
     details = redact_bounded_details({"oversized": 10**100_000})
 
     assert details["oversized"] == "[INTEGER TOO LARGE]"
+
+
+def test_bounded_details_stops_before_recursing_through_untrusted_depth():
+    nested = {"value": "bottom"}
+    for _ in range(1_500):
+        nested = {"nested": nested}
+
+    details = redact_bounded_details({"nested": nested})
+
+    assert "[TRUNCATED]" in str(details)
+
+
+def test_bounded_details_replaces_non_finite_floats():
+    details = redact_bounded_details(
+        {"nan": float("nan"), "positive": float("inf"), "negative": -float("inf")}
+    )
+
+    assert details == {
+        "nan": "[NON-FINITE FLOAT]",
+        "positive": "[NON-FINITE FLOAT]",
+        "negative": "[NON-FINITE FLOAT]",
+    }
+
+
+def test_redaction_covers_bytes_and_exceptions_containing_runtime_keys():
+    runtime_key = "purp_test_abcdefghijk_" + "x" * 43
+
+    redacted = redact_secrets(
+        {"bytes": runtime_key.encode(), "exception": ValueError(runtime_key)}
+    )
+
+    assert "purp_test_" not in str(redacted)
+
+
+def test_bounded_details_detects_sensitive_suffix_before_truncating_key():
+    opaque_secret = "provider-value-without-known-prefix"
+    overlong_sensitive_key = "x" * 1_100 + "_api_key"
+
+    details = redact_bounded_details({overlong_sensitive_key: opaque_secret})
+
+    assert opaque_secret not in str(details)
 
 
 def test_v1_error_has_stable_bounded_envelope(client):
@@ -156,6 +199,94 @@ def test_completed_idempotency_returns_only_bounded_replay_metadata(session):
     }
 
 
+def test_idempotency_completion_redacts_non_string_secret_values(session):
+    runtime_key = "purp_test_abcdefghijk_" + "x" * 43
+    claim = claim_idempotency(
+        session, "runtime", "7", "runtime.logs", "log-1", {"batch": 1}
+    )
+
+    complete_idempotency(
+        session,
+        claim,
+        response_status=202,
+        resource_type="log_batch",
+        resource_id="17",
+        response_body={
+            "bytes": runtime_key.encode(),
+            "exception": RuntimeError(runtime_key),
+        },
+    )
+
+    assert "purp_test_" not in str(claim.record.response_body)
+
+
+def test_expired_idempotency_claim_can_be_replaced_with_a_new_payload(session):
+    expired = claim_idempotency(
+        session, "wallet", "0xabc", "agents.create", "expired-key", {"name": "old"}
+    )
+    expired.record.expires_at = idempotency.utcnow() - timedelta(seconds=1)
+    session.flush()
+
+    replacement = claim_idempotency(
+        session, "wallet", "0xabc", "agents.create", "expired-key", {"name": "new"}
+    )
+
+    assert replacement.record is not expired.record
+    assert replacement.record.request_hash == canonical_request_hash({"name": "new"})
+
+
+def test_idempotency_unique_race_recovers_without_poisoning_session(
+    tmp_path, monkeypatch
+):
+    engine = create_engine(f"sqlite:///{tmp_path / 'idempotency-race.db'}")
+    SQLModel.metadata.create_all(engine, tables=[IdempotencyRecord.__table__])
+    original_load_claim = idempotency.load_claim
+    calls = 0
+
+    def load_claim_after_competing_insert(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            with Session(engine) as competitor:
+                competitor.add(
+                    IdempotencyRecord(
+                        principal_type="runtime",
+                        principal_id="7",
+                        endpoint="runtime.decisions",
+                        idempotency_key="raced-key",
+                        request_hash=canonical_request_hash({"side": "buy"}),
+                        expires_at=idempotency.utcnow() + timedelta(hours=24),
+                    )
+                )
+                competitor.commit()
+            return None
+        return original_load_claim(*args, **kwargs)
+
+    monkeypatch.setattr(idempotency, "load_claim", load_claim_after_competing_insert)
+
+    with Session(engine) as session:
+        with pytest.raises(V1Error) as exc:
+            claim_idempotency(
+                session,
+                "runtime",
+                "7",
+                "runtime.decisions",
+                "raced-key",
+                {"side": "buy"},
+            )
+
+        assert exc.value.code == ErrorCode.IDEMPOTENCY_CONFLICT
+        follow_up = claim_idempotency(
+            session,
+            "runtime",
+            "7",
+            "runtime.decisions",
+            "different-key",
+            {"side": "sell"},
+        )
+        assert follow_up.record.idempotency_key == "different-key"
+
+
 def test_local_rate_limiter_enforces_fixed_windows():
     now = [100.0]
     limiter = RuntimeRateLimiter(redis_url="", require_redis=False, clock=lambda: now[0])
@@ -172,16 +303,32 @@ def test_local_rate_limiter_enforces_fixed_windows():
 
 
 def test_local_cleanup_preserves_active_counters_across_window_sizes():
-    limiter = RuntimeRateLimiter(redis_url="", require_redis=False, clock=lambda: 120.0)
+    now = [120.0]
+    limiter = RuntimeRateLimiter(redis_url="", require_redis=False, clock=lambda: now[0])
     limiter.startup()
     limiter.hit("protected", limit=1, window_seconds=60)
 
-    for index in range(10_001):
+    for index in range(9_999):
         limiter.hit(f"short:{index}", limit=1, window_seconds=1)
+    now[0] = 122.0
+    limiter.hit("cleanup-trigger", limit=1, window_seconds=1)
 
     with pytest.raises(V1Error) as exc:
         limiter.hit("protected", limit=1, window_seconds=60)
     assert exc.value.code == ErrorCode.RATE_LIMITED
+
+
+def test_local_limiter_fails_closed_at_active_key_cardinality_limit():
+    limiter = RuntimeRateLimiter(redis_url="", require_redis=False, clock=lambda: 120.0)
+    limiter.startup()
+    for index in range(10_000):
+        limiter.hit(f"active:{index}", limit=1, window_seconds=60)
+
+    with pytest.raises(V1Error) as exc:
+        limiter.hit("active:overflow", limit=1, window_seconds=60)
+
+    assert exc.value.code == ErrorCode.RATE_LIMITED
+    assert len(limiter._local) == 10_000
 
 
 def test_redis_increment_and_expiry_are_atomic():

@@ -1,8 +1,10 @@
 """Secret redaction and size bounds for externally visible runtime data."""
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
+from itertools import islice
 from typing import Any
 
 
@@ -52,18 +54,27 @@ def redact_secrets(value: Any) -> Any:
         return tuple(redact_secrets(item) for item in value)
     if isinstance(value, set):
         return {redact_secrets(item) for item in value}
-    return value
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _redact_text(str(value))
+
+
+def _bounded_text(value: str) -> str:
+    value = _redact_text(value)
+    if len(value) <= _MAX_DETAIL_STRING:
+        return value
+    return value[:_MAX_DETAIL_STRING] + "...[TRUNCATED]"
 
 
 def _bounded(value: Any, depth: int) -> Any:
     if depth >= _MAX_DETAIL_DEPTH:
         return "[TRUNCATED]"
     if isinstance(value, str):
-        if len(value) <= _MAX_DETAIL_STRING:
-            return value
-        return value[:_MAX_DETAIL_STRING] + "...[TRUNCATED]"
-    if value is None or isinstance(value, (bool, float)):
+        return _bounded_text(value)
+    if value is None or isinstance(value, bool):
         return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else "[NON-FINITE FLOAT]"
     if isinstance(value, int):
         # Python intentionally refuses decimal conversion of enormous integers;
         # letting one reach JSONResponse would turn a stable error into a 500.
@@ -76,19 +87,35 @@ def _bounded(value: Any, depth: int) -> Any:
             if index >= _MAX_DETAIL_ITEMS:
                 bounded["_truncated"] = True
                 break
-            bounded[_bounded(str(key), depth + 1)] = _bounded(item, depth + 1)
+            full_key = _redact_text(str(key))
+            is_sensitive = _SENSITIVE_FIELD.search(full_key)
+            safe_key = _bounded_text(full_key)
+            bounded[safe_key] = (
+                _REDACTED
+                if is_sensitive
+                else _bounded(item, depth + 1)
+            )
         return bounded
-    if isinstance(value, (list, tuple, set)):
-        items = list(value)
-        bounded_items = [_bounded(item, depth + 1) for item in items[:_MAX_DETAIL_ITEMS]]
+    if isinstance(value, (list, tuple)):
+        items = value[: _MAX_DETAIL_ITEMS + 1]
+        bounded_items = [
+            _bounded(item, depth + 1) for item in items[:_MAX_DETAIL_ITEMS]
+        ]
         if len(items) > _MAX_DETAIL_ITEMS:
             bounded_items.append("[TRUNCATED]")
         return bounded_items
-    return _bounded(str(value), depth + 1)
+    if isinstance(value, set):
+        items = list(islice(iter(value), _MAX_DETAIL_ITEMS + 1))
+        bounded_items = [
+            _bounded(item, depth + 1) for item in items[:_MAX_DETAIL_ITEMS]
+        ]
+        if len(items) > _MAX_DETAIL_ITEMS:
+            bounded_items.append("[TRUNCATED]")
+        return bounded_items
+    return _bounded_text(str(value))
 
 
 def redact_bounded_details(value: Mapping[str, Any] | None) -> dict[str, Any]:
     """Redact secrets and bound depth, width, and string size for error/storage use."""
-    redacted = redact_secrets(dict(value or {}))
-    bounded = _bounded(redacted, 0)
+    bounded = _bounded(value if value is not None else {}, 0)
     return bounded if isinstance(bounded, dict) else {}
