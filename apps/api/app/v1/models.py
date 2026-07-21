@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, ForeignKey, Index, Numeric
+from sqlalchemy import JSON, CheckConstraint, Column, ForeignKey, Index, Numeric, text
 from sqlmodel import Field, SQLModel
 
 
@@ -100,10 +100,76 @@ class AgentApiKey(SQLModel, table=True):
     key_hash: str = Field(index=True, unique=True)
     scopes: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     environment: str = "paper"
+    digest_algorithm: str = "sha256_legacy"
+    pepper_version: int | None = None
+    credential_schema_version: int = 1
+    legacy_scope_version: int = 1
+    replacement_key_id: int | None = Field(default=None, foreign_key="agent_api_keys.id")
+    replaced_key_id: int | None = Field(default=None, foreign_key="agent_api_keys.id")
     last_used_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class IdempotencyRecord(SQLModel, table=True):
+    __tablename__ = "idempotency_records"
+    __table_args__ = (
+        Index("uq_idempotency_principal_endpoint_key", "principal_type", "principal_id", "endpoint", "idempotency_key", unique=True),
+        Index("ix_idempotency_expires", "expires_at"),
+    )
+    id: int | None = Field(default=None, primary_key=True)
+    principal_type: str
+    principal_id: str
+    endpoint: str
+    idempotency_key: str
+    request_hash: str
+    status: str = "processing"
+    response_status: int | None = None
+    response_body: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    resource_type: str = ""
+    resource_id: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    completed_at: datetime | None = None
+    expires_at: datetime
+
+
+class ReadinessRun(SQLModel, table=True):
+    __tablename__ = "readiness_runs"
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    agent_version_id: int = Field(foreign_key="agent_versions.id")
+    credential_id: int = Field(foreign_key="agent_api_keys.id")
+    status: str = "running"
+    protocol_version: str
+    sdk_version: str
+    runtime_version: str
+    validity_fingerprint: str
+    started_at: datetime = Field(default_factory=utcnow)
+    completed_at: datetime | None = None
+
+
+class ReadinessResult(SQLModel, table=True):
+    __tablename__ = "readiness_results"
+    __table_args__ = (Index("uq_readiness_run_test", "readiness_run_id", "test_name", unique=True),)
+    id: int | None = Field(default=None, primary_key=True)
+    readiness_run_id: int = Field(foreign_key="readiness_runs.id", index=True)
+    test_name: str
+    status: str
+    deployment_id: int
+    agent_version_id: int
+    credential_id: int
+    protocol_version: str
+    sdk_version: str
+    runtime_version: str
+    request_id: str = ""
+    referenced_resource_type: str = ""
+    referenced_resource_id: str = ""
+    failure_code: str = ""
+    diagnostic_details: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    started_at: datetime = Field(default_factory=utcnow)
+    completed_at: datetime
 
 
 class Vault(SQLModel, table=True):
@@ -243,6 +309,8 @@ class TradeIntent(SQLModel, table=True):
     # Deliberately not a database FK: RiskDecision already owns the required
     # one-to-one FK back to this row. A second FK would create a DDL cycle.
     risk_decision_id: Optional[int] = None
+    readiness_run_id: int | None = Field(default=None, foreign_key="readiness_runs.id", index=True)
+    is_readiness_test: bool = Field(default=False, index=True)
     created_at: datetime = Field(default_factory=utcnow)
     processed_at: Optional[datetime] = None
 
@@ -393,12 +461,38 @@ class V1AgentDecision(SQLModel, table=True):
 
 class RuntimeEvent(SQLModel, table=True):
     __tablename__ = "runtime_events"
-    __table_args__ = (Index("ix_runtime_event_deployment_created", "deployment_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_runtime_event_deployment_created", "deployment_id", "created_at"),
+        Index(
+            "uq_runtime_event_log_batch",
+            "credential_id",
+            "log_batch_id",
+            unique=True,
+            sqlite_where=text("log_batch_id IS NOT NULL"),
+            postgresql_where=text("log_batch_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_runtime_event_transition_version",
+            "deployment_id",
+            "event_type",
+            "state_version",
+            unique=True,
+            sqlite_where=text("state_version IS NOT NULL"),
+            postgresql_where=text("state_version IS NOT NULL"),
+        ),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
     deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
     event_type: str
+    credential_id: int | None = Field(default=None, foreign_key="agent_api_keys.id")
+    request_id: str = ""
+    readiness_run_id: int | None = Field(default=None, foreign_key="readiness_runs.id")
+    log_batch_id: str | None = None
+    transition_from: str = ""
+    transition_to: str = ""
+    state_version: int | None = None
     severity: str = "info"
     message: str = ""
     payload: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))

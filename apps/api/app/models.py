@@ -862,6 +862,16 @@ class AgentDeployment(SQLModel, table=True):
     next_run_at: Optional[datetime] = Field(default=None, index=True)
     consecutive_errors: int = 0
     consecutive_stale_runs: int = 0
+    state_version: int = 0
+    heartbeat_sequence: int | None = None
+    runtime_boot_id: str = ""
+    runtime_protocol_version: str = ""
+    sdk_version: str = ""
+    runtime_version: str = ""
+    runtime_language: str = ""
+    runtime_metadata: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    last_heartbeat_persisted_at: datetime | None = None
+    last_healthy_sample_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow, index=True)
     updated_at: datetime = Field(default_factory=utcnow)
     stopped_at: Optional[datetime] = None
