@@ -6,6 +6,7 @@ plugins that populate a normalized data layer.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -422,6 +423,24 @@ class Settings(BaseSettings):
     @property
     def venue_list(self) -> list[str]:
         return [v.strip() for v in self.enabled_venues.split(",") if v.strip()]
+
+    @property
+    def pepper_registry(self):
+        """Build the bounded credential-pepper registry from deployment settings."""
+        from .v1.credentials import PepperRegistry
+
+        try:
+            raw_previous = json.loads(self.agent_key_previous_peppers_json or "{}")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("agent_key_previous_peppers_json must be a JSON object") from exc
+        if not isinstance(raw_previous, dict) or len(raw_previous) > 8:
+            raise ValueError("agent key previous peppers must be an object with at most 8 entries")
+        secrets = {int(version): str(secret).encode() for version, secret in raw_previous.items()}
+        secrets[self.agent_key_pepper_version] = self.agent_key_pepper.encode()
+        return PepperRegistry(
+            current_version=self.agent_key_pepper_version,
+            secrets=secrets,
+        )
 
     @property
     def cors_origin_list(self) -> list[str]:

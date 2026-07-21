@@ -6,8 +6,6 @@ configuration, and paper-vault foundation records.
 """
 from __future__ import annotations
 
-import hashlib
-import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -15,9 +13,11 @@ from typing import Any
 
 from sqlmodel import Session, select
 
-from ..models import AuditEvent, StrategyAgent
+from ..config import settings
+from ..models import AgentDeployment, AuditEvent, StrategyAgent
 from .audit import record_audit_event
 from .domain import VaultStatus, validate_transition
+from .credentials import issue_credential, revoke_credential, rotate_credential
 from .models import AgentApiKey, AgentVersion, User, Vault, VaultRiskLimits, VaultTransaction
 
 
@@ -191,67 +191,32 @@ def issue_api_key(
     idempotency_key: str,
     deployment_id: int | None = None,
 ) -> IssuedApiKey:
-    requested = frozenset(scopes)
-    unavailable = requested - RUNTIME_SCOPES
-    if unavailable:
-        raise ValueError(f"scope is not available to agents: {sorted(unavailable)[0]}")
-    if not idempotency_key:
-        raise ValueError("idempotency key is required")
-
-    for resource_id in _idempotent_resource(
+    if deployment_id is None:
+        raise ValueError("deployment_id is required for new credentials")
+    deployment = session.get(AgentDeployment, deployment_id)
+    if deployment is None or deployment.agent_id != agent.id:
+        raise ValueError("deployment does not belong to agent")
+    if deployment.environment != environment:
+        raise ValueError("environment does not match deployment")
+    issued = issue_credential(
         session,
-        action="api_key.create",
-        request_id=idempotency_key,
-        resource_type="api_key",
-    ):
-        record = session.get(AgentApiKey, int(resource_id))
-        if record is not None and record.agent_id == agent.id:
-            return IssuedApiKey(record=record, plaintext=None, replayed=True)
-
-    prefix = f"purp_{secrets.token_hex(4)}"
-    plaintext = f"{prefix}.{secrets.token_urlsafe(32)}"
-    record = AgentApiKey(
-        agent_id=agent.id,
-        deployment_id=deployment_id,
-        key_prefix=prefix,
-        key_hash=hashlib.sha256(plaintext.encode()).hexdigest(),
-        scopes=sorted(requested),
-        environment=environment,
-    )
-    session.add(record)
-    session.flush()
-    record_audit_event(
-        session,
+        agent=agent,
+        deployment=deployment,
+        scopes=scopes,
+        expires_at=None,
         actor_id=actor_id,
-        action="api_key.create",
-        resource_type="api_key",
-        resource_id=record.id,
-        after={"agent_id": agent.id, "key_prefix": prefix, "scopes": sorted(requested), "environment": environment},
-        request_id=idempotency_key,
+        idempotency_key=idempotency_key,
+        registry=settings.pepper_registry,
+        legacy_scope_version=1,
     )
-    session.commit()
-    session.refresh(record)
-    return IssuedApiKey(record=record, plaintext=plaintext)
+    return IssuedApiKey(record=issued.record, plaintext=issued.plaintext)
 
 
 def revoke_api_key(session: Session, *, key: AgentApiKey, actor_id: str) -> AgentApiKey:
-    if key.revoked_at is not None:
-        return key
-    before = _dump(key)
-    key.revoked_at = _now()
-    session.add(key)
-    record_audit_event(
-        session,
-        actor_id=actor_id,
-        action="api_key.revoke",
-        resource_type="api_key",
-        resource_id=key.id,
-        before=before,
-        after=_dump(key),
-    )
-    session.commit()
-    session.refresh(key)
-    return key
+    agent = session.get(StrategyAgent, key.agent_id)
+    if agent is None:
+        raise ValueError("agent does not exist")
+    return revoke_credential(session, agent=agent, key=key, actor_id=actor_id)
 
 
 def rotate_api_key(
@@ -262,49 +227,21 @@ def rotate_api_key(
     actor_id: str,
     idempotency_key: str,
 ) -> IssuedApiKey:
-    if old_key.agent_id != agent.id:
-        raise ValueError("API key does not belong to agent")
-    for resource_id in _idempotent_resource(
+    if old_key.deployment_id is None:
+        raise ValueError("legacy credential has no deployment binding")
+    deployment = session.get(AgentDeployment, old_key.deployment_id)
+    if deployment is None:
+        raise ValueError("credential deployment does not exist")
+    issued = rotate_credential(
         session,
-        action="api_key.rotate",
-        request_id=idempotency_key,
-        resource_type="api_key",
-    ):
-        record = session.get(AgentApiKey, int(resource_id))
-        if record is not None and record.agent_id == agent.id:
-            return IssuedApiKey(record=record, plaintext=None, replayed=True)
-    if old_key.revoked_at is not None:
-        raise ValueError("API key is already revoked")
-
-    prefix = f"purp_{secrets.token_hex(4)}"
-    plaintext = f"{prefix}.{secrets.token_urlsafe(32)}"
-    record = AgentApiKey(
-        agent_id=agent.id,
-        deployment_id=old_key.deployment_id,
-        key_prefix=prefix,
-        key_hash=hashlib.sha256(plaintext.encode()).hexdigest(),
-        scopes=list(old_key.scopes),
-        environment=old_key.environment,
-        expires_at=old_key.expires_at,
-    )
-    old_key.revoked_at = _now()
-    session.add(old_key)
-    session.add(record)
-    session.flush()
-    record_audit_event(
-        session,
+        agent=agent,
+        deployment=deployment,
+        old_key=old_key,
         actor_id=actor_id,
-        action="api_key.rotate",
-        resource_type="api_key",
-        resource_id=record.id,
-        before={"id": old_key.id, "key_prefix": old_key.key_prefix, "revoked_at": old_key.revoked_at.isoformat()},
-        after={"id": record.id, "key_prefix": record.key_prefix, "scopes": record.scopes},
-        request_id=idempotency_key,
+        idempotency_key=idempotency_key,
+        registry=settings.pepper_registry,
     )
-    session.commit()
-    session.refresh(old_key)
-    session.refresh(record)
-    return IssuedApiKey(record=record, plaintext=plaintext)
+    return IssuedApiKey(record=issued.record, plaintext=issued.plaintext)
 
 
 def create_agent_version(

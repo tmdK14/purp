@@ -3,20 +3,30 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-from sqlmodel import Session
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from sqlmodel import Session, select
 
 from ..config import settings
 from ..database import get_session
-from ..models import StrategyAgent
+from ..models import AgentDeployment, StrategyAgent
 from ..services.auth import Principal, require_principal, require_scope
 from .domain import InvalidStateTransition
+from .credentials import (
+    issue_credential,
+    list_credentials,
+    revoke_credential,
+    rotate_credential,
+)
+from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
 from .feature_flags import set_feature_override
 from .models import AgentApiKey, AgentVersion, Vault, VaultRiskLimits
 from .schemas import (
     AgentApiKeyCreateRequest,
+    AgentApiKeyCreatedOut,
+    AgentApiKeyMetadataOut,
     AgentApiKeyOut,
+    LegacyAgentApiKeyCreateRequest,
     AgentCreateRequest,
     AgentOut,
     AgentUpdateRequest,
@@ -35,9 +45,6 @@ from .services import (
     create_agent_identity,
     create_agent_version,
     create_vault,
-    issue_api_key,
-    revoke_api_key,
-    rotate_api_key,
     transition_vault,
     set_vault_risk_limits,
     edit_agent_identity,
@@ -65,6 +72,38 @@ def _owned_vault(session: Session, vault_id: int, principal: Principal) -> Vault
         raise HTTPException(status_code=404, detail="vault not found")
     _owned_agent(session, vault.agent_id, principal)
     return vault
+
+
+def _credential_deployment(
+    session: Session,
+    *,
+    agent: StrategyAgent,
+    deployment_id: int | None,
+    environment: str | None = None,
+) -> AgentDeployment:
+    if deployment_id is not None:
+        deployment = session.get(AgentDeployment, deployment_id)
+        if deployment is None or deployment.agent_id != agent.id:
+            raise V1Error(404, ErrorCode.DEPLOYMENT_UNAVAILABLE, "Deployment is unavailable")
+        return deployment
+    candidates = list(
+        session.exec(select(AgentDeployment).where(AgentDeployment.agent_id == agent.id)).all()
+    )
+    if environment is not None:
+        candidates = [item for item in candidates if item.environment == environment]
+    if len(candidates) != 1:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Exactly one matching deployment is required",
+        )
+    return candidates[0]
+
+
+def _deprecated_key_headers(response: Response) -> None:
+    response.headers["Deprecation"] = "true"
+    response.headers["Link"] = '</v1/agents/{agent_id}/keys>; rel="successor-version"'
+    response.headers["X-Purp-Legacy-Scope-Version"] = "1"
 
 
 def _vault_out(vault: Vault) -> VaultOut:
@@ -113,11 +152,22 @@ def _api_key_out(record: AgentApiKey, *, plaintext: str | None = None, replayed:
         scopes=record.scopes,
         environment=record.environment,
         expires_at=record.expires_at,
+        last_used_at=record.last_used_at,
         revoked_at=record.revoked_at,
         created_at=record.created_at,
+        replacement_key_id=record.replacement_key_id,
+        replaced_key_id=record.replaced_key_id,
         plaintext=plaintext,
         replayed=replayed,
     )
+
+
+def _credential_metadata_out(record: AgentApiKey) -> AgentApiKeyMetadataOut:
+    return AgentApiKeyMetadataOut.model_validate(record)
+
+
+def _credential_created_out(record: AgentApiKey, plaintext: str) -> AgentApiKeyCreatedOut:
+    return AgentApiKeyCreatedOut(**_credential_metadata_out(record).model_dump(), plaintext=plaintext)
 
 
 @router.post(
@@ -227,13 +277,13 @@ def activate_version_endpoint(
 
 
 @router.post(
-    "/agents/{agent_id}/api-keys",
-    response_model=AgentApiKeyOut,
+    "/agents/{agent_id}/keys",
+    response_model=AgentApiKeyCreatedOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a scoped runtime API key",
-    description="Returns plaintext once. Agent keys never include custody, withdrawal, transfer, risk-admin, or key-admin scopes.",
+    summary="Create a deployment-bound runtime credential",
+    description="Returns the fixed-format plaintext once; listings and replays contain metadata only.",
 )
-def create_api_key_endpoint(
+def create_credential_endpoint(
     agent_id: int,
     request: AgentApiKeyCreateRequest,
     principal: Principal = Depends(require_principal),
@@ -242,27 +292,44 @@ def create_api_key_endpoint(
 ):
     require_scope(principal, "account:trade")
     agent = _owned_agent(session, agent_id, principal)
-    try:
-        issued = issue_api_key(
-            session,
-            agent=agent,
-            scopes=request.scopes,
-            environment=request.environment,
-            deployment_id=request.deployment_id,
-            actor_id=principal.address,
-            idempotency_key=idempotency_key,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _api_key_out(issued.record, plaintext=issued.plaintext, replayed=issued.replayed)
+    deployment = _credential_deployment(
+        session, agent=agent, deployment_id=request.deployment_id
+    )
+    issued = issue_credential(
+        session,
+        agent=agent,
+        deployment=deployment,
+        scopes=request.scopes,
+        expires_at=request.expires_at,
+        actor_id=principal.address,
+        idempotency_key=idempotency_key,
+        registry=settings.pepper_registry,
+    )
+    return _credential_created_out(issued.record, issued.plaintext)
+
+
+@router.get(
+    "/agents/{agent_id}/keys",
+    response_model=list[AgentApiKeyMetadataOut],
+    summary="List runtime credential metadata",
+)
+def list_credentials_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    return [_credential_metadata_out(record) for record in list_credentials(session, agent=agent)]
 
 
 @router.post(
-    "/agents/{agent_id}/api-keys/{key_id}/rotate",
-    response_model=AgentApiKeyOut,
-    summary="Rotate a runtime API key",
+    "/agents/{agent_id}/keys/{key_id}/rotate",
+    response_model=AgentApiKeyCreatedOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Rotate a runtime credential",
 )
-def rotate_api_key_endpoint(
+def rotate_credential_endpoint(
     agent_id: int,
     key_id: int,
     principal: Principal = Depends(require_principal),
@@ -273,26 +340,31 @@ def rotate_api_key_endpoint(
     agent = _owned_agent(session, agent_id, principal)
     old_key = session.get(AgentApiKey, key_id)
     if old_key is None or old_key.agent_id != agent.id:
-        raise HTTPException(status_code=404, detail="API key not found")
-    try:
-        issued = rotate_api_key(
-            session,
-            agent=agent,
-            old_key=old_key,
-            actor_id=principal.address,
-            idempotency_key=idempotency_key,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _api_key_out(issued.record, plaintext=issued.plaintext, replayed=issued.replayed)
+        raise HTTPException(status_code=404, detail="credential not found")
+    deployment = _credential_deployment(
+        session,
+        agent=agent,
+        deployment_id=old_key.deployment_id,
+        environment=old_key.environment,
+    )
+    issued = rotate_credential(
+        session,
+        agent=agent,
+        deployment=deployment,
+        old_key=old_key,
+        actor_id=principal.address,
+        idempotency_key=idempotency_key,
+        registry=settings.pepper_registry,
+    )
+    return _credential_created_out(issued.record, issued.plaintext)
 
 
-@router.delete(
-    "/agents/{agent_id}/api-keys/{key_id}",
-    response_model=AgentApiKeyOut,
-    summary="Revoke a runtime API key",
+@router.post(
+    "/agents/{agent_id}/keys/{key_id}/revoke",
+    response_model=AgentApiKeyMetadataOut,
+    summary="Revoke a runtime credential",
 )
-def revoke_api_key_endpoint(
+def revoke_credential_endpoint(
     agent_id: int,
     key_id: int,
     principal: Principal = Depends(require_principal),
@@ -304,8 +376,119 @@ def revoke_api_key_endpoint(
     agent = _owned_agent(session, agent_id, principal)
     key = session.get(AgentApiKey, key_id)
     if key is None or key.agent_id != agent.id:
+        raise HTTPException(status_code=404, detail="credential not found")
+    return _credential_metadata_out(
+        revoke_credential(session, agent=agent, key=key, actor_id=principal.address)
+    )
+
+
+@router.post(
+    "/agents/{agent_id}/api-keys",
+    response_model=AgentApiKeyOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a scoped runtime API key (deprecated)",
+    deprecated=True,
+)
+def create_api_key_endpoint(
+    agent_id: int,
+    request: LegacyAgentApiKeyCreateRequest,
+    response: Response,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+    deployment = _credential_deployment(
+        session,
+        agent=agent,
+        deployment_id=request.deployment_id,
+        environment=request.environment,
+    )
+    if request.environment is not None and request.environment != deployment.environment:
+        raise V1Error(
+            409,
+            ErrorCode.ENVIRONMENT_DENIED,
+            "Legacy environment claim does not match the deployment",
+        )
+    issued = issue_credential(
+        session,
+        agent=agent,
+        deployment=deployment,
+        scopes=request.scopes,
+        expires_at=request.expires_at,
+        actor_id=principal.address,
+        idempotency_key=idempotency_key,
+        registry=settings.pepper_registry,
+        legacy_scope_version=1,
+    )
+    _deprecated_key_headers(response)
+    return _api_key_out(issued.record, plaintext=issued.plaintext)
+
+
+@router.post(
+    "/agents/{agent_id}/api-keys/{key_id}/rotate",
+    response_model=AgentApiKeyOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Rotate a runtime API key (deprecated)",
+    deprecated=True,
+)
+def rotate_api_key_endpoint(
+    agent_id: int,
+    key_id: int,
+    response: Response,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+    old_key = session.get(AgentApiKey, key_id)
+    if old_key is None or old_key.agent_id != agent.id:
         raise HTTPException(status_code=404, detail="API key not found")
-    return _api_key_out(revoke_api_key(session, key=key, actor_id=principal.address))
+    deployment = _credential_deployment(
+        session,
+        agent=agent,
+        deployment_id=old_key.deployment_id,
+        environment=old_key.environment,
+    )
+    issued = rotate_credential(
+        session,
+        agent=agent,
+        deployment=deployment,
+        old_key=old_key,
+        actor_id=principal.address,
+        idempotency_key=idempotency_key,
+        registry=settings.pepper_registry,
+    )
+    _deprecated_key_headers(response)
+    return _api_key_out(issued.record, plaintext=issued.plaintext)
+
+
+@router.delete(
+    "/agents/{agent_id}/api-keys/{key_id}",
+    response_model=AgentApiKeyOut,
+    summary="Revoke a runtime API key (deprecated)",
+    deprecated=True,
+)
+def revoke_api_key_endpoint(
+    agent_id: int,
+    key_id: int,
+    response: Response,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    del idempotency_key
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+    key = session.get(AgentApiKey, key_id)
+    if key is None or key.agent_id != agent.id:
+        raise HTTPException(status_code=404, detail="API key not found")
+    _deprecated_key_headers(response)
+    return _api_key_out(
+        revoke_credential(session, agent=agent, key=key, actor_id=principal.address)
+    )
 
 
 @router.post(

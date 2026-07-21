@@ -9,7 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.config import settings
 from app.database import get_session
 from app.main import app
-from app.models import AuditEvent, UserSession
+from app.models import AgentDeployment, AuditEvent, UserSession
 from app.services.auth import _hash
 from app.v1.models import AgentApiKey, Vault
 
@@ -19,7 +19,10 @@ TOKEN = "v1-owner-token"
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr(settings, "agent_key_pepper", "phase1-route-test-pepper")
+    monkeypatch.setattr(settings, "agent_key_pepper_version", 1)
+    monkeypatch.setattr(settings, "agent_key_previous_peppers_json", "{}")
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
@@ -113,10 +116,31 @@ def test_versions_keys_and_vaults_use_v1_contracts(client):
     assert activated.status_code == 200, activated.text
     assert activated.json()["activated_at"] is not None
 
+    with Session(client.engine) as session:
+        deployment = AgentDeployment(
+            agent_id=agent["id"],
+            route_version_id=1,
+            agent_version_id=version["id"],
+            spec_hash="phase1-route-adapter",
+            owner_address=OWNER,
+            idempotency_key="phase1-route-deployment",
+            environment="paper",
+            mode="paper",
+            status="running",
+        )
+        session.add(deployment)
+        session.commit()
+        session.refresh(deployment)
+        deployment_id = deployment.id
+
     key_response = client.post(
         f"/v1/agents/{agent['id']}/api-keys",
         headers=headers("api-key-create-1"),
-        json={"scopes": ["runtime:read", "runtime:heartbeat"], "environment": "paper"},
+        json={
+            "deployment_id": deployment_id,
+            "scopes": ["runtime:read", "runtime:heartbeat"],
+            "environment": "paper",
+        },
     )
     assert key_response.status_code == 201, key_response.text
     plaintext = key_response.json()["plaintext"]

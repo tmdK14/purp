@@ -86,9 +86,41 @@ class AgentVersionOut(BaseModel):
 
 
 class AgentApiKeyCreateRequest(BaseModel):
-    scopes: list[str] = Field(min_length=1, max_length=8)
-    environment: Literal["paper", "shadow", "restricted_live"] = "paper"
+    model_config = ConfigDict(extra="forbid")
+
+    deployment_id: int
+    scopes: list[str] = Field(min_length=1, max_length=10)
+    expires_at: datetime | None = None
+
+
+class LegacyAgentApiKeyCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     deployment_id: int | None = None
+    scopes: list[str] = Field(min_length=1, max_length=8)
+    environment: Literal["paper", "shadow", "restricted_live"] | None = None
+    expires_at: datetime | None = None
+
+
+class AgentApiKeyMetadataOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    agent_id: int
+    deployment_id: int | None
+    key_prefix: str
+    scopes: list[str]
+    environment: str
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+    replacement_key_id: int | None
+    replaced_key_id: int | None
+
+
+class AgentApiKeyCreatedOut(AgentApiKeyMetadataOut):
+    plaintext: str = Field(description="Show-once credential; never persisted or replayed")
 
 
 class AgentApiKeyOut(BaseModel):
@@ -99,8 +131,11 @@ class AgentApiKeyOut(BaseModel):
     scopes: list[str]
     environment: str
     expires_at: datetime | None
+    last_used_at: datetime | None = None
     revoked_at: datetime | None
     created_at: datetime
+    replacement_key_id: int | None = None
+    replaced_key_id: int | None = None
     plaintext: str | None = Field(
         default=None,
         description="Returned only on first creation and never persisted.",
