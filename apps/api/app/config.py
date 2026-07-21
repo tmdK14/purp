@@ -342,11 +342,12 @@ class Settings(BaseSettings):
     # env var is never set on the host.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # Regex for production origins: the purp.win apex + any subdomain (www, …) and
-    # the Cloudflare Pages project domain + its per-deploy preview subdomains.
+    # Regex for production origins: the purp.win apex + any subdomain (app, www, …)
+    # and both Cloudflare Pages projects + their per-deploy preview subdomains —
+    # purp-win serves the main site, purp-app serves the agent app at app.purp.win.
     # An origin is allowed if it matches the exact list OR this regex.
     cors_origin_regex: str = (
-        r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev)"
+        r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev|purp-app\.pages\.dev)"
     )
 
     @model_validator(mode="after")
