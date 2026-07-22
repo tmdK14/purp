@@ -129,6 +129,8 @@ def write_decision(
     principal: RuntimePrincipal,
     request: DecisionRequest,
     key: str,
+    *,
+    commit: bool = True,
 ) -> DecisionAcceptedOut:
     payload = request.model_dump(mode="json")
     preclassify_idempotency(
@@ -175,7 +177,10 @@ def write_decision(
         str(decision.id),
         {"status": "recorded", "untrusted_claim": True},
     )
-    session.commit()
+    if commit:
+        session.commit()
+    else:
+        session.flush()
     return DecisionAcceptedOut(id=decision.id)
 
 
@@ -284,6 +289,7 @@ def write_log_batch(
     request: LogBatchRequest,
     *,
     request_id: str,
+    commit: bool = True,
 ) -> LogBatchAcceptedOut:
     normalized_payload = request.model_dump(mode="json")
     safe_payload = _log_request_payload(request)
@@ -329,7 +335,10 @@ def write_log_batch(
     )
     try:
         session.add(event)
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()
     except IntegrityError as error:
         session.rollback()
         if not is_expected_unique_violation(
@@ -442,6 +451,8 @@ def submit_structural_intent(
     principal: RuntimePrincipal,
     request: TradeIntentRequest,
     key: str,
+    *,
+    commit: bool = True,
 ) -> TradeIntentAcceptedOut:
     payload = request.model_dump(mode="json")
     preclassify_idempotency(
@@ -587,7 +598,10 @@ def submit_structural_intent(
             "readiness_run_id": request.readiness_run_id,
         },
     )
-    session.commit()
+    if commit:
+        session.commit()
+    else:
+        session.flush()
     return TradeIntentAcceptedOut(
         id=intent.id,
         readiness_run_id=request.readiness_run_id,

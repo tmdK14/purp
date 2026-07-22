@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from ..config import settings
@@ -204,6 +205,61 @@ def _require_run(
     return run
 
 
+def _running_run_claim_statement(
+    principal: RuntimePrincipal,
+    run_id: int,
+):
+    """Build the portable write used to serialize one still-running run."""
+    return (
+        update(ReadinessRun)
+        .where(
+            ReadinessRun.id == run_id,
+            ReadinessRun.status == "running",
+            ReadinessRun.agent_id == principal.agent_id,
+            ReadinessRun.deployment_id == principal.deployment_id,
+            ReadinessRun.agent_version_id == principal.agent_version_id,
+            ReadinessRun.credential_id == principal.credential_id,
+            ReadinessRun.protocol_version == principal.protocol_version,
+            ReadinessRun.sdk_version == principal.sdk_version,
+            ReadinessRun.runtime_version == principal.runtime_version,
+        )
+        .values(status=ReadinessRun.status)
+        .returning(ReadinessRun.id)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _claim_running_run(
+    session: Session,
+    principal: RuntimePrincipal,
+    run_id: int,
+) -> ReadinessRun:
+    """Lock/claim a running run until this transaction commits or rolls back.
+
+    PostgreSQL takes a row-level write lock. SQLite takes its writer boundary,
+    which provides the equivalent transaction ordering for the file-backed
+    single database.
+    """
+    winner = session.exec(
+        _running_run_claim_statement(principal, run_id)
+    ).first()
+    if winner is None:
+        raise V1Error(
+            409,
+            ErrorCode.READINESS_RESTRICTED,
+            "Readiness run is unavailable for this runtime",
+        )
+    session.expire_all()
+    run = session.get(ReadinessRun, run_id)
+    if run is None:  # Defensive: the guarded UPDATE returned this primary key.
+        raise V1Error(
+            409,
+            ErrorCode.READINESS_RESTRICTED,
+            "Readiness run is unavailable for this runtime",
+        )
+    return run
+
+
 def validate_readiness_run(
     session: Session,
     principal: RuntimePrincipal,
@@ -233,7 +289,7 @@ def attest_readiness_result(
         return None
     if test_name not in REQUIRED_READINESS_TESTS:
         raise ValueError(f"unsupported readiness test: {test_name}")
-    run = _require_run(session, principal, readiness_run_id)
+    run = _claim_running_run(session, principal, readiness_run_id)
     existing = session.exec(
         select(ReadinessResult).where(
             ReadinessResult.readiness_run_id == run.id,
@@ -387,7 +443,6 @@ def finalize_readiness_run(
         key,
         payload,
     )
-    run = _require_run(session, principal, run_id)
     claim = claim_idempotency(
         session,
         "runtime",
@@ -396,6 +451,7 @@ def finalize_readiness_run(
         key,
         payload,
     )
+    run = _claim_running_run(session, principal, run_id)
     results = session.exec(
         select(ReadinessResult).where(ReadinessResult.readiness_run_id == run.id)
     ).all()

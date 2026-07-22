@@ -5,7 +5,6 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.database import get_session
@@ -26,9 +25,12 @@ def auth(token: str = TOKEN) -> dict[str, str]:
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch, tmp_path):
     engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        f"sqlite:///{tmp_path / 'sse.db'}",
+        connect_args={"check_same_thread": False, "timeout": 10},
+        pool_size=2,
+        max_overflow=0,
     )
     SQLModel.metadata.create_all(engine)
     now = datetime.now(timezone.utc)
@@ -108,9 +110,11 @@ def client():
             yield session
 
     import app.api.routes_launchpad as launchpad
+    import app.v1.routes as v1_routes
 
     original = launchpad.engine
     launchpad.engine = engine
+    monkeypatch.setattr(v1_routes, "engine", engine, raising=False)
     app.dependency_overrides[get_session] = override
     value = TestClient(app)
     value.engine = engine
@@ -329,3 +333,33 @@ def test_legacy_ticket_routes_keep_their_contract_after_helper_extraction(client
         f"/launchpad/agents/{client.seeded['agent_id']}/stream?ticket={ticket}"
     )
     assert replay.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_v1_stream_returns_connection_while_open_and_after_cancellation(client):
+    from app.v1.routes import v1_agent_events_endpoint
+
+    ticket = mint(client)
+
+    class Connected:
+        async def is_disconnected(self):
+            return False
+
+    assert client.engine.pool.checkedout() == 0
+    response = await v1_agent_events_endpoint(
+        client.seeded["agent_id"],
+        Connected(),
+        ticket=ticket,
+        last_event_id=0,
+        resume_header=None,
+        database_engine=client.engine,
+    )
+    assert client.engine.pool.checkedout() == 0
+
+    body = response.body_iterator
+    first_chunk = await anext(body)
+    assert "event:" in first_chunk
+    assert client.engine.pool.checkedout() == 0
+
+    await body.aclose()
+    assert client.engine.pool.checkedout() == 0

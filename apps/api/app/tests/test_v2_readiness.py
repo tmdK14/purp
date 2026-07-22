@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from threading import Barrier, Event, Thread, current_thread
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import event
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateIndex
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.config import settings
@@ -67,9 +71,10 @@ def runtime_headers(credential: str, *, run_id: int | None = None, key: str | No
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
     engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        f"sqlite:///{tmp_path / 'readiness.db'}",
+        connect_args={"check_same_thread": False, "timeout": 10},
     )
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(settings, "agent_key_pepper", "task-nine-pepper")
@@ -221,6 +226,24 @@ def start_run(client, key: str = "readiness-start-0001") -> dict:
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def runtime_principal(client):
+    from app.v1.runtime_auth import RuntimePrincipal
+
+    return RuntimePrincipal(
+        credential_id=client.seeded["credential_id"],
+        key_prefix="abcdefghijk",
+        agent_id=client.seeded["agent_id"],
+        deployment_id=client.seeded["deployment_id"],
+        environment="paper",
+        scopes=frozenset(ALL_SCOPES),
+        agent_version_id=client.seeded["version_id"],
+        agent_version_number=1,
+        protocol_version="2.0",
+        sdk_version="0.2.0",
+        runtime_version=RUNTIME_VERSION,
+    )
 
 
 def exercise_required_evidence(client, run_id: int) -> None:
@@ -587,3 +610,390 @@ def test_diagnostics_are_bounded_and_secret_redacted(client):
         rendered = str(result.diagnostic_details)
         assert "secret-token" not in rendered
         assert len(rendered) < 10_000
+
+
+@pytest.mark.parametrize("mutation", ["heartbeat", "decision", "log", "intent"])
+def test_successful_readiness_mutation_rolls_back_when_attestation_fails(
+    client, monkeypatch, mutation
+):
+    """A successful resource and its readiness observation are one commit."""
+    from app.v1 import runtime_routes
+
+    run = start_run(client, f"readiness-atomic-start-{mutation}")
+
+    def fail_attestation(*_args, **_kwargs):
+        raise RuntimeError("forced readiness attestation failure")
+
+    monkeypatch.setattr(runtime_routes, "attest_readiness_result", fail_attestation)
+    base = runtime_headers(client.seeded["credential"], run_id=run["id"])
+    requests = {
+        "heartbeat": (
+            "/v1/runtime/heartbeat",
+            base,
+            {
+                "runtime_boot_id": "readiness-atomic-boot",
+                "sequence": 1,
+                "runtime_status": "healthy",
+                "runtime_language": "python",
+                "strategy_status": "ready",
+                "uptime_seconds": 1,
+                "metadata": {},
+            },
+        ),
+        "decision": (
+            "/v1/runtime/decisions",
+            base | {"Idempotency-Key": "readiness-atomic-decision"},
+            {"decision_type": "readiness", "summary": "must roll back"},
+        ),
+        "log": (
+            "/v1/runtime/logs",
+            base | {"Idempotency-Key": "readiness-atomic-log"},
+            {
+                "batch_id": "readiness-atomic-log-batch",
+                "logs": [{"level": "info", "message": "must roll back", "metadata": {}}],
+            },
+        ),
+        "intent": (
+            "/v1/runtime/trade-intents",
+            base | {"Idempotency-Key": "readiness-atomic-intent"},
+            {
+                "client_intent_id": "readiness-atomic-client-intent",
+                "market": "BTC-PERP",
+                "side": "buy",
+                "requested_notional": "1",
+            },
+        ),
+    }
+    path, headers, payload = requests[mutation]
+    with pytest.raises(RuntimeError, match="forced readiness attestation failure"):
+        client.post(path, headers=headers, json=payload)
+
+    with Session(client.engine) as session:
+        observed = session.exec(
+            select(ReadinessResult).where(
+                ReadinessResult.readiness_run_id == run["id"]
+            )
+        ).all()
+        assert [item.test_name for item in observed] == ["authentication"]
+        if mutation == "heartbeat":
+            deployment = session.get(
+                AgentDeployment, client.seeded["deployment_id"]
+            )
+            assert deployment.accepted_heartbeat_sequence is None
+            assert session.exec(
+                select(RuntimeEvent).where(
+                    RuntimeEvent.event_type.in_(
+                        ["runtime.heartbeat", "runtime.readiness.heartbeat"]
+                    )
+                )
+            ).all() == []
+        elif mutation == "decision":
+            assert session.exec(select(V1AgentDecision)).all() == []
+            assert session.exec(
+                select(IdempotencyRecord).where(
+                    IdempotencyRecord.endpoint == "runtime.decisions"
+                )
+            ).all() == []
+        elif mutation == "log":
+            assert session.exec(
+                select(RuntimeEvent).where(RuntimeEvent.event_type == "runtime.logs")
+            ).all() == []
+        else:
+            assert session.exec(select(TradeIntent)).all() == []
+            assert session.exec(
+                select(IdempotencyRecord).where(
+                    IdempotencyRecord.endpoint == "runtime.trade-intents"
+                )
+            ).all() == []
+
+
+def test_attestation_serializes_with_finalize_and_cannot_arrive_late(
+    client, monkeypatch
+):
+    from app.v1 import readiness
+
+    run = start_run(client, "readiness-race-finalize-start")
+    monkeypatch.setattr(
+        readiness, "REQUIRED_READINESS_TESTS", ("authentication", "context")
+    )
+    paused_before_insert = Event()
+    release_insert = Event()
+    finalize_done = Event()
+    outcomes: dict[str, object] = {}
+
+    def pause_attestation_insert(
+        _conn, _cursor, statement, _parameters, _context, _executemany
+    ):
+        normalized = " ".join(statement.lower().split())
+        if (
+            current_thread().name == "attestation-worker"
+            and normalized.startswith("select")
+            and "from readiness_results" in normalized
+            and not paused_before_insert.is_set()
+        ):
+            paused_before_insert.set()
+            if not release_insert.wait(timeout=5):
+                raise RuntimeError("attestation race was not released")
+
+    event.listen(client.engine, "after_cursor_execute", pause_attestation_insert)
+
+    def attest():
+        try:
+            with Session(client.engine) as session:
+                result = readiness.attest_readiness_result(
+                    session,
+                    runtime_principal(client),
+                    run["id"],
+                    "context",
+                    request_id="attestation-race-request",
+                    referenced_resource_type="deployment",
+                    referenced_resource_id=str(client.seeded["deployment_id"]),
+                )
+                session.commit()
+                outcomes["attestation"] = result.id
+        except Exception as error:  # pragma: no cover - asserted below
+            outcomes["attestation"] = error
+
+    def finalize():
+        try:
+            with Session(client.engine) as session:
+                finalized = readiness.finalize_readiness_run(
+                    session,
+                    runtime_principal(client),
+                    run["id"],
+                    "readiness-race-finalize-key",
+                    request_id="finalize-race-request",
+                )
+                outcomes["finalize"] = finalized.status
+        except Exception as error:  # pragma: no cover - asserted below
+            outcomes["finalize"] = error
+        finally:
+            finalize_done.set()
+
+    attestation_thread = Thread(target=attest, name="attestation-worker")
+    finalizer_thread = Thread(target=finalize, name="finalize-worker")
+    try:
+        attestation_thread.start()
+        assert paused_before_insert.wait(timeout=5)
+        finalizer_thread.start()
+        finalizer_was_blocked = not finalize_done.wait(timeout=0.5)
+        release_insert.set()
+        attestation_thread.join(timeout=5)
+        finalizer_thread.join(timeout=5)
+    finally:
+        release_insert.set()
+        event.remove(client.engine, "after_cursor_execute", pause_attestation_insert)
+
+    assert finalizer_was_blocked
+    assert not attestation_thread.is_alive()
+    assert not finalizer_thread.is_alive()
+    assert not isinstance(outcomes["attestation"], Exception), outcomes
+    assert outcomes["finalize"] == "passed", outcomes
+    with Session(client.engine) as session:
+        stored = session.get(ReadinessRun, run["id"])
+        context = session.exec(
+            select(ReadinessResult).where(
+                ReadinessResult.readiness_run_id == run["id"],
+                ReadinessResult.test_name == "context",
+            )
+        ).one()
+        assert stored.status == "passed"
+        assert context.completed_at <= stored.completed_at
+
+
+def test_duplicate_first_observations_load_the_immutable_winner(client):
+    from app.v1 import readiness
+
+    run = start_run(client, "readiness-race-duplicate-start")
+    first_paused = Event()
+    release_first = Event()
+    second_done = Event()
+    outcomes: dict[str, object] = {}
+
+    def pause_first_select(_conn, _cursor, statement, _parameters, _context, _executemany):
+        normalized = " ".join(statement.lower().split())
+        if (
+            current_thread().name == "first-observer"
+            and normalized.startswith("select")
+            and "from readiness_results" in normalized
+            and not first_paused.is_set()
+        ):
+            first_paused.set()
+            if not release_first.wait(timeout=5):
+                raise RuntimeError("duplicate observation race was not released")
+
+    event.listen(client.engine, "after_cursor_execute", pause_first_select)
+
+    def observe(name: str):
+        try:
+            with Session(client.engine) as session:
+                result = readiness.attest_readiness_result(
+                    session,
+                    runtime_principal(client),
+                    run["id"],
+                    "context",
+                    request_id=f"{name}-request",
+                    referenced_resource_type="deployment",
+                    referenced_resource_id=str(client.seeded["deployment_id"]),
+                )
+                result_id = result.id
+                session.commit()
+                outcomes[name] = result_id
+        except Exception as error:  # pragma: no cover - asserted below
+            outcomes[name] = error
+        finally:
+            if name == "second":
+                second_done.set()
+
+    first = Thread(target=lambda: observe("first"), name="first-observer")
+    second = Thread(target=lambda: observe("second"), name="second-observer")
+    try:
+        first.start()
+        assert first_paused.wait(timeout=5)
+        second.start()
+        second_was_blocked = not second_done.wait(timeout=0.5)
+        release_first.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+    finally:
+        release_first.set()
+        event.remove(client.engine, "after_cursor_execute", pause_first_select)
+
+    assert second_was_blocked
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert not isinstance(outcomes["first"], Exception), outcomes
+    assert outcomes["first"] == outcomes["second"], outcomes
+    with Session(client.engine) as session:
+        rows = session.exec(
+            select(ReadinessResult).where(
+                ReadinessResult.readiness_run_id == run["id"],
+                ReadinessResult.test_name == "context",
+            )
+        ).all()
+        assert len(rows) == 1
+
+
+def test_competing_finalizers_have_one_winner_and_no_stranded_loser_claim(
+    client, monkeypatch
+):
+    from app.v1 import readiness
+    from app.v1.errors import V1Error
+
+    run = start_run(client, "readiness-race-finalizers-start")
+    original_claim = readiness.claim_idempotency
+    contenders_ready = Barrier(2)
+
+    def synchronized_claim(
+        session, principal_type, principal_id, endpoint, key, payload, **kwargs
+    ):
+        if endpoint == "runtime.readiness-runs.finalize":
+            contenders_ready.wait(timeout=5)
+        return original_claim(
+            session,
+            principal_type,
+            principal_id,
+            endpoint,
+            key,
+            payload,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(readiness, "claim_idempotency", synchronized_claim)
+
+    def finalize(key: str):
+        try:
+            with Session(client.engine) as session:
+                finalized = readiness.finalize_readiness_run(
+                    session,
+                    runtime_principal(client),
+                    run["id"],
+                    key,
+                    request_id=f"request-{key}",
+                )
+                return key, "ok", finalized.status
+        except V1Error as error:
+            return key, "error", error.code.value
+
+    keys = ("readiness-finalizer-alpha", "readiness-finalizer-beta")
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(finalize, keys))
+
+    winners = [item for item in outcomes if item[1] == "ok"]
+    losers = [item for item in outcomes if item[1] == "error"]
+    assert len(winners) == 1, outcomes
+    assert len(losers) == 1, outcomes
+    assert losers[0][2] == "READINESS_RESTRICTED", outcomes
+
+    monkeypatch.setattr(readiness, "claim_idempotency", original_claim)
+    winner_key = winners[0][0]
+    loser_key = losers[0][0]
+    replay = client.post(
+        f"/v1/runtime/readiness-runs/{run['id']}/finalize",
+        headers=runtime_headers(client.seeded["credential"], key=winner_key),
+        json={},
+    )
+    loser_retry = client.post(
+        f"/v1/runtime/readiness-runs/{run['id']}/finalize",
+        headers=runtime_headers(client.seeded["credential"], key=loser_key),
+        json={},
+    )
+    assert replay.status_code == 409
+    assert replay.json()["code"] == "IDEMPOTENCY_REPLAY"
+    assert loser_retry.status_code == 409
+    assert loser_retry.json()["code"] == "READINESS_RESTRICTED"
+    with Session(client.engine) as session:
+        claims = session.exec(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.endpoint == "runtime.readiness-runs.finalize"
+            )
+        ).all()
+        assert len(claims) == 1
+        assert claims[0].idempotency_key == winner_key
+        assert claims[0].status == "completed"
+        finalized_events = session.exec(
+            select(RuntimeEvent).where(
+                RuntimeEvent.event_type == "readiness.finalized",
+                RuntimeEvent.readiness_run_id == run["id"],
+            )
+        ).all()
+        assert len(finalized_events) == 1
+
+
+def test_running_run_claim_is_postgresql_portable_and_result_key_is_unique(client):
+    from app.v1 import readiness
+
+    statement = readiness._running_run_claim_statement(
+        runtime_principal(client), start_run(client, "readiness-pg-lock-start")["id"]
+    )
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    ).lower()
+    assert compiled.startswith("update readiness_runs set status=readiness_runs.status")
+    assert "readiness_runs.status = 'running'" in compiled
+    for column in (
+        "agent_id",
+        "deployment_id",
+        "agent_version_id",
+        "credential_id",
+        "protocol_version",
+        "sdk_version",
+        "runtime_version",
+    ):
+        assert f"readiness_runs.{column}" in compiled
+    assert "returning readiness_runs.id" in compiled
+
+    unique_index = next(
+        index
+        for index in ReadinessResult.__table__.indexes
+        if index.name == "uq_readiness_run_test"
+    )
+    assert unique_index.unique is True
+    index_sql = str(CreateIndex(unique_index).compile(dialect=postgresql.dialect())).lower()
+    assert index_sql == (
+        "create unique index uq_readiness_run_test on readiness_results "
+        "(readiness_run_id, test_name)"
+    )

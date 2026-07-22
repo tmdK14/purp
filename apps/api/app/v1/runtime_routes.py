@@ -147,7 +147,12 @@ def runtime_heartbeat(
     principal: RuntimePrincipal = Depends(require_runtime_scope("heartbeat:write")),
 ) -> HeartbeatOut:
     validate_readiness_run(session, principal, readiness_run_id)
-    output = accept_heartbeat(session, principal, request)
+    output = accept_heartbeat(
+        session,
+        principal,
+        request,
+        commit=readiness_run_id is None,
+    )
     if readiness_run_id is not None:
         event = RuntimeEvent(
             agent_id=principal.agent_id,
@@ -270,7 +275,13 @@ def runtime_decision(
 ) -> DecisionAcceptedOut:
     validate_readiness_run(session, principal, readiness_run_id)
     try:
-        output = write_decision(session, principal, request, idempotency_key)
+        output = write_decision(
+            session,
+            principal,
+            request,
+            idempotency_key,
+            commit=readiness_run_id is None,
+        )
     except V1Error as error:
         if readiness_run_id is not None:
             attest_readiness_result(
@@ -330,6 +341,7 @@ def runtime_logs(
             principal,
             request,
             request_id=http_request.state.request_id,
+            commit=readiness_run_id is None,
         )
     except V1Error as error:
         if readiness_run_id is not None:
@@ -384,7 +396,13 @@ def runtime_trade_intent(
             )
         request = request.model_copy(update={"readiness_run_id": readiness_run_id})
     try:
-        output = submit_structural_intent(session, principal, request, idempotency_key)
+        output = submit_structural_intent(
+            session,
+            principal,
+            request,
+            idempotency_key,
+            commit=readiness_run_id is None,
+        )
     except V1Error as error:
         if readiness_run_id is not None:
             expected = error.code == ErrorCode.IDEMPOTENCY_REPLAY

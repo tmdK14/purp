@@ -6,10 +6,11 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
 from ..config import settings
-from ..database import get_session
+from ..database import engine, get_session
 from ..models import AgentDeployment, StrategyAgent, UserSession
 from ..services.auth import (
     Principal,
@@ -83,6 +84,11 @@ from .services import (
 
 router = APIRouter(prefix="/v1", tags=["v1"])
 admin_router = APIRouter(prefix="/v1/admin", tags=["admin"])
+
+
+def _stream_engine() -> Engine:
+    """Return the engine without creating a request-lifetime DB session."""
+    return engine
 
 
 def _idempotency_key(value: str = Header(alias="Idempotency-Key", min_length=8, max_length=128)) -> str:
@@ -520,18 +526,23 @@ async def v1_agent_events_endpoint(
         ge=0,
         le=9_223_372_036_854_775_807,
     ),
-    session: Session = Depends(get_session),
+    database_engine: Engine = Depends(_stream_engine),
 ):
-    consumed = consume_stream_ticket(session, ticket, agent_id)
-    agent = session.get(StrategyAgent, agent_id)
-    if agent is None or (
-        consumed.address != "admin" and agent.owner_address != consumed.address
-    ):
-        raise HTTPException(status_code=404, detail="agent not found")
-    engine = session.get_bind()
+    with Session(database_engine) as session:
+        consumed = consume_stream_ticket(session, ticket, agent_id)
+        agent = session.get(StrategyAgent, agent_id)
+        if agent is None or (
+            consumed.address != "admin" and agent.owner_address != consumed.address
+        ):
+            raise HTTPException(status_code=404, detail="agent not found")
     cursor = last_event_id if last_event_id is not None else (resume_header or 0)
     return StreamingResponse(
-        stream_agent_events(request, engine, agent_id, last_event_id=cursor),
+        stream_agent_events(
+            request,
+            database_engine,
+            agent_id,
+            last_event_id=cursor,
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

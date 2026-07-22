@@ -463,7 +463,11 @@ def heartbeat_response(deployment: AgentDeployment, now: datetime) -> HeartbeatO
 
 
 def accept_heartbeat(
-    session: Session, principal: RuntimePrincipal, request: HeartbeatRequest
+    session: Session,
+    principal: RuntimePrincipal,
+    request: HeartbeatRequest,
+    *,
+    commit: bool = True,
 ) -> HeartbeatOut:
     """Accept one authenticated heartbeat in an atomic, guarded transaction."""
     try:
@@ -505,7 +509,10 @@ def accept_heartbeat(
             new_boot=new_boot,
         )
         sample_healthy_if_due(session, deployment, principal, request, now)
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()
         deployment = _reload_deployment(session, deployment.id)
         return heartbeat_response(deployment, now)
     except Exception:
