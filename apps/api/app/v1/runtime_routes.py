@@ -16,6 +16,7 @@ from .runtime_context import (
     read_runtime_risk_limits,
 )
 from .runtime_market_data import read_runtime_market_data
+from .redaction import contains_secret
 from .runtime_telemetry import submit_structural_intent, write_decision, write_log_batch
 from .schemas import (
     DecisionAcceptedOut,
@@ -49,6 +50,12 @@ def require_idempotency_key(
         ),
     ],
 ) -> str:
+    if contains_secret(idempotency_key):
+        raise V1Error(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            "Idempotency key contains secret-shaped data",
+        )
     return idempotency_key
 
 

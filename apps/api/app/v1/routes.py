@@ -28,6 +28,7 @@ from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
 from .feature_flags import set_feature_override
 from .models import AgentApiKey, AgentVersion, Vault, VaultRiskLimits
+from .redaction import contains_secret
 from .lifecycle import (
     LifecycleValidationError,
     activate_version,
@@ -74,6 +75,12 @@ admin_router = APIRouter(prefix="/v1/admin", tags=["admin"])
 
 
 def _idempotency_key(value: str = Header(alias="Idempotency-Key", min_length=8, max_length=128)) -> str:
+    if contains_secret(value):
+        raise V1Error(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            "Idempotency key contains secret-shaped data",
+        )
     return value
 
 

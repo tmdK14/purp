@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections.abc import Mapping
 from itertools import islice
 from typing import Any
@@ -15,8 +16,8 @@ _MAX_DETAIL_STRING = 1024
 
 _SECRET_PATTERNS = (
     re.compile(r"(?i)\bBearer\s+[^\s,;]+"),
-    re.compile(r"\bpurp_(?:test|live)_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}\b"),
-    re.compile(r"\bpurp_[0-9a-fA-F]{8}\.[A-Za-z0-9_-]{43}\b"),
+    re.compile(r"purp_(?:test|live)_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}"),
+    re.compile(r"purp_[0-9a-fA-F]{8}\.[A-Za-z0-9_-]{43}"),
     re.compile(
         r"(?i)\b([A-Z][A-Z0-9_]*(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD))\s*=\s*([^\s,;]+)"
     ),
@@ -29,11 +30,22 @@ _SENSITIVE_FIELD = re.compile(
 
 
 def _redact_text(value: str) -> str:
-    redacted = _SECRET_PATTERNS[0].sub("Bearer " + _REDACTED, value)
+    normalized = "".join(
+        character
+        if unicodedata.category(character) not in {"Cc", "Cf"}
+        else " "
+        for character in value
+    )
+    redacted = _SECRET_PATTERNS[0].sub("Bearer " + _REDACTED, normalized)
     redacted = _SECRET_PATTERNS[1].sub(_REDACTED, redacted)
     redacted = _SECRET_PATTERNS[2].sub(_REDACTED, redacted)
     redacted = _SECRET_PATTERNS[3].sub(lambda match: f"{match.group(1)}={_REDACTED}", redacted)
     return _SECRET_PATTERNS[4].sub(_REDACTED, redacted)
+
+
+def contains_secret(value: str) -> bool:
+    """Return whether redaction recognizes secret-shaped material in text."""
+    return _redact_text(value) != value
 
 
 def redact_secrets(value: Any) -> Any:

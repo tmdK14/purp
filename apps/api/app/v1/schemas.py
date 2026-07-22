@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from .compatibility import CompatibilityStatus
 from .domain import AgentStatus, VaultStatus
 from .feature_flags import FeatureFlag
+from .redaction import contains_secret
 
 
 class AgentCreateRequest(BaseModel):
@@ -398,6 +399,12 @@ class HeartbeatRequest(BaseModel):
     uptime_seconds: int = Field(ge=0)
     metadata: dict = Field(default_factory=dict)
 
+    @field_validator(
+        "runtime_boot_id", "runtime_language", "strategy_status", mode="before"
+    )
+    @classmethod
+    def normalize_runtime_text(cls, value: Any) -> Any:
+        return _normalize_runtime_text(value) if isinstance(value, str) else value
 
 class HeartbeatOut(BaseModel):
     next_heartbeat_seconds: int
@@ -419,10 +426,26 @@ def _normalize_runtime_text(value: str) -> str:
     normalized = value.replace("\r\n", "\n").replace("\r", "\n")
     return "".join(
         character
-        if character in {"\n", "\t"} or unicodedata.category(character) != "Cc"
+        if unicodedata.category(character) not in {"Cc", "Cf"}
         else " "
         for character in normalized
     ).strip()
+
+
+def _normalize_runtime_json(value: Any) -> Any:
+    if isinstance(value, str):
+        return _normalize_runtime_text(value)
+    if isinstance(value, list):
+        return [_normalize_runtime_json(item) for item in value]
+    if isinstance(value, dict):
+        normalized: dict[str, Any] = {}
+        for key, item in value.items():
+            safe_key = _normalize_runtime_text(key)
+            if safe_key in normalized:
+                raise ValueError("structured runtime data has colliding normalized keys")
+            normalized[safe_key] = _normalize_runtime_json(item)
+        return normalized
+    return value
 
 
 def _validate_runtime_json(value: Any) -> Any:
@@ -436,7 +459,11 @@ def _validate_runtime_json(value: Any) -> Any:
             raise ValueError("structured runtime data has too many values")
         if depth > _MAX_RUNTIME_JSON_DEPTH:
             raise ValueError("structured runtime data is too deeply nested")
-        if current is None or isinstance(current, (bool, int)):
+        if current is None or isinstance(current, bool):
+            continue
+        if isinstance(current, int):
+            if current.bit_length() > 4096:
+                raise ValueError("structured runtime data contains an oversized integer")
             continue
         if isinstance(current, float):
             if not math.isfinite(current):
@@ -456,7 +483,7 @@ def _validate_runtime_json(value: Any) -> Any:
             stack.extend((item, depth + 1) for item in current)
             continue
         raise ValueError("structured runtime data must contain only JSON values")
-    return value
+    return _normalize_runtime_json(value)
 
 
 class _RuntimeWriteRequest(BaseModel):
@@ -509,6 +536,13 @@ class LogBatchRequest(_RuntimeWriteRequest):
     logs: list[RuntimeLogEntry] = Field(min_length=1, max_length=100)
     readiness_run_id: int | None = Field(default=None, ge=1)
 
+    @field_validator("batch_id")
+    @classmethod
+    def reject_secret_batch_id(cls, value: str) -> str:
+        if contains_secret(value):
+            raise ValueError("runtime identifier contains secret-shaped data")
+        return value
+
 
 class LogBatchAcceptedOut(BaseModel):
     id: int
@@ -532,6 +566,13 @@ class TradeIntentRequest(_RuntimeWriteRequest):
     confidence: Decimal | None = Field(default=None, ge=0, le=1, max_digits=18, decimal_places=12)
     metadata: dict[str, Any] = Field(default_factory=dict)
     readiness_run_id: int | None = Field(default=None, ge=1)
+
+    @field_validator("client_intent_id")
+    @classmethod
+    def reject_secret_client_intent_id(cls, value: str) -> str:
+        if contains_secret(value):
+            raise ValueError("runtime identifier contains secret-shaped data")
+        return value
 
     @field_validator("market", mode="before")
     @classmethod

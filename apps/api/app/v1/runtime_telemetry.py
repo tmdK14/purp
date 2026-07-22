@@ -1,6 +1,8 @@
 """Bounded runtime telemetry and structural, execution-disabled trade intents."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -12,8 +14,15 @@ from sqlmodel import Session, select
 from ..config import settings
 from ..models import AgentDeployment
 from .errors import ErrorCode, V1Error
-from .idempotency import claim_idempotency, complete_idempotency, load_claim
+from .idempotency import (
+    canonical_request_hash,
+    claim_idempotency,
+    complete_idempotency,
+    is_expected_unique_violation,
+    preclassify_idempotency,
+)
 from .models import (
+    AgentApiKey,
     ReadinessRun,
     RuntimeEvent,
     TradeIntent,
@@ -35,22 +44,6 @@ from .schemas import (
 
 
 _LOG_SEVERITY = {"debug": 0, "info": 1, "warning": 2, "error": 3}
-
-
-def _is_unique_violation(
-    error: IntegrityError,
-    *,
-    constraint: str,
-    sqlite_columns: str,
-) -> bool:
-    diagnostic = getattr(error.orig, "diag", None)
-    if getattr(diagnostic, "constraint_name", None) == constraint:
-        return True
-    message = str(error.orig).lower()
-    return (
-        "unique constraint failed:" in message
-        and sqlite_columns.lower() in message
-    )
 
 
 def _serialized_size(request: Any) -> int:
@@ -190,6 +183,77 @@ def _log_replay(existing: RuntimeEvent) -> V1Error:
     )
 
 
+def _log_conflict(existing: RuntimeEvent) -> V1Error:
+    return V1Error(
+        409,
+        ErrorCode.IDEMPOTENCY_CONFLICT,
+        "Log batch identifier was used with another payload",
+        {
+            "resource_type": "log_batch",
+            "resource_id": str(existing.id),
+        },
+    )
+
+
+def _log_request_payload(request: LogBatchRequest) -> dict[str, Any]:
+    return {
+        "batch_id": request.batch_id,
+        "logs": redact_secrets(
+            [entry.model_dump(mode="json") for entry in request.logs]
+        ),
+        "readiness_run_id": request.readiness_run_id,
+    }
+
+
+def _log_request_hash(
+    session: Session,
+    principal: RuntimePrincipal,
+    request: LogBatchRequest,
+) -> str:
+    credential = session.get(AgentApiKey, principal.credential_id)
+    if credential is None:
+        raise V1Error(
+            401,
+            ErrorCode.INVALID_CREDENTIAL,
+            "Runtime credential is unavailable",
+        )
+    canonical_hash = canonical_request_hash(request.model_dump(mode="json"))
+    digest = hmac.new(
+        credential.key_hash.encode("utf-8"),
+        canonical_hash.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"hmac-sha256:{digest}"
+
+
+def _stored_log_request_hash(existing: RuntimeEvent) -> str:
+    stored = existing.payload.get("_request_hash")
+    if isinstance(stored, str):
+        return stored
+    return canonical_request_hash(
+        {
+            "batch_id": existing.payload.get("batch_id"),
+            "logs": existing.payload.get("logs"),
+            "readiness_run_id": existing.readiness_run_id,
+        }
+    )
+
+
+def _classify_log_batch(
+    existing: RuntimeEvent,
+    request_hash: str,
+    legacy_request_hash: str,
+) -> None:
+    expected = (
+        request_hash
+        if isinstance(existing.payload.get("_request_hash"), str)
+        else legacy_request_hash
+    )
+    if _stored_log_request_hash(existing) != expected:
+        raise _log_conflict(existing)
+    raise _log_replay(existing)
+
+
 def _load_log_batch(
     session: Session, credential_id: int, batch_id: str
 ) -> RuntimeEvent | None:
@@ -208,6 +272,11 @@ def write_log_batch(
     *,
     request_id: str,
 ) -> LogBatchAcceptedOut:
+    request_hash = _log_request_hash(session, principal, request)
+    legacy_request_hash = canonical_request_hash(_log_request_payload(request))
+    existing = _load_log_batch(session, principal.credential_id, request.batch_id)
+    if existing is not None:
+        _classify_log_batch(existing, request_hash, legacy_request_hash)
     if len(request.logs) > settings.runtime_log_batch_max_items:
         raise V1Error(
             413,
@@ -220,14 +289,9 @@ def write_log_batch(
     )
     if request.readiness_run_id is not None:
         _validate_readiness_run(session, principal, request.readiness_run_id)
-    existing = _load_log_batch(session, principal.credential_id, request.batch_id)
-    if existing is not None:
-        raise _log_replay(existing)
 
-    logs = cast(
-        list[dict[str, Any]],
-        redact_secrets([entry.model_dump(mode="json") for entry in request.logs]),
-    )
+    safe_payload = _log_request_payload(request)
+    logs = cast(list[dict[str, Any]], safe_payload["logs"])
     severity = max(
         (entry.level for entry in request.logs),
         key=lambda level: _LOG_SEVERITY[level],
@@ -242,24 +306,31 @@ def write_log_batch(
         log_batch_id=request.batch_id,
         severity=severity,
         message=f"Runtime log batch ({len(logs)} entries)",
-        payload={"batch_id": request.batch_id, "logs": logs},
+        payload={
+            "batch_id": request.batch_id,
+            "logs": logs,
+            "_request_hash": request_hash,
+        },
     )
     try:
         session.add(event)
         session.commit()
     except IntegrityError as error:
         session.rollback()
-        if not _is_unique_violation(
+        if not is_expected_unique_violation(
             error,
             constraint="uq_runtime_event_log_batch",
-            sqlite_columns="runtime_events.credential_id, runtime_events.log_batch_id",
+            sqlite_columns=(
+                "runtime_events.credential_id",
+                "runtime_events.log_batch_id",
+            ),
         ):
             raise
         existing = _load_log_batch(
             session, principal.credential_id, request.batch_id
         )
         if existing is not None:
-            raise _log_replay(existing)
+            _classify_log_batch(existing, request_hash, legacy_request_hash)
         raise
     return LogBatchAcceptedOut(id=event.id, log_count=len(logs))
 
@@ -355,44 +426,19 @@ def submit_structural_intent(
     request: TradeIntentRequest,
     key: str,
 ) -> TradeIntentAcceptedOut:
-    _require_payload_size(
-        request, settings.runtime_decision_max_bytes, "trade intent"
-    )
-    if request.readiness_run_id is not None and principal.environment != "paper":
-        raise V1Error(
-            409,
-            ErrorCode.READINESS_RESTRICTED,
-            "Automated readiness intents are available only in paper mode",
-        )
-    vault = _paper_vault(session, principal)
-    _validate_readiness_intent(session, principal, request)
-    read_runtime_market_data(
+    payload = request.model_dump(mode="json")
+    preclassify_idempotency(
         session,
-        principal,
-        RuntimeMarketDataQuery(markets=request.market, timeframe="1m", limit=1),
+        "runtime",
+        str(principal.credential_id),
+        "runtime.trade-intents",
+        key,
+        payload,
     )
     existing_client_intent = _client_intent_conflict(
         session, principal, request.client_intent_id
     )
     if existing_client_intent is not None:
-        existing_claim = load_claim(
-            session,
-            "runtime",
-            str(principal.credential_id),
-            "runtime.trade-intents",
-            key,
-        )
-        if existing_client_intent.idempotency_key == key and existing_claim is not None:
-            # The durable claim owns same-key replay versus changed-payload
-            # conflict classification; it never returns for a completed row.
-            claim_idempotency(
-                session,
-                "runtime",
-                str(principal.credential_id),
-                "runtime.trade-intents",
-                key,
-                request.model_dump(mode="json"),
-            )
         raise V1Error(
             409,
             ErrorCode.IDEMPOTENCY_CONFLICT,
@@ -414,6 +460,22 @@ def submit_structural_intent(
             },
         )
 
+    _require_payload_size(
+        request, settings.runtime_decision_max_bytes, "trade intent"
+    )
+    if request.readiness_run_id is not None and principal.environment != "paper":
+        raise V1Error(
+            409,
+            ErrorCode.READINESS_RESTRICTED,
+            "Automated readiness intents are available only in paper mode",
+        )
+    vault = _paper_vault(session, principal)
+    _validate_readiness_intent(session, principal, request)
+    read_runtime_market_data(
+        session,
+        principal,
+        RuntimeMarketDataQuery(markets=request.market, timeframe="1m", limit=1),
+    )
     # Semantic validation precedes the durable claim. This is required on
     # SQLite too: releasing the first savepoint in an otherwise empty
     # transaction can make a rejected processing claim durable.
@@ -423,7 +485,7 @@ def submit_structural_intent(
         str(principal.credential_id),
         "runtime.trade-intents",
         key,
-        request.model_dump(mode="json"),
+        payload,
     )
 
     metadata = cast(dict[str, Any], redact_secrets(request.metadata))
@@ -462,15 +524,21 @@ def submit_structural_intent(
         session.flush()
     except IntegrityError as error:
         session.rollback()
-        is_client_conflict = _is_unique_violation(
+        is_client_conflict = is_expected_unique_violation(
             error,
             constraint="uq_trade_intent_client",
-            sqlite_columns="trade_intents.deployment_id, trade_intents.client_intent_id",
+            sqlite_columns=(
+                "trade_intents.deployment_id",
+                "trade_intents.client_intent_id",
+            ),
         )
-        is_key_conflict = _is_unique_violation(
+        is_key_conflict = is_expected_unique_violation(
             error,
             constraint="uq_trade_intent_idempotency",
-            sqlite_columns="trade_intents.deployment_id, trade_intents.idempotency_key",
+            sqlite_columns=(
+                "trade_intents.deployment_id",
+                "trade_intents.idempotency_key",
+            ),
         )
         if not (is_client_conflict or is_key_conflict):
             raise

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import threading
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -595,6 +596,43 @@ def test_projection_writes_are_throttled_and_metadata_is_bounded_and_redacted(cl
         assert secret not in str(stored.runtime_metadata)
         assert "[REDACTED]" in str(stored.runtime_metadata)
         assert len(stored.runtime_metadata["metadata"]["oversized"]) < 10_000
+
+
+def test_heartbeat_projection_removes_cc_and_cf_from_nested_runtime_text(client):
+    now = database_time(client)
+    set_deployment(
+        client,
+        last_heartbeat_persisted_at=now - timedelta(
+            seconds=settings.runtime_heartbeat_persist_seconds + 1
+        ),
+    )
+    controls = "before\u0000\u0085\u202e\u2066after"
+    payload = heartbeat_payload(
+        sequence=9,
+        metadata={"label\u202e": controls},
+    )
+    payload["runtime_language"] = controls
+    payload["strategy_status"] = controls
+    response = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=payload,
+    )
+
+    assert response.status_code == 200, response.text
+    with Session(client.engine) as session:
+        stored = session.get(AgentDeployment, client.seeded["deployment_id"])
+        values = [
+            stored.runtime_language,
+            stored.runtime_metadata["strategy_status"],
+            next(iter(stored.runtime_metadata["metadata"])),
+            next(iter(stored.runtime_metadata["metadata"].values())),
+        ]
+        assert all(
+            unicodedata.category(character) not in {"Cc", "Cf"}
+            for value in values
+            for character in value
+        )
 
 
 def test_degraded_runtime_error_is_persisted_immediately_but_bounded(client):
