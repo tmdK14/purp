@@ -456,6 +456,116 @@ def test_readiness_is_paper_only(client):
         assert session.exec(select(IdempotencyRecord)).all() == []
 
 
+def test_public_intent_projection_excludes_readiness_evidence(client):
+    """Readiness intents are structural paper probes and must never be public.
+
+    Phase 2 ships no public trade-intent projection, so this proves the shared
+    base statement itself excludes readiness rows. Any future projection built
+    on it inherits the exclusion; one built without it will fail this test's
+    sibling guard below.
+    """
+    from app.v1.models import TradeIntent
+    from app.v1.runtime_telemetry import public_trade_intents_statement
+
+    with Session(client.engine) as session:
+        common = {
+            "agent_id": client.seeded["agent_id"],
+            "agent_version_id": client.seeded["version_id"],
+            "deployment_id": client.seeded["deployment_id"],
+            "vault_id": client.seeded["vault_id"],
+            "market": "BTC-PERP",
+            "side": "buy",
+        }
+        session.add_all(
+            [
+                TradeIntent(
+                    **common,
+                    client_intent_id="readiness-probe",
+                    idempotency_key="readiness-probe-key",
+                    is_readiness_test=True,
+                ),
+                TradeIntent(
+                    **common,
+                    client_intent_id="genuine-intent",
+                    idempotency_key="genuine-intent-key",
+                    is_readiness_test=False,
+                ),
+            ]
+        )
+        session.commit()
+
+        public = session.exec(public_trade_intents_statement()).all()
+
+        assert len(public) == 1
+        assert public[0].is_readiness_test is False
+
+
+def test_no_public_projection_selects_trade_intents_without_the_exclusion(client):
+    """Guard: a raw select(TradeIntent) in a public projection would leak."""
+    import ast
+    from pathlib import Path
+
+    telemetry = Path(__file__).resolve().parents[1] / "v1" / "runtime_telemetry.py"
+    tree = ast.parse(telemetry.read_text(encoding="utf-8"))
+    helper = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "public_trade_intents_statement"
+    )
+    source = ast.unparse(helper)
+
+    assert "is_readiness_test" in source
+    assert "is_(False)" in source
+
+
+def test_paused_deployment_denies_readiness_start_and_finalize(client):
+    """Readiness writes durable evidence, so pause must deny it like other writes."""
+    run = start_run(client, key="readiness-before-pause")
+
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = "paused"
+        session.add(deployment)
+        session.commit()
+
+    start_while_paused = client.post(
+        "/v1/runtime/readiness-runs",
+        headers=runtime_headers(client.seeded["credential"], key="readiness-start-paused"),
+        json={},
+    )
+    finalize_while_paused = client.post(
+        f"/v1/runtime/readiness-runs/{run['id']}/finalize",
+        headers=runtime_headers(client.seeded["credential"], key="readiness-finalize-paused"),
+        json={},
+    )
+
+    assert start_while_paused.status_code == 409
+    assert start_while_paused.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+    assert finalize_while_paused.status_code == 409
+    assert finalize_while_paused.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+
+    # No durable evidence may be written while paused: only the pre-pause run.
+    with Session(client.engine) as session:
+        assert [stored.id for stored in session.exec(select(ReadinessRun)).all()] == [run["id"]]
+
+    # Heartbeat stays available so a paused runtime can still report health.
+    heartbeat = client.post(
+        "/v1/runtime/heartbeat",
+        headers=runtime_headers(client.seeded["credential"], key="heartbeat-paused"),
+        json={
+            "runtime_boot_id": "boot-000000000042",
+            "sequence": 1,
+            "runtime_status": "healthy",
+            "runtime_language": "python/3.14",
+            "strategy_status": "evaluating",
+            "uptime_seconds": 5,
+            "metadata": {},
+        },
+    )
+    assert heartbeat.status_code in {200, 201}, heartbeat.text
+
+
 def test_owner_list_detail_and_history_are_owner_only(client):
     run = start_run(client)
     finalized = finalize_run(client, run["id"])

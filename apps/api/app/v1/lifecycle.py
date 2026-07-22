@@ -497,8 +497,12 @@ def create_deployment(
             spec_hash=request.spec_hash,
             owner_address=locked_agent.owner_address,
             idempotency_key=idempotency_key,
-            mode="paper",
-            environment="paper",
+            # Must match the environment the supersession query filtered on
+            # above. Hardcoding "paper" while superseding on
+            # request.environment would leave two active deployments the day a
+            # second environment is accepted.
+            mode=request.environment,
+            environment=request.environment,
             status="pending",
             started_at=None,
         )

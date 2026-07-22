@@ -18,7 +18,12 @@ from .readiness import (
     start_readiness_run,
     validate_readiness_run,
 )
-from .runtime_auth import RuntimePrincipal, require_runtime_principal, require_runtime_scope
+from .runtime_auth import (
+    RuntimePrincipal,
+    require_runtime_principal,
+    require_runtime_scope,
+    require_unpaused_deployment,
+)
 from .runtime_context import (
     build_runtime_context,
     read_runtime_positions,
@@ -455,7 +460,7 @@ def runtime_readiness_start(
     request: Request,
     idempotency_key: str = Depends(require_idempotency_key),
     session: Session = Depends(get_session),
-    principal: RuntimePrincipal = Depends(require_runtime_principal),
+    principal: RuntimePrincipal = Depends(require_unpaused_deployment),
 ) -> ReadinessRunOut:
     run = start_readiness_run(
         session,
@@ -476,7 +481,7 @@ def runtime_readiness_finalize(
     request: Request,
     idempotency_key: str = Depends(require_idempotency_key),
     session: Session = Depends(get_session),
-    principal: RuntimePrincipal = Depends(require_runtime_principal),
+    principal: RuntimePrincipal = Depends(require_unpaused_deployment),
 ) -> ReadinessRunOut:
     run = finalize_readiness_run(
         session,

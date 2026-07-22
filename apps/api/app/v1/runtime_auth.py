@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from sqlalchemy import and_, func, or_, update
 from sqlmodel import Session, select
 
@@ -28,6 +28,12 @@ from .models import AgentApiKey, AgentVersion
 
 RUNTIME_RATE_LIMIT = 120
 RUNTIME_RATE_WINDOW_SECONDS = 60
+# Coarse per-IP budget charged before any credential lookup, so failed
+# authentication cannot drive unbounded indexed queries. Deliberately far
+# above RUNTIME_RATE_LIMIT: many legitimate credentials may share one egress
+# IP, and this bound exists to cap database load, not to police callers.
+PREAUTH_RATE_LIMIT = 600
+PREAUTH_RATE_WINDOW_SECONDS = 60
 _VALID_ENVIRONMENTS = frozenset({"paper", "shadow", "restricted_live"})
 _MAX_VERSION_HEADER_LENGTH = 128
 
@@ -324,6 +330,7 @@ def _persist_last_used(session: Session, credential: AgentApiKey, now: datetime)
 
 
 def require_runtime_principal(
+    request: Request,
     authorization: str | None = Header(default=None),
     x_purp_protocol_version: str | None = Header(
         default=None, alias="X-Purp-Protocol-Version"
@@ -338,6 +345,15 @@ def require_runtime_principal(
     session: Session = Depends(get_session),
     limiter: Any = Depends(get_runtime_rate_limiter),
 ) -> RuntimePrincipal:
+    # Charge a coarse per-IP budget before touching the database. Every failure
+    # path below returns without reaching the per-credential limiter, so without
+    # this an unauthenticated caller drives unbounded indexed lookups.
+    client_host = request.client.host if request.client else "unknown"
+    limiter.hit(
+        f"preauth:{client_host}",
+        limit=PREAUTH_RATE_LIMIT,
+        window_seconds=PREAUTH_RATE_WINDOW_SECONDS,
+    )
     if not authorization:
         raise V1Error(
             401,
@@ -403,6 +419,45 @@ def require_runtime_principal(
     return principal
 
 
+def _assert_deployment_available(
+    session: Session,
+    principal: RuntimePrincipal,
+    *,
+    allow_while_paused: bool = False,
+) -> None:
+    """Recheck owner pause authority after authentication.
+
+    Authentication proves who the caller is; it does not prove the owner still
+    permits work. Only diagnostics and heartbeat may proceed while paused.
+    """
+    # Preserve the dependency's pure authorization seam for direct unit
+    # callers. FastAPI always injects a real Session on request paths.
+    if not hasattr(session, "get"):
+        return
+    deployment = session.get(AgentDeployment, principal.deployment_id)
+    if deployment is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment is unavailable",
+        )
+    if deployment.status == "paused" and not allow_while_paused:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Runtime authority is paused by the owner",
+        )
+
+
+def require_unpaused_deployment(
+    principal: RuntimePrincipal = Depends(require_runtime_principal),
+    session: Session = Depends(get_session),
+) -> RuntimePrincipal:
+    """Authenticate, then deny any durable write while the owner has paused."""
+    _assert_deployment_available(session, principal)
+    return principal
+
+
 def require_runtime_scope(scope: str) -> Callable[[RuntimePrincipal], RuntimePrincipal]:
     def dependency(
         principal: RuntimePrincipal = Depends(require_runtime_principal),
@@ -414,23 +469,11 @@ def require_runtime_scope(scope: str) -> Callable[[RuntimePrincipal], RuntimePri
                 ErrorCode.SCOPE_DENIED,
                 f"Runtime scope is required: {scope}",
             )
-        # Preserve the dependency's pure authorization seam for direct unit
-        # callers. FastAPI always injects a real Session on request paths.
-        if not hasattr(session, "get"):
-            return principal
-        deployment = session.get(AgentDeployment, principal.deployment_id)
-        if deployment is None:
-            raise V1Error(
-                409,
-                ErrorCode.DEPLOYMENT_UNAVAILABLE,
-                "Credential deployment is unavailable",
-            )
-        if deployment.status == "paused" and scope != "heartbeat:write":
-            raise V1Error(
-                409,
-                ErrorCode.DEPLOYMENT_UNAVAILABLE,
-                "Runtime authority is paused by the owner",
-            )
+        _assert_deployment_available(
+            session,
+            principal,
+            allow_while_paused=scope == "heartbeat:write",
+        )
         return principal
 
     return dependency

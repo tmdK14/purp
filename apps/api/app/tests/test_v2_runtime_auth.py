@@ -168,6 +168,51 @@ def test_wallet_and_admin_principals_are_rejected_on_runtime_route(client):
     assert admin.json()["code"] == "RUNTIME_AUTH_REQUIRED"
 
 
+def test_unauthenticated_runtime_requests_are_rate_limited_before_credential_lookup(
+    client, monkeypatch
+):
+    """Failed authentication must cost the caller a budget, not just the database."""
+    import app.main as main_module
+    from app.v1 import runtime_auth
+
+    # Pin the limiter clock so the fixed window cannot roll over mid-test, and
+    # shrink the budget so the assertion does not depend on issuing hundreds of
+    # requests. Both make this deterministic under a full-suite run.
+    monkeypatch.setattr(main_module.runtime_rate_limiter, "_clock", lambda: 1000.0)
+    monkeypatch.setattr(runtime_auth, "PREAUTH_RATE_LIMIT", 5)
+
+    statuses = [
+        client.get(
+            "/v1/runtime/capabilities",
+            headers=runtime_headers(f"purp_live_bogus{index:05d}_padding"),
+        ).status_code
+        for index in range(8)
+    ]
+
+    assert statuses[0] == 401
+    assert 429 in statuses, "unauthenticated runtime traffic was never throttled"
+    assert statuses[-1] == 429
+
+
+def test_preauth_limit_does_not_consume_the_authenticated_credential_budget(client):
+    """A valid credential must keep its own full per-credential budget."""
+    from app.v1.runtime_auth import RUNTIME_RATE_LIMIT
+
+    for index in range(20):
+        client.get(
+            "/v1/runtime/capabilities",
+            headers=runtime_headers(f"purp_live_bogus{index:05d}_padding"),
+        )
+
+    ok = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(client.seeded["runtime_key"]),
+    )
+
+    assert ok.status_code == 200, ok.text
+    assert RUNTIME_RATE_LIMIT == 120
+
+
 def test_runtime_key_is_rejected_by_wallet_management_dependency(client):
     response = client.get(
         f"/v1/agents/{client.seeded['agent_id']}",
@@ -650,7 +695,11 @@ def test_hot_limit_key_is_the_stored_credential_id(client):
     )
 
     assert response.status_code == 200, response.text
-    assert limiter.keys == [f"credential:{client.seeded['credential_id']}"]
+    credential_keys = [key for key in limiter.keys if key.startswith("credential:")]
+    assert credential_keys == [f"credential:{client.seeded['credential_id']}"]
+    # The coarse pre-auth budget is charged in addition to, never instead of,
+    # the per-credential budget.
+    assert any(key.startswith("preauth:") for key in limiter.keys)
 
 
 def test_authenticated_rejections_are_credential_rate_limited(client):
@@ -681,7 +730,9 @@ def test_authenticated_rejections_are_credential_rate_limited(client):
     ]
 
     assert [response.status_code for response in responses] == [426, 426, 409]
-    assert limiter.keys == [f"credential:{client.seeded['credential_id']}"] * 3
+    credential_keys = [key for key in limiter.keys if key.startswith("credential:")]
+    assert credential_keys == [f"credential:{client.seeded['credential_id']}"] * 3
+    assert len([key for key in limiter.keys if key.startswith("preauth:")]) == 3
 
 
 def test_unbound_legacy_credential_fails_closed_across_deployment_turnover(client):

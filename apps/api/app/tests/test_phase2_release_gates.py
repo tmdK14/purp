@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ast
+import importlib.util
 from pathlib import Path
 
+import pytest
 import yaml
 
 
@@ -10,7 +13,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "contracts.yml"
 POSTGRES_GATE = Path(__file__).with_name("postgres_release_gate.py")
 REDIS_GATE = Path(__file__).with_name("redis_release_gate.py")
 LIVE_SDK_GATE = ROOT / "scripts" / "verify_live_sdk.py"
-AGENT_KIT_REVISION = "68b673b4cd6504151c1c84ce9e9f9f6de9e15b10"
+AGENT_KIT_REVISION = "cb23379efdf7ac3ac4e284efe872af4842244a1d"
 
 
 def test_backend_ci_runs_migrations_contracts_and_full_tests_on_postgresql():
@@ -55,49 +58,89 @@ def test_backend_ci_executes_live_sdk_against_an_immutable_agent_kit_checkout():
     assert f"--expected-agent-kit-revision {AGENT_KIT_REVISION}" in live["run"]
 
 
-def test_postgresql_race_gate_requires_a_real_service_instead_of_skipping():
-    gate = POSTGRES_GATE.read_text(encoding="utf-8")
-
-    assert 'os.environ["PURP_TEST_POSTGRES_DSN"]' in gate
-    assert 'dialect.name == "postgresql"' in gate
-    assert 'MIGRATION_HEAD = "74ac0c85427e"' in gate
-    assert "readiness:write" not in gate
-    assert "pytest.skip" not in gate
-    assert "test_postgresql_concurrent_deployment_creation_leaves_one_active_runtime" in gate
-    assert "test_postgresql_pause_and_heartbeat_race_cannot_restore_owner_paused_authority" in gate
+def _import_gate(name: str, path: Path):
+    """Import a gate module by path so its import-time contract is executed."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
 
 
-def test_redis_release_gate_requires_real_multiworker_state_and_fails_on_outage():
-    gate = REDIS_GATE.read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    ("name", "path", "variable"),
+    [
+        ("postgres_release_gate", POSTGRES_GATE, "PURP_TEST_POSTGRES_DSN"),
+        ("redis_release_gate", REDIS_GATE, "PURP_TEST_REDIS_URL"),
+    ],
+)
+def test_service_gates_fail_closed_when_their_service_is_not_configured(
+    name, path, variable, monkeypatch
+):
+    """Importing a gate without its service must error, never skip.
 
-    assert 'os.environ["PURP_TEST_REDIS_URL"]' in gate
-    assert "test_real_redis_state_is_shared_across_limiter_instances" in gate
-    assert "test_required_redis_outage_fails_closed" in gate
-    assert "pytest.skip" not in gate
+    A skipped gate reports green, which is how an unexecuted release check
+    silently becomes 'passing'. This executes the module rather than grepping
+    it, so deleting the os.environ lookup fails here.
+    """
+    monkeypatch.delenv(variable, raising=False)
+
+    with pytest.raises(KeyError) as excinfo:
+        _import_gate(name, path)
+
+    assert variable in str(excinfo.value)
 
 
-def test_live_sdk_gate_uses_packed_artifacts_real_uvicorn_and_ephemeral_key_handoff():
-    gate = LIVE_SDK_GATE.read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [("postgres_release_gate", POSTGRES_GATE), ("redis_release_gate", REDIS_GATE)],
+)
+def test_service_gates_declare_no_skip_path(name, path):
+    """No gate may contain a skip marker that would let it self-disable."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    attributes = {
+        node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    }
 
-    assert '"pack"' in gate
-    assert "sys.path.insert(0, str(API_ROOT))" in gate
-    assert "@purp/cli" in gate
-    assert "uvicorn.Server" in gate
-    assert "127.0.0.1" in gate
-    assert "PURP_AGENT_API_KEY" in gate
-    assert "X-Purp-Readiness-Run" in gate
-    for test_name in (
-        "authentication", "heartbeat", "context", "market_data", "risk_limits",
-        "decision_write", "log_write", "intent_schema", "invalid_market",
+    assert "skip" not in attributes
+    assert "skipif" not in attributes
+
+
+def test_live_sdk_gate_requires_all_ten_attestations_as_data():
+    """The required set is asserted as a value, not as source text."""
+    gate = _import_gate("verify_live_sdk", LIVE_SDK_GATE)
+
+    assert gate.REQUIRED_ATTESTATIONS == {
+        "authentication",
+        "heartbeat",
+        "context",
+        "market_data",
+        "risk_limits",
+        "decision_write",
+        "log_write",
+        "intent_schema",
+        "invalid_market",
         "duplicate_idempotency",
-    ):
-        assert f'"{test_name}"' in gate
-    assert '"readinessStatus": run.status' in gate
-    assert "timeout=30" in gate
-    assert "IDEMPOTENCY_REPLAY" in gate
-    assert "X-Purp-Agent-Version" in gate
-    assert "X-Purp-Runtime-Version" in gate
-    assert "invalid agent version" in gate
-    assert "engine.dispose()" in gate
-    assert "print(credential" not in gate
-    assert "pytest.skip" not in gate
+    }
+    # The partial set is a positive control for the legacy probe only; it must
+    # never be mistaken for the release requirement.
+    assert gate.LEGACY_SDK_ATTESTATIONS < gate.REQUIRED_ATTESTATIONS
+    assert len(gate.LEGACY_SDK_ATTESTATIONS) == 3
+
+
+@pytest.mark.parametrize(
+    "revision",
+    [
+        "68b673b",
+        "68B673B4CD6504151C1C84CE9E9F9F6DE9E15B10",
+        "not-a-sha",
+        "",
+        "z" * 40,
+    ],
+)
+def test_live_sdk_gate_rejects_non_immutable_agent_kit_revisions(revision):
+    """The pin must be a full lowercase SHA-1 so CI cannot drift to a branch."""
+    gate = _import_gate("verify_live_sdk", LIVE_SDK_GATE)
+
+    with pytest.raises(RuntimeError):
+        gate._validate_agent_kit_revision(Path("."), revision)
