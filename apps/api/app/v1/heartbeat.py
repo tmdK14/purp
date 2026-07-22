@@ -1,0 +1,369 @@
+"""Throttled custom-runtime heartbeat projection and restoration transitions."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, or_, update
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from ..config import settings
+from ..models import AgentDeployment
+from .errors import ErrorCode, V1Error
+from .models import RuntimeEvent
+from .redaction import redact_bounded_details
+from .runtime_auth import RuntimePrincipal
+from .schemas import HeartbeatOut, HeartbeatRequest
+
+
+RESTORE_ON_HEARTBEAT = {"pending", "starting", "degraded", "disconnected"}
+
+
+def _as_utc(value: datetime) -> datetime:
+    return (
+        value.replace(tzinfo=timezone.utc)
+        if value.tzinfo is None
+        else value.astimezone(timezone.utc)
+    )
+
+
+def database_now(session: Session) -> datetime:
+    """Read the authoritative time from the current database connection."""
+    return _as_utc(session.exec(select(func.current_timestamp())).one())
+
+
+def lock_deployment(session: Session, deployment_id: int) -> AgentDeployment:
+    query = select(AgentDeployment).where(AgentDeployment.id == deployment_id)
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        query = query.with_for_update()
+    deployment = session.exec(query).one_or_none()
+    if deployment is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment is unavailable",
+        )
+    return deployment
+
+
+def validate_boot_sequence(
+    deployment: AgentDeployment, runtime_boot_id: str, sequence: int
+) -> bool:
+    """Validate a boot epoch and sequence; return whether this is a new boot."""
+    if not deployment.runtime_boot_id:
+        return True
+    if deployment.runtime_boot_id != runtime_boot_id:
+        return True
+    if deployment.heartbeat_sequence is not None and sequence <= deployment.heartbeat_sequence:
+        raise V1Error(
+            409,
+            ErrorCode.VALIDATION_ERROR,
+            "Heartbeat sequence must increase within a runtime boot",
+            {"minimum_sequence": deployment.heartbeat_sequence + 1},
+        )
+    return False
+
+
+def _transition_statement(
+    *,
+    deployment_id: int,
+    expected_status: str,
+    expected_version: int,
+    target_status: str,
+    now: datetime,
+):
+    return (
+        update(AgentDeployment)
+        .where(
+            AgentDeployment.id == deployment_id,
+            AgentDeployment.status == expected_status,
+            AgentDeployment.state_version == expected_version,
+        )
+        .values(
+            status=target_status,
+            state_version=AgentDeployment.state_version + 1,
+            updated_at=now,
+        )
+        .returning(
+            AgentDeployment.id,
+            AgentDeployment.agent_id,
+            AgentDeployment.status,
+            AgentDeployment.state_version,
+        )
+    )
+
+
+def _append_transition_event(
+    session: Session,
+    *,
+    agent_id: int,
+    deployment_id: int,
+    expected_status: str,
+    target_status: str,
+    state_version: int,
+    now: datetime,
+    credential_id: int | None,
+) -> None:
+    event = RuntimeEvent(
+        agent_id=agent_id,
+        deployment_id=deployment_id,
+        event_type=f"deployment.{target_status}",
+        credential_id=credential_id,
+        transition_from=expected_status,
+        transition_to=target_status,
+        state_version=state_version,
+        severity="warning" if target_status in {"degraded", "disconnected"} else "info",
+        message=f"Deployment transitioned from {expected_status} to {target_status}",
+        payload={},
+        created_at=now,
+    )
+    try:
+        with session.begin_nested():
+            session.add(event)
+            session.flush()
+    except IntegrityError:
+        # The database uniqueness constraint is the final duplicate-event guard.
+        pass
+
+
+def _reload_deployment(session: Session, deployment_id: int) -> AgentDeployment:
+    session.expire_all()
+    deployment = session.get(AgentDeployment, deployment_id)
+    if deployment is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment is unavailable",
+        )
+    return deployment
+
+
+def transition_if_changed(
+    session: Session,
+    deployment: AgentDeployment,
+    target_status: str,
+    now: datetime,
+    *,
+    credential_id: int,
+) -> AgentDeployment:
+    if deployment.status == target_status:
+        return deployment
+    expected_status = deployment.status
+    expected_version = deployment.state_version
+    row = session.exec(
+        _transition_statement(
+            deployment_id=deployment.id,
+            expected_status=expected_status,
+            expected_version=expected_version,
+            target_status=target_status,
+            now=now,
+        ).execution_options(synchronize_session=False)
+    ).first()
+    if row is None:
+        current = _reload_deployment(session, deployment.id)
+        if current.status != target_status:
+            raise V1Error(
+                409,
+                ErrorCode.DEPLOYMENT_UNAVAILABLE,
+                "Deployment state changed while heartbeat was processed",
+            )
+        return current
+    mapping = row._mapping
+    _append_transition_event(
+        session,
+        agent_id=mapping["agent_id"],
+        deployment_id=mapping["id"],
+        expected_status=expected_status,
+        target_status=target_status,
+        state_version=mapping["state_version"],
+        now=now,
+        credential_id=credential_id,
+    )
+    return _reload_deployment(session, deployment.id)
+
+
+def _projection_payload(request: HeartbeatRequest) -> dict:
+    return redact_bounded_details(
+        {
+            "runtime_status": request.runtime_status,
+            "strategy_status": request.strategy_status,
+            "uptime_seconds": request.uptime_seconds,
+            "metadata": request.metadata,
+        }
+    )
+
+
+def persist_projection_if_due(
+    session: Session,
+    deployment: AgentDeployment,
+    principal: RuntimePrincipal,
+    request: HeartbeatRequest,
+    now: datetime,
+    *,
+    new_boot: bool,
+) -> AgentDeployment:
+    cutoff = now - timedelta(seconds=settings.runtime_heartbeat_persist_seconds)
+    due = or_(
+        AgentDeployment.last_heartbeat_persisted_at.is_(None),
+        AgentDeployment.last_heartbeat_persisted_at <= cutoff,
+    )
+    if new_boot:
+        due = or_(due, AgentDeployment.runtime_boot_id != request.runtime_boot_id)
+    statement = (
+        update(AgentDeployment)
+        .where(
+            AgentDeployment.id == deployment.id,
+            AgentDeployment.status == deployment.status,
+            AgentDeployment.state_version == deployment.state_version,
+            due,
+        )
+        .values(
+            heartbeat_sequence=request.sequence,
+            runtime_boot_id=request.runtime_boot_id,
+            runtime_protocol_version=principal.protocol_version,
+            sdk_version=principal.sdk_version,
+            runtime_version=principal.runtime_version,
+            runtime_language=request.runtime_language,
+            runtime_metadata=_projection_payload(request),
+            last_heartbeat_at=now,
+            last_heartbeat_persisted_at=now,
+            updated_at=now,
+            last_error=(
+                ""
+                if request.runtime_status != "degraded"
+                else redact_bounded_details({"error": request.strategy_status})["error"]
+            ),
+        )
+        .returning(AgentDeployment.id)
+        .execution_options(synchronize_session=False)
+    )
+    session.exec(statement).first()
+    return _reload_deployment(session, deployment.id)
+
+
+def persist_error_if_present(
+    session: Session,
+    deployment: AgentDeployment,
+    request: HeartbeatRequest,
+    now: datetime,
+) -> AgentDeployment:
+    if request.runtime_status != "degraded":
+        return deployment
+    safe_error = redact_bounded_details({"error": request.strategy_status})["error"]
+    statement = (
+        update(AgentDeployment)
+        .where(
+            AgentDeployment.id == deployment.id,
+            AgentDeployment.status == deployment.status,
+            AgentDeployment.state_version == deployment.state_version,
+        )
+        .values(last_error=safe_error, updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    session.exec(statement)
+    return _reload_deployment(session, deployment.id)
+
+
+def sample_healthy_if_due(
+    session: Session,
+    deployment: AgentDeployment,
+    principal: RuntimePrincipal,
+    request: HeartbeatRequest,
+    now: datetime,
+) -> None:
+    if request.runtime_status != "healthy":
+        return
+    cutoff = now - timedelta(seconds=settings.runtime_healthy_sample_seconds)
+    statement = (
+        update(AgentDeployment)
+        .where(
+            AgentDeployment.id == deployment.id,
+            AgentDeployment.status == deployment.status,
+            AgentDeployment.state_version == deployment.state_version,
+            or_(
+                AgentDeployment.last_healthy_sample_at.is_(None),
+                AgentDeployment.last_healthy_sample_at <= cutoff,
+            ),
+        )
+        .values(last_healthy_sample_at=now)
+        .returning(AgentDeployment.id)
+        .execution_options(synchronize_session=False)
+    )
+    winner = session.exec(statement).first()
+    if winner is None:
+        return
+    session.add(
+        RuntimeEvent(
+            agent_id=principal.agent_id,
+            deployment_id=deployment.id,
+            event_type="runtime.heartbeat",
+            credential_id=principal.credential_id,
+            severity="info",
+            message="Healthy runtime heartbeat accepted",
+            payload=redact_bounded_details(
+                {
+                    "runtime_status": request.runtime_status,
+                    "runtime_language": request.runtime_language,
+                }
+            ),
+            created_at=now,
+        )
+    )
+
+
+def heartbeat_response(deployment: AgentDeployment, now: datetime) -> HeartbeatOut:
+    close_only = deployment.status in {"paused", "stopping"}
+    return HeartbeatOut(
+        next_heartbeat_seconds=settings.runtime_heartbeat_interval_seconds,
+        server_time=now,
+        deployment_state=deployment.status,
+        state_version=deployment.state_version,
+        close_only=close_only,
+        must_stop=deployment.status == "stopping",
+    )
+
+
+def accept_heartbeat(
+    session: Session, principal: RuntimePrincipal, request: HeartbeatRequest
+) -> HeartbeatOut:
+    """Accept one authenticated heartbeat in an atomic, guarded transaction."""
+    try:
+        deployment = lock_deployment(session, principal.deployment_id)
+        if deployment.agent_id != principal.agent_id:
+            raise V1Error(
+                409,
+                ErrorCode.DEPLOYMENT_UNAVAILABLE,
+                "Credential deployment binding is invalid",
+            )
+        new_boot = validate_boot_sequence(
+            deployment, request.runtime_boot_id, request.sequence
+        )
+        now = database_now(session)
+        target = (
+            "running"
+            if deployment.status in RESTORE_ON_HEARTBEAT
+            else deployment.status
+        )
+        deployment = transition_if_changed(
+            session,
+            deployment,
+            target,
+            now,
+            credential_id=principal.credential_id,
+        )
+        deployment = persist_error_if_present(session, deployment, request, now)
+        deployment = persist_projection_if_due(
+            session,
+            deployment,
+            principal,
+            request,
+            now,
+            new_boot=new_boot,
+        )
+        sample_healthy_if_due(session, deployment, principal, request, now)
+        session.commit()
+        deployment = _reload_deployment(session, deployment.id)
+        return heartbeat_response(deployment, now)
+    except Exception:
+        session.rollback()
+        raise

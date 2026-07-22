@@ -39,6 +39,7 @@ def test_openapi_contract_has_v1_enums_tags_decimal_strings_and_idempotency(tmp_
     ]
     assert document["components"]["schemas"]["VaultOut"]["properties"]["capacity"]["type"] == "string"
 
+    naturally_repeatable = {("post", "/v1/runtime/heartbeat")}
     for path, operations in document["paths"].items():
         if not path.startswith("/v1/"):
             continue
@@ -46,10 +47,14 @@ def test_openapi_contract_has_v1_enums_tags_decimal_strings_and_idempotency(tmp_
             if method not in {"post", "put", "patch", "delete"}:
                 continue
             parameters = operation.get("parameters", [])
-            assert any(
+            has_idempotency_key = any(
                 parameter.get("in") == "header" and parameter.get("name") == "Idempotency-Key"
                 for parameter in parameters
-            ), f"{method.upper()} {path} lacks an idempotency key"
+            )
+            if (method, path) in naturally_repeatable:
+                assert not has_idempotency_key
+            else:
+                assert has_idempotency_key, f"{method.upper()} {path} lacks an idempotency key"
 
     serialized = target.read_text(encoding="utf-8").lower()
     assert "replace-with-a-long-random-value" not in serialized

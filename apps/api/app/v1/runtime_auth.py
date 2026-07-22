@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from fastapi import Depends, Header
-from sqlalchemy import and_, or_, update
+from sqlalchemy import and_, func, or_, update
 from sqlmodel import Session, select
 
 from ..config import settings
@@ -236,6 +236,22 @@ def _validate_binding(
             409,
             ErrorCode.ENVIRONMENT_DENIED,
             "Credential environment does not match its deployment",
+        )
+    if deployment.status in {"stopped", "killed"}:
+        session.exec(
+            update(AgentApiKey)
+            .where(
+                AgentApiKey.deployment_id == deployment.id,
+                AgentApiKey.revoked_at.is_(None),
+            )
+            .values(revoked_at=func.current_timestamp())
+            .execution_options(synchronize_session=False)
+        )
+        session.commit()
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment is terminal",
         )
     if deployment.status in TERMINAL_DEPLOYMENT_STATUSES:
         raise V1Error(

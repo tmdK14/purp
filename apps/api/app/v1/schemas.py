@@ -386,6 +386,25 @@ class RuntimeContextOut(BaseModel):
     server_time: datetime
 
 
+class HeartbeatRequest(BaseModel):
+    runtime_boot_id: str = Field(min_length=16, max_length=128)
+    sequence: int = Field(ge=0)
+    runtime_status: Literal["starting", "healthy", "degraded", "stopping"]
+    runtime_language: str = Field(min_length=1, max_length=40)
+    strategy_status: str = Field(default="", max_length=80)
+    uptime_seconds: int = Field(ge=0)
+    metadata: dict = Field(default_factory=dict)
+
+
+class HeartbeatOut(BaseModel):
+    next_heartbeat_seconds: int
+    server_time: datetime
+    deployment_state: str
+    state_version: int
+    close_only: bool
+    must_stop: bool
+
+
 class FeatureFlagOverrideRequest(BaseModel):
     flag: FeatureFlag
     subject_type: Literal["global", "user", "agent"] = "global"

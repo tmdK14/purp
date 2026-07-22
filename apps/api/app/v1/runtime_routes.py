@@ -8,6 +8,7 @@ from ..database import get_session
 from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
+from .heartbeat import accept_heartbeat
 from .runtime_auth import RuntimePrincipal, require_runtime_principal, require_runtime_scope
 from .runtime_context import (
     build_runtime_context,
@@ -16,6 +17,8 @@ from .runtime_context import (
 )
 from .runtime_market_data import read_runtime_market_data
 from .schemas import (
+    HeartbeatOut,
+    HeartbeatRequest,
     RuntimeCapabilitiesOut,
     RuntimeContextOut,
     RuntimeMarketDataOut,
@@ -73,6 +76,15 @@ def runtime_context(
     principal: RuntimePrincipal = Depends(require_runtime_context_principal),
 ) -> RuntimeContextOut:
     return build_runtime_context(session, principal)
+
+
+@router.post("/heartbeat", response_model=HeartbeatOut)
+def runtime_heartbeat(
+    request: HeartbeatRequest,
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("heartbeat:write")),
+) -> HeartbeatOut:
+    return accept_heartbeat(session, principal, request)
 
 
 @router.get("/positions", response_model=list[RuntimePositionOut])

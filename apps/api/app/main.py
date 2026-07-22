@@ -29,6 +29,7 @@ from .jobs.wallet_intelligence import collect_wallet_intelligence_once
 from .jobs.wallet_events import wallet_event_stream_loop
 from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
+from .jobs.runtime_health import runtime_health_loop
 from .schemas import CollectResult
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
@@ -87,6 +88,11 @@ async def lifespan(app: FastAPI):
         and settings.agent_worker_interval_seconds > 0
         else None
     )
+    runtime_health_task = (
+        asyncio.create_task(runtime_health_loop())
+        if settings.runtime_monitor_seconds > 0
+        else None
+    )
     # Keeps attached links from silently going stale; needed for paper too, since
     # evidence provenance matters regardless of whether capital is at risk.
     source_task = (
@@ -109,6 +115,8 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        if runtime_health_task:
+            runtime_health_task.cancel()
         if agent_task:
             agent_task.cancel()
         if reconcile_task:
