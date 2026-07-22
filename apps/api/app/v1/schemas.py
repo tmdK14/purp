@@ -274,6 +274,100 @@ class RuntimeCapabilitiesOut(BaseModel):
     readiness_live_intents_enabled: bool
 
 
+class RuntimePositionOut(BaseModel):
+    market: str
+    side: str
+    quantity: str = Field(description="Fixed-precision decimal string.")
+    entry_price: str = Field(description="Fixed-precision decimal string.")
+    mark_price: str = Field(description="Fixed-precision decimal string.")
+    notional: str = Field(description="Fixed-precision decimal string.")
+    leverage: str = Field(description="Fixed-precision decimal string.")
+    unrealized_pnl: str = Field(description="Fixed-precision decimal string.")
+    realized_pnl: str = Field(description="Fixed-precision decimal string.")
+    liquidation_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when available."
+    )
+    status: str
+    opened_at: datetime
+    updated_at: datetime
+
+
+class RuntimeRiskLimitsOut(BaseModel):
+    vault_id: int
+    max_leverage: str
+    max_position_notional: str
+    max_position_pct_nav: str
+    max_total_exposure_pct_nav: str
+    max_market_exposure_pct_nav: str
+    max_daily_loss_pct: str
+    max_drawdown_pct: str
+    max_order_notional: str
+    max_orders_per_minute: int
+    max_slippage_bps: int
+    minimum_liquidity: str
+    allowed_markets: list[str]
+    allowed_order_types: list[str]
+    cooldown_seconds: int
+    close_only: bool
+    updated_at: datetime
+
+
+class RuntimeCandle(BaseModel):
+    timestamp: datetime
+    open: str
+    high: str
+    low: str
+    close: str
+    volume: str
+
+
+class RuntimeMarketDataOut(BaseModel):
+    market: str
+    timeframe: str
+    candles: list[RuntimeCandle]
+    mark_price: str | None
+    bid: str | None
+    ask: str | None
+    spread_bps: str | None
+    recent_volume: str | None
+    funding_rate: str | None
+    open_interest: str | None
+    price_change_pct: str | None
+    timestamp: datetime
+    source: str
+    freshness_seconds: int
+    freshness: Literal["fresh", "aging", "stale"]
+
+
+class RuntimeMarketDataQuery(BaseModel):
+    markets: str = Field(min_length=1, max_length=2000)
+    timeframe: Literal["1m", "5m", "15m", "1h", "4h", "1d"] = "1m"
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class RuntimeContextOut(BaseModel):
+    agent_id: int
+    agent_name: str
+    agent_version_id: int
+    agent_version_number: int
+    deployment_id: int
+    deployment_mode: str
+    deployment_status: str
+    vault_id: int
+    base_asset: Literal["USDC"]
+    simulated_cash: str
+    nav: str
+    positions: list[RuntimePositionOut]
+    risk_limits: RuntimeRiskLimitsOut
+    allowed_markets: list[str]
+    allowed_order_types: list[str]
+    compatibility: CompatibilityStatus
+    feature_flags: dict[str, bool]
+    close_only: bool
+    must_stop: bool
+    server_time: datetime
+
+
 class FeatureFlagOverrideRequest(BaseModel):
     flag: FeatureFlag
     subject_type: Literal["global", "user", "agent"] = "global"
