@@ -110,13 +110,19 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
     insert_legacy_deployment(database)
 
     alembic(database, "upgrade", PHASE2_REVISION)
-    assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
+    assert {
+        "idempotency_records",
+        "readiness_runs",
+        "readiness_results",
+        "runtime_heartbeat_retired_boots",
+    } <= table_names(database)
     assert {
         "digest_algorithm", "pepper_version", "credential_schema_version",
         "legacy_scope_version", "replacement_key_id", "replaced_key_id",
     } <= column_names(database, "agent_api_keys")
     assert {
         "state_version", "heartbeat_sequence", "runtime_boot_id",
+        "accepted_heartbeat_sequence", "accepted_runtime_boot_id",
         "runtime_protocol_version", "sdk_version", "runtime_version",
         "runtime_language", "runtime_metadata", "last_heartbeat_persisted_at",
         "last_healthy_sample_at",
@@ -150,6 +156,7 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
 
     alembic(database, "downgrade", PHASE1_REVISION)
     assert "idempotency_records" not in table_names(database)
+    assert "runtime_heartbeat_retired_boots" not in table_names(database)
     assert "digest_algorithm" not in column_names(database, "agent_api_keys")
     assert column_notnull(database, "agent_deployments", "route_version_id") == 1
     with sqlite3.connect(database) as connection:
@@ -161,7 +168,9 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
     assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
 
 
-@pytest.mark.parametrize("evidence", ["credential", "readiness_run", "readiness_result"])
+@pytest.mark.parametrize(
+    "evidence", ["credential", "readiness_run", "readiness_result", "retired_boot"]
+)
 def test_phase2_migration_refuses_to_discard_security_or_readiness_evidence(
     tmp_path, evidence
 ):
@@ -194,7 +203,7 @@ def test_phase2_migration_refuses_to_discard_security_or_readiness_evidence(
                 )
                 """
             )
-        else:
+        elif evidence == "readiness_result":
             connection.execute(
                 """
                 INSERT INTO readiness_results (
@@ -209,11 +218,27 @@ def test_phase2_migration_refuses_to_discard_security_or_readiness_evidence(
                 )
                 """
             )
+        else:
+            connection.execute(
+                """
+                INSERT INTO runtime_heartbeat_retired_boots (
+                    deployment_id, runtime_boot_id, retired_at
+                ) VALUES (999, 'boot-000000000001', CURRENT_TIMESTAMP)
+                """
+            )
 
     result = alembic(database, "downgrade", PHASE1_REVISION, check=False)
     assert result.returncode != 0
-    assert UNSAFE_DOWNGRADE_MESSAGE in result.stderr
-    assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
+    if evidence == "retired_boot":
+        assert "heartbeat authority evidence requires a forward fix" in result.stderr
+    else:
+        assert UNSAFE_DOWNGRADE_MESSAGE in result.stderr
+    assert {
+        "idempotency_records",
+        "readiness_runs",
+        "readiness_results",
+        "runtime_heartbeat_retired_boots",
+    } <= table_names(database)
 
 
 def test_phase2_migration_refuses_to_downgrade_custom_version_only_deployment(tmp_path):

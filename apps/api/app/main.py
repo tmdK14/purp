@@ -117,6 +117,10 @@ async def lifespan(app: FastAPI):
     finally:
         if runtime_health_task:
             runtime_health_task.cancel()
+            try:
+                await runtime_health_task
+            except asyncio.CancelledError:
+                pass
         if agent_task:
             agent_task.cancel()
         if reconcile_task:

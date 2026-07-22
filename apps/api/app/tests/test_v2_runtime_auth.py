@@ -444,10 +444,45 @@ def test_bound_legacy_deployment_lookup_is_eligible_and_limited_to_two(client):
     statement, parameters = deployment_queries[0]
     assert "agent_deployments.agent_id =" in statement
     assert "agent_deployments.environment =" in statement
-    assert "agent_deployments.status not in" in statement
+    assert "agent_deployments.status not in" not in statement
     assert "agent_deployments.agent_version_id is not null" in statement
     assert " limit " in statement
     assert 2 in parameters
+
+
+@pytest.mark.parametrize("terminal", ["stopped", "killed"])
+def test_bound_legacy_terminal_deployment_revokes_all_active_keys(client, terminal):
+    raw = "purp_fadefade." + "L" * 43
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = terminal
+        legacy = AgentApiKey(
+            agent_id=client.seeded["agent_id"],
+            deployment_id=client.seeded["deployment_id"],
+            key_prefix="purp_fadefade",
+            key_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            scopes=["runtime:read"],
+            environment="paper",
+            digest_algorithm="sha256_legacy",
+            pepper_version=None,
+            credential_schema_version=1,
+            legacy_scope_version=1,
+        )
+        session.add_all([deployment, legacy])
+        session.commit()
+        session.refresh(legacy)
+        legacy_id = legacy.id
+
+    response = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(raw, protocol="1.0"),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+    with Session(client.engine) as session:
+        assert session.get(AgentApiKey, legacy_id).revoked_at is not None
+        assert session.get(AgentApiKey, client.seeded["credential_id"]).revoked_at is not None
 
 
 def test_last_used_write_is_throttled_to_configured_interval(client):

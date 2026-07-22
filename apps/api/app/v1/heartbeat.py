@@ -10,13 +10,15 @@ from sqlmodel import Session, select
 from ..config import settings
 from ..models import AgentDeployment
 from .errors import ErrorCode, V1Error
-from .models import RuntimeEvent
+from .credentials import TERMINAL_DEPLOYMENT_STATUSES
+from .models import AgentApiKey, RuntimeEvent, RuntimeHeartbeatRetiredBoot
 from .redaction import redact_bounded_details
 from .runtime_auth import RuntimePrincipal
 from .schemas import HeartbeatOut, HeartbeatRequest
 
 
 RESTORE_ON_HEARTBEAT = {"pending", "starting", "degraded", "disconnected"}
+TRANSITION_EVENT_UNIQUE_INDEX = "uq_runtime_event_transition_version"
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -46,22 +48,137 @@ def lock_deployment(session: Session, deployment_id: int) -> AgentDeployment:
     return deployment
 
 
-def validate_boot_sequence(
-    deployment: AgentDeployment, runtime_boot_id: str, sequence: int
+def _sequence_rejection(current_sequence: int | None = None) -> V1Error:
+    details = (
+        {"minimum_sequence": current_sequence + 1}
+        if current_sequence is not None
+        else {}
+    )
+    return V1Error(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "Heartbeat sequence must increase within the authoritative runtime boot",
+        details,
+    )
+
+
+def claim_heartbeat_watermark(
+    session: Session,
+    *,
+    deployment_id: int,
+    runtime_boot_id: str,
+    sequence: int,
+    now: datetime,
 ) -> bool:
-    """Validate a boot epoch and sequence; return whether this is a new boot."""
-    if not deployment.runtime_boot_id:
-        return True
-    if deployment.runtime_boot_id != runtime_boot_id:
-        return True
-    if deployment.heartbeat_sequence is not None and sequence <= deployment.heartbeat_sequence:
-        raise V1Error(
-            409,
-            ErrorCode.VALIDATION_ERROR,
-            "Heartbeat sequence must increase within a runtime boot",
-            {"minimum_sequence": deployment.heartbeat_sequence + 1},
+    """Atomically advance accepted request order, returning whether boot changed."""
+    for _attempt in range(8):
+        same_boot_winner = session.exec(
+            update(AgentDeployment)
+            .where(
+                AgentDeployment.id == deployment_id,
+                AgentDeployment.accepted_runtime_boot_id == runtime_boot_id,
+                or_(
+                    AgentDeployment.accepted_heartbeat_sequence.is_(None),
+                    AgentDeployment.accepted_heartbeat_sequence < sequence,
+                ),
+            )
+            .values(accepted_heartbeat_sequence=sequence)
+            .returning(AgentDeployment.id)
+            .execution_options(synchronize_session=False)
+        ).first()
+        if same_boot_winner is not None:
+            return False
+
+        accepted = session.exec(
+            select(
+                AgentDeployment.accepted_runtime_boot_id,
+                AgentDeployment.accepted_heartbeat_sequence,
+            ).where(AgentDeployment.id == deployment_id)
+        ).one_or_none()
+        if accepted is None:
+            raise V1Error(
+                409,
+                ErrorCode.DEPLOYMENT_UNAVAILABLE,
+                "Credential deployment is unavailable",
+            )
+        current_boot_id, current_sequence = accepted
+        if current_boot_id == runtime_boot_id:
+            raise _sequence_rejection(current_sequence)
+
+        retired = session.exec(
+            select(RuntimeHeartbeatRetiredBoot.id).where(
+                RuntimeHeartbeatRetiredBoot.deployment_id == deployment_id,
+                RuntimeHeartbeatRetiredBoot.runtime_boot_id == runtime_boot_id,
+            )
+        ).first()
+        if retired is not None:
+            raise V1Error(
+                409,
+                ErrorCode.VALIDATION_ERROR,
+                "Runtime boot has been superseded",
+            )
+
+        expected_sequence = (
+            AgentDeployment.accepted_heartbeat_sequence.is_(None)
+            if current_sequence is None
+            else AgentDeployment.accepted_heartbeat_sequence == current_sequence
         )
-    return False
+        new_boot_winner = session.exec(
+            update(AgentDeployment)
+            .where(
+                AgentDeployment.id == deployment_id,
+                AgentDeployment.accepted_runtime_boot_id == current_boot_id,
+                expected_sequence,
+            )
+            .values(
+                accepted_runtime_boot_id=runtime_boot_id,
+                accepted_heartbeat_sequence=sequence,
+            )
+            .returning(AgentDeployment.id)
+            .execution_options(synchronize_session=False)
+        ).first()
+        if new_boot_winner is None:
+            session.expire_all()
+            continue
+        if current_boot_id:
+            session.add(
+                RuntimeHeartbeatRetiredBoot(
+                    deployment_id=deployment_id,
+                    runtime_boot_id=current_boot_id,
+                    retired_at=now,
+                )
+            )
+            session.flush()
+        return True
+
+    raise V1Error(
+        409,
+        ErrorCode.DEPLOYMENT_UNAVAILABLE,
+        "Heartbeat authority changed while the request was processed",
+    )
+
+
+def reject_terminal_deployment(
+    session: Session, deployment: AgentDeployment, now: datetime
+) -> None:
+    if deployment.status not in TERMINAL_DEPLOYMENT_STATUSES:
+        return
+    if deployment.status in {"stopped", "killed"}:
+        session.exec(
+            update(AgentApiKey)
+            .where(
+                AgentApiKey.deployment_id == deployment.id,
+                AgentApiKey.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        session.commit()
+    raise V1Error(
+        409,
+        ErrorCode.DEPLOYMENT_UNAVAILABLE,
+        "Credential deployment is terminal",
+    )
 
 
 def _transition_statement(
@@ -121,9 +238,31 @@ def _append_transition_event(
         with session.begin_nested():
             session.add(event)
             session.flush()
-    except IntegrityError:
-        # The database uniqueness constraint is the final duplicate-event guard.
-        pass
+    except IntegrityError as error:
+        original = error.orig
+        diagnostic = getattr(original, "diag", None)
+        constraint_name = getattr(diagnostic, "constraint_name", None)
+        sqlite_unique_columns = (
+            "unique constraint failed: runtime_events.deployment_id, "
+            "runtime_events.event_type, runtime_events.state_version"
+        )
+        is_transition_unique_violation = (
+            constraint_name == TRANSITION_EVENT_UNIQUE_INDEX
+            or sqlite_unique_columns in str(original).lower()
+        )
+        if not is_transition_unique_violation:
+            raise error
+        duplicate = session.exec(
+            select(RuntimeEvent.id).where(
+                RuntimeEvent.deployment_id == deployment_id,
+                RuntimeEvent.event_type == event.event_type,
+                RuntimeEvent.state_version == state_version,
+                RuntimeEvent.transition_from == expected_status,
+                RuntimeEvent.transition_to == target_status,
+            )
+        ).first()
+        if duplicate is None:
+            raise error
 
 
 def _reload_deployment(session: Session, deployment_id: int) -> AgentDeployment:
@@ -335,10 +474,15 @@ def accept_heartbeat(
                 ErrorCode.DEPLOYMENT_UNAVAILABLE,
                 "Credential deployment binding is invalid",
             )
-        new_boot = validate_boot_sequence(
-            deployment, request.runtime_boot_id, request.sequence
-        )
         now = database_now(session)
+        reject_terminal_deployment(session, deployment, now)
+        new_boot = claim_heartbeat_watermark(
+            session,
+            deployment_id=deployment.id,
+            runtime_boot_id=request.runtime_boot_id,
+            sequence=request.sequence,
+            now=now,
+        )
         target = (
             "running"
             if deployment.status in RESTORE_ON_HEARTBEAT

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import importlib
-import inspect
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -111,6 +112,8 @@ def client(monkeypatch):
             state_version=3,
             runtime_boot_id=BOOT_ID,
             heartbeat_sequence=8,
+            accepted_runtime_boot_id=BOOT_ID,
+            accepted_heartbeat_sequence=8,
         )
         session.add_all([agent, deployment])
         session.commit()
@@ -292,6 +295,61 @@ def test_failed_heartbeat_rejects_without_revoking_keys(client):
         assert session.get(AgentApiKey, client.seeded["credential_id"]).revoked_at is None
 
 
+@pytest.mark.parametrize(
+    ("terminal", "expect_revoked"),
+    [("stopped", True), ("killed", True), ("failed", False)],
+)
+def test_terminal_state_winning_auth_to_heartbeat_lock_race_is_rechecked(
+    client, monkeypatch, terminal, expect_revoked
+):
+    import app.v1.runtime_auth as runtime_auth
+
+    with Session(client.engine) as session:
+        sibling = AgentApiKey(
+            agent_id=client.seeded["agent_id"],
+            deployment_id=client.seeded["deployment_id"],
+            key_prefix=f"race-sibling-{terminal}",
+            key_hash=f"race-sibling-hash-{terminal}",
+            scopes=["heartbeat:write"],
+            environment="paper",
+            digest_algorithm="HMAC_SHA256",
+            pepper_version=4,
+            credential_schema_version=2,
+        )
+        session.add(sibling)
+        session.commit()
+        session.refresh(sibling)
+        sibling_id = sibling.id
+
+    original_persist_last_used = runtime_auth._persist_last_used
+
+    def terminal_wins_after_auth(session, credential, now):
+        original_persist_last_used(session, credential, now)
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = terminal
+        session.add(deployment)
+        session.commit()
+
+    monkeypatch.setattr(runtime_auth, "_persist_last_used", terminal_wins_after_auth)
+
+    response = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+    with Session(client.engine) as session:
+        assert (
+            session.get(AgentApiKey, client.seeded["credential_id"]).revoked_at
+            is not None
+        ) is expect_revoked
+        assert (
+            session.get(AgentApiKey, sibling_id).revoked_at is not None
+        ) is expect_revoked
+
+
 @pytest.mark.parametrize("sequence", [7, 8])
 def test_same_boot_requires_strictly_increasing_sequence(client, sequence):
     response = client.post(
@@ -326,6 +384,141 @@ def test_new_boot_resets_sequence_epoch_then_accepts_monotonic_sequence(client):
         # accepted against persisted three but does not defeat the 30-second write
         # throttle solely to advance this projection field.
         assert deployment.heartbeat_sequence == 3
+        assert deployment.accepted_runtime_boot_id == NEW_BOOT_ID
+        assert deployment.accepted_heartbeat_sequence == 4
+
+
+def test_hot_duplicate_and_out_of_order_sequences_are_rejected_before_projection_is_due(
+    client,
+):
+    now = database_time(client)
+    set_deployment(
+        client,
+        last_heartbeat_at=now,
+        last_heartbeat_persisted_at=now,
+    )
+
+    accepted = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(sequence=9),
+    )
+    duplicate = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(sequence=9),
+    )
+    out_of_order = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(sequence=8),
+    )
+
+    assert accepted.status_code == 200, accepted.text
+    assert duplicate.status_code == 409
+    assert duplicate.json()["code"] == "VALIDATION_ERROR"
+    assert out_of_order.status_code == 409
+    assert out_of_order.json()["code"] == "VALIDATION_ERROR"
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        assert deployment.heartbeat_sequence == 8
+        assert deployment.accepted_heartbeat_sequence == 9
+
+
+def test_superseded_boot_id_can_never_regain_authority(client):
+    newest_boot_id = "boot-000000000003"
+    first_replacement = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(runtime_boot_id=NEW_BOOT_ID, sequence=3),
+    )
+    second_replacement = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(runtime_boot_id=newest_boot_id, sequence=1),
+    )
+    superseded = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(runtime_boot_id=NEW_BOOT_ID, sequence=4),
+    )
+
+    assert first_replacement.status_code == 200, first_replacement.text
+    assert second_replacement.status_code == 200, second_replacement.text
+    assert superseded.status_code == 409
+    assert superseded.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_concurrent_equal_hot_sequences_have_exactly_one_database_winner(
+    tmp_path,
+):
+    heartbeat = heartbeat_module()
+    assert hasattr(heartbeat, "claim_heartbeat_watermark")
+    engine = create_engine(
+        f"sqlite:///{(tmp_path / 'concurrent-heartbeats.db').as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        deployment = AgentDeployment(
+            agent_id=1,
+            route_version_id=1,
+            spec_hash="concurrent-heartbeat-spec",
+            owner_address=OWNER,
+            idempotency_key="concurrent-heartbeat-deployment",
+            mode="paper",
+            environment="paper",
+            status="running",
+            runtime_boot_id=BOOT_ID,
+            heartbeat_sequence=8,
+            accepted_runtime_boot_id=BOOT_ID,
+            accepted_heartbeat_sequence=8,
+        )
+        session.add(deployment)
+        session.commit()
+        session.refresh(deployment)
+        deployment_id = deployment.id
+
+    start = threading.Barrier(2)
+    outcomes: list[str] = []
+    failures: list[BaseException] = []
+    result_lock = threading.Lock()
+
+    def claim() -> None:
+        try:
+            with Session(engine) as session:
+                start.wait(timeout=5)
+                try:
+                    heartbeat.claim_heartbeat_watermark(
+                        session,
+                        deployment_id=deployment_id,
+                        runtime_boot_id=BOOT_ID,
+                        sequence=9,
+                        now=heartbeat.database_now(session),
+                    )
+                    session.commit()
+                    outcome = "accepted"
+                except heartbeat.V1Error:
+                    session.rollback()
+                    outcome = "rejected"
+                with result_lock:
+                    outcomes.append(outcome)
+        except BaseException as error:  # pragma: no cover - asserted below
+            with result_lock:
+                failures.append(error)
+
+    workers = [threading.Thread(target=claim) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=10)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    assert sorted(outcomes) == ["accepted", "rejected"]
+    with Session(engine) as session:
+        deployment = session.get(AgentDeployment, deployment_id)
+        assert deployment.accepted_heartbeat_sequence == 9
 
 
 def test_first_authenticated_connection_accepts_nonzero_sequence(client):
@@ -334,6 +527,8 @@ def test_first_authenticated_connection_accepts_nonzero_sequence(client):
         status="pending",
         runtime_boot_id="",
         heartbeat_sequence=None,
+        accepted_runtime_boot_id="",
+        accepted_heartbeat_sequence=None,
         last_heartbeat_persisted_at=None,
     )
 
@@ -349,6 +544,8 @@ def test_first_authenticated_connection_accepts_nonzero_sequence(client):
         deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
         assert deployment.runtime_boot_id == BOOT_ID
         assert deployment.heartbeat_sequence == 23
+        assert deployment.accepted_runtime_boot_id == BOOT_ID
+        assert deployment.accepted_heartbeat_sequence == 23
 
 
 def test_projection_writes_are_throttled_and_metadata_is_bounded_and_redacted(client):
@@ -533,6 +730,144 @@ def test_two_monitors_emit_one_transition(client):
     assert events[0].state_version == 13
 
 
+def test_monitor_suppresses_only_the_exact_transition_event_duplicate(client):
+    heartbeat = heartbeat_module()
+    health = health_module()
+    with Session(client.engine) as session:
+        now = heartbeat.database_now(session)
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = "running"
+        deployment.state_version = 12
+        deployment.last_heartbeat_at = now - timedelta(
+            seconds=settings.runtime_degraded_seconds + 1
+        )
+        session.add(
+            RuntimeEvent(
+                agent_id=deployment.agent_id,
+                deployment_id=deployment.id,
+                event_type="deployment.degraded",
+                transition_from="running",
+                transition_to="degraded",
+                state_version=13,
+                message="Deployment transitioned from running to degraded",
+                payload={},
+                created_at=now,
+            )
+        )
+        session.add(deployment)
+        session.commit()
+
+        changed = health.transition_stale_deployments_once(session)
+        events = session.exec(
+            select(RuntimeEvent).where(RuntimeEvent.event_type == "deployment.degraded")
+        ).all()
+        session.refresh(deployment)
+
+    assert changed == 1
+    assert deployment.status == "degraded"
+    assert deployment.state_version == 13
+    assert len(events) == 1
+
+
+def test_nonduplicate_transition_event_integrity_failure_rolls_back_state_change(
+    client, monkeypatch
+):
+    from sqlalchemy.exc import IntegrityError
+
+    heartbeat = heartbeat_module()
+    health = health_module()
+    with Session(client.engine) as session:
+        now = heartbeat.database_now(session)
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = "running"
+        deployment.state_version = 12
+        deployment.last_heartbeat_at = now - timedelta(
+            seconds=settings.runtime_degraded_seconds + 1
+        )
+        session.add(deployment)
+        session.commit()
+
+        original_add = session.add
+
+        def add_invalid_transition_event(instance, *args, **kwargs):
+            if (
+                isinstance(instance, RuntimeEvent)
+                and instance.event_type == "deployment.degraded"
+            ):
+                instance.agent_id = None
+            return original_add(instance, *args, **kwargs)
+
+        monkeypatch.setattr(session, "add", add_invalid_transition_event)
+        with pytest.raises(IntegrityError):
+            health.transition_stale_deployments_once(session)
+
+    with Session(client.engine) as verification:
+        stored = verification.get(AgentDeployment, client.seeded["deployment_id"])
+        assert stored.status == "running"
+        assert stored.state_version == 12
+        assert verification.exec(
+            select(RuntimeEvent).where(RuntimeEvent.event_type == "deployment.degraded")
+        ).all() == []
+
+
+def test_nonunique_integrity_failure_is_not_hidden_by_an_existing_exact_duplicate(
+    client, monkeypatch
+):
+    from sqlalchemy.exc import IntegrityError
+
+    heartbeat = heartbeat_module()
+    health = health_module()
+    with Session(client.engine) as session:
+        now = heartbeat.database_now(session)
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = "running"
+        deployment.state_version = 12
+        deployment.last_heartbeat_at = now - timedelta(
+            seconds=settings.runtime_degraded_seconds + 1
+        )
+        session.add(
+            RuntimeEvent(
+                agent_id=deployment.agent_id,
+                deployment_id=deployment.id,
+                event_type="deployment.degraded",
+                transition_from="running",
+                transition_to="degraded",
+                state_version=13,
+                message="Deployment transitioned from running to degraded",
+                payload={},
+                created_at=now,
+            )
+        )
+        session.add(deployment)
+        session.commit()
+
+        original_add = session.add
+
+        def add_invalid_transition_event(instance, *args, **kwargs):
+            if (
+                isinstance(instance, RuntimeEvent)
+                and instance.event_type == "deployment.degraded"
+            ):
+                instance.agent_id = None
+            return original_add(instance, *args, **kwargs)
+
+        monkeypatch.setattr(session, "add", add_invalid_transition_event)
+        with pytest.raises(IntegrityError):
+            health.transition_stale_deployments_once(session)
+
+    with Session(client.engine) as verification:
+        stored = verification.get(AgentDeployment, client.seeded["deployment_id"])
+        assert stored.status == "running"
+        assert stored.state_version == 12
+        assert len(
+            verification.exec(
+                select(RuntimeEvent).where(
+                    RuntimeEvent.event_type == "deployment.degraded"
+                )
+            ).all()
+        ) == 1
+
+
 def test_monitor_only_performs_declared_edges(client):
     heartbeat = heartbeat_module()
     health = health_module()
@@ -582,9 +917,37 @@ def test_monitor_only_performs_declared_edges(client):
     }
 
 
-def test_runtime_health_loop_is_owned_once_by_application_lifespan():
+def test_lifespan_cancels_and_awaits_runtime_health_monitor(monkeypatch):
     import app.main as main_module
 
-    source = inspect.getsource(main_module.lifespan)
-    assert source.count("asyncio.create_task(runtime_health_loop())") == 1
-    assert source.count("runtime_health_task.cancel()") == 1
+    started = asyncio.Event()
+    cleaned_up = asyncio.Event()
+
+    async def monitored_loop() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaned_up.set()
+
+    monkeypatch.setattr(main_module, "runtime_health_loop", monitored_loop)
+    monkeypatch.setattr(main_module.runtime_rate_limiter, "startup", lambda: None)
+    monkeypatch.setattr(main_module, "init_db", lambda: None)
+    monkeypatch.setattr(main_module, "_refresh_marketplace_read_cache", lambda: None)
+    monkeypatch.setattr(settings, "runtime_monitor_seconds", 1)
+    monkeypatch.setattr(settings, "retention_interval_seconds", 0)
+    monkeypatch.setattr(settings, "auto_collect", False)
+    monkeypatch.setattr(settings, "wallet_auto_collect", False)
+    monkeypatch.setattr(settings, "wallet_discovery_enabled", False)
+    monkeypatch.setattr(settings, "wallet_event_stream", False)
+    monkeypatch.setattr(settings, "execution_enabled", False)
+    monkeypatch.setattr(settings, "launchpad_enabled", False)
+    monkeypatch.setattr(settings, "agent_source_refresh_enabled", False)
+    monkeypatch.setattr(settings, "agent_live_trading_enabled", False)
+
+    async def exercise_lifespan() -> None:
+        async with main_module.lifespan(main_module.app):
+            await asyncio.wait_for(started.wait(), timeout=1)
+        assert cleaned_up.is_set()
+
+    asyncio.run(exercise_lifespan())

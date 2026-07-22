@@ -142,6 +142,34 @@ def upgrade() -> None:
         unique=True,
     )
 
+    op.create_table(
+        "runtime_heartbeat_retired_boots",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("deployment_id", sa.Integer(), nullable=False),
+        sa.Column(
+            "runtime_boot_id", sqlmodel.sql.sqltypes.AutoString(), nullable=False
+        ),
+        sa.Column("retired_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["deployment_id"],
+            ["agent_deployments.id"],
+            name="fk_runtime_heartbeat_retired_boots_deployment_id",
+        ),
+        sa.PrimaryKeyConstraint("id", name="pk_runtime_heartbeat_retired_boots"),
+    )
+    op.create_index(
+        "ix_runtime_heartbeat_retired_boots_deployment_id",
+        "runtime_heartbeat_retired_boots",
+        ["deployment_id"],
+        unique=False,
+    )
+    op.create_index(
+        "uq_runtime_heartbeat_retired_boot",
+        "runtime_heartbeat_retired_boots",
+        ["deployment_id", "runtime_boot_id"],
+        unique=True,
+    )
+
     with op.batch_alter_table("agent_api_keys", schema=None) as batch_op:
         batch_op.add_column(
             sa.Column(
@@ -201,6 +229,17 @@ def upgrade() -> None:
             )
         )
         batch_op.add_column(
+            sa.Column("accepted_heartbeat_sequence", sa.Integer(), nullable=True)
+        )
+        batch_op.add_column(
+            sa.Column(
+                "accepted_runtime_boot_id",
+                sqlmodel.sql.sqltypes.AutoString(),
+                nullable=False,
+                server_default="",
+            )
+        )
+        batch_op.add_column(
             sa.Column(
                 "runtime_protocol_version",
                 sqlmodel.sql.sqltypes.AutoString(),
@@ -246,6 +285,14 @@ def upgrade() -> None:
         batch_op.add_column(
             sa.Column("last_healthy_sample_at", sa.DateTime(), nullable=True)
         )
+
+    op.execute(
+        sa.text(
+            "UPDATE agent_deployments "
+            "SET accepted_runtime_boot_id = runtime_boot_id, "
+            "accepted_heartbeat_sequence = heartbeat_sequence"
+        )
+    )
 
     with op.batch_alter_table("runtime_events", schema=None) as batch_op:
         batch_op.add_column(sa.Column("credential_id", sa.Integer(), nullable=True))
@@ -328,6 +375,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     connection = op.get_bind()
+    has_retired_boot = connection.execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM runtime_heartbeat_retired_boots)")
+    ).scalar()
+    if has_retired_boot:
+        raise RuntimeError(
+            "Phase 2 heartbeat authority evidence requires a forward fix"
+        )
     has_schema_v2_credential = connection.execute(
         sa.text(
             "SELECT EXISTS (SELECT 1 FROM agent_api_keys "
@@ -352,6 +406,16 @@ def downgrade() -> None:
         raise RuntimeError(
             "Phase 2 credential or readiness evidence requires a forward fix"
         )
+
+    op.drop_index(
+        "uq_runtime_heartbeat_retired_boot",
+        table_name="runtime_heartbeat_retired_boots",
+    )
+    op.drop_index(
+        "ix_runtime_heartbeat_retired_boots_deployment_id",
+        table_name="runtime_heartbeat_retired_boots",
+    )
+    op.drop_table("runtime_heartbeat_retired_boots")
 
     with op.batch_alter_table("trade_intents", schema=None) as batch_op:
         batch_op.drop_index("ix_trade_intents_is_readiness_test")
@@ -391,6 +455,8 @@ def downgrade() -> None:
         batch_op.drop_column("runtime_version")
         batch_op.drop_column("sdk_version")
         batch_op.drop_column("runtime_protocol_version")
+        batch_op.drop_column("accepted_runtime_boot_id")
+        batch_op.drop_column("accepted_heartbeat_sequence")
         batch_op.drop_column("runtime_boot_id")
         batch_op.drop_column("heartbeat_sequence")
         batch_op.drop_column("state_version")

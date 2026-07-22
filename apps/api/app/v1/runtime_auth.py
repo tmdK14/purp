@@ -169,7 +169,6 @@ def _load_deployment(
                     AgentDeployment.id == credential.deployment_id,
                     AgentDeployment.agent_id == credential.agent_id,
                     AgentDeployment.environment == credential.environment,
-                    AgentDeployment.status.not_in(TERMINAL_DEPLOYMENT_STATUSES),
                     AgentDeployment.agent_version_id.is_not(None),
                 )
                 .limit(2)

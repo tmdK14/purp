@@ -113,6 +113,23 @@ class AgentApiKey(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class RuntimeHeartbeatRetiredBoot(SQLModel, table=True):
+    __tablename__ = "runtime_heartbeat_retired_boots"
+    __table_args__ = (
+        Index(
+            "uq_runtime_heartbeat_retired_boot",
+            "deployment_id",
+            "runtime_boot_id",
+            unique=True,
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    deployment_id: int = Field(foreign_key="agent_deployments.id", index=True)
+    runtime_boot_id: str
+    retired_at: datetime = Field(default_factory=utcnow)
+
+
 class IdempotencyRecord(SQLModel, table=True):
     __tablename__ = "idempotency_records"
     __table_args__ = (
