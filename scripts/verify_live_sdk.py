@@ -195,6 +195,22 @@ def _validate_agent_kit_revision(agent_kit: Path, expected: str | None) -> None:
     result = _run(["git", "rev-parse", "HEAD"], cwd=agent_kit, capture=True)
     if result.stdout.strip() != expected:
         raise RuntimeError("Agent-kit checkout does not match the pinned revision")
+    # This gate packs the WORKING TREE, not the commit. Without this check it
+    # reports "matches the pinned revision" while testing arbitrary uncommitted
+    # code, so the evidence would not establish that the SDK tested is the SDK
+    # pinned. Untracked files are included: they can be packed too.
+    status = _run(
+        ["git", "status", "--porcelain", "--untracked-files=normal"],
+        cwd=agent_kit,
+        capture=True,
+    )
+    dirty = [line for line in status.stdout.splitlines() if line.strip()]
+    if dirty:
+        listed = "\n  ".join(dirty[:20])
+        raise RuntimeError(
+            "Agent-kit worktree is dirty; the packed artifacts would not match "
+            f"the pinned revision {expected}:\n  {listed}"
+        )
 
 
 def _require(condition: bool, message: str) -> None:

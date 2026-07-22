@@ -120,6 +120,7 @@ described as passing.
 | POSIX `0o600` credential file permissions | **UNVERIFIED** | Windows-only execution environment |
 | Windows clean-runner descendant termination | **UNVERIFIED** | Developer machine only, not a clean runner |
 | Node 20 package gates | **UNVERIFIED** | Local runtime is Node 24.13.1 |
+| Python 3.12 backend behaviour | **UNVERIFIED** | CI pins Python 3.12 (`contracts.yml:50`); every result here ran on 3.14.0 |
 | Any GitHub Actions workflow run | **UNVERIFIED** | No commit has been pushed |
 | Backend suite against PostgreSQL | **UNVERIFIED** | The 758-test aggregate ran on SQLite |
 | Frontend `npm run lint` | **UNVERIFIED** | No ESLint configuration exists; the script drops into an interactive setup prompt and has never run |

@@ -36,7 +36,7 @@ from .schemas import CollectResult
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
-from .v1.rate_limit import RuntimeRateLimiter
+from .v1.rate_limit import RuntimeRateLimiter, client_ip_of
 
 
 runtime_rate_limiter = RuntimeRateLimiter(
@@ -395,9 +395,7 @@ async def handle_unexpected_error(request: Request, _error: Exception):  # noqa:
 async def mutation_rate_limit(request, call_next):  # noqa: ANN001
     """Small single-process safety net; production should also rate-limit at the edge."""
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "")
-        client_ip = forwarded.split(",", 1)[0].strip() or (request.client.host if request.client else "unknown")
-        key = f"{client_ip}:{request.url.path}"
+        key = f"{client_ip_of(request)}:{request.url.path}"
         now = time.monotonic()
         window = _mutation_windows[key]
         while window and window[0] < now - 60:

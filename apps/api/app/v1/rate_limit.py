@@ -19,6 +19,22 @@ return count
 _MAX_LOCAL_KEYS = 10_000
 
 
+def client_ip_of(request: Any) -> str:
+    """Resolve the caller's IP using one convention for every limiter.
+
+    Behind a proxy, `request.client.host` is the proxy for every caller, which
+    would collapse a per-IP budget into a single global one. Forwarded headers
+    are only meaningful when the deployment terminates behind a trusted proxy;
+    document that assumption at the edge rather than trusting them blindly.
+    """
+    forwarded = (
+        request.headers.get("cf-connecting-ip")
+        or request.headers.get("x-forwarded-for", "")
+    )
+    direct = request.client.host if request.client else "unknown"
+    return forwarded.split(",", 1)[0].strip() or direct
+
+
 class RuntimeRateLimiter:
     def __init__(
         self,

@@ -194,6 +194,40 @@ def test_unauthenticated_runtime_requests_are_rate_limited_before_credential_loo
     assert statuses[-1] == 429
 
 
+def test_preauth_budget_is_per_forwarded_client_not_per_proxy(client, monkeypatch):
+    """Behind a proxy every caller shares request.client.host.
+
+    Keying on it would collapse the per-IP budget into one global ceiling, so
+    one abusive client would 429 every legitimate runtime.
+    """
+    import app.main as main_module
+    from app.v1 import runtime_auth
+
+    monkeypatch.setattr(main_module.runtime_rate_limiter, "_clock", lambda: 2000.0)
+    monkeypatch.setattr(runtime_auth, "PREAUTH_RATE_LIMIT", 3)
+
+    noisy = [
+        client.get(
+            "/v1/runtime/capabilities",
+            headers={
+                **runtime_headers(f"purp_live_noisy{index:05d}_pad"),
+                "X-Forwarded-For": "198.51.100.7",
+            },
+        ).status_code
+        for index in range(5)
+    ]
+    quiet = client.get(
+        "/v1/runtime/capabilities",
+        headers={
+            **runtime_headers(client.seeded["runtime_key"]),
+            "X-Forwarded-For": "203.0.113.9",
+        },
+    )
+
+    assert 429 in noisy, "the noisy forwarded client was never throttled"
+    assert quiet.status_code == 200, "a quiet client behind the same proxy was penalised"
+
+
 def test_preauth_limit_does_not_consume_the_authenticated_credential_budget(client):
     """A valid credential must keep its own full per-credential budget."""
     from app.v1.runtime_auth import RUNTIME_RATE_LIMIT

@@ -498,10 +498,14 @@ def create_deployment(
             owner_address=locked_agent.owner_address,
             idempotency_key=idempotency_key,
             # Must match the environment the supersession query filtered on
-            # above. Hardcoding "paper" while superseding on
-            # request.environment would leave two active deployments the day a
-            # second environment is accepted.
-            mode=request.environment,
+            # above; hardcoding "paper" here would leave two active deployments
+            # the day a second environment is accepted. `mode` stays an
+            # independent field: it is the live-execution gate (see
+            # readiness.py and runtime_telemetry.py, which require mode AND
+            # environment to be "paper" as two separate facts). Deriving one
+            # from the other would collapse that pair, so each Literal must be
+            # widened deliberately.
+            mode=request.mode,
             environment=request.environment,
             status="pending",
             started_at=None,

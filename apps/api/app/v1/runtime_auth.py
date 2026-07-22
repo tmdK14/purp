@@ -23,6 +23,7 @@ from .credentials import (
     verify_credential_digest,
 )
 from .errors import ErrorCode, V1Error
+from .rate_limit import client_ip_of
 from .models import AgentApiKey, AgentVersion
 
 
@@ -348,9 +349,8 @@ def require_runtime_principal(
     # Charge a coarse per-IP budget before touching the database. Every failure
     # path below returns without reaching the per-credential limiter, so without
     # this an unauthenticated caller drives unbounded indexed lookups.
-    client_host = request.client.host if request.client else "unknown"
     limiter.hit(
-        f"preauth:{client_host}",
+        f"preauth:{client_ip_of(request)}",
         limit=PREAUTH_RATE_LIMIT,
         window_seconds=PREAUTH_RATE_WINDOW_SECONDS,
     )

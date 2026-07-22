@@ -240,7 +240,7 @@ only through an envelope response; a `{"detail": ...}` body never carries one:
 | `DEPLOYMENT_UNAVAILABLE` | 404 / 409 | Deployment missing, terminal, archived, or without an active version. |
 | `UPGRADE_REQUIRED` | 426 | Version headers missing, overlong, or an unsupported pair. |
 | `AGENT_VERSION_MISMATCH` | 409 | Reported agent version differs from the deployed version. |
-| `RATE_LIMITED` | 429 | Per-credential runtime limit exceeded. This code appears **only** for that limiter. The separate process-level mutation limiter also returns 429 on any `/v1/*` mutation, but as `{"detail": "mutation rate limit exceeded"}` with no code — a 429 must never be assumed to carry `RATE_LIMITED`. |
+| `RATE_LIMITED` | 429 | A runtime limit was exceeded. Two limiters raise this code: the per-credential limit (120/60s), and the coarse pre-authentication per-IP limit (600/60s) charged before credential lookup — so `RATE_LIMITED` can arrive **without** a valid credential, and its timing may reflect other traffic from the same source address. The separate process-level mutation limiter also returns 429 on any `/v1/*` mutation, but as `{"detail": "mutation rate limit exceeded"}` with no code — a 429 must never be assumed to carry `RATE_LIMITED`. |
 | `PAYLOAD_TOO_LARGE` | 413 | Decision or log batch exceeds its configured byte bound. |
 | `VALIDATION_ERROR` | 422 | Request schema or header validation failed. |
 | `UNSUPPORTED_MARKET` | 422 | Market is outside the vault's allowed set, or too many were requested. |
@@ -396,8 +396,21 @@ as every other untrusted runtime record.
 
 ## Rate limiting and bounds
 
-Runtime authentication charges a per-credential limit of 120 requests per 60
-seconds. Redis backs the counter in multi-worker deployments; the in-process
+Runtime authentication charges two limits. Before any credential lookup it
+charges a coarse per-IP budget of 600 requests per 60 seconds, so failed
+authentication costs the caller a budget rather than only a database query;
+this one can return `RATE_LIMITED` to an unauthenticated caller. After the
+credential resolves it charges the per-credential limit of 120 requests per 60
+seconds. The per-IP budget is deliberately far above the per-credential one
+because many credentials may share an egress address; it exists to bound
+database load, not to police individual callers.
+
+The caller's address is resolved from `cf-connecting-ip`, then
+`x-forwarded-for`, then the socket peer. Forwarded headers are only meaningful
+when the deployment terminates behind a trusted proxy; a deployment exposed
+directly to the internet must not trust them.
+
+Redis backs the counters in multi-worker deployments; the in-process
 fallback is permitted only for local or explicitly single-worker environments,
 and runtime traffic refuses to start when distributed limiting is required and
 Redis is unavailable. PostgreSQL correctness is unaffected by Redis failure.

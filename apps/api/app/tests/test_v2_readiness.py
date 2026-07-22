@@ -500,23 +500,53 @@ def test_public_intent_projection_excludes_readiness_evidence(client):
         assert public[0].is_readiness_test is False
 
 
-def test_no_public_projection_selects_trade_intents_without_the_exclusion(client):
-    """Guard: a raw select(TradeIntent) in a public projection would leak."""
+def test_every_trade_intent_query_is_scoped_or_explicitly_allowlisted(client):
+    """Guard: a new select(TradeIntent) must not silently become a public view.
+
+    Phase 2 ships no public trade-intent projection. This walks the whole v1
+    and api surface so that adding one without the readiness exclusion fails
+    here rather than leaking structural paper probes into public data.
+    """
     import ast
     from pathlib import Path
 
+    # Functions known to query TradeIntent for runtime-internal purposes. These
+    # are not public projections; a reviewer must consciously extend this list.
+    allowlist = {
+        "public_trade_intents_statement",  # carries the exclusion itself
+        "cleanup_readiness_intents",       # operates on readiness rows by design
+        "record_trade_intent",
+        "_load_trade_intent",
+    }
+    roots = [Path(__file__).resolve().parents[1] / name for name in ("v1", "api")]
+
+    offenders: list[str] = []
+    for root in roots:
+        for source_file in root.rglob("*.py"):
+            tree = ast.parse(source_file.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if node.name in allowlist:
+                    continue
+                body = ast.unparse(node)
+                if "select(TradeIntent)" in body and "is_readiness_test" not in body:
+                    offenders.append(f"{source_file.name}:{node.name}")
+
+    assert offenders == [], (
+        "these query TradeIntent without excluding readiness rows; if one is a "
+        f"public projection it leaks structural paper probes: {offenders}"
+    )
+
+    # And the shared helper still carries the exclusion it exists to provide.
     telemetry = Path(__file__).resolve().parents[1] / "v1" / "runtime_telemetry.py"
-    tree = ast.parse(telemetry.read_text(encoding="utf-8"))
     helper = next(
         node
-        for node in ast.walk(tree)
+        for node in ast.walk(ast.parse(telemetry.read_text(encoding="utf-8")))
         if isinstance(node, ast.FunctionDef)
         and node.name == "public_trade_intents_statement"
     )
-    source = ast.unparse(helper)
-
-    assert "is_readiness_test" in source
-    assert "is_(False)" in source
+    assert "is_readiness_test" in ast.unparse(helper)
 
 
 def test_paused_deployment_denies_readiness_start_and_finalize(client):

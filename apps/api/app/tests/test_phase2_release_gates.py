@@ -13,7 +13,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "contracts.yml"
 POSTGRES_GATE = Path(__file__).with_name("postgres_release_gate.py")
 REDIS_GATE = Path(__file__).with_name("redis_release_gate.py")
 LIVE_SDK_GATE = ROOT / "scripts" / "verify_live_sdk.py"
-AGENT_KIT_REVISION = "cb23379efdf7ac3ac4e284efe872af4842244a1d"
+AGENT_KIT_REVISION = "359275c109dfc8c44c4b9eb0c6977a2f632dbec4"
 
 
 def test_backend_ci_runs_migrations_contracts_and_full_tests_on_postgresql():
@@ -92,6 +92,41 @@ def test_service_gates_fail_closed_when_their_service_is_not_configured(
 
 
 @pytest.mark.parametrize(
+    ("path", "required"),
+    [
+        (
+            POSTGRES_GATE,
+            {
+                "test_postgresql_concurrent_deployment_creation_leaves_one_active_runtime",
+                "test_postgresql_pause_and_heartbeat_race_cannot_restore_owner_paused_authority",
+            },
+        ),
+        (
+            REDIS_GATE,
+            {
+                "test_real_redis_state_is_shared_across_limiter_instances",
+                "test_required_redis_outage_fails_closed",
+            },
+        ),
+    ],
+)
+def test_service_gates_still_declare_their_required_distributed_proofs(path, required):
+    """These are the only distributed proofs of supersession, pause and Redis.
+
+    Asserted as a set of collected test names rather than as source substrings,
+    so deleting one fails here instead of silently shrinking release coverage.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    declared = {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    }
+
+    assert required <= declared, f"missing gate tests: {sorted(required - declared)}"
+
+
+@pytest.mark.parametrize(
     ("name", "path"),
     [("postgres_release_gate", POSTGRES_GATE), ("redis_release_gate", REDIS_GATE)],
 )
@@ -126,6 +161,35 @@ def test_live_sdk_gate_requires_all_ten_attestations_as_data():
     # never be mistaken for the release requirement.
     assert gate.LEGACY_SDK_ATTESTATIONS < gate.REQUIRED_ATTESTATIONS
     assert len(gate.LEGACY_SDK_ATTESTATIONS) == 3
+
+
+def test_live_sdk_gate_rejects_a_dirty_agent_kit_worktree(tmp_path):
+    """The gate packs the working tree, so a clean HEAD alone proves nothing."""
+    import subprocess
+
+    gate = _import_gate("verify_live_sdk", LIVE_SDK_GATE)
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    run = lambda *args: subprocess.run(  # noqa: E731
+        args, cwd=kit, check=True, capture_output=True
+    )
+    run("git", "init", "-q")
+    run("git", "config", "user.email", "gate@test.invalid")
+    run("git", "config", "user.name", "gate")
+    (kit / "package.json").write_text('{"name":"kit"}', encoding="utf-8")
+    run("git", "add", "-A")
+    run("git", "commit", "-q", "-m", "seed")
+    head = subprocess.run(
+        ("git", "rev-parse", "HEAD"), cwd=kit, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    # Clean tree at the pinned revision: accepted.
+    gate._validate_agent_kit_revision(kit, head)
+
+    # Same commit, uncommitted edit: must be refused.
+    (kit / "package.json").write_text('{"name":"kit","x":1}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="dirty"):
+        gate._validate_agent_kit_revision(kit, head)
 
 
 @pytest.mark.parametrize(
