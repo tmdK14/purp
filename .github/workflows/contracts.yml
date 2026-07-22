@@ -8,6 +8,22 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: purp
+          POSTGRES_PASSWORD: purp
+          POSTGRES_DB: purp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U purp -d purp_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PURP_TEST_POSTGRES_DSN: postgresql+psycopg2://purp:purp@127.0.0.1:5432/purp_test
     defaults:
       run:
         working-directory: apps/api
@@ -19,7 +35,13 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r requirements.txt
+      - name: Upgrade and verify PostgreSQL migrations
+        env:
+          PURP_DATABASE_URL: postgresql+psycopg2://purp:purp@127.0.0.1:5432/purp_test
+        run: python -m alembic upgrade head && python -m alembic check
       - name: Check generated OpenAPI
         working-directory: .
         run: python scripts/export_openapi.py --check
+      - name: Exercise PostgreSQL concurrency gates
+        run: python -m pytest app/tests/postgres_release_gate.py -q
       - run: python -m pytest -q

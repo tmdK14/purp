@@ -1,0 +1,404 @@
+"""PostgreSQL-only release races, invoked explicitly by CI.
+
+This module deliberately fails at import time when the service DSN is absent.
+It is not part of default local collection because a SQLite pass cannot prove
+PostgreSQL locking or unique-conflict behavior.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import text
+from sqlmodel import Session, create_engine, select
+
+from app.models import AgentDeployment, AuditEvent, StrategyAgent
+from app.v1.credentials import PepperRegistry, issue_credential, rotate_credential
+from app.v1.errors import V1Error
+from app.v1.heartbeat import claim_heartbeat_watermark, database_now
+from app.v1.idempotency import claim_idempotency, complete_idempotency
+from app.v1.models import (
+    AgentApiKey,
+    AgentVersion,
+    IdempotencyRecord,
+    ReadinessRun,
+    RuntimeEvent,
+    User,
+)
+from app.v1.readiness import finalize_readiness_run
+from app.v1.runtime_auth import RuntimePrincipal
+
+
+POSTGRES_DSN = os.environ["PURP_TEST_POSTGRES_DSN"]
+ENGINE = create_engine(POSTGRES_DSN, pool_pre_ping=True)
+assert ENGINE.dialect.name == "postgresql"
+MIGRATION_HEAD = "74ac0c85427e"
+
+
+@dataclass(frozen=True)
+class SeededRuntime:
+    owner: str
+    agent_id: int
+    version_id: int
+    deployment_id: int
+    credential_id: int | None
+
+
+def _seed_runtime(*, credential: bool = False) -> SeededRuntime:
+    suffix = uuid4().hex
+    owner = "0x" + suffix[:40].ljust(40, "0")
+    with Session(ENGINE) as session:
+        user = User(wallet_address=owner)
+        session.add(user)
+        session.flush()
+        agent = StrategyAgent(
+            owner_address=owner,
+            owner_wallet_address=owner,
+            owner_user_id=user.id,
+            name=f"PostgreSQL release {suffix[:8]}",
+            slug=f"postgres-release-{suffix}",
+        )
+        session.add(agent)
+        session.flush()
+        version = AgentVersion(
+            agent_id=agent.id,
+            version_number=1,
+            runtime_protocol_version="2.0",
+            activated_at=datetime.now(timezone.utc),
+        )
+        session.add(version)
+        session.flush()
+        agent.current_version_id = version.id
+        deployment = AgentDeployment(
+            agent_id=agent.id,
+            agent_version_id=version.id,
+            spec_hash=hashlib.sha256(suffix.encode()).hexdigest(),
+            owner_address=owner,
+            idempotency_key=f"postgres-release-{suffix}",
+            mode="paper",
+            environment="paper",
+            status="running",
+            accepted_runtime_boot_id=f"boot-{suffix}",
+            accepted_heartbeat_sequence=8,
+        )
+        session.add(agent)
+        session.add(deployment)
+        session.commit()
+        session.refresh(agent)
+        session.refresh(version)
+        session.refresh(deployment)
+
+        credential_id = None
+        if credential:
+            issued = issue_credential(
+                session,
+                agent=agent,
+                deployment=deployment,
+                scopes=["market:read"],
+                expires_at=None,
+                actor_id=owner,
+                idempotency_key=f"postgres-credential-{suffix}",
+                registry=PepperRegistry(
+                    current_version=1,
+                    secrets={1: b"postgres-release-gate-test-pepper"},
+                ),
+            )
+            credential_id = issued.record.id
+
+        return SeededRuntime(
+            owner=owner,
+            agent_id=agent.id,
+            version_id=version.id,
+            deployment_id=deployment.id,
+            credential_id=credential_id,
+        )
+
+
+def _principal(seed: SeededRuntime) -> RuntimePrincipal:
+    assert seed.credential_id is not None
+    return RuntimePrincipal(
+        credential_id=seed.credential_id,
+        key_prefix="releasegate1",
+        agent_id=seed.agent_id,
+        deployment_id=seed.deployment_id,
+        environment="paper",
+        scopes=frozenset({"market:read"}),
+        agent_version_id=seed.version_id,
+        agent_version_number=1,
+        protocol_version="2.0",
+        sdk_version="0.2.0",
+        runtime_version="postgres-release/0.2.0",
+    )
+
+
+def test_postgresql_service_is_real_and_at_migration_head():
+    with ENGINE.connect() as connection:
+        assert connection.dialect.name == "postgresql"
+        assert "PostgreSQL" in connection.execute(text("select version()")).scalar_one()
+        revision = connection.execute(
+            text("select version_num from alembic_version")
+        ).scalar_one()
+    assert revision == MIGRATION_HEAD
+
+
+def test_postgresql_unique_claim_race_has_one_completed_winner():
+    suffix = uuid4().hex
+    start = threading.Barrier(2)
+    outcomes: list[str] = []
+    failures: list[str] = []
+    lock = threading.Lock()
+
+    def claim_once() -> None:
+        try:
+            with Session(ENGINE) as session:
+                start.wait(timeout=10)
+                claim = claim_idempotency(
+                    session,
+                    "runtime",
+                    suffix,
+                    "release.postgres-race",
+                    "same-key",
+                    {"value": 1},
+                )
+                complete_idempotency(session, claim, 201, "probe", suffix, {})
+                session.commit()
+                outcome = "completed"
+        except V1Error as error:
+            outcome = error.code.value
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+            return
+        with lock:
+            outcomes.append(outcome)
+
+    workers = [threading.Thread(target=claim_once) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    assert sorted(outcomes) == ["IDEMPOTENCY_REPLAY", "completed"]
+    with Session(ENGINE) as session:
+        claims = session.exec(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.principal_id == suffix,
+                IdempotencyRecord.endpoint == "release.postgres-race",
+            )
+        ).all()
+        assert len(claims) == 1
+        assert claims[0].status == "completed"
+
+
+def test_postgresql_equal_heartbeat_sequences_have_one_database_winner():
+    seed = _seed_runtime()
+    start = threading.Barrier(2)
+    outcomes: list[str] = []
+    failures: list[str] = []
+    lock = threading.Lock()
+
+    def claim_once() -> None:
+        try:
+            with Session(ENGINE) as session:
+                deployment = session.get(AgentDeployment, seed.deployment_id)
+                assert deployment is not None
+                start.wait(timeout=10)
+                try:
+                    claim_heartbeat_watermark(
+                        session,
+                        deployment_id=deployment.id,
+                        runtime_boot_id=deployment.accepted_runtime_boot_id,
+                        sequence=9,
+                        now=database_now(session),
+                    )
+                    session.commit()
+                    outcome = "accepted"
+                except V1Error:
+                    session.rollback()
+                    outcome = "rejected"
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+            return
+        with lock:
+            outcomes.append(outcome)
+
+    workers = [threading.Thread(target=claim_once) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    assert sorted(outcomes) == ["accepted", "rejected"]
+    with Session(ENGINE) as session:
+        deployment = session.get(AgentDeployment, seed.deployment_id)
+        assert deployment is not None
+        assert deployment.accepted_heartbeat_sequence == 9
+
+
+def test_postgresql_rotation_lock_mints_one_replacement_without_secret_persistence():
+    seed = _seed_runtime(credential=True)
+    assert seed.credential_id is not None
+    start = threading.Barrier(2)
+    outcomes: list[str] = []
+    plaintexts: list[str] = []
+    failures: list[str] = []
+    lock = threading.Lock()
+    registry = PepperRegistry(
+        current_version=1,
+        secrets={1: b"postgres-release-gate-test-pepper"},
+    )
+
+    def rotate_once(label: str) -> None:
+        try:
+            with Session(ENGINE) as session:
+                agent = session.get(StrategyAgent, seed.agent_id)
+                deployment = session.get(AgentDeployment, seed.deployment_id)
+                old_key = session.get(AgentApiKey, seed.credential_id)
+                assert agent is not None and deployment is not None and old_key is not None
+                start.wait(timeout=10)
+                issued = rotate_credential(
+                    session,
+                    agent=agent,
+                    deployment=deployment,
+                    old_key=old_key,
+                    actor_id=seed.owner,
+                    idempotency_key=f"postgres-rotate-{label}-{uuid4().hex}",
+                    registry=registry,
+                )
+                outcome = "rotated"
+                plaintext = issued.plaintext
+        except V1Error as error:
+            outcome = error.code.value
+            plaintext = None
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+            return
+        with lock:
+            outcomes.append(outcome)
+            if plaintext is not None:
+                plaintexts.append(plaintext)
+
+    workers = [
+        threading.Thread(target=rotate_once, args=(label,))
+        for label in ("alpha", "beta")
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    assert sorted(outcomes) == ["CREDENTIAL_REVOKED", "rotated"]
+    assert len(plaintexts) == 1
+    with Session(ENGINE) as session:
+        replacements = session.exec(
+            select(AgentApiKey).where(AgentApiKey.replaced_key_id == seed.credential_id)
+        ).all()
+        assert len(replacements) == 1
+        persisted = str(
+            [
+                row.model_dump()
+                for row in (
+                    replacements
+                    + session.exec(
+                        select(IdempotencyRecord).where(
+                            IdempotencyRecord.endpoint == "credentials.rotate",
+                            IdempotencyRecord.principal_id == seed.owner,
+                        )
+                    ).all()
+                    + session.exec(
+                        select(AuditEvent).where(
+                            AuditEvent.action == "api_key.rotate",
+                            AuditEvent.actor_id == seed.owner,
+                        )
+                    ).all()
+                )
+            ]
+        )
+    assert plaintexts[0] not in persisted
+
+
+def test_postgresql_readiness_finalizers_have_one_guarded_winner():
+    seed = _seed_runtime(credential=True)
+    principal = _principal(seed)
+    with Session(ENGINE) as session:
+        run = ReadinessRun(
+            agent_id=seed.agent_id,
+            deployment_id=seed.deployment_id,
+            agent_version_id=seed.version_id,
+            credential_id=principal.credential_id,
+            protocol_version=principal.protocol_version,
+            sdk_version=principal.sdk_version,
+            runtime_version=principal.runtime_version,
+            validity_fingerprint="release-gate",
+        )
+        session.add(run)
+        session.commit()
+        session.refresh(run)
+        run_id = run.id
+
+    start = threading.Barrier(2)
+    outcomes: list[str] = []
+    failures: list[str] = []
+    lock = threading.Lock()
+
+    def finalize_once(label: str) -> None:
+        try:
+            with Session(ENGINE) as session:
+                start.wait(timeout=10)
+                finalized = finalize_readiness_run(
+                    session,
+                    principal,
+                    run_id,
+                    f"postgres-finalize-{label}-{uuid4().hex}",
+                    request_id=f"postgres-release-{label}",
+                )
+                outcome = f"winner:{finalized.status}"
+        except V1Error as error:
+            outcome = error.code.value
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+            return
+        with lock:
+            outcomes.append(outcome)
+
+    workers = [
+        threading.Thread(target=finalize_once, args=(label,))
+        for label in ("alpha", "beta")
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    assert sorted(outcomes) == ["READINESS_RESTRICTED", "winner:failed"]
+    with Session(ENGINE) as session:
+        claims = session.exec(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.endpoint == "runtime.readiness-runs.finalize",
+                IdempotencyRecord.principal_id == str(principal.credential_id),
+            )
+        ).all()
+        events = session.exec(
+            select(RuntimeEvent).where(
+                RuntimeEvent.event_type == "readiness.finalized",
+                RuntimeEvent.readiness_run_id == run_id,
+            )
+        ).all()
+        assert len(claims) == 1
+        assert claims[0].status == "completed"
+        assert len(events) == 1
