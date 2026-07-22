@@ -11,11 +11,15 @@ import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
+from typing import Any
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from .api import (
     routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
@@ -141,21 +145,104 @@ async def lifespan(app: FastAPI):
             execution_task.cancel()
 
 
+API_DESCRIPTION = (
+    "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault "
+    "foundation with Phase 2 paper-only custom runtime connectivity.\n\n"
+    "Wallet-authenticated owners manage agents, immutable versions, deployments, vault risk "
+    "configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. "
+    "Independently authenticated runtime principals operate only under `/v1/runtime/*` using "
+    "hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, "
+    "and a runtime principal never inherits owner permissions.\n\n"
+    "Runtime protocol version `2.0` with SDK `0.2.0` is supported; protocol `1.0` with SDK "
+    "`0.2.0` is deprecated; every other pair requires an upgrade. Every runtime request sends "
+    "`X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and "
+    "`X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain "
+    "authoritative.\n\n"
+    "Phase 2 is paper-only. Trade intents are structural records: no endpoint performs trade "
+    "execution, and none creates risk decisions, orders, fills, positions, deposits, "
+    "withdrawals, fee settlement, or public performance. Errors use the stable `ErrorEnvelope` "
+    "with a `code`, `message`, `request_id`, and bounded `details`.\n\n"
+    "See `docs/v1/runtime-protocol.md` for the normative runtime protocol contract."
+)
+
+
 app = FastAPI(
     title="purp.win API",
     version="1.0.0",
-    description=(
-        "Purp's market intelligence, legacy paper marketplace, and versioned V1 agent-vault "
-        "foundation. V1 is paper-only by default: deposits, withdrawals, fee settlement, and "
-        "trade execution are not implemented by the Phase 1 endpoints."
-    ),
+    description=API_DESCRIPTION,
     openapi_tags=[
         {"name": "v1", "description": "Versioned V1 paper-agent and vault foundation."},
-        {"name": "runtime", "description": "Custom runtime protocol endpoints; paper-only in Phase 1."},
+        {
+            "name": "runtime",
+            "description": (
+                "Phase 2 custom runtime protocol endpoints; paper-only, authenticated by "
+                "deployment-bound agent keys, and never able to execute a trade."
+            ),
+        },
         {"name": "admin", "description": "Administrative endpoints requiring server-side authorization."},
     ],
     lifespan=lifespan,
 )
+
+
+class ErrorEnvelope(BaseModel):
+    """The stable error body every `/v1/*` operation returns on failure.
+
+    Documentation only: `app.v1.errors.error_response` already emits exactly this
+    shape, and publishing it keeps generated SDK clients from inventing one.
+    """
+
+    code: ErrorCode = Field(description="Stable machine-readable error code.")
+    message: str = Field(description="Redacted, bounded human-readable summary.")
+    request_id: str = Field(description="Server-assigned correlation ID, also sent as x-request-id.")
+    details: dict[str, Any] = Field(
+        description="Bounded, redacted typed context. Never contains credentials or stack traces."
+    )
+
+
+def versioned_openapi() -> dict[str, Any]:
+    """Publish the versioned error envelope alongside the generated contract.
+
+    The envelope is produced by an exception handler rather than a route return
+    type, so FastAPI cannot infer it. Attaching it here documents the real
+    surface without altering any route, dependency, or response behavior.
+    """
+    if app.openapi_schema:
+        return app.openapi_schema
+    document = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        tags=app.openapi_tags,
+        routes=app.routes,
+    )
+    envelope = ErrorEnvelope.model_json_schema(
+        ref_template="#/components/schemas/{model}"
+    )
+    definitions = envelope.pop("$defs", {})
+    schemas = document.setdefault("components", {}).setdefault("schemas", {})
+    schemas.update(definitions)
+    schemas["ErrorEnvelope"] = envelope
+    reference = {"$ref": "#/components/schemas/ErrorEnvelope"}
+    for path, item in document["paths"].items():
+        if not path.startswith("/v1/"):
+            continue
+        for method, operation in item.items():
+            if method not in _OPENAPI_METHODS:
+                continue
+            operation.setdefault("responses", {})["default"] = {
+                "description": "Stable V1 error envelope.",
+                "content": {"application/json": {"schema": reference}},
+            }
+    app.openapi_schema = document
+    return document
+
+
+_OPENAPI_METHODS = frozenset(
+    {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+)
+
+app.openapi = versioned_openapi
 
 _mutation_windows: dict[str, deque[float]] = defaultdict(deque)
 

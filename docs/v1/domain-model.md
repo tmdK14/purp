@@ -10,14 +10,17 @@ Purp V1 is a public paper-trading agent marketplace. The terms below are normati
 - **Agent version:** An immutable-after-activation deployable strategy/configuration contract. Launchpad profile and route versions remain authoring artifacts and do not replace it.
 - **Deployment:** One agent version assigned to one runtime in paper, shadow, or restricted-live mode. The existing launchpad deployment table is extended for V1.
 - **Runtime:** A developer-operated process that speaks a versioned Purp runtime protocol.
-- **API key:** A scoped runtime credential. Purp stores a prefix and SHA-256 hash, never the plaintext returned at creation/rotation.
+- **Runtime credential (API key):** A scoped runtime credential with the fixed syntax `purp_(test|live)_<11 base64url chars>_<43 base64url chars>`. Purp stores a unique prefix and an HMAC-SHA-256 digest under a versioned pepper, never the plaintext returned once at creation or rotation. Scopes are immutable and the credential is permanently bound to one agent, deployment, and environment.
+- **Runtime principal:** The identity a runtime credential resolves to. It is disjoint from a wallet or admin principal, inherits nothing from the owning wallet, and exists only under `/v1/runtime/*`.
+- **Readiness run:** An immutable server-attested record that a runtime exercised the required protocol surface. Its `historical_status` never changes; `current_validity` is derived separately at read time as `CURRENT` or `STALE`.
+- **Readiness result:** The first server observation of one required readiness test, including the request ID and referenced resource that prove it. Results are immutable.
 - **Vault:** The pooled paper accounting boundary for one agent. V1 permits one vault per agent and uses simulated USDC as the base asset.
 - **Vault account:** A cached per-user share projection. It is rebuilt from ledger records and is not authoritative.
 - **Vault share:** A fixed-precision claim on a vault's net assets. Shares have no token or on-chain representation in V1.
 - **Deposit:** A proposed simulated-USDC contribution. Phase 1 defines its states but provides no execution endpoint.
 - **Withdrawal:** A proposed simulated-USDC redemption. Phase 1 defines its states but provides no execution endpoint.
 - **Vault transaction:** The authoritative append-only money/share ledger record for a deposit, withdrawal, fee, or compensating correction.
-- **Trade intent:** A runtime's untrusted request to change exposure. It is not an order and grants no execution permission.
+- **Trade intent:** A runtime's untrusted request to change exposure. It is not an order and grants no execution permission. In Phase 2 it is a paper-only structural record: it never creates a risk decision, order, fill, position, money movement, or public performance.
 - **Risk decision:** The platform-owned result of evaluating one trade intent against vault limits and market state.
 - **Order:** A paper or guarded venue instruction created only after approval. Phase 1 defines storage but does not create orders.
 - **Fill:** An append-only execution fact associated with an order.
@@ -82,4 +85,12 @@ Both use `pending -> processing|cancelled|failed`; `processing -> completed|canc
 
 ## Permission boundary
 
-Runtime API keys may request only `runtime:read`, `runtime:heartbeat`, `runtime:intents:write`, and `runtime:events:write`. Custody, withdrawals, transfers, risk administration, and key administration are structurally unavailable. Agent reasoning, network messages, runtime messages, confidence, and evidence remain untrusted claims even when authenticated.
+Runtime credentials may request only the canonical scopes `market:read`, `vault:read`, `positions:read`, `risk:read`, `trade:propose`, `decision:write`, `logs:write`, `credits:read`, `credits:use`, and `heartbeat:write`.
+
+`withdraw`, `transfer`, `vault:admin`, `risk:increase`, `key:create`, `key:rotate`, `fee:update`, and `owner:update` are structurally forbidden and rejected at issue time. Custody, withdrawals, transfers, risk administration, and credential administration are therefore unreachable from a runtime principal.
+
+The Phase 1 scope names `runtime:read`, `runtime:heartbeat`, `runtime:intents:write`, and `runtime:events:write` survive only through the deprecated `/api-keys` adapter, and each maps to exactly one narrower canonical scope. No legacy scope fans out into several stronger permissions.
+
+Agent reasoning, network messages, runtime messages, confidence, and evidence remain untrusted claims even when authenticated. Client-supplied version headers are diagnostic claims; stored credential bindings are authoritative.
+
+Full runtime protocol reference: [`runtime-protocol.md`](runtime-protocol.md).

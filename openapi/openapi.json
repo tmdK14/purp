@@ -67,8 +67,109 @@
         "title": "ActivityOut",
         "type": "object"
       },
-      "AgentApiKeyCreateRequest": {
+      "AgentAggregateCreateRequest": {
         "properties": {
+          "deployment": {
+            "$ref": "#/components/schemas/DraftDeploymentCreate"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/AgentIdentityCreate"
+          },
+          "risk_limits": {
+            "$ref": "#/components/schemas/VaultRiskLimitsRequest"
+          },
+          "vault": {
+            "$ref": "#/components/schemas/PaperVaultCreate"
+          },
+          "version": {
+            "$ref": "#/components/schemas/InitialAgentVersionCreate"
+          }
+        },
+        "required": [
+          "identity",
+          "version",
+          "vault",
+          "risk_limits",
+          "deployment"
+        ],
+        "title": "AgentAggregateCreateRequest",
+        "type": "object"
+      },
+      "AgentAggregateOut": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentOut"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/app__v1__schemas__DeploymentOut"
+          },
+          "risk_limits": {
+            "$ref": "#/components/schemas/VaultRiskLimitsOut"
+          },
+          "vault": {
+            "$ref": "#/components/schemas/VaultOut"
+          },
+          "version": {
+            "$ref": "#/components/schemas/AgentVersionOut"
+          }
+        },
+        "required": [
+          "agent",
+          "version",
+          "vault",
+          "risk_limits",
+          "deployment"
+        ],
+        "title": "AgentAggregateOut",
+        "type": "object"
+      },
+      "AgentApiKeyCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "integer"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "scopes"
+        ],
+        "title": "AgentApiKeyCreateRequest",
+        "type": "object"
+      },
+      "AgentApiKeyCreatedOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "deployment_id": {
             "anyOf": [
               {
@@ -81,29 +182,221 @@
             "title": "Deployment Id"
           },
           "environment": {
-            "default": "paper",
-            "enum": [
-              "paper",
-              "shadow",
-              "restricted_live"
-            ],
             "title": "Environment",
             "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key_prefix": {
+            "title": "Key Prefix",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "plaintext": {
+            "description": "Show-once credential; never persisted or replayed",
+            "title": "Plaintext",
+            "type": "string"
+          },
+          "replaced_key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced Key Id"
+          },
+          "replacement_key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Key Id"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
           },
           "scopes": {
             "items": {
               "type": "string"
             },
-            "maxItems": 8,
-            "minItems": 1,
             "title": "Scopes",
             "type": "array"
           }
         },
         "required": [
-          "scopes"
+          "id",
+          "agent_id",
+          "deployment_id",
+          "key_prefix",
+          "scopes",
+          "environment",
+          "expires_at",
+          "last_used_at",
+          "revoked_at",
+          "created_at",
+          "replacement_key_id",
+          "replaced_key_id",
+          "plaintext"
         ],
-        "title": "AgentApiKeyCreateRequest",
+        "title": "AgentApiKeyCreatedOut",
+        "type": "object"
+      },
+      "AgentApiKeyMetadataOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Id"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key_prefix": {
+            "title": "Key Prefix",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "replaced_key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced Key Id"
+          },
+          "replacement_key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Key Id"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "deployment_id",
+          "key_prefix",
+          "scopes",
+          "environment",
+          "expires_at",
+          "last_used_at",
+          "revoked_at",
+          "created_at",
+          "replacement_key_id",
+          "replaced_key_id"
+        ],
+        "title": "AgentApiKeyMetadataOut",
         "type": "object"
       },
       "AgentApiKeyOut": {
@@ -152,6 +445,18 @@
             "title": "Key Prefix",
             "type": "string"
           },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
           "plaintext": {
             "anyOf": [
               {
@@ -163,6 +468,28 @@
             ],
             "description": "Returned only on first creation and never persisted.",
             "title": "Plaintext"
+          },
+          "replaced_key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced Key Id"
+          },
+          "replacement_key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Key Id"
           },
           "replayed": {
             "default": false,
@@ -344,6 +671,60 @@
           "updated_at"
         ],
         "title": "AgentDetailOut",
+        "type": "object"
+      },
+      "AgentIdentityCreate": {
+        "description": "Identity portion of a transactionally created agent aggregate.",
+        "properties": {
+          "agent_type": {
+            "default": "custom",
+            "enum": [
+              "custom",
+              "template"
+            ],
+            "title": "Agent Type",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 80,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "ticker": {
+            "default": "",
+            "maxLength": 12,
+            "title": "Ticker",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "private",
+            "enum": [
+              "private",
+              "unlisted",
+              "public"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "slug"
+        ],
+        "title": "AgentIdentityCreate",
         "type": "object"
       },
       "AgentMarketContext": {
@@ -1641,6 +2022,15 @@
         "title": "CollectResult",
         "type": "object"
       },
+      "CompatibilityStatus": {
+        "enum": [
+          "SUPPORTED",
+          "DEPRECATED",
+          "UPGRADE_REQUIRED"
+        ],
+        "title": "CompatibilityStatus",
+        "type": "string"
+      },
       "ControlsRequest": {
         "description": "The small set of controls §5 exposes. All optional; all upper bounds.\n\nThese are ceilings the validator enforces against every proposed route — the\nmodel cannot raise them, and a route exceeding one is marked invalid.",
         "properties": {
@@ -1880,6 +2270,30 @@
         "title": "ConversationMessageOut",
         "type": "object"
       },
+      "DecisionAcceptedOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "recorded",
+            "default": "recorded",
+            "title": "Status",
+            "type": "string"
+          },
+          "untrusted_claim": {
+            "default": true,
+            "title": "Untrusted Claim",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "DecisionAcceptedOut",
+        "type": "object"
+      },
       "DecisionEvidenceOut": {
         "properties": {
           "calculations": {
@@ -2075,6 +2489,73 @@
         "title": "DecisionOut",
         "type": "object"
       },
+      "DecisionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,19}0*$)\\d{0,6}\\.\\d{0,12}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "decision_type": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Decision Type",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 50,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "reasoning": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "trade_intent_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Intent Id"
+          }
+        },
+        "required": [
+          "decision_type",
+          "summary"
+        ],
+        "title": "DecisionRequest",
+        "type": "object"
+      },
       "DeploymentCreateRequest": {
         "properties": {
           "idempotency_key": {
@@ -2115,131 +2596,101 @@
         "title": "DeploymentCreateRequest",
         "type": "object"
       },
-      "DeploymentOut": {
+      "DraftDeploymentCreate": {
         "properties": {
-          "agent_id": {
-            "title": "Agent Id",
-            "type": "integer"
-          },
-          "consecutive_errors": {
-            "default": 0,
-            "title": "Consecutive Errors",
-            "type": "integer"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "equity_usd": {
-            "title": "Equity Usd",
-            "type": "number"
-          },
-          "evaluation_interval_seconds": {
-            "title": "Evaluation Interval Seconds",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "last_run_at": {
+          "agent_version_id": {
             "anyOf": [
               {
-                "format": "date-time",
-                "type": "string"
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Last Run At"
+            "title": "Agent Version Id"
           },
-          "metrics": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MetricsOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "environment": {
+            "const": "paper",
+            "default": "paper",
+            "title": "Environment",
+            "type": "string"
           },
           "mode": {
+            "const": "paper",
+            "default": "paper",
             "title": "Mode",
             "type": "string"
           },
-          "next_run_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Run At"
-          },
-          "open_positions": {
-            "items": {
-              "$ref": "#/components/schemas/PositionOut"
-            },
-            "title": "Open Positions",
-            "type": "array"
-          },
-          "peak_equity_usd": {
-            "title": "Peak Equity Usd",
-            "type": "number"
-          },
-          "route_version_id": {
-            "title": "Route Version Id",
-            "type": "integer"
-          },
           "spec_hash": {
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Spec Hash",
             "type": "string"
-          },
-          "starting_equity_usd": {
-            "title": "Starting Equity Usd",
-            "type": "number"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "status_reason": {
-            "default": "",
-            "title": "Status Reason",
-            "type": "string"
-          },
-          "stopped_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stopped At"
           }
         },
         "required": [
-          "id",
-          "agent_id",
-          "route_version_id",
-          "spec_hash",
-          "mode",
-          "status",
-          "starting_equity_usd",
-          "equity_usd",
-          "peak_equity_usd",
-          "evaluation_interval_seconds",
-          "created_at"
+          "spec_hash"
         ],
-        "title": "DeploymentOut",
+        "title": "DraftDeploymentCreate",
+        "type": "object"
+      },
+      "ErrorCode": {
+        "enum": [
+          "RUNTIME_AUTH_REQUIRED",
+          "INVALID_CREDENTIAL",
+          "CREDENTIAL_REVOKED",
+          "CREDENTIAL_EXPIRED",
+          "SCOPE_DENIED",
+          "ENVIRONMENT_DENIED",
+          "DEPLOYMENT_UNAVAILABLE",
+          "UPGRADE_REQUIRED",
+          "AGENT_VERSION_MISMATCH",
+          "RATE_LIMITED",
+          "PAYLOAD_TOO_LARGE",
+          "VALIDATION_ERROR",
+          "UNSUPPORTED_MARKET",
+          "MARKET_UNAVAILABLE",
+          "MARKET_STALE",
+          "IDEMPOTENCY_CONFLICT",
+          "IDEMPOTENCY_REPLAY",
+          "READINESS_RESTRICTED",
+          "EXECUTION_DISABLED"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
+      "ErrorEnvelope": {
+        "description": "The stable error body every `/v1/*` operation returns on failure.\n\nDocumentation only: `app.v1.errors.error_response` already emits exactly this\nshape, and publishing it keeps generated SDK clients from inventing one.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "description": "Stable machine-readable error code."
+          },
+          "details": {
+            "additionalProperties": true,
+            "description": "Bounded, redacted typed context. Never contains credentials or stack traces.",
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "description": "Redacted, bounded human-readable summary.",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Server-assigned correlation ID, also sent as x-request-id.",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "details"
+        ],
+        "title": "ErrorEnvelope",
         "type": "object"
       },
       "ExecutePlanRequest": {
@@ -2900,6 +3351,172 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartbeatOut": {
+        "properties": {
+          "close_only": {
+            "title": "Close Only",
+            "type": "boolean"
+          },
+          "deployment_state": {
+            "title": "Deployment State",
+            "type": "string"
+          },
+          "must_stop": {
+            "title": "Must Stop",
+            "type": "boolean"
+          },
+          "next_heartbeat_seconds": {
+            "title": "Next Heartbeat Seconds",
+            "type": "integer"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next_heartbeat_seconds",
+          "server_time",
+          "deployment_state",
+          "state_version",
+          "close_only",
+          "must_stop"
+        ],
+        "title": "HeartbeatOut",
+        "type": "object"
+      },
+      "HeartbeatRequest": {
+        "properties": {
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "runtime_boot_id": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Runtime Boot Id",
+            "type": "string"
+          },
+          "runtime_language": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Runtime Language",
+            "type": "string"
+          },
+          "runtime_status": {
+            "enum": [
+              "starting",
+              "healthy",
+              "degraded",
+              "stopping"
+            ],
+            "title": "Runtime Status",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "strategy_status": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Strategy Status",
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "minimum": 0.0,
+            "title": "Uptime Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runtime_boot_id",
+          "sequence",
+          "runtime_status",
+          "runtime_language",
+          "uptime_seconds"
+        ],
+        "title": "HeartbeatRequest",
+        "type": "object"
+      },
+      "InitialAgentVersionCreate": {
+        "properties": {
+          "changelog": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Changelog",
+            "type": "string"
+          },
+          "model_name": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Model Name",
+            "type": "string"
+          },
+          "model_provider": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Model Provider",
+            "type": "string"
+          },
+          "runtime_protocol_version": {
+            "default": "1.0",
+            "maxLength": 40,
+            "title": "Runtime Protocol Version",
+            "type": "string"
+          },
+          "source_commit": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Source Commit",
+            "type": "string"
+          },
+          "source_repository": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Source Repository",
+            "type": "string"
+          },
+          "strategy_config": {
+            "additionalProperties": true,
+            "title": "Strategy Config",
+            "type": "object"
+          },
+          "strategy_type": {
+            "default": "custom",
+            "maxLength": 80,
+            "title": "Strategy Type",
+            "type": "string"
+          },
+          "system_prompt": {
+            "default": "",
+            "maxLength": 100000,
+            "title": "System Prompt",
+            "type": "string"
+          },
+          "version_label": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Version Label",
+            "type": "string"
+          },
+          "version_number": {
+            "const": 1,
+            "default": 1,
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "title": "InitialAgentVersionCreate",
+        "type": "object"
+      },
       "KillSwitchRequest": {
         "properties": {
           "enabled": {
@@ -2911,6 +3528,64 @@
           "enabled"
         ],
         "title": "KillSwitchRequest",
+        "type": "object"
+      },
+      "LegacyAgentApiKeyCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Id"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paper",
+                  "shadow",
+                  "restricted_live"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scopes"
+        ],
+        "title": "LegacyAgentApiKeyCreateRequest",
         "type": "object"
       },
       "LiquidationEstimate": {
@@ -2948,6 +3623,71 @@
           "basis"
         ],
         "title": "LiquidationEstimate",
+        "type": "object"
+      },
+      "LogBatchAcceptedOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "log_count": {
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Log Count",
+            "type": "integer"
+          },
+          "status": {
+            "const": "recorded",
+            "default": "recorded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "log_count"
+        ],
+        "title": "LogBatchAcceptedOut",
+        "type": "object"
+      },
+      "LogBatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeLogEntry"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Logs",
+            "type": "array"
+          },
+          "readiness_run_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Run Id"
+          }
+        },
+        "required": [
+          "batch_id",
+          "logs"
+        ],
+        "title": "LogBatchRequest",
         "type": "object"
       },
       "MarketDetail": {
@@ -4198,6 +4938,33 @@
         "title": "OrderPreviewResponse",
         "type": "object"
       },
+      "PaperVaultCreate": {
+        "properties": {
+          "base_asset": {
+            "const": "USDC",
+            "default": "USDC",
+            "title": "Base Asset",
+            "type": "string"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+            "title": "Capacity",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "capacity"
+        ],
+        "title": "PaperVaultCreate",
+        "type": "object"
+      },
       "PaperVaultCreateRequest": {
         "properties": {
           "cohort_id": {
@@ -4387,6 +5154,127 @@
           "entry_price"
         ],
         "title": "PositionOut",
+        "type": "object"
+      },
+      "ReadinessResultOut": {
+        "properties": {
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "diagnostic_details": {
+            "additionalProperties": true,
+            "title": "Diagnostic Details",
+            "type": "object"
+          },
+          "failure_code": {
+            "title": "Failure Code",
+            "type": "string"
+          },
+          "referenced_resource_id": {
+            "title": "Referenced Resource Id",
+            "type": "string"
+          },
+          "referenced_resource_type": {
+            "title": "Referenced Resource Type",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "test_name": {
+            "title": "Test Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_name",
+          "status",
+          "request_id",
+          "referenced_resource_type",
+          "referenced_resource_id",
+          "failure_code",
+          "diagnostic_details",
+          "completed_at"
+        ],
+        "title": "ReadinessResultOut",
+        "type": "object"
+      },
+      "ReadinessRunOut": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "current_validity": {
+            "enum": [
+              "CURRENT",
+              "STALE"
+            ],
+            "title": "Current Validity",
+            "type": "string"
+          },
+          "historical_status": {
+            "enum": [
+              "running",
+              "passed",
+              "failed"
+            ],
+            "title": "Historical Status",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "validity_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Validity Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "historical_status",
+          "current_validity",
+          "validity_reasons",
+          "results",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "ReadinessRunOut",
         "type": "object"
       },
       "ReconciliationOut": {
@@ -4917,6 +5805,45 @@
         "title": "RunOut",
         "type": "object"
       },
+      "RuntimeCandle": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "RuntimeCandle",
+        "type": "object"
+      },
       "RuntimeCapabilitiesOut": {
         "properties": {
           "allowed_scopes": {
@@ -4926,12 +5853,34 @@
             "title": "Allowed Scopes",
             "type": "array"
           },
+          "compatibility": {
+            "$ref": "#/components/schemas/CompatibilityStatus"
+          },
+          "effective_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Effective Scopes",
+            "type": "array"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "execution_enabled": {
+            "title": "Execution Enabled",
+            "type": "boolean"
+          },
           "forbidden_scopes": {
             "items": {
               "type": "string"
             },
             "title": "Forbidden Scopes",
             "type": "array"
+          },
+          "minimum_protocol_version": {
+            "title": "Minimum Protocol Version",
+            "type": "string"
           },
           "paper_only": {
             "title": "Paper Only",
@@ -4940,15 +5889,536 @@
           "protocol_version": {
             "title": "Protocol Version",
             "type": "string"
+          },
+          "readiness_live_intents_enabled": {
+            "title": "Readiness Live Intents Enabled",
+            "type": "boolean"
+          },
+          "recommended_sdk_version": {
+            "title": "Recommended Sdk Version",
+            "type": "string"
+          },
+          "sdk_version": {
+            "title": "Sdk Version",
+            "type": "string"
           }
         },
         "required": [
           "protocol_version",
+          "minimum_protocol_version",
+          "sdk_version",
+          "recommended_sdk_version",
           "paper_only",
+          "compatibility",
+          "environment",
           "allowed_scopes",
-          "forbidden_scopes"
+          "forbidden_scopes",
+          "effective_scopes",
+          "execution_enabled",
+          "readiness_live_intents_enabled"
         ],
         "title": "RuntimeCapabilitiesOut",
+        "type": "object"
+      },
+      "RuntimeContextOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "agent_name": {
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "agent_version_id": {
+            "title": "Agent Version Id",
+            "type": "integer"
+          },
+          "agent_version_number": {
+            "title": "Agent Version Number",
+            "type": "integer"
+          },
+          "allowed_markets": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Allowed Markets",
+            "type": "array"
+          },
+          "allowed_order_types": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Allowed Order Types",
+            "type": "array"
+          },
+          "base_asset": {
+            "const": "USDC",
+            "title": "Base Asset",
+            "type": "string"
+          },
+          "close_only": {
+            "title": "Close Only",
+            "type": "boolean"
+          },
+          "compatibility": {
+            "$ref": "#/components/schemas/CompatibilityStatus"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "integer"
+          },
+          "deployment_mode": {
+            "title": "Deployment Mode",
+            "type": "string"
+          },
+          "deployment_status": {
+            "title": "Deployment Status",
+            "type": "string"
+          },
+          "feature_flags": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Feature Flags",
+            "type": "object"
+          },
+          "must_stop": {
+            "title": "Must Stop",
+            "type": "boolean"
+          },
+          "nav": {
+            "title": "Nav",
+            "type": "string"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimePositionOut"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "risk_limits": {
+            "$ref": "#/components/schemas/RuntimeRiskLimitsOut"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          },
+          "simulated_cash": {
+            "title": "Simulated Cash",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "agent_name",
+          "agent_version_id",
+          "agent_version_number",
+          "deployment_id",
+          "deployment_mode",
+          "deployment_status",
+          "vault_id",
+          "base_asset",
+          "simulated_cash",
+          "nav",
+          "positions",
+          "risk_limits",
+          "allowed_markets",
+          "allowed_order_types",
+          "compatibility",
+          "feature_flags",
+          "close_only",
+          "must_stop",
+          "server_time"
+        ],
+        "title": "RuntimeContextOut",
+        "type": "object"
+      },
+      "RuntimeLogEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "enum": [
+              "debug",
+              "info",
+              "warning",
+              "error"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "level",
+          "message"
+        ],
+        "title": "RuntimeLogEntry",
+        "type": "object"
+      },
+      "RuntimeMarketDataOut": {
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask"
+          },
+          "bid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bid"
+          },
+          "candles": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeCandle"
+            },
+            "title": "Candles",
+            "type": "array"
+          },
+          "freshness": {
+            "enum": [
+              "fresh",
+              "aging",
+              "stale"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "freshness_seconds": {
+            "title": "Freshness Seconds",
+            "type": "integer"
+          },
+          "funding_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Rate"
+          },
+          "mark_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Price"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "open_interest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Interest"
+          },
+          "price_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Change Pct"
+          },
+          "recent_volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Volume"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "spread_bps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread Bps"
+          },
+          "timeframe": {
+            "title": "Timeframe",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "timeframe",
+          "candles",
+          "mark_price",
+          "bid",
+          "ask",
+          "spread_bps",
+          "recent_volume",
+          "funding_rate",
+          "open_interest",
+          "price_change_pct",
+          "timestamp",
+          "source",
+          "freshness_seconds",
+          "freshness"
+        ],
+        "title": "RuntimeMarketDataOut",
+        "type": "object"
+      },
+      "RuntimePositionOut": {
+        "properties": {
+          "entry_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Entry Price",
+            "type": "string"
+          },
+          "leverage": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Leverage",
+            "type": "string"
+          },
+          "liquidation_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when available.",
+            "title": "Liquidation Price"
+          },
+          "mark_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Mark Price",
+            "type": "string"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "notional": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Notional",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "realized_pnl": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Realized Pnl",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unrealized_pnl": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Unrealized Pnl",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "side",
+          "quantity",
+          "entry_price",
+          "mark_price",
+          "notional",
+          "leverage",
+          "unrealized_pnl",
+          "realized_pnl",
+          "status",
+          "opened_at",
+          "updated_at"
+        ],
+        "title": "RuntimePositionOut",
+        "type": "object"
+      },
+      "RuntimeRiskLimitsOut": {
+        "properties": {
+          "allowed_markets": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Allowed Markets",
+            "type": "array"
+          },
+          "allowed_order_types": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Allowed Order Types",
+            "type": "array"
+          },
+          "close_only": {
+            "title": "Close Only",
+            "type": "boolean"
+          },
+          "cooldown_seconds": {
+            "title": "Cooldown Seconds",
+            "type": "integer"
+          },
+          "max_daily_loss_pct": {
+            "title": "Max Daily Loss Pct",
+            "type": "string"
+          },
+          "max_drawdown_pct": {
+            "title": "Max Drawdown Pct",
+            "type": "string"
+          },
+          "max_leverage": {
+            "title": "Max Leverage",
+            "type": "string"
+          },
+          "max_market_exposure_pct_nav": {
+            "title": "Max Market Exposure Pct Nav",
+            "type": "string"
+          },
+          "max_order_notional": {
+            "title": "Max Order Notional",
+            "type": "string"
+          },
+          "max_orders_per_minute": {
+            "title": "Max Orders Per Minute",
+            "type": "integer"
+          },
+          "max_position_notional": {
+            "title": "Max Position Notional",
+            "type": "string"
+          },
+          "max_position_pct_nav": {
+            "title": "Max Position Pct Nav",
+            "type": "string"
+          },
+          "max_slippage_bps": {
+            "title": "Max Slippage Bps",
+            "type": "integer"
+          },
+          "max_total_exposure_pct_nav": {
+            "title": "Max Total Exposure Pct Nav",
+            "type": "string"
+          },
+          "minimum_liquidity": {
+            "title": "Minimum Liquidity",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vault_id",
+          "max_leverage",
+          "max_position_notional",
+          "max_position_pct_nav",
+          "max_total_exposure_pct_nav",
+          "max_market_exposure_pct_nav",
+          "max_daily_loss_pct",
+          "max_drawdown_pct",
+          "max_order_notional",
+          "max_orders_per_minute",
+          "max_slippage_bps",
+          "minimum_liquidity",
+          "allowed_markets",
+          "allowed_order_types",
+          "cooldown_seconds",
+          "close_only",
+          "updated_at"
+        ],
+        "title": "RuntimeRiskLimitsOut",
         "type": "object"
       },
       "SlippageEstimate": {
@@ -5811,6 +7281,24 @@
         "title": "StrategyTrade",
         "type": "object"
       },
+      "StreamTicketOut": {
+        "properties": {
+          "expires_in_seconds": {
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_in_seconds"
+        ],
+        "title": "StreamTicketOut",
+        "type": "object"
+      },
       "SubscriptionOut": {
         "properties": {
           "active": {
@@ -5890,6 +7378,209 @@
           "publisher_agent_id"
         ],
         "title": "SubscriptionRequest",
+        "type": "object"
+      },
+      "TradeIntentAcceptedOut": {
+        "properties": {
+          "execution_enabled": {
+            "const": false,
+            "default": false,
+            "title": "Execution Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "readiness_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Run Id"
+          },
+          "status": {
+            "const": "received",
+            "default": "received",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "TradeIntentAcceptedOut",
+        "type": "object"
+      },
+      "TradeIntentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_intent_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Client Intent Id",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,19}0*$)\\d{0,6}\\.\\d{0,12}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "intent_type": {
+            "const": "trade",
+            "default": "trade",
+            "title": "Intent Type",
+            "type": "string"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
+          },
+          "market": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Market",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "order_type": {
+            "default": "market",
+            "enum": [
+              "market",
+              "limit"
+            ],
+            "title": "Order Type",
+            "type": "string"
+          },
+          "readiness_run_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Run Id"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "reduce_only": {
+            "default": false,
+            "title": "Reduce Only",
+            "type": "boolean"
+          },
+          "requested_notional": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Notional"
+          },
+          "requested_quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Quantity"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "stop_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Price"
+          },
+          "time_in_force": {
+            "default": "gtc",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ],
+            "title": "Time In Force",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_intent_id",
+          "market",
+          "side"
+        ],
+        "title": "TradeIntentRequest",
         "type": "object"
       },
       "TradeLinkResponse": {
@@ -6370,15 +8061,21 @@
         "properties": {
           "allowed_markets": {
             "items": {
+              "maxLength": 120,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Allowed Markets",
             "type": "array"
           },
           "allowed_order_types": {
             "items": {
+              "maxLength": 40,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Allowed Order Types",
             "type": "array"
           },
@@ -6487,15 +8184,21 @@
         "properties": {
           "allowed_markets": {
             "items": {
+              "maxLength": 120,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Allowed Markets",
             "type": "array"
           },
           "allowed_order_types": {
             "items": {
+              "maxLength": 40,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Allowed Order Types",
             "type": "array"
           },
@@ -7373,6 +9076,133 @@
         "title": "AlertOut",
         "type": "object"
       },
+      "app__schemas__launchpad__DeploymentOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "consecutive_errors": {
+            "default": 0,
+            "title": "Consecutive Errors",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "equity_usd": {
+            "title": "Equity Usd",
+            "type": "number"
+          },
+          "evaluation_interval_seconds": {
+            "title": "Evaluation Interval Seconds",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "open_positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "title": "Open Positions",
+            "type": "array"
+          },
+          "peak_equity_usd": {
+            "title": "Peak Equity Usd",
+            "type": "number"
+          },
+          "route_version_id": {
+            "title": "Route Version Id",
+            "type": "integer"
+          },
+          "spec_hash": {
+            "title": "Spec Hash",
+            "type": "string"
+          },
+          "starting_equity_usd": {
+            "title": "Starting Equity Usd",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "default": "",
+            "title": "Status Reason",
+            "type": "string"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "route_version_id",
+          "spec_hash",
+          "mode",
+          "status",
+          "starting_equity_usd",
+          "equity_usd",
+          "peak_equity_usd",
+          "evaluation_interval_seconds",
+          "created_at"
+        ],
+        "title": "DeploymentOut",
+        "type": "object"
+      },
       "app__v1__schemas__AgentCreateRequest": {
         "properties": {
           "agent_type": {
@@ -7425,11 +9255,139 @@
         ],
         "title": "AgentCreateRequest",
         "type": "object"
+      },
+      "app__v1__schemas__DeploymentOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "agent_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Version Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "owner_address": {
+            "title": "Owner Address",
+            "type": "string"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "spec_hash": {
+            "title": "Spec Hash",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "title": "Status Reason",
+            "type": "string"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "agent_version_id",
+          "runtime_id",
+          "spec_hash",
+          "owner_address",
+          "mode",
+          "environment",
+          "status",
+          "status_reason",
+          "state_version",
+          "last_heartbeat_at",
+          "started_at",
+          "stopped_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DeploymentOut",
+        "type": "object"
       }
     }
   },
   "info": {
-    "description": "Purp's market intelligence, legacy paper marketplace, and versioned V1 agent-vault foundation. V1 is paper-only by default: deposits, withdrawals, fee settlement, and trade execution are not implemented by the Phase 1 endpoints.",
+    "description": "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault foundation with Phase 2 paper-only custom runtime connectivity.\n\nWallet-authenticated owners manage agents, immutable versions, deployments, vault risk configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. Independently authenticated runtime principals operate only under `/v1/runtime/*` using hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, and a runtime principal never inherits owner permissions.\n\nRuntime protocol version `2.0` with SDK `0.2.0` is supported; protocol `1.0` with SDK `0.2.0` is deprecated; every other pair requires an upgrade. Every runtime request sends `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain authoritative.\n\nPhase 2 is paper-only. Trade intents are structural records: no endpoint performs trade execution, and none creates risk decisions, orders, fills, positions, deposits, withdrawals, fee settlement, or public performance. Errors use the stable `ErrorEnvelope` with a `code`, `message`, `request_id`, and bounded `details`.\n\nSee `docs/v1/runtime-protocol.md` for the normative runtime protocol contract.",
     "title": "purp.win API",
     "version": "1.0.0"
   },
@@ -9552,7 +11510,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DeploymentOut"
+                    "$ref": "#/components/schemas/app__schemas__launchpad__DeploymentOut"
                   },
                   "title": "Response List Deployments Launchpad Agents  Agent Id  Deployments Get",
                   "type": "array"
@@ -9638,7 +11596,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeploymentOut"
+                  "$ref": "#/components/schemas/app__schemas__launchpad__DeploymentOut"
                 }
               }
             },
@@ -11497,7 +13455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeploymentOut"
+                  "$ref": "#/components/schemas/app__schemas__launchpad__DeploymentOut"
                 }
               }
             },
@@ -11735,7 +13693,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeploymentOut"
+                  "$ref": "#/components/schemas/app__schemas__launchpad__DeploymentOut"
                 }
               }
             },
@@ -11897,7 +13855,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeploymentOut"
+                  "$ref": "#/components/schemas/app__schemas__launchpad__DeploymentOut"
                 }
               }
             },
@@ -13870,6 +15828,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Create or replace a feature-flag override",
@@ -13931,7 +15899,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__v1__schemas__AgentCreateRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentAggregateCreateRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/app__v1__schemas__AgentCreateRequest"
+                  }
+                ],
+                "title": "Request"
               }
             }
           },
@@ -13939,6 +15915,98 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AgentAggregateOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AgentOut"
+                    }
+                  ],
+                  "title": "Response Create Agent Endpoint V1 Agents Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Create a V1 agent identity",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}": {
+      "get": {
+        "operationId": "get_agent_endpoint_v1_agents__agent_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
@@ -13957,15 +16025,23 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
-        "summary": "Create a V1 agent identity",
+        "summary": "Read an agent identity",
         "tags": [
           "v1"
         ]
-      }
-    },
-    "/v1/agents/{agent_id}": {
+      },
       "patch": {
         "operationId": "edit_agent_endpoint_v1_agents__agent_id__patch",
         "parameters": [
@@ -14052,6 +16128,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Edit a V1 agent identity",
@@ -14062,7 +16148,7 @@
     },
     "/v1/agents/{agent_id}/api-keys": {
       "post": {
-        "description": "Returns plaintext once. Agent keys never include custody, withdrawal, transfer, risk-admin, or key-admin scopes.",
+        "deprecated": true,
         "operationId": "create_api_key_endpoint_v1_agents__agent_id__api_keys_post",
         "parameters": [
           {
@@ -14122,7 +16208,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AgentApiKeyCreateRequest"
+                "$ref": "#/components/schemas/LegacyAgentApiKeyCreateRequest"
               }
             }
           },
@@ -14148,9 +16234,19 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
-        "summary": "Create a scoped runtime API key",
+        "summary": "Create a scoped runtime API key (deprecated)",
         "tags": [
           "v1"
         ]
@@ -14158,6 +16254,7 @@
     },
     "/v1/agents/{agent_id}/api-keys/{key_id}": {
       "delete": {
+        "deprecated": true,
         "operationId": "revoke_api_key_endpoint_v1_agents__agent_id__api_keys__key_id__delete",
         "parameters": [
           {
@@ -14242,9 +16339,19 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
-        "summary": "Revoke a runtime API key",
+        "summary": "Revoke a runtime API key (deprecated)",
         "tags": [
           "v1"
         ]
@@ -14252,7 +16359,592 @@
     },
     "/v1/agents/{agent_id}/api-keys/{key_id}/rotate": {
       "post": {
+        "deprecated": true,
         "operationId": "rotate_api_key_endpoint_v1_agents__agent_id__api_keys__key_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentApiKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Rotate a runtime API key (deprecated)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/deployments": {
+      "get": {
+        "operationId": "list_deployments_endpoint_v1_agents__agent_id__deployments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/app__v1__schemas__DeploymentOut"
+                  },
+                  "title": "Response List Deployments Endpoint V1 Agents  Agent Id  Deployments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "List an agent's deployments",
+        "tags": [
+          "v1"
+        ]
+      },
+      "post": {
+        "operationId": "create_deployment_endpoint_v1_agents__agent_id__deployments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftDeploymentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v1__schemas__DeploymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Create a version-bound draft deployment",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/events": {
+      "get": {
+        "operationId": "v1_agent_events_endpoint_v1_agents__agent_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 32,
+              "title": "Ticket",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Event Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Open a bounded deployment/runtime/readiness event stream",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/keys": {
+      "get": {
+        "operationId": "list_credentials_endpoint_v1_agents__agent_id__keys_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentApiKeyMetadataOut"
+                  },
+                  "title": "Response List Credentials Endpoint V1 Agents  Agent Id  Keys Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "List runtime credential metadata",
+        "tags": [
+          "v1"
+        ]
+      },
+      "post": {
+        "description": "Returns the fixed-format plaintext once; listings and replays contain metadata only.",
+        "operationId": "create_credential_endpoint_v1_agents__agent_id__keys_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentApiKeyCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentApiKeyCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Create a deployment-bound runtime credential",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/keys/{key_id}/revoke": {
+      "post": {
+        "operationId": "revoke_credential_endpoint_v1_agents__agent_id__keys__key_id__revoke_post",
         "parameters": [
           {
             "in": "path",
@@ -14321,7 +17013,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentApiKeyOut"
+                  "$ref": "#/components/schemas/AgentApiKeyMetadataOut"
                 }
               }
             },
@@ -14336,9 +17028,589 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
-        "summary": "Rotate a runtime API key",
+        "summary": "Revoke a runtime credential",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/keys/{key_id}/rotate": {
+      "post": {
+        "operationId": "rotate_credential_endpoint_v1_agents__agent_id__keys__key_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentApiKeyCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Rotate a runtime credential",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/pause": {
+      "post": {
+        "operationId": "pause_agent_endpoint_v1_agents__agent_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v1__schemas__DeploymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Pause Agent Endpoint",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/readiness-runs": {
+      "get": {
+        "operationId": "list_readiness_runs_endpoint_v1_agents__agent_id__readiness_runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReadinessRunOut"
+                  },
+                  "title": "Response List Readiness Runs Endpoint V1 Agents  Agent Id  Readiness Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "List immutable runtime readiness history",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/readiness-runs/{run_id}": {
+      "get": {
+        "operationId": "get_readiness_run_endpoint_v1_agents__agent_id__readiness_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Read one immutable runtime readiness run",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/resume": {
+      "post": {
+        "operationId": "resume_agent_endpoint_v1_agents__agent_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v1__schemas__DeploymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Resume Agent Endpoint",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/stream-ticket": {
+      "post": {
+        "operationId": "mint_v1_stream_ticket_endpoint_v1_agents__agent_id__stream_ticket_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Mint a single-use owner event-stream ticket",
         "tags": [
           "v1"
         ]
@@ -14432,6 +17704,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Create the agent's one V1 paper vault",
@@ -14441,6 +17723,92 @@
       }
     },
     "/v1/agents/{agent_id}/versions": {
+      "get": {
+        "operationId": "list_versions_endpoint_v1_agents__agent_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentVersionOut"
+                  },
+                  "title": "Response List Versions Endpoint V1 Agents  Agent Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "List an agent's immutable versions",
+        "tags": [
+          "v1"
+        ]
+      },
       "post": {
         "operationId": "create_version_endpoint_v1_agents__agent_id__versions_post",
         "parameters": [
@@ -14527,6 +17895,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Create an immutable-on-activation agent version",
@@ -14621,6 +17999,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Activate an agent version",
@@ -14631,8 +18019,90 @@
     },
     "/v1/runtime/capabilities": {
       "get": {
-        "description": "Paper-only Phase 1 runtime contract. Trade execution, custody, transfers, and withdrawals are unavailable.",
+        "description": "Authenticated paper-only runtime compatibility and scope metadata.",
         "operationId": "runtime_capabilities_v1_runtime_capabilities_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -14643,9 +18113,1541 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Runtime Capabilities",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/context": {
+      "get": {
+        "operationId": "runtime_context_v1_runtime_context_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeContextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Context",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/decisions": {
+      "post": {
+        "description": "Records a bounded untrusted decision claim; it never executes a trade.",
+        "operationId": "runtime_decision_v1_runtime_decisions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Decision",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/heartbeat": {
+      "post": {
+        "operationId": "runtime_heartbeat_v1_runtime_heartbeat_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Heartbeat",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/logs": {
+      "post": {
+        "description": "Stores one redacted runtime event per operationally deduplicated batch ID.",
+        "operationId": "runtime_logs_v1_runtime_logs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogBatchAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Logs",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/market-data": {
+      "get": {
+        "operationId": "runtime_market_data_v1_runtime_market_data_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "markets",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Markets",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timeframe",
+            "required": false,
+            "schema": {
+              "default": "1m",
+              "enum": [
+                "1m",
+                "5m",
+                "15m",
+                "1h",
+                "4h",
+                "1d"
+              ],
+              "title": "Timeframe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuntimeMarketDataOut"
+                  },
+                  "title": "Response Runtime Market Data V1 Runtime Market Data Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Market Data",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/positions": {
+      "get": {
+        "operationId": "runtime_positions_v1_runtime_positions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuntimePositionOut"
+                  },
+                  "title": "Response Runtime Positions V1 Runtime Positions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Positions",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/readiness-runs": {
+      "post": {
+        "description": "Starts an immutable paper-only server-attested readiness run.",
+        "operationId": "runtime_readiness_start_v1_runtime_readiness_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Readiness Start",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/readiness-runs/{run_id}/finalize": {
+      "post": {
+        "description": "Finalizes solely from immutable required endpoint evidence.",
+        "operationId": "runtime_readiness_finalize_v1_runtime_readiness_runs__run_id__finalize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Readiness Finalize",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/risk-limits": {
+      "get": {
+        "operationId": "runtime_risk_limits_v1_runtime_risk_limits_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeRiskLimitsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Risk Limits",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/trade-intents": {
+      "post": {
+        "description": "Validates and stores a paper-only structural intent; execution is disabled.",
+        "operationId": "runtime_trade_intent_v1_runtime_trade_intents_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Purp-Readiness-Run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Readiness-Run"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeIntentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeIntentAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Trade Intent",
         "tags": [
           "runtime"
         ]
@@ -14717,6 +19719,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Read a V1 paper vault",
@@ -14812,6 +19824,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Create or replace platform-owned vault risk limits",
@@ -14907,6 +19929,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
           }
         },
         "summary": "Transition a V1 vault state",
@@ -15176,7 +20208,7 @@
       "name": "v1"
     },
     {
-      "description": "Custom runtime protocol endpoints; paper-only in Phase 1.",
+      "description": "Phase 2 custom runtime protocol endpoints; paper-only, authenticated by deployment-bound agent keys, and never able to execute a trade.",
       "name": "runtime"
     },
     {

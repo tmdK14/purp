@@ -14,7 +14,9 @@ python -m alembic downgrade 05b07bf55341
 python -m alembic upgrade head
 ```
 
-The Phase 1 revision is `alembic/versions/20260722_0202_v1_foundation.py` (`788b3c2cc019`).
+The Phase 1 revision is `alembic/versions/20260722_0202_v1_foundation.py` (`4352f7392ef0`). The Phase 2 revision is `alembic/versions/20260722_0400_phase2_runtime_protocol.py` (`74ac0c85427e`), which has `4352f7392ef0` as its down-revision and is the current head.
+
+`python -m alembic check` from `purp/apps/api` must report no operations detected.
 
 ## Tables
 
@@ -39,6 +41,19 @@ The Phase 1 revision is `alembic/versions/20260722_0202_v1_foundation.py` (`788b
 | `runtime_events` | Untrusted runtime operational messages. |
 | `feature_flag_overrides` | Audited global/user/agent override records. |
 | `audit_events` | Existing audit table extended with typed actor and before/after/request metadata. |
+
+Phase 2 adds four tables and extends four existing ones additively:
+
+| Table | Role |
+| --- | --- |
+| `idempotency_records` | Durable replay records scoped by actor type, actor, endpoint, and key; stores the request hash, result reference, and response metadata. |
+| `readiness_runs` | Immutable server-attested readiness runs with the deployment, version, credential, protocol/SDK/runtime versions, and the validity fingerprint used to derive staleness. |
+| `readiness_results` | Immutable per-test evidence: status, request ID, referenced resource type/ID, failure code, bounded diagnostics, and timestamps. |
+| `runtime_heartbeat_retired_boots` | Retired runtime boot IDs, so a stale boot cannot resurrect a superseded heartbeat watermark. |
+
+`agent_api_keys` gains `digest_algorithm`, `pepper_version`, `credential_schema_version`, `legacy_scope_version`, `replacement_key_id`, and `replaced_key_id`. `agent_deployments` gains protocol/runtime/SDK/language claims, boot ID, heartbeat sequence, projection timestamps, operational metadata, and a monotonic `state_version`. `runtime_events` gains credential, request, and readiness-run references plus log batch IDs and a transition uniqueness constraint. `trade_intents` gains a `readiness_run_id` so readiness intents are excluded from public performance and can be cleaned up deterministically.
+
+Credential, heartbeat-authority, and readiness evidence is security-relevant and is never silently discarded. The Phase 2 downgrade runs on an empty fixture database, and raises rather than dropping data when it finds a retired boot ID, an accepted heartbeat watermark, a schema-v2 credential, a readiness run or result, or a custom deployment. Production rollback is a forward fix, not an artificial reversal.
 
 The existing `paper_vaults`, `paper_vault_snapshots`, `strategy_listings`, `execution_intents`, and `execution_fills` remain intact as legacy strategy-performance and guarded-account domains. They are not the V1 investor ledger.
 

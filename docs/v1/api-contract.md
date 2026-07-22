@@ -23,9 +23,41 @@ The exporter sorts every JSON key, uses UTF-8, adds one trailing newline, and re
 - Custom-runtime endpoints start with `/v1/runtime/` and carry the `runtime` tag.
 - V1 administrative endpoints start with `/v1/admin/` and carry the `admin` tag.
 - Existing `/launchpad/*`, `/agent/*`, `/auth/*`, `/paper-vaults`, `/marketplace/*`, `/execution/*`, market, wallet, and job paths remain backward compatible.
-- No Phase 1 V1 endpoint performs deposits, withdrawals, fee settlement, paper execution, or live execution.
+- No V1 endpoint performs deposits, withdrawals, fee settlement, paper execution, or live execution. Phase 2 trade intents are structural records only.
 
-Every V1 state-changing operation requires an `Idempotency-Key` header of 8–128 characters. Explicit OpenAPI enums describe state fields. Financial values are decimal strings in V1 request/response schemas.
+Every V1 state-changing operation requires an `Idempotency-Key` header: 8–128 characters on wallet-authenticated management endpoints, 8–200 characters matching `^[A-Za-z0-9._:-]+$` on runtime endpoints. `POST /v1/runtime/heartbeat` is naturally repeatable and takes none. Explicit OpenAPI enums describe state fields. Financial values are decimal strings in V1 request/response schemas.
+
+## Phase 2 runtime surface
+
+The runtime protocol is normatively specified in [`runtime-protocol.md`](runtime-protocol.md). In summary:
+
+```text
+GET  /v1/runtime/capabilities                        POST /v1/runtime/decisions
+GET  /v1/runtime/context                             POST /v1/runtime/logs
+POST /v1/runtime/heartbeat                           POST /v1/runtime/trade-intents
+GET  /v1/runtime/market-data                         POST /v1/runtime/readiness-runs
+GET  /v1/runtime/positions                           POST /v1/runtime/readiness-runs/{run_id}/finalize
+GET  /v1/runtime/risk-limits
+```
+
+Owner-side management adds agent versions, deployments, pause/resume, credential create/list/rotate/revoke under `/v1/agents/{agent_id}/keys`, readiness history under `/v1/agents/{agent_id}/readiness-runs`, and the SSE ticket/event pair.
+
+Every runtime request carries `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version`. Compatibility is pair-exact: `2.0`/`0.2.0` is supported, `1.0`/`0.2.0` is deprecated, and every other pair returns HTTP 426.
+
+`/v1/agents/{agent_id}/api-keys` remains as a deprecated Phase 1 adapter through `0.2.x`. It is marked `deprecated: true` in the contract and is not removed.
+
+## Error envelope
+
+Every `/v1/*` operation publishes a `default` response referencing the `ErrorEnvelope` schema:
+
+| Field | Notes |
+| --- | --- |
+| `code` | A value of the published `ErrorCode` enum. |
+| `message` | Redacted and truncated to 512 characters. |
+| `request_id` | Also returned as the `x-request-id` header on every response. |
+| `details` | Bounded, redacted, typed context; never credentials or stack traces. |
+
+All four fields are always present. The envelope is emitted by an exception handler rather than a route return type, so `app.main.versioned_openapi` attaches it to the generated document; it changes no request or response behavior.
 
 ## Frontend generation
 
@@ -48,8 +80,9 @@ The generated file carries a do-not-edit header. New V1 response interfaces must
 
 ## Credential and trust semantics
 
+- Wallet/admin authentication and runtime-key authentication are separate systems. A wallet session is rejected by `/v1/runtime/*`, a runtime key is rejected by management and admin endpoints, and neither principal substitutes for the other.
 - Wallet sessions are opaque bearer tokens whose hashes are stored in PostgreSQL.
-- Runtime API keys are returned once and stored only as prefix/hash/scopes.
+- Runtime keys have the fixed syntax `purp_(test|live)_<11 base64url chars>_<43 base64url chars>`. They are shown once, stored as an HMAC-SHA-256 digest under a versioned pepper plus prefix/scopes/environment, have immutable scopes, and are permanently bound to one deployment.
 - Runtime keys cannot request custody, withdrawals, transfers, risk administration, or key administration.
 - Agent reasoning, confidence, evidence, network messages, and runtime messages are untrusted claims even when authenticated.
-- SSE continues to use one-minute, single-use, agent-scoped tickets; wallet bearer tokens never appear in EventSource URLs.
+- SSE continues to use one-minute, single-use, agent-scoped tickets; wallet bearer tokens and runtime keys never appear in EventSource URLs.
