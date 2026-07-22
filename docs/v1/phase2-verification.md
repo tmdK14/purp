@@ -12,15 +12,15 @@ occurred for any commit in this document.
 
 | Repository | Branch | Head |
 | --- | --- | --- |
-| purp (backend) | codex/v2-runtime-sdk-impl | `8c6a5adc295715a146af695ea31753d6ecf5e300` |
-| purp-agent-kit | codex/v2-sdk-cli | `359275c109dfc8c44c4b9eb0c6977a2f632dbec4` |
-| purp-app (frontend) | codex/v2-developer-onboarding | `e42fe01ebdb285538f62892589f8d3412b6624af` |
+| purp (backend) | codex/v2-runtime-sdk-impl | `808dbd7c1831b6ff07b433a53cfcbaa6e6855cb7` |
+| purp-agent-kit | codex/v2-sdk-cli | `bdba6dd03013d8498d6d217758f60b5f5be60bac` |
+| purp-app (frontend) | codex/v2-developer-onboarding | `5dc02ab65313328cd286ef219fe09bec3b06732b` |
 
 The backend row names the commit every result below was executed against.
 Commits after it on this branch that touch only `docs/` — including the one
 carrying this document — change no code and no OpenAPI artifact, so they do not
 affect any result here and no consumer pin needs to move for them. Verify with
-`git diff --stat 8c6a5ad..HEAD`, which must show `docs/` paths only.
+`git diff --stat 808dbd7..HEAD`, which must show `docs/` paths only.
 
 None of these commits has been pushed. purp-agent-kit has no configured git
 remote.
@@ -53,7 +53,7 @@ configuration. Linux, PostgreSQL, Redis, and Node 20 results do not exist.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full suite | `python -m pytest -q` | **762 passed**, 26 warnings, 333.17s |
+| Full suite | `python -m pytest -q` | **765 passed**, 26 warnings, 346.30s |
 | OpenAPI drift | `python scripts/export_openapi.py --check` | Passed |
 | Fresh migration | `alembic upgrade head` on an empty SQLite database | Passed, 8 migrations to `74ac0c85427e` |
 | Migration completeness | `alembic check` | Passed — "No new upgrade operations detected" |
@@ -66,8 +66,9 @@ SQLite datetime-adapter deprecations. Both are pre-existing.
 
 | Property | Value |
 | --- | --- |
-| Command | `python scripts/verify_live_sdk.py --agent-kit <kit> --expected-agent-kit-revision 359275c109dfc8c44c4b9eb0c6977a2f632dbec4` |
+| Command | `python scripts/verify_live_sdk.py --agent-kit <kit> --expected-agent-kit-revision bdba6dd03013d8498d6d217758f60b5f5be60bac` |
 | Pinned revision | Matches the agent-kit head exactly and matches the CI pin |
+| Revision + cleanliness | Both mandatory: the gate refuses a missing pin and a dirty/untracked worktree, verified by unit test and a live dirty-tree probe |
 | Transport | Real `uvicorn.Server` on 127.0.0.1, packed `@purp/cli` tarball installed into an external consumer |
 | Readiness header | `X-Purp-Readiness-Run` |
 | Attestations reaching `passed` | **All ten** |
@@ -82,7 +83,7 @@ The ten attestations observed: `authentication`, `context`, `decision_write`,
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full suite | `npm test` | **301 passed**, 12 files |
+| Full suite | `npm test` | **315 passed**, 12 files |
 | Types | `npx tsc --noEmit` | Passed |
 | Build | `npm run build` | Passed |
 | Packed artifacts | `npm run pack:verify` | Passed |
@@ -100,7 +101,7 @@ release authority", and the flag was then restored.
 | --- | --- | --- |
 | Contract | `npm run api:check` | Passed |
 | Types | `npx tsc --noEmit` | Passed |
-| Unit/component | `npm test` | **41 passed**, 7 files |
+| Unit/component | `npm test` | **44 passed**, 7 files |
 | Browser | `npm run test:e2e` (Playwright Chromium) | **3 passed** |
 | Static export | `npm run build` | Passed, 12/12 pages prerendered |
 | Whitespace | `git diff --check ecb2e33..HEAD` | Passed |
@@ -122,7 +123,7 @@ described as passing.
 | Node 20 package gates | **UNVERIFIED** | Local runtime is Node 24.13.1 |
 | Python 3.12 backend behaviour | **UNVERIFIED** | CI pins Python 3.12 (`contracts.yml:50`); every result here ran on 3.14.0 |
 | Any GitHub Actions workflow run | **UNVERIFIED** | No commit has been pushed |
-| Backend suite against PostgreSQL | **UNVERIFIED** | The 762-test aggregate ran on SQLite |
+| Backend suite against PostgreSQL | **UNVERIFIED** | The 765-test aggregate ran on SQLite |
 | Frontend `npm run lint` | **UNVERIFIED** | No ESLint configuration exists; the script drops into an interactive setup prompt and has never run |
 
 ### Pins are currently unfetchable
@@ -130,10 +131,10 @@ described as passing.
 All three workflows check out cross-repository commits that exist only locally.
 On a clean runner every one of them fails at the checkout step:
 
-- The backend workflow checks out `tmdK14/purp-agent-kit` at `359275c…`, and
+- The backend workflow checks out `tmdK14/purp-agent-kit` at `bdba6dd…`, and
   that repository has no configured remote.
 - The agent-kit workflow checks out `tmdK14/purp` at `b8a1131…`.
-- The frontend workflow checks out `tmdK14/purp` at `dd0a80a…`.
+- The frontend workflow checks out `tmdK14/purp` at `808dbd7…`.
 
 Until an authorized push exists, these workflows are **definitions only and are
 not runnable**.
@@ -142,9 +143,9 @@ not runnable**.
 
 | From | To | Rationale |
 | --- | --- | --- |
-| Backend `8c6a5ad` | Agent kit `359275c` | The repaired kit. `68b673b` lacked Purp runtime-key redaction entirely, and `cb23379` carried boundary guards that let an adjacent-character key escape, so both pointed the credential-leak gate at an SDK that leaks |
-| Agent kit `359275c` | Backend `b8a1131` | Deliberately not advanced. The only thing the kit workflow consumes from the backend checkout is `openapi/openapi.json`, which hashes to `D0AB8523…` at `b8a1131`, `dd0a80a` and the current head alike. An older pin cannot introduce drift while the consumed byte range is invariant, and `protocol:check` fails loudly if it ever changes. Advancing it would require a new kit commit that the backend would then need to repin — an endless chase |
-| Frontend `e42fe01` | Backend `dd0a80a` | The frontend is a leaf; nothing pins it. `dd0a80a` is an ancestor of the backend head whose OpenAPI artifact is identical |
+| Backend `808dbd7` | Agent kit `bdba6dd` | The current repaired kit: backend-parity redaction (control-character normalization, no adjacent-key escape) and the Windows Node-launcher spawn fix. Earlier kit heads were rejected for redaction gaps, so the pin was advanced to the head the live gate actually validates |
+| Agent kit `bdba6dd` | Backend `b8a1131` | Deliberately not advanced. The only thing the kit workflow consumes from the backend checkout is `openapi/openapi.json`, which hashes to `D0AB8523…` at `b8a1131`, `808dbd7` and the current head alike. An older pin cannot introduce drift while the consumed byte range is invariant, and `protocol:check` fails loudly if it ever changes. Advancing it would require a new kit commit that the backend would then need to repin — an endless chase |
+| Frontend `5dc02ab` | Backend `808dbd7` | The frontend is a leaf; nothing pins it. `808dbd7` is an ancestor of the backend head whose OpenAPI artifact is identical |
 
 The graph terminates. No pin requires another pin to be updated in response.
 
