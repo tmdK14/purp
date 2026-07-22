@@ -515,8 +515,12 @@ def test_every_trade_intent_query_is_scoped_or_explicitly_allowlisted(client):
     allowlist = {
         "public_trade_intents_statement",  # carries the exclusion itself
         "cleanup_readiness_intents",       # operates on readiness rows by design
-        "record_trade_intent",
-        "_load_trade_intent",
+        # Idempotency/conflict lookups scoped to the caller's own deployment.
+        # These MUST see readiness rows: a readiness intent still has to collide
+        # with a replayed key, which is exactly what the duplicate_idempotency
+        # attestation proves. They are not projections and expose nothing.
+        "_client_intent_conflict",
+        "_deployment_key_conflict",
     }
     roots = [Path(__file__).resolve().parents[1] / name for name in ("v1", "api")]
 
