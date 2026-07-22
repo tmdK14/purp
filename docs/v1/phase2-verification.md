@@ -157,7 +157,7 @@ artifact. Worth a guard before Phase 3.
 
 Owner-approved and out of scope for Phase 2:
 
-- 27 management/SSE `HTTPException` sites use `DetailError` rather than the
+- 26 management/SSE `HTTPException` sites use `DetailError` rather than the
   runtime V1 envelope.
 - `RuntimeCapabilitiesOut.execution_enabled` is `bool` rather than
   `Literal[False]`. The SDK now fails closed if a server reports `true`.

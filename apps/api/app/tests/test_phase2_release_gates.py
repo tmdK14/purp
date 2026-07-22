@@ -163,6 +163,36 @@ def test_live_sdk_gate_requires_all_ten_attestations_as_data():
     assert len(gate.LEGACY_SDK_ATTESTATIONS) == 3
 
 
+def test_live_sdk_gate_requires_an_expected_revision(tmp_path):
+    """Omitting the revision must not silently skip revision + cleanliness checks."""
+    import subprocess
+
+    gate = _import_gate("verify_live_sdk", LIVE_SDK_GATE)
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    subprocess.run(("git", "init", "-q"), cwd=kit, check=True, capture_output=True)
+    subprocess.run(("git", "config", "user.email", "gate@test.invalid"), cwd=kit, check=True, capture_output=True)
+    subprocess.run(("git", "config", "user.name", "gate"), cwd=kit, check=True, capture_output=True)
+    (kit / "package.json").write_text('{"name":"kit"}', encoding="utf-8")
+    subprocess.run(("git", "add", "-A"), cwd=kit, check=True, capture_output=True)
+    subprocess.run(("git", "commit", "-q", "-m", "seed"), cwd=kit, check=True, capture_output=True)
+
+    # A clean tree at an unspecified revision must still be refused: the gate
+    # cannot establish which SDK it packed without a pinned revision.
+    with pytest.raises(RuntimeError):
+        gate._validate_agent_kit_revision(kit, None)
+
+
+def test_live_sdk_gate_argument_parser_requires_the_revision():
+    """The CLI must not accept a run without --expected-agent-kit-revision."""
+    import argparse
+
+    gate = _import_gate("verify_live_sdk", LIVE_SDK_GATE)
+    parser = gate._build_arg_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--agent-kit", "."])
+
+
 def test_live_sdk_gate_rejects_a_dirty_agent_kit_worktree(tmp_path):
     """The gate packs the working tree, so a clean HEAD alone proves nothing."""
     import subprocess

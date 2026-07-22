@@ -186,8 +186,11 @@ def _parse_probe_result(
 
 
 def _validate_agent_kit_revision(agent_kit: Path, expected: str | None) -> None:
+    # Both the revision match and the cleanliness check below are mandatory: a
+    # run that omits the pin cannot establish which SDK it packed, so there is
+    # no legitimate path that skips them.
     if expected is None:
-        return
+        raise RuntimeError("An expected agent-kit revision is required")
     if len(expected) != 40 or any(
         character not in "0123456789abcdef" for character in expected
     ):
@@ -686,10 +689,17 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
             raise RuntimeError("loopback FastAPI server did not stop")
 
 
-def main() -> int:
+def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--agent-kit", required=True, type=Path)
-    parser.add_argument("--expected-agent-kit-revision")
+    # Mandatory: the gate packs the working tree, so without a pinned revision
+    # it cannot prove the SDK it tested is the SDK under review.
+    parser.add_argument("--expected-agent-kit-revision", required=True)
+    return parser
+
+
+def main() -> int:
+    parser = _build_arg_parser()
     args = parser.parse_args()
     agent_kit = args.agent_kit.resolve()
     if not (agent_kit / "packages" / "sdk-typescript" / "package.json").is_file():

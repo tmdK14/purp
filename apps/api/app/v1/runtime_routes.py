@@ -162,14 +162,22 @@ def runtime_heartbeat(
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("heartbeat:write")),
 ) -> HeartbeatOut:
-    validate_readiness_run(session, principal, readiness_run_id)
+    # Heartbeat is exempt from the pause gate so a paused runtime can keep
+    # reporting health. Readiness evidence is durable, though, and the pause
+    # invariant forbids writing it while paused -- so a paused heartbeat is
+    # accepted for health only and records no readiness result or event.
+    deployment = session.get(AgentDeployment, principal.deployment_id)
+    paused = deployment is not None and deployment.status == "paused"
+    record_readiness = readiness_run_id is not None and not paused
+    if record_readiness:
+        validate_readiness_run(session, principal, readiness_run_id)
     output = accept_heartbeat(
         session,
         principal,
         request,
-        commit=readiness_run_id is None,
+        commit=not record_readiness,
     )
-    if readiness_run_id is not None:
+    if record_readiness:
         event = RuntimeEvent(
             agent_id=principal.agent_id,
             deployment_id=principal.deployment_id,

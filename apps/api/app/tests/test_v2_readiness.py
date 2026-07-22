@@ -524,6 +524,29 @@ def test_every_trade_intent_query_is_scoped_or_explicitly_allowlisted(client):
     }
     roots = [Path(__file__).resolve().parents[1] / name for name in ("v1", "api")]
 
+    def queries_trade_intent(node: ast.AST) -> bool:
+        """True if the node's body forms a TradeIntent query in any shape.
+
+        Catches select(TradeIntent), the column form select(TradeIntent.id),
+        and join(TradeIntent...) -- not just the bare-model literal, which a
+        substring check would miss.
+        """
+        for inner in ast.walk(node):
+            if not isinstance(inner, ast.Call):
+                continue
+            func = inner.func
+            is_select = isinstance(func, ast.Name) and func.id == "select"
+            is_join = isinstance(func, ast.Attribute) and func.attr in {"join", "outerjoin"}
+            if not (is_select or is_join):
+                continue
+            for arg in inner.args:
+                target = arg
+                while isinstance(target, ast.Attribute):
+                    target = target.value
+                if isinstance(target, ast.Name) and target.id == "TradeIntent":
+                    return True
+        return False
+
     offenders: list[str] = []
     for root in roots:
         for source_file in root.rglob("*.py"):
@@ -533,8 +556,7 @@ def test_every_trade_intent_query_is_scoped_or_explicitly_allowlisted(client):
                     continue
                 if node.name in allowlist:
                     continue
-                body = ast.unparse(node)
-                if "select(TradeIntent)" in body and "is_readiness_test" not in body:
+                if queries_trade_intent(node) and "is_readiness_test" not in ast.unparse(node):
                     offenders.append(f"{source_file.name}:{node.name}")
 
     assert offenders == [], (
@@ -598,6 +620,69 @@ def test_paused_deployment_denies_readiness_start_and_finalize(client):
         },
     )
     assert heartbeat.status_code in {200, 201}, heartbeat.text
+
+
+def test_paused_heartbeat_reports_health_but_writes_no_readiness_evidence(client):
+    """A paused heartbeat carrying a readiness run must not create evidence.
+
+    Heartbeat is exempt from the pause gate so a paused runtime can still
+    report health. But the readiness attestation is durable evidence, and the
+    pause invariant forbids writing it while paused -- even down this route.
+    """
+    run = start_run(client, key="paused-hb-run")
+
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        deployment.status = "paused"
+        session.add(deployment)
+        session.commit()
+
+    def readiness_results() -> list[str]:
+        with Session(client.engine) as session:
+            return [
+                row.test_name
+                for row in session.exec(
+                    select(ReadinessResult).where(
+                        ReadinessResult.readiness_run_id == run["id"]
+                    )
+                ).all()
+            ]
+
+    def readiness_events() -> list[str]:
+        with Session(client.engine) as session:
+            return [
+                row.event_type
+                for row in session.exec(
+                    select(RuntimeEvent).where(
+                        RuntimeEvent.readiness_run_id == run["id"]
+                    )
+                ).all()
+            ]
+
+    before = set(readiness_results())
+
+    heartbeat = client.post(
+        "/v1/runtime/heartbeat",
+        headers=runtime_headers(
+            client.seeded["credential"], run_id=run["id"], key="paused-hb"
+        ),
+        json={
+            "runtime_boot_id": "boot-000000000099",
+            "sequence": 1,
+            "runtime_status": "healthy",
+            "runtime_language": "python/3.14",
+            "strategy_status": "evaluating",
+            "uptime_seconds": 7,
+            "metadata": {},
+        },
+    )
+
+    # Health heartbeat is still accepted.
+    assert heartbeat.status_code in {200, 201}, heartbeat.text
+    # But no readiness result or event was written while paused.
+    assert set(readiness_results()) == before
+    assert "heartbeat" not in set(readiness_results())
+    assert "runtime.readiness.heartbeat" not in set(readiness_events())
 
 
 def test_owner_list_detail_and_history_are_owner_only(client):
