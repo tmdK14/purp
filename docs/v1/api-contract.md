@@ -46,9 +46,11 @@ Every runtime request carries `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `
 
 `/v1/agents/{agent_id}/api-keys` remains as a deprecated Phase 1 adapter through `0.2.x`. It is marked `deprecated: true` in the contract and is not removed.
 
-## Error envelope
+## Error bodies
 
-Every `/v1/*` operation publishes a `default` response referencing the `ErrorEnvelope` schema:
+There are two error bodies, and the contract declares which one each operation returns. Do not assume a single shape.
+
+`ErrorEnvelope` — the structured body:
 
 | Field | Notes |
 | --- | --- |
@@ -57,7 +59,18 @@ Every `/v1/*` operation publishes a `default` response referencing the `ErrorEnv
 | `request_id` | Also returned as the `x-request-id` header on every response. |
 | `details` | Bounded, redacted, typed context; never credentials or stack traces. |
 
-All four fields are always present. The envelope is emitted by an exception handler rather than a route return type, so `app.main.versioned_openapi` attaches it to the generated document; it changes no request or response behavior.
+`DetailError` — FastAPI's default `{"detail": "..."}` body. Unstructured: no `code`, no `details`, no `request_id` in the body (the `x-request-id` header is still present).
+
+Where each applies:
+
+- **`/v1/runtime/*` operations publish `default: ErrorEnvelope`.** Every failure raised by those routes and their dependencies is a `V1Error`, so the envelope is their genuine catch-all.
+- **`/v1/agents/*`, `/v1/vaults/*`, and `/v1/admin/*` operations publish no `default`.** They raise `HTTPException`, and the application registers no `HTTPException` handler, so 401/403/404/409 and several 422s return `DetailError`. A handful of failures on this surface do return the envelope — `Idempotency-Key` content validation, deployment resolution, and the legacy environment-claim conflict — which is why their published `422` is `anyOf: [ErrorEnvelope, DetailError]`.
+- **Every `/v1/*` operation publishes `500: DetailError`**, from `app.main.handle_unexpected_error`.
+- **Every `/v1/*` mutation publishes `429`.** On the management surface it is `DetailError` from the process-level `mutation_rate_limit` middleware. On the runtime surface it is `anyOf`, because the per-credential runtime limiter returns `RATE_LIMITED` in an envelope while the process-level limiter can still trip first with `detail`.
+
+These bodies come from exception handlers and middleware rather than route return types, so FastAPI cannot infer them; `app.main.versioned_openapi` attaches them to the generated document per operation. It changes no request or response behavior.
+
+The deprecated `/v1/agents/{agent_id}/api-keys` operations additionally publish `Deprecation`, `Link` (`rel="successor-version"`), and `X-Purp-Legacy-Scope-Version` as documented response headers on their success responses.
 
 ## Frontend generation
 

@@ -68,36 +68,42 @@ def export_document(tmp_path: Path) -> dict:
     return json.loads(target.read_text(encoding="utf-8"))
 
 
-RUNTIME_PATHS = {
-    "/v1/runtime/capabilities",
-    "/v1/runtime/context",
-    "/v1/runtime/heartbeat",
-    "/v1/runtime/market-data",
-    "/v1/runtime/positions",
-    "/v1/runtime/risk-limits",
-    "/v1/runtime/decisions",
-    "/v1/runtime/logs",
-    "/v1/runtime/trade-intents",
-    "/v1/runtime/readiness-runs",
-    "/v1/runtime/readiness-runs/{run_id}/finalize",
+# Path -> the exact set of methods the frozen Phase 2 surface publishes. Asserting
+# methods rather than bare path presence is what makes a silently dropped operation
+# (for example `POST /v1/agents/{agent_id}/keys`) fail instead of pass.
+RUNTIME_OPERATIONS = {
+    "/v1/runtime/capabilities": {"get"},
+    "/v1/runtime/context": {"get"},
+    "/v1/runtime/heartbeat": {"post"},
+    "/v1/runtime/market-data": {"get"},
+    "/v1/runtime/positions": {"get"},
+    "/v1/runtime/risk-limits": {"get"},
+    "/v1/runtime/decisions": {"post"},
+    "/v1/runtime/logs": {"post"},
+    "/v1/runtime/trade-intents": {"post"},
+    "/v1/runtime/readiness-runs": {"post"},
+    "/v1/runtime/readiness-runs/{run_id}/finalize": {"post"},
 }
 
-MANAGEMENT_PATHS = {
-    "/v1/agents",
-    "/v1/agents/{agent_id}",
-    "/v1/agents/{agent_id}/versions",
-    "/v1/agents/{agent_id}/versions/{version_id}/activate",
-    "/v1/agents/{agent_id}/deployments",
-    "/v1/agents/{agent_id}/pause",
-    "/v1/agents/{agent_id}/resume",
-    "/v1/agents/{agent_id}/keys",
-    "/v1/agents/{agent_id}/keys/{key_id}/rotate",
-    "/v1/agents/{agent_id}/keys/{key_id}/revoke",
-    "/v1/agents/{agent_id}/readiness-runs",
-    "/v1/agents/{agent_id}/readiness-runs/{run_id}",
-    "/v1/agents/{agent_id}/stream-ticket",
-    "/v1/agents/{agent_id}/events",
+MANAGEMENT_OPERATIONS = {
+    "/v1/agents": {"post"},
+    "/v1/agents/{agent_id}": {"get", "patch"},
+    "/v1/agents/{agent_id}/versions": {"get", "post"},
+    "/v1/agents/{agent_id}/versions/{version_id}/activate": {"post"},
+    "/v1/agents/{agent_id}/deployments": {"get", "post"},
+    "/v1/agents/{agent_id}/pause": {"post"},
+    "/v1/agents/{agent_id}/resume": {"post"},
+    "/v1/agents/{agent_id}/keys": {"get", "post"},
+    "/v1/agents/{agent_id}/keys/{key_id}/rotate": {"post"},
+    "/v1/agents/{agent_id}/keys/{key_id}/revoke": {"post"},
+    "/v1/agents/{agent_id}/readiness-runs": {"get"},
+    "/v1/agents/{agent_id}/readiness-runs/{run_id}": {"get"},
+    "/v1/agents/{agent_id}/stream-ticket": {"post"},
+    "/v1/agents/{agent_id}/events": {"get"},
 }
+
+RUNTIME_PATHS = set(RUNTIME_OPERATIONS)
+MANAGEMENT_PATHS = set(MANAGEMENT_OPERATIONS)
 
 DEPRECATED_LEGACY_OPERATIONS = {
     ("post", "/v1/agents/{agent_id}/api-keys"),
@@ -125,14 +131,34 @@ def operations(document: dict):
 def test_phase2_runtime_contract_is_complete(tmp_path):
     document = export_document(tmp_path)
     paths = document["paths"]
-    for path in RUNTIME_PATHS | MANAGEMENT_PATHS:
+    expected = {**RUNTIME_OPERATIONS, **MANAGEMENT_OPERATIONS}
+    for path, methods in expected.items():
         assert path in paths, f"{path} is absent from the published contract"
+        published = {method for method in paths[path] if method in HTTP_METHODS}
+        assert published == methods, (
+            f"{path} publishes {sorted(published)}, expected {sorted(methods)}"
+        )
     assert set(document["components"]["schemas"]["ErrorEnvelope"]["required"]) == {
         "code",
         "message",
         "request_id",
         "details",
     }
+
+
+def test_no_unexpected_runtime_paths_are_published(tmp_path):
+    """A new `/v1/runtime/*` path is a protocol change and must be declared here.
+
+    Without this the completeness test is one-directional: an unreviewed runtime
+    endpoint could ship, bypassing the version-header, scope, and error-envelope
+    expectations the rest of this module locks down.
+    """
+    document = export_document(tmp_path)
+    published = {path for path in document["paths"] if path.startswith("/v1/runtime/")}
+    assert published == RUNTIME_PATHS, (
+        f"undeclared runtime paths: {sorted(published - RUNTIME_PATHS)}; "
+        f"missing runtime paths: {sorted(RUNTIME_PATHS - published)}"
+    )
 
 
 def test_error_envelope_publishes_every_stable_error_code(tmp_path):
@@ -147,15 +173,91 @@ def test_error_envelope_publishes_every_stable_error_code(tmp_path):
     assert envelope["properties"]["request_id"]["type"] == "string"
 
 
-def test_every_versioned_operation_documents_the_error_envelope(tmp_path):
+ENVELOPE_REF = {"$ref": "#/components/schemas/ErrorEnvelope"}
+DETAIL_REF = {"$ref": "#/components/schemas/DetailError"}
+
+
+def schema_of(response: dict) -> dict:
+    return response["content"]["application/json"]["schema"]
+
+
+def test_runtime_operations_document_the_error_envelope_as_their_catch_all(tmp_path):
+    """Only `/v1/runtime/*` resolves every failure through `V1Error`."""
     document = export_document(tmp_path)
-    reference = {"$ref": "#/components/schemas/ErrorEnvelope"}
     for path, method, operation in operations(document):
-        if not path.startswith("/v1/"):
+        if not path.startswith("/v1/runtime/"):
             continue
         default = operation["responses"].get("default")
         assert default is not None, f"{method.upper()} {path} lacks an error envelope"
-        assert default["content"]["application/json"]["schema"] == reference
+        assert schema_of(default) == ENVELOPE_REF
+
+
+def test_management_operations_do_not_claim_the_error_envelope(tmp_path):
+    """`app.v1.routes` / `app.v1.sse` raise `HTTPException` with no handler registered.
+
+    Those failures serialize as `{"detail": ...}`, so a blanket `default:
+    ErrorEnvelope` on the management surface would publish a false contract and
+    generate SDK clients that parse the wrong body.
+    """
+    document = export_document(tmp_path)
+    for path, method, operation in operations(document):
+        if not path.startswith("/v1/") or path.startswith("/v1/runtime/"):
+            continue
+        assert "default" not in operation["responses"], (
+            f"{method.upper()} {path} claims a catch-all envelope it does not return"
+        )
+
+
+def test_error_bodies_middleware_and_handlers_return_are_published(tmp_path):
+    """500 everywhere and 429 on mutations come from middleware, not from routes."""
+    document = export_document(tmp_path)
+    assert document["components"]["schemas"]["DetailError"]["properties"]["detail"][
+        "type"
+    ] == "string"
+    for path, method, operation in operations(document):
+        if not path.startswith("/v1/"):
+            continue
+        responses = operation["responses"]
+        assert schema_of(responses["500"]) == DETAIL_REF, (
+            f"{method.upper()} {path} misdeclares its unhandled-error body"
+        )
+        if method not in {"post", "put", "patch", "delete"}:
+            assert "429" not in responses
+            continue
+        rate_limited = schema_of(responses["429"])
+        if path.startswith("/v1/runtime/"):
+            # Either limiter can trip first: the process-level mutation limiter
+            # returns `detail`, the per-credential runtime limiter the envelope.
+            assert rate_limited == {"anyOf": [ENVELOPE_REF, DETAIL_REF]}
+        else:
+            assert rate_limited == DETAIL_REF
+
+
+def test_deprecated_adapter_publishes_its_migration_response_headers(tmp_path):
+    """`_deprecated_key_headers` sets these on success; the contract must carry them."""
+    document = export_document(tmp_path)
+    for method, path in DEPRECATED_LEGACY_OPERATIONS:
+        responses = document["paths"][path][method]["responses"]
+        successes = [code for code in responses if code.startswith("2")]
+        assert successes, f"{method.upper()} {path} publishes no success response"
+        for code in successes:
+            headers = responses[code].get("headers", {})
+            assert set(headers) >= {
+                "Deprecation",
+                "Link",
+                "X-Purp-Legacy-Scope-Version",
+            }, f"{method.upper()} {path} {code} omits the deprecation headers"
+            assert headers["Deprecation"]["schema"]["enum"] == ["true"]
+            assert headers["X-Purp-Legacy-Scope-Version"]["schema"]["enum"] == ["1"]
+            assert 'rel="successor-version"' in headers["Link"]["description"]
+    for path in MANAGEMENT_PATHS:
+        for method, operation in document["paths"][path].items():
+            if method not in HTTP_METHODS:
+                continue
+            for code, response in operation["responses"].items():
+                assert "Deprecation" not in response.get("headers", {}), (
+                    f"{method.upper()} {path} {code} claims a deprecation header"
+                )
 
 
 def test_runtime_operations_require_the_four_version_headers(tmp_path):
@@ -191,10 +293,25 @@ def test_legacy_api_key_adapter_is_deprecated_but_retained(tmp_path):
 def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path):
     document = export_document(tmp_path)
     description = document["info"]["description"]
-    for phrase in ("paper-only", "2.0", "0.2.0", "execution"):
+    # Substring checks like `"2.0" in description` are satisfied by "0.2.0" and
+    # `"execution"` by "execution boundary", so they can never fail. These assert
+    # the actual normative sentences instead.
+    for phrase in (
+        "Phase 2 is paper-only.",
+        "Runtime protocol version `2.0` with SDK `0.2.0` is supported",
+        "protocol `1.0` with SDK `0.2.0` is deprecated",
+        "no endpoint performs trade execution",
+        "stored credential bindings remain authoritative",
+    ):
         assert phrase in description, f"API description omits {phrase!r}"
+    # The published policy must match the code that enforces it, not just read well.
+    from app.v1.compatibility import CompatibilityStatus, evaluate_compatibility
+
+    assert evaluate_compatibility("2.0", "0.2.0") is CompatibilityStatus.SUPPORTED
+    assert evaluate_compatibility("1.0", "0.2.0") is CompatibilityStatus.DEPRECATED
     tags = {tag["name"]: tag["description"] for tag in document["tags"]}
     assert "paper-only" in tags["runtime"]
+    assert "never able to execute a trade" in tags["runtime"]
 
 
 def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
@@ -202,9 +319,37 @@ def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
     schemas = document["components"]["schemas"]
     assert schemas["TradeIntentAcceptedOut"]["properties"]["execution_enabled"]["const"] is False
     assert schemas["TradeIntentAcceptedOut"]["properties"]["status"]["const"] == "received"
+    # `RuntimeCapabilitiesOut.execution_enabled` is a bare `bool`, not a `const`,
+    # so the published schema alone cannot encode the paper-only guarantee --
+    # asserting `type == "boolean"` here would pass even with execution enabled.
+    # Assert the values the route actually constructs instead.
     capabilities = schemas["RuntimeCapabilitiesOut"]["properties"]
-    assert capabilities["paper_only"]["type"] == "boolean"
-    assert capabilities["execution_enabled"]["type"] == "boolean"
+    assert set(capabilities) >= {
+        "paper_only",
+        "execution_enabled",
+        "readiness_live_intents_enabled",
+    }
+    from app.v1.runtime_auth import RuntimePrincipal
+    from app.v1.runtime_routes import runtime_capabilities
+
+    published = runtime_capabilities(
+        principal=RuntimePrincipal(
+            credential_id=1,
+            key_prefix="purp_test_0",
+            agent_id=1,
+            deployment_id=1,
+            environment="paper",
+            scopes=frozenset({"market:read"}),
+            agent_version_id=1,
+            agent_version_number=1,
+            protocol_version="2.0",
+            sdk_version="0.2.0",
+            runtime_version="0.2.0",
+        )
+    )
+    assert published.paper_only is True
+    assert published.execution_enabled is False
+    assert published.readiness_live_intents_enabled is False
     assert schemas["CompatibilityStatus"]["enum"] == [
         "SUPPORTED",
         "DEPRECATED",

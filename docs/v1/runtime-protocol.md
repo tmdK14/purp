@@ -31,6 +31,13 @@ Every request under `/v1/runtime/` except `GET /v1/runtime/capabilities` is
 rejected with `401 RUNTIME_AUTH_REQUIRED` before routing when the `Authorization`
 header is absent, so a missing credential always produces the same envelope.
 
+`GET /v1/runtime/capabilities` is exempt from that **pre-route** check only. It
+is not public: the route still depends on `require_runtime_principal`, so an
+absent, malformed, revoked, or expired credential is rejected there with the
+same `401`. The exemption exists so the endpoint's own dependency owns the
+rejection, not to open the endpoint up. There is no unauthenticated endpoint
+under `/v1/runtime/`.
+
 ## Runtime key syntax
 
 ```text
@@ -44,8 +51,9 @@ purp_live_<11 base64url chars>_<43 base64url chars>
 - The environment marker is operator clarity only and grants no permission:
   `test` covers `paper` and `shadow`, `live` marks `restricted_live`. The stored
   environment and scopes are authoritative.
-- Anything that does not match this pattern exactly is `401 INVALID_CREDENTIAL`.
-  The message never echoes the presented value.
+- This is the only shape that is minted. Anything that matches neither it nor
+  the read-only legacy shape below is `401 INVALID_CREDENTIAL`. The message
+  never echoes the presented value.
 
 Storage and verification:
 
@@ -60,9 +68,22 @@ Storage and verification:
   pepper can be rotated without invalidating live credentials. Pepper settings
   are named in `.env.example` and `apps/api/app/config.py`; no secret value
   appears in this repository.
-- Phase 1 `sha256_legacy` credentials remain verifiable read-only. The branch is
-  chosen from stored `digest_algorithm`, `credential_schema_version`, and
-  `legacy_scope_version`, never guessed from digest length.
+- Phase 1 `sha256_legacy` credentials remain verifiable read-only, and they have
+  a **different** syntax that the parser still accepts:
+
+  ```text
+  purp_<8 lowercase hex chars>.<43 base64url chars>
+  ```
+
+  Note the `.` separator, the shorter hex prefix, and the absence of an
+  environment marker. `apps/api/app/v1/credentials.py` matches it as
+  `LEGACY_KEY_PATTERN`. No endpoint mints this shape any more — issue and rotate
+  always produce the v2 syntax above — but a credential created before Phase 2
+  still authenticates. A string matching neither pattern is
+  `401 INVALID_CREDENTIAL`.
+- The verification branch is chosen from stored `digest_algorithm`,
+  `credential_schema_version`, and `legacy_scope_version`, never guessed from
+  digest length or from which pattern matched.
 
 ## Credential lifecycle
 
@@ -71,7 +92,7 @@ Storage and verification:
 | Issue | `POST /v1/agents/{agent_id}/keys` | Returns the plaintext exactly once, alongside metadata. |
 | List | `GET /v1/agents/{agent_id}/keys` | Metadata only; no plaintext, ever. |
 | Rotate | `POST /v1/agents/{agent_id}/keys/{key_id}/rotate` | Issues a replacement, revokes the predecessor, and links both directions. |
-| Revoke | `POST /v1/agents/{agent_id}/keys/{key_id}/revoke` | Naturally idempotent; an already-revoked key is returned unchanged. |
+| Revoke | `POST /v1/agents/{agent_id}/keys/{key_id}/revoke` | Requires an `Idempotency-Key` header, but does not replay on it; the operation is naturally idempotent and an already-revoked key is returned unchanged. |
 
 - **Show once.** The plaintext is returned only by create and rotate. Replays,
   listings, readiness evidence, logs, errors, and audit events contain at most
@@ -86,8 +107,13 @@ Storage and verification:
 - **Terminal deployments revoke.** Authenticating against a `stopped` or
   `killed` deployment revokes that deployment's active keys and returns
   `409 DEPLOYMENT_UNAVAILABLE`.
-- Issue and rotate require an `Idempotency-Key`; a replayed key returns
-  `409 IDEMPOTENCY_REPLAY` rather than minting a second secret.
+- **All three management operations require an `Idempotency-Key` header** of
+  8–128 characters. Issue and rotate act on it: a replayed key returns
+  `409 IDEMPOTENCY_REPLAY` rather than minting a second secret. Revoke requires
+  the header for interface uniformity and then discards it, because revoking an
+  already-revoked key is inherently safe. Omitting the header on revoke is still
+  a request-validation failure, not a success — the deprecated
+  `DELETE /v1/agents/{agent_id}/api-keys/{key_id}` behaves the same way.
 
 Canonical scopes:
 
@@ -141,7 +167,12 @@ the version used for authorization or attribution.
 ## Compatibility pairs
 
 Compatibility is evaluated on the exact `(protocol, SDK)` pair. There is no
-range matching.
+range matching, and the table is not configurable: it is hardcoded in
+`apps/api/app/v1/compatibility.py`. The `PURP_RUNTIME_PROTOCOL_SUPPORTED`,
+`PURP_RUNTIME_PROTOCOL_DEPRECATED`, and `PURP_RUNTIME_SDK_SUPPORTED` settings do
+not participate in this decision — they are read only by readiness staleness
+evaluation. Changing the pair policy is a code change and a protocol version
+bump, not a deployment configuration change.
 
 | Protocol | SDK | Status |
 | --- | --- | --- |
@@ -158,7 +189,26 @@ before it is cut off.
 
 ## Error envelope
 
-Every `/v1/*` failure returns the same body, published as `ErrorEnvelope`:
+The envelope is the error contract of the **runtime surface**, not of every
+`/v1/*` operation. Which body an operation returns is declared per operation in
+the generated contract; do not assume one shape.
+
+| Failure | Body | Where |
+| --- | --- | --- |
+| Anything raised by a `/v1/runtime/*` route or its dependencies | `ErrorEnvelope` | `V1Error` + `app.main.handle_v1_error` |
+| Missing `Authorization` on a private runtime path | `ErrorEnvelope` | `runtime_request_context` middleware, before routing |
+| Request-schema/header validation on any `/v1/*` path | `ErrorEnvelope` | `app.main.handle_request_validation_error` |
+| Most `/v1/agents/*`, `/v1/vaults/*`, `/v1/admin/*` failures — session missing or expired (401), missing scope (403), agent/vault/key/run not found (404), state conflict (409), some 422s | `{"detail": "..."}` | `HTTPException` raised in `app.v1.routes`; **no `HTTPException` handler is registered** |
+| Expired or invalid SSE stream ticket (401) | `{"detail": "..."}` | `HTTPException` in `app.v1.sse` |
+| A few management failures: `Idempotency-Key` containing secret-shaped data (422), deployment missing or ambiguous (404/409), the legacy environment-claim conflict (409) | `ErrorEnvelope` | `V1Error` raised in `app.v1.routes` |
+| Process-level mutation rate limit on **any** `/v1/*` mutation, including `/v1/runtime/*` (429) | `{"detail": "mutation rate limit exceeded"}` | `mutation_rate_limit` middleware |
+| Unhandled server error (500) | `{"detail": "internal server error"}` | `app.main.handle_unexpected_error` |
+
+`{"detail": ...}` is FastAPI's default body, published as `DetailError`. It is
+unstructured: there is no `code`, no `details`, and no `request_id` in the body.
+The `x-request-id` **header** is still present on every response, including these.
+
+Envelope failures return this body, published as `ErrorEnvelope`:
 
 ```json
 {
@@ -169,13 +219,15 @@ Every `/v1/*` failure returns the same body, published as `ErrorEnvelope`:
 }
 ```
 
-All four fields are always present. `request_id` is also returned as the
-`x-request-id` response header on every request, including successes. `message`
+All four fields are always present *in an envelope response*. `request_id` is
+also returned as the `x-request-id` response header on every request, including
+successes and `detail` errors. `message`
 is redacted and truncated to 512 characters. `details` is bounded, redacted,
 typed context; it never contains credentials, authorization headers, signatures,
 stack traces, full prompts, or unbounded payloads.
 
-Stable codes, published as the `ErrorCode` enum:
+Stable codes, published as the `ErrorCode` enum. Every code below is reachable
+only through an envelope response; a `{"detail": ...}` body never carries one:
 
 | Code | Typical status | Meaning |
 | --- | --- | --- |
@@ -188,7 +240,7 @@ Stable codes, published as the `ErrorCode` enum:
 | `DEPLOYMENT_UNAVAILABLE` | 404 / 409 | Deployment missing, terminal, archived, or without an active version. |
 | `UPGRADE_REQUIRED` | 426 | Version headers missing, overlong, or an unsupported pair. |
 | `AGENT_VERSION_MISMATCH` | 409 | Reported agent version differs from the deployed version. |
-| `RATE_LIMITED` | 429 | Per-credential runtime limit exceeded. |
+| `RATE_LIMITED` | 429 | Per-credential runtime limit exceeded. This code appears **only** for that limiter. The separate process-level mutation limiter also returns 429 on any `/v1/*` mutation, but as `{"detail": "mutation rate limit exceeded"}` with no code — a 429 must never be assumed to carry `RATE_LIMITED`. |
 | `PAYLOAD_TOO_LARGE` | 413 | Decision or log batch exceeds its configured byte bound. |
 | `VALIDATION_ERROR` | 422 | Request schema or header validation failed. |
 | `UNSUPPORTED_MARKET` | 422 | Market is outside the vault's allowed set, or too many were requested. |
@@ -201,8 +253,12 @@ Stable codes, published as the `ErrorCode` enum:
 
 ## Runtime endpoints
 
+Every endpoint below requires a valid runtime credential. "(no additional
+scope)" means the operation needs authentication but no *particular* scope
+beyond it — it never means the operation is public.
+
 ```text
-GET  /v1/runtime/capabilities                        (no additional scope)
+GET  /v1/runtime/capabilities                        (authenticated; no additional scope)
 GET  /v1/runtime/context                             vault:read + positions:read + risk:read
 POST /v1/runtime/heartbeat                           heartbeat:write
 GET  /v1/runtime/market-data                         market:read
@@ -211,8 +267,8 @@ GET  /v1/runtime/risk-limits                         risk:read
 POST /v1/runtime/decisions                           decision:write
 POST /v1/runtime/logs                                logs:write
 POST /v1/runtime/trade-intents                       trade:propose
-POST /v1/runtime/readiness-runs                      (no additional scope)
-POST /v1/runtime/readiness-runs/{run_id}/finalize    (no additional scope)
+POST /v1/runtime/readiness-runs                      (authenticated; no additional scope)
+POST /v1/runtime/readiness-runs/{run_id}/finalize    (authenticated; no additional scope)
 ```
 
 `POST /v1/runtime/decisions`, `/logs`, `/trade-intents`, `/readiness-runs`, and

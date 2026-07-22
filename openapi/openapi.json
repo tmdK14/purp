@@ -2596,6 +2596,21 @@
         "title": "DeploymentCreateRequest",
         "type": "object"
       },
+      "DetailError": {
+        "description": "FastAPI's default error body, returned wherever no V1 handler applies.\n\n`app.v1.routes` and `app.v1.sse` raise `HTTPException`, and no\n`HTTPException` handler is registered, so those failures serialize as\n`{\"detail\": ...}`. The process-level mutation rate limiter (429) and the\nunhandled-exception handler (500) return the same shape everywhere.",
+        "properties": {
+          "detail": {
+            "description": "Unstructured human-readable reason. Not machine-parseable.",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "DetailError",
+        "type": "object"
+      },
       "DraftDeploymentCreate": {
         "properties": {
           "agent_version_id": {
@@ -2661,7 +2676,7 @@
         "type": "string"
       },
       "ErrorEnvelope": {
-        "description": "The stable error body every `/v1/*` operation returns on failure.\n\nDocumentation only: `app.v1.errors.error_response` already emits exactly this\nshape, and publishing it keeps generated SDK clients from inventing one.",
+        "description": "The stable error body `/v1/runtime/*` operations return on failure.\n\nDocumentation only: `app.v1.errors.error_response` already emits exactly this\nshape, and publishing it keeps generated SDK clients from inventing one. It is\n*not* universal — see `DetailError` and `_ENVELOPE_PATH_PREFIXES` below.",
         "properties": {
           "code": {
             "$ref": "#/components/schemas/ErrorCode",
@@ -9387,7 +9402,7 @@
     }
   },
   "info": {
-    "description": "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault foundation with Phase 2 paper-only custom runtime connectivity.\n\nWallet-authenticated owners manage agents, immutable versions, deployments, vault risk configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. Independently authenticated runtime principals operate only under `/v1/runtime/*` using hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, and a runtime principal never inherits owner permissions.\n\nRuntime protocol version `2.0` with SDK `0.2.0` is supported; protocol `1.0` with SDK `0.2.0` is deprecated; every other pair requires an upgrade. Every runtime request sends `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain authoritative.\n\nPhase 2 is paper-only. Trade intents are structural records: no endpoint performs trade execution, and none creates risk decisions, orders, fills, positions, deposits, withdrawals, fee settlement, or public performance. Errors use the stable `ErrorEnvelope` with a `code`, `message`, `request_id`, and bounded `details`.\n\nSee `docs/v1/runtime-protocol.md` for the normative runtime protocol contract.",
+    "description": "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault foundation with Phase 2 paper-only custom runtime connectivity.\n\nWallet-authenticated owners manage agents, immutable versions, deployments, vault risk configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. Independently authenticated runtime principals operate only under `/v1/runtime/*` using hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, and a runtime principal never inherits owner permissions.\n\nRuntime protocol version `2.0` with SDK `0.2.0` is supported; protocol `1.0` with SDK `0.2.0` is deprecated; every other pair requires an upgrade. Every runtime request sends `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain authoritative.\n\nPhase 2 is paper-only. Trade intents are structural records: no endpoint performs trade execution, and none creates risk decisions, orders, fills, positions, deposits, withdrawals, fee settlement, or public performance.\n\nError bodies differ by surface, and the contract declares which one each operation returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, `message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, `/v1/vaults/*`, and `/v1/admin/*` operations mostly return FastAPI's `{\"detail\": ...}` body, and return the envelope only for the specific failures raised as `V1Error` (`Idempotency-Key` content validation, deployment resolution, and the legacy environment-claim conflict). Independently of the route, the process-level mutation rate limiter returns `{\"detail\": ...}` with 429 on any `/v1/*` mutation and the unhandled-exception handler returns `{\"detail\": ...}` with 500 everywhere.\n\nSee `docs/v1/runtime-protocol.md` for the normative runtime protocol contract.",
     "title": "purp.win API",
     "version": "1.0.0"
   },
@@ -15823,21 +15838,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create or replace a feature-flag override",
@@ -15936,21 +15968,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create a V1 agent identity",
@@ -16020,21 +16069,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Read an agent identity",
@@ -16123,21 +16179,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Edit a V1 agent identity",
@@ -16223,27 +16296,70 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Deprecation": {
+                "description": "Always `true`; the operation is a Phase 1 adapter retained through 0.2.x.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "`</v1/agents/{agent_id}/keys>; rel=\"successor-version\"` — the canonical credential operation that replaces this one.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Purp-Legacy-Scope-Version": {
+                "description": "Always `1`; the legacy scope vocabulary the request body was interpreted under.",
+                "schema": {
+                  "enum": [
+                    "1"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create a scoped runtime API key (deprecated)",
@@ -16328,27 +16444,70 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Deprecation": {
+                "description": "Always `true`; the operation is a Phase 1 adapter retained through 0.2.x.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "`</v1/agents/{agent_id}/keys>; rel=\"successor-version\"` — the canonical credential operation that replaces this one.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Purp-Legacy-Scope-Version": {
+                "description": "Always `1`; the legacy scope vocabulary the request body was interpreted under.",
+                "schema": {
+                  "enum": [
+                    "1"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Revoke a runtime API key (deprecated)",
@@ -16433,27 +16592,70 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Deprecation": {
+                "description": "Always `true`; the operation is a Phase 1 adapter retained through 0.2.x.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "`</v1/agents/{agent_id}/keys>; rel=\"successor-version\"` — the canonical credential operation that replaces this one.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Purp-Legacy-Scope-Version": {
+                "description": "Always `1`; the legacy scope vocabulary the request body was interpreted under.",
+                "schema": {
+                  "enum": [
+                    "1"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Rotate a runtime API key (deprecated)",
@@ -16527,21 +16729,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "List an agent's deployments",
@@ -16630,21 +16839,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create a version-bound draft deployment",
@@ -16727,21 +16953,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Open a bounded deployment/runtime/readiness event stream",
@@ -16815,21 +17048,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "List runtime credential metadata",
@@ -16919,21 +17159,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create a deployment-bound runtime credential",
@@ -17023,21 +17280,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Revoke a runtime credential",
@@ -17127,21 +17401,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Rotate a runtime credential",
@@ -17222,21 +17513,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Pause Agent Endpoint",
@@ -17310,21 +17618,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "List immutable runtime readiness history",
@@ -17403,21 +17718,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Read one immutable runtime readiness run",
@@ -17498,21 +17820,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Resume Agent Endpoint",
@@ -17593,21 +17932,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Mint a single-use owner event-stream ticket",
@@ -17699,21 +18055,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create the agent's one V1 paper vault",
@@ -17787,21 +18160,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "List an agent's immutable versions",
@@ -17890,21 +18270,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create an immutable-on-activation agent version",
@@ -17994,21 +18391,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Activate an agent version",
@@ -18118,11 +18532,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -18258,11 +18682,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -18421,11 +18855,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Rate limited. The process-level mutation limiter returns `detail`; the per-credential runtime limiter returns the envelope."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -18571,11 +19032,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Rate limited. The process-level mutation limiter returns `detail`; the per-credential runtime limiter returns the envelope."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -18734,11 +19222,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Rate limited. The process-level mutation limiter returns `detail`; the per-credential runtime limiter returns the envelope."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -18919,11 +19434,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -19046,11 +19571,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -19182,11 +19717,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Rate limited. The process-level mutation limiter returns `detail`; the per-credential runtime limiter returns the envelope."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -19327,11 +19889,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Rate limited. The process-level mutation limiter returns `detail`; the per-credential runtime limiter returns the envelope."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -19467,11 +20056,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -19630,11 +20229,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Rate limited. The process-level mutation limiter returns `detail`; the per-credential runtime limiter returns the envelope."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           },
           "default": {
             "content": {
@@ -19714,21 +20340,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Read a V1 paper vault",
@@ -19819,21 +20452,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Create or replace platform-owned vault risk limits",
@@ -19924,21 +20574,38 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Validation failed. Either shape, depending on the failing check."
           },
-          "default": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/DetailError"
                 }
               }
             },
-            "description": "Stable V1 error envelope."
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
         "summary": "Transition a V1 vault state",

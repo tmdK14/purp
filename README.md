@@ -340,8 +340,8 @@ prefixed `PURP_`. The most load-bearing:
 | `PURP_AGENT_KEY_PEPPER` | *(unset)* | HMAC pepper for runtime credential digests; required for runtime auth |
 | `PURP_AGENT_KEY_PEPPER_VERSION` | `1` | current pepper version; previous versions stay verifiable during rotation |
 | `PURP_RUNTIME_REQUIRE_REDIS` | `false` | multi-worker runtime traffic refuses to start without distributed rate limiting |
-| `PURP_RUNTIME_PROTOCOL_SUPPORTED` | `2.0` | supported runtime protocol version (paired with `PURP_RUNTIME_SDK_SUPPORTED`) |
-| `PURP_RUNTIME_SDK_SUPPORTED` | `0.2.0` | supported SDK version |
+| `PURP_RUNTIME_PROTOCOL_SUPPORTED` | `2.0` | readiness-staleness baseline only — **does not** configure which protocol versions authenticate |
+| `PURP_RUNTIME_SDK_SUPPORTED` | `0.2.0` | readiness-staleness baseline only — **does not** configure which SDK versions authenticate |
 | `PURP_HTTP_PROXY` | *(unset)* | outbound proxy for venue-blocked cloud IPs |
 | `PURP_WALLET_DISCOVERY_INTERVAL_SECONDS` | `21600` | refresh the live Hyperliquid/Lighter roster every six hours |
 | `PURP_WALLET_DISCOVERY_LIMIT` | `76` | total active discovered accounts (60 Hyperliquid + 16 Lighter by default) |
@@ -432,7 +432,13 @@ deployment. Wallet and runtime authentication are separate systems — neither
 principal substitutes for the other. Every runtime request sends
 `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and
 `X-Purp-Agent-Version`; compatibility is pair-exact (`2.0`/`0.2.0` supported,
-`1.0`/`0.2.0` deprecated, everything else HTTP 426). Full contract:
+`1.0`/`0.2.0` deprecated, everything else HTTP 426). That pair table is
+hardcoded in `apps/api/app/v1/compatibility.py` and is not configurable:
+`PURP_RUNTIME_PROTOCOL_SUPPORTED` and `PURP_RUNTIME_SDK_SUPPORTED` are read only
+by readiness staleness evaluation (`apps/api/app/v1/readiness.py`), where a run
+whose recorded versions differ from the configured values is marked `STALE` with
+a `protocol_policy_changed` or `sdk_policy_changed` reason. Changing them does
+not admit or reject any runtime. Full contract:
 [`docs/v1/runtime-protocol.md`](docs/v1/runtime-protocol.md).
 
 **Jobs**

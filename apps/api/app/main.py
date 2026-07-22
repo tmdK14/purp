@@ -158,8 +158,16 @@ API_DESCRIPTION = (
     "authoritative.\n\n"
     "Phase 2 is paper-only. Trade intents are structural records: no endpoint performs trade "
     "execution, and none creates risk decisions, orders, fills, positions, deposits, "
-    "withdrawals, fee settlement, or public performance. Errors use the stable `ErrorEnvelope` "
-    "with a `code`, `message`, `request_id`, and bounded `details`.\n\n"
+    "withdrawals, fee settlement, or public performance.\n\n"
+    "Error bodies differ by surface, and the contract declares which one each operation "
+    "returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, "
+    "`message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, "
+    "`/v1/vaults/*`, and `/v1/admin/*` operations mostly return FastAPI's `{\"detail\": ...}` "
+    "body, and return the envelope only for the specific failures raised as `V1Error` "
+    "(`Idempotency-Key` content validation, deployment resolution, and the legacy "
+    "environment-claim conflict). Independently of the route, the process-level mutation "
+    "rate limiter returns `{\"detail\": ...}` with 429 on any `/v1/*` mutation and the "
+    "unhandled-exception handler returns `{\"detail\": ...}` with 500 everywhere.\n\n"
     "See `docs/v1/runtime-protocol.md` for the normative runtime protocol contract."
 )
 
@@ -184,10 +192,11 @@ app = FastAPI(
 
 
 class ErrorEnvelope(BaseModel):
-    """The stable error body every `/v1/*` operation returns on failure.
+    """The stable error body `/v1/runtime/*` operations return on failure.
 
     Documentation only: `app.v1.errors.error_response` already emits exactly this
-    shape, and publishing it keeps generated SDK clients from inventing one.
+    shape, and publishing it keeps generated SDK clients from inventing one. It is
+    *not* universal — see `DetailError` and `_ENVELOPE_PATH_PREFIXES` below.
     """
 
     code: ErrorCode = Field(description="Stable machine-readable error code.")
@@ -198,43 +207,140 @@ class ErrorEnvelope(BaseModel):
     )
 
 
+class DetailError(BaseModel):
+    """FastAPI's default error body, returned wherever no V1 handler applies.
+
+    `app.v1.routes` and `app.v1.sse` raise `HTTPException`, and no
+    `HTTPException` handler is registered, so those failures serialize as
+    `{"detail": ...}`. The process-level mutation rate limiter (429) and the
+    unhandled-exception handler (500) return the same shape everywhere.
+    """
+
+    detail: str = Field(description="Unstructured human-readable reason. Not machine-parseable.")
+
+
 _OPENAPI_METHODS = frozenset(
     {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 )
+
+_MUTATING_METHODS = frozenset({"post", "put", "patch", "delete"})
+
+# Only these operations resolve their principal, scopes, and payload entirely
+# through `V1Error`, so only these can honestly declare the envelope as their
+# catch-all error body. Everything else under `/v1/` reaches `require_principal`
+# / `_owned_agent` / `_owned_vault` / the SSE ticket check, which raise
+# `HTTPException`.
+_ENVELOPE_PATH_PREFIXES = ("/v1/runtime/",)
+
+_ENVELOPE_REF = {"$ref": "#/components/schemas/ErrorEnvelope"}
+_DETAIL_REF = {"$ref": "#/components/schemas/DetailError"}
 
 # Captured before the override below so the generator keeps every FastAPI
 # option (servers, webhooks, schema separation) instead of a partial re-call.
 _generate_openapi = app.openapi
 
 
-def versioned_openapi() -> dict[str, Any]:
-    """Publish the versioned error envelope alongside the generated contract.
+def _json_response(description: str, schema: dict[str, Any]) -> dict[str, Any]:
+    return {"description": description, "content": {"application/json": {"schema": schema}}}
 
-    The envelope is produced by an exception handler rather than a route return
-    type, so FastAPI cannot infer it. Attaching it here documents the real
-    surface without altering any route, dependency, or response behavior.
+
+_LEGACY_KEY_PATH_MARKER = "/api-keys"
+
+# `app.v1.routes._deprecated_key_headers` sets these on every successful
+# deprecated-adapter response. Documenting them lets generated clients see the
+# migration signal instead of discovering it at runtime.
+_DEPRECATION_RESPONSE_HEADERS = {
+    "Deprecation": {
+        "description": "Always `true`; the operation is a Phase 1 adapter retained through 0.2.x.",
+        "schema": {"type": "string", "enum": ["true"]},
+    },
+    "Link": {
+        "description": (
+            "`</v1/agents/{agent_id}/keys>; rel=\"successor-version\"` — the canonical "
+            "credential operation that replaces this one."
+        ),
+        "schema": {"type": "string"},
+    },
+    "X-Purp-Legacy-Scope-Version": {
+        "description": "Always `1`; the legacy scope vocabulary the request body was interpreted under.",
+        "schema": {"type": "string", "enum": ["1"]},
+    },
+}
+
+
+def _publish_schema(schemas: dict[str, Any], name: str, schema: dict[str, Any]) -> None:
+    """Add a documentation-only schema, refusing to silently shadow a generated one."""
+    existing = schemas.get(name)
+    if existing is not None and existing != schema:
+        raise RuntimeError(
+            f"OpenAPI component schema {name!r} is already published with a different "
+            "definition; rename the documentation-only model rather than overwriting it."
+        )
+    schemas[name] = schema
+
+
+def versioned_openapi() -> dict[str, Any]:
+    """Publish truthful error bodies alongside the generated contract.
+
+    Error bodies are produced by exception handlers and middleware rather than
+    route return types, so FastAPI cannot infer them. Attaching them here
+    documents the real surface — per operation, not as a blanket claim — without
+    altering any route, dependency, or response behavior.
     """
     if app.openapi_schema:
         return app.openapi_schema
     document = _generate_openapi()
-    envelope = ErrorEnvelope.model_json_schema(
-        ref_template="#/components/schemas/{model}"
-    )
-    definitions = envelope.pop("$defs", {})
     schemas = document.setdefault("components", {}).setdefault("schemas", {})
-    schemas.update(definitions)
-    schemas["ErrorEnvelope"] = envelope
-    reference = {"$ref": "#/components/schemas/ErrorEnvelope"}
+    for model, name in ((ErrorEnvelope, "ErrorEnvelope"), (DetailError, "DetailError")):
+        schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
+        for definition_name, definition in schema.pop("$defs", {}).items():
+            _publish_schema(schemas, definition_name, definition)
+        _publish_schema(schemas, name, schema)
+
     for path, item in document["paths"].items():
         if not path.startswith("/v1/"):
             continue
+        envelope_surface = path.startswith(_ENVELOPE_PATH_PREFIXES)
         for method, operation in item.items():
             if method not in _OPENAPI_METHODS:
                 continue
-            operation.setdefault("responses", {})["default"] = {
-                "description": "Stable V1 error envelope.",
-                "content": {"application/json": {"schema": reference}},
-            }
+            responses = operation.setdefault("responses", {})
+            if envelope_surface:
+                responses["default"] = _json_response(
+                    "Stable V1 error envelope.", _ENVELOPE_REF
+                )
+            # FastAPI generates a 422 `HTTPValidationError`, but the application
+            # replaces it: `handle_request_validation_error` returns the envelope
+            # for every `/v1/` path. Some management routes additionally raise
+            # `HTTPException(422)` directly, so their 422 is either shape.
+            if "422" in responses:
+                responses["422"] = _json_response(
+                    "Validation failed."
+                    if envelope_surface
+                    else "Validation failed. Either shape, depending on the failing check.",
+                    _ENVELOPE_REF
+                    if envelope_surface
+                    else {"anyOf": [_ENVELOPE_REF, _DETAIL_REF]},
+                )
+            if method in _MUTATING_METHODS:
+                responses["429"] = _json_response(
+                    "Rate limited. The process-level mutation limiter returns `detail`; "
+                    "the per-credential runtime limiter returns the envelope."
+                    if envelope_surface
+                    else "Mutation rate limit exceeded (process-level limiter).",
+                    {"anyOf": [_ENVELOPE_REF, _DETAIL_REF]} if envelope_surface else _DETAIL_REF,
+                )
+            responses["500"] = _json_response(
+                "Unhandled server error. Never the envelope; correlate with `x-request-id`.",
+                _DETAIL_REF,
+            )
+            if _LEGACY_KEY_PATH_MARKER in path:
+                for status_code, response in responses.items():
+                    if status_code.startswith("2"):
+                        response.setdefault("headers", {}).update(
+                            _DEPRECATION_RESPONSE_HEADERS
+                        )
+
     app.openapi_schema = document
     return document
 
