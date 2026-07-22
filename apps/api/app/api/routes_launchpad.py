@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from sqlalchemy import func
 from sqlmodel import Session, or_, select
 
 from ..config import settings
@@ -171,11 +172,22 @@ def explore_agents(
     represented by a compact performance row. Only the newest active deployment
     per agent appears, so restarting an agent does not duplicate its listing.
     """
+    newest_public_deployment_ids = (
+        select(func.max(AgentDeployment.id))
+        .join(StrategyAgent, StrategyAgent.id == AgentDeployment.agent_id)
+        .where(
+            AgentDeployment.status.in_(("running", "paused")),
+            StrategyAgent.visibility == "public",
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.archived_at.is_(None),
+        )
+        .group_by(AgentDeployment.agent_id)
+    )
     deployments = session.exec(
         select(AgentDeployment)
-        .where(AgentDeployment.status.in_(("running", "paused")))
-        .order_by(AgentDeployment.created_at.desc())
-        .limit(limit * 3)
+        .where(AgentDeployment.id.in_(newest_public_deployment_ids))
+        .order_by(AgentDeployment.created_at.desc(), AgentDeployment.id.desc())
+        .limit(limit)
     ).all()
 
     rows: list[ExploreAgentOut] = []
@@ -184,7 +196,12 @@ def explore_agents(
         if deployment.agent_id in seen:
             continue
         agent = session.get(StrategyAgent, deployment.agent_id)
-        if agent is None or agent.archived_at is not None:
+        if (
+            agent is None
+            or agent.archived_at is not None
+            or agent.visibility != "public"
+            or agent.published_at is None
+        ):
             continue
         seen.add(agent.id)
 

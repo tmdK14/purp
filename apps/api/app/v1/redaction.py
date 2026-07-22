@@ -28,6 +28,14 @@ _SECRET_PATTERNS = (
         r"|ant-(?:api\d{2}|admin\d{2})-[A-Za-z0-9_-]{24,}"
         r")(?![A-Za-z0-9_-])"
     ),
+    re.compile(
+        r"(?<![A-Za-z0-9_-])(?:"
+        r"AIza[A-Za-z0-9_-]{35}"
+        r"|hf_[A-Za-z0-9]{20,}"
+        r"|gsk_[A-Za-z0-9]{20,}"
+        r"|sk-or-v1-[A-Za-z0-9_-]{32,}"
+        r")(?![A-Za-z0-9_-])"
+    ),
 )
 _SENSITIVE_FIELD = re.compile(
     r"(?i)(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
@@ -46,7 +54,8 @@ def _redact_text(value: str) -> str:
     redacted = _SECRET_PATTERNS[1].sub(_REDACTED, redacted)
     redacted = _SECRET_PATTERNS[2].sub(_REDACTED, redacted)
     redacted = _SECRET_PATTERNS[3].sub(lambda match: f"{match.group(1)}={_REDACTED}", redacted)
-    return _SECRET_PATTERNS[4].sub(_REDACTED, redacted)
+    redacted = _SECRET_PATTERNS[4].sub(_REDACTED, redacted)
+    return _SECRET_PATTERNS[5].sub(_REDACTED, redacted)
 
 
 def contains_secret(value: str) -> bool:

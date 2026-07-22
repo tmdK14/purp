@@ -224,6 +224,7 @@ _OPENAPI_METHODS = frozenset(
 )
 
 _MUTATING_METHODS = frozenset({"post", "put", "patch", "delete"})
+_MAX_RUNTIME_REQUEST_BYTES = 1_048_576
 
 # Only these operations resolve their principal, scopes, and payload entirely
 # through `V1Error`, so only these can honestly declare the envelope as their
@@ -418,8 +419,63 @@ async def runtime_request_context(request: Request, call_next):  # noqa: ANN001,
     later protocol phases.
     """
     current_request_id = request_id(request)
+    runtime_path = request.url.path.startswith("/v1/runtime/")
+    if runtime_path and request.method in {"POST", "PUT", "PATCH"}:
+        raw_content_length = request.headers.get("content-length")
+        if raw_content_length is not None:
+            try:
+                declared_length = int(raw_content_length)
+            except ValueError:
+                declared_length = -1
+            if declared_length > _MAX_RUNTIME_REQUEST_BYTES:
+                return error_response(
+                    request,
+                    V1Error(
+                        413,
+                        ErrorCode.PAYLOAD_TOO_LARGE,
+                        "Runtime request body is too large",
+                        {"maximum_bytes": _MAX_RUNTIME_REQUEST_BYTES},
+                    ),
+                )
+
+        body_parts: list[bytes] = []
+        body_size = 0
+        while True:
+            message = await request.receive()
+            if message.get("type") == "http.disconnect":
+                break
+            chunk = message.get("body", b"")
+            body_size += len(chunk)
+            if body_size > _MAX_RUNTIME_REQUEST_BYTES:
+                return error_response(
+                    request,
+                    V1Error(
+                        413,
+                        ErrorCode.PAYLOAD_TOO_LARGE,
+                        "Runtime request body is too large",
+                        {"maximum_bytes": _MAX_RUNTIME_REQUEST_BYTES},
+                    ),
+                )
+            body_parts.append(chunk)
+            if not message.get("more_body", False):
+                break
+
+        replayed = False
+
+        async def replay_body():  # noqa: ANN202
+            nonlocal replayed
+            if replayed:
+                return {"type": "http.disconnect"}
+            replayed = True
+            return {
+                "type": "http.request",
+                "body": b"".join(body_parts),
+                "more_body": False,
+            }
+
+        request._receive = replay_body
     private_runtime_path = (
-        request.url.path.startswith("/v1/runtime/")
+        runtime_path
         and request.url.path != "/v1/runtime/capabilities"
     )
     if (

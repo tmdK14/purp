@@ -19,7 +19,7 @@ from app.v1.idempotency import (
 )
 from app.v1.models import IdempotencyRecord
 from app.v1.rate_limit import RuntimeRateLimiter
-from app.v1.redaction import redact_bounded_details, redact_secrets
+from app.v1.redaction import contains_secret, redact_bounded_details, redact_secrets
 
 
 @app.get("/__test_unhandled_error")
@@ -61,6 +61,57 @@ def test_redaction_covers_runtime_and_provider_secrets():
     assert "sk-test" not in text
     assert "sk-ant-secret" not in text
     assert "provider-value-without-known-prefix" not in text
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "AIza" + "A" * 35,
+        "hf_" + "b" * 32,
+        "gsk_" + "c" * 32,
+        "sk-or-v1-" + "d" * 48,
+    ],
+)
+def test_redaction_covers_common_provider_key_formats_without_over_redacting_ids(secret):
+    value = f"provider returned {secret} for agent_123 wallet 0x{'a' * 40}"
+
+    redacted = str(redact_secrets(value))
+
+    assert secret not in redacted
+    assert contains_secret(value)
+    assert "agent_123" in redacted
+    assert "0x" + "a" * 40 in redacted
+
+
+def test_runtime_receive_limit_rejects_content_length_and_chunked_bodies_before_parsing(client):
+    headers = {
+        "Authorization": "Bearer not-a-real-key",
+        "X-Purp-Protocol-Version": "2.0",
+        "X-Purp-SDK-Version": "0.2.0",
+        "X-Purp-Runtime-Version": "limit-test/0.2.0",
+        "X-Purp-Agent-Version": "1",
+        "Content-Type": "application/json",
+    }
+    declared = client.post(
+        "/v1/runtime/logs",
+        headers={**headers, "Content-Length": "1048577"},
+        content=b"{}",
+    )
+
+    def chunks():
+        yield b"{" + b"x" * 700_000
+        yield b"y" * 400_000 + b"}"
+
+    chunked = client.post(
+        "/v1/runtime/logs",
+        headers=headers,
+        content=chunks(),
+    )
+
+    for response in (declared, chunked):
+        assert response.status_code == 413
+        assert response.json()["code"] == "PAYLOAD_TOO_LARGE"
+        assert response.json()["details"] == {"maximum_bytes": 1048576}
 
 
 def test_bounded_details_redacts_and_limits_untrusted_values():

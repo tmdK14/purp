@@ -235,6 +235,29 @@ def test_agent_version_claim_cannot_change_attribution(client):
     }
 
 
+def test_paused_deployment_keeps_heartbeat_diagnostics_but_denies_runtime_reads(client):
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        assert deployment is not None
+        deployment.status = "paused"
+        session.add(deployment)
+        session.commit()
+
+    capabilities = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(client.seeded["runtime_key"]),
+    )
+    context = client.get(
+        "/v1/runtime/context",
+        headers=runtime_headers(client.seeded["runtime_key"]),
+    )
+
+    assert capabilities.status_code == 200
+    assert context.status_code == 409
+    assert context.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+    assert "paused" in context.json()["message"].lower()
+
+
 @pytest.mark.parametrize(
     "header",
     [
@@ -402,6 +425,36 @@ def test_legacy_locator_is_metadata_driven_and_scopes_only_narrow(client):
     )
     assert rejected.status_code == 401
     assert rejected.json()["code"] == "INVALID_CREDENTIAL"
+
+
+def test_missing_current_pepper_fails_closed_even_for_legacy_runtime_auth(client, monkeypatch):
+    raw = "purp_abcd1234." + "L" * 43
+    with Session(client.engine) as session:
+        session.add(
+            AgentApiKey(
+                agent_id=client.seeded["agent_id"],
+                deployment_id=client.seeded["deployment_id"],
+                key_prefix="purp_abcd1234",
+                key_hash=hashlib.sha256(raw.encode()).hexdigest(),
+                scopes=["runtime:read"],
+                environment="paper",
+                digest_algorithm="sha256_legacy",
+                pepper_version=None,
+                credential_schema_version=1,
+                legacy_scope_version=1,
+            )
+        )
+        session.commit()
+    monkeypatch.setattr(settings, "agent_key_pepper", "")
+
+    response = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(raw, protocol="1.0"),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "INVALID_CREDENTIAL"
+    assert "pepper" in response.json()["message"].lower()
 
 
 def test_bound_legacy_deployment_lookup_is_eligible_and_limited_to_two(client):

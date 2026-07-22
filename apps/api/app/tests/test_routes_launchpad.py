@@ -151,6 +151,11 @@ def test_a_stranger_cannot_list_another_agent(client):
 def test_launched_agents_appear_in_the_public_explore_market(client):
     agent = make_agent(client)
     with Session(client.engine) as session:
+        record = session.get(StrategyAgent, agent["id"])
+        assert record is not None
+        record.visibility = "public"
+        record.published_at = utcnow()
+        session.add(record)
         deployment = AgentDeployment(
             agent_id=agent["id"], route_version_id=0, spec_hash="a" * 64,
             owner_address=OWNER, idempotency_key="public-market-test",
@@ -177,6 +182,43 @@ def test_launched_agents_appear_in_the_public_explore_market(client):
     assert row["trade_count"] == 7
     assert row["owner_label"].startswith("0xaaaa")
     assert "Cache-Control" in response.headers
+
+
+def test_explore_filters_visibility_and_publication_before_applying_limit(client):
+    """Private/unlisted running runtimes cannot crowd an older public row out."""
+    with Session(client.engine) as session:
+        created = utcnow()
+        for index in range(5):
+            is_public = index == 0
+            agent = StrategyAgent(
+                owner_address=OWNER,
+                name=f"explore-boundary-{index}",
+                slug=f"explore-boundary-{index}",
+                status="paper",
+                visibility="public" if is_public else ("unlisted" if index % 2 else "private"),
+                published_at=created if is_public else (created if index == 3 else None),
+                created_at=created + timedelta(seconds=index),
+            )
+            session.add(agent)
+            session.flush()
+            session.add(
+                AgentDeployment(
+                    agent_id=agent.id,
+                    route_version_id=0,
+                    spec_hash=str(index) * 64,
+                    owner_address=OWNER,
+                    idempotency_key=f"explore-boundary-{index}",
+                    mode="paper",
+                    status="running",
+                    created_at=created + timedelta(seconds=index),
+                )
+            )
+        session.commit()
+
+    response = client.get("/launchpad/explore?limit=1")
+
+    assert response.status_code == 200
+    assert [row["name"] for row in response.json()] == ["explore-boundary-0"]
 
 
 def test_a_stranger_cannot_mutate_another_agent(client):

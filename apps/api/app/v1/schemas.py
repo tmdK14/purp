@@ -277,6 +277,18 @@ class AgentAggregateOut(BaseModel):
     deployment: DeploymentOut
 
 
+class DeveloperRuntimeProjectionOut(BaseModel):
+    """Owner-facing, backend-attested inputs for custom-runtime setup."""
+
+    version: AgentVersionOut
+    deployment: DeploymentOut
+    risk_limits: VaultRiskLimitsOut
+    protocol_version: str
+    sdk_version: str
+    compatibility: CompatibilityStatus
+    agent_version_number: int
+
+
 class RuntimeCapabilitiesOut(BaseModel):
     protocol_version: str
     minimum_protocol_version: str

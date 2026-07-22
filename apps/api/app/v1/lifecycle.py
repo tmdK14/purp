@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from ..models import AgentDeployment, StrategyAgent
@@ -18,7 +19,7 @@ from .audit import record_audit_event
 from .domain import DeploymentStatus, validate_transition
 from .errors import ErrorCode, V1Error
 from .idempotency import claim_idempotency, complete_idempotency
-from .models import AgentVersion, User, Vault, VaultRiskLimits
+from .models import AgentApiKey, AgentVersion, User, Vault, VaultRiskLimits
 from .schemas import (
     AgentAggregateCreateRequest,
     AgentAggregateOut,
@@ -432,20 +433,69 @@ def create_deployment(
             payload,
             use_savepoint=False,
         )
+        # Serialize deployment replacement per agent. Different idempotency
+        # keys may race, but the lock makes the later transaction observe and
+        # supersede the earlier one instead of leaving two authoritative
+        # runtimes for one environment.
+        locked_agent = session.exec(
+            select(StrategyAgent)
+            .where(StrategyAgent.id == agent.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).one()
         version_id = (
-            agent.current_version_id
+            locked_agent.current_version_id
             if request.agent_version_id is None
             else request.agent_version_id
         )
         version = session.get(AgentVersion, version_id) if version_id is not None else None
-        if version is None or version.agent_id != agent.id:
+        if version is None or version.agent_id != locked_agent.id:
             raise LifecycleValidationError("agent version is unavailable")
+        now = _now()
+        superseded = list(
+            session.exec(
+                select(AgentDeployment)
+                .where(
+                    AgentDeployment.agent_id == locked_agent.id,
+                    AgentDeployment.environment == request.environment,
+                    AgentDeployment.status.notin_(("stopped", "killed", "failed")),
+                )
+                .with_for_update()
+            ).all()
+        )
+        for previous in superseded:
+            before = _dump(previous)
+            previous.status = "stopped"
+            previous.status_reason = "Superseded by a newer deployment."
+            previous.state_version += 1
+            previous.stopped_at = now
+            previous.updated_at = now
+            session.add(previous)
+            session.exec(
+                update(AgentApiKey)
+                .where(
+                    AgentApiKey.deployment_id == previous.id,
+                    AgentApiKey.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+                .execution_options(synchronize_session=False)
+            )
+            record_audit_event(
+                session,
+                actor_id=principal.address,
+                action="deployment.supersede",
+                resource_type="deployment",
+                resource_id=previous.id,
+                before=before,
+                after=_dump(previous),
+                request_id=idempotency_key,
+            )
         deployment = AgentDeployment(
-            agent_id=agent.id,
+            agent_id=locked_agent.id,
             route_version_id=None,
             agent_version_id=version.id,
             spec_hash=request.spec_hash,
-            owner_address=agent.owner_address,
+            owner_address=locked_agent.owner_address,
             idempotency_key=idempotency_key,
             mode="paper",
             environment="paper",
@@ -498,10 +548,16 @@ def transition_owner_deployment(
             {},
             use_savepoint=False,
         )
+        session.exec(
+            select(StrategyAgent)
+            .where(StrategyAgent.id == agent.id)
+            .with_for_update()
+        ).one()
         deployments = session.exec(
             select(AgentDeployment)
             .where(AgentDeployment.agent_id == agent.id)
             .order_by(AgentDeployment.created_at.desc(), AgentDeployment.id.desc())
+            .with_for_update()
         ).all()
         allowed_values = {state.value for state in allowed}
         deployment = next(

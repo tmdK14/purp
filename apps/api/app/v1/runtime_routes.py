@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlmodel import Session
 
 from ..database import get_session
+from ..models import AgentDeployment
 from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
@@ -79,7 +80,17 @@ def require_idempotency_key(
 
 def require_runtime_context_principal(
     principal: RuntimePrincipal = Depends(require_runtime_principal),
+    session: Session = Depends(get_session),
 ) -> RuntimePrincipal:
+    deployment = session.get(AgentDeployment, principal.deployment_id)
+    if deployment is None or deployment.status == "paused":
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Runtime authority is paused by the owner"
+            if deployment is not None
+            else "Credential deployment is unavailable",
+        )
     for scope in ("vault:read", "positions:read", "risk:read"):
         if scope not in principal.scopes:
             raise V1Error(

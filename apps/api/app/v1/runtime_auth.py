@@ -112,6 +112,12 @@ def _invalid_credential(message: str = "Runtime credential is invalid") -> V1Err
 
 
 def _load_credential(session: Session, raw: str) -> tuple[AgentApiKey, bool]:
+    registry = settings.pepper_registry
+    # Runtime authentication is an all-or-nothing security boundary. Legacy
+    # SHA-256 verification remains available only while the current deployment
+    # pepper is configured; otherwise an accidental secret-config rollback
+    # must disable every runtime credential rather than only schema-v2 keys.
+    registry.current_secret
     prefix = extract_candidate_prefix(raw)
     record = session.exec(
         select(AgentApiKey).where(AgentApiKey.key_prefix == prefix)
@@ -138,7 +144,7 @@ def _load_credential(session: Session, raw: str) -> tuple[AgentApiKey, bool]:
         legacy = LEGACY_KEY_PATTERN.fullmatch(raw)
         if legacy is None or legacy.group(1) != record.key_prefix:
             raise _invalid_credential()
-    if not verify_credential_digest(raw, record, settings.pepper_registry):
+    if not verify_credential_digest(raw, record, registry):
         raise _invalid_credential()
     return record, is_legacy
 
@@ -400,12 +406,30 @@ def require_runtime_principal(
 def require_runtime_scope(scope: str) -> Callable[[RuntimePrincipal], RuntimePrincipal]:
     def dependency(
         principal: RuntimePrincipal = Depends(require_runtime_principal),
+        session: Session = Depends(get_session),
     ) -> RuntimePrincipal:
         if scope not in principal.scopes:
             raise V1Error(
                 403,
                 ErrorCode.SCOPE_DENIED,
                 f"Runtime scope is required: {scope}",
+            )
+        # Preserve the dependency's pure authorization seam for direct unit
+        # callers. FastAPI always injects a real Session on request paths.
+        if not hasattr(session, "get"):
+            return principal
+        deployment = session.get(AgentDeployment, principal.deployment_id)
+        if deployment is None:
+            raise V1Error(
+                409,
+                ErrorCode.DEPLOYMENT_UNAVAILABLE,
+                "Credential deployment is unavailable",
+            )
+        if deployment.status == "paused" and scope != "heartbeat:write":
+            raise V1Error(
+                409,
+                ErrorCode.DEPLOYMENT_UNAVAILABLE,
+                "Runtime authority is paused by the owner",
             )
         return principal
 

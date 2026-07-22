@@ -20,6 +20,7 @@ from ..services.auth import (
     require_wallet_principal,
 )
 from .domain import InvalidStateTransition
+from .compatibility import evaluate_compatibility
 from .credentials import (
     issue_credential,
     list_credentials,
@@ -63,6 +64,7 @@ from .schemas import (
     AgentVersionCreateRequest,
     AgentVersionOut,
     DeploymentOut,
+    DeveloperRuntimeProjectionOut,
     DraftDeploymentCreate,
     VaultCreateRequest,
     VaultOut,
@@ -330,6 +332,55 @@ def list_versions_endpoint(
         .where(AgentVersion.agent_id == agent.id)
         .order_by(AgentVersion.version_number)
     ).all()
+
+
+@router.get(
+    "/agents/{agent_id}/developer-runtime",
+    response_model=DeveloperRuntimeProjectionOut,
+    summary="Read the backend-attested custom-runtime setup projection",
+)
+def get_developer_runtime_projection_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    if agent.current_version_id is None or agent.vault_id is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "An activated version and vault are required for runtime setup",
+        )
+    version = session.get(AgentVersion, agent.current_version_id)
+    limits = session.get(VaultRiskLimits, agent.vault_id)
+    deployment = session.exec(
+        select(AgentDeployment)
+        .where(
+            AgentDeployment.agent_id == agent.id,
+            AgentDeployment.agent_version_id == agent.current_version_id,
+            AgentDeployment.status.notin_(("stopped", "killed", "failed")),
+        )
+        .order_by(AgentDeployment.id.desc())
+    ).first()
+    if version is None or limits is None or deployment is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Runtime setup projection is incomplete",
+        )
+    sdk_version = "0.2.0"
+    return DeveloperRuntimeProjectionOut(
+        version=AgentVersionOut.model_validate(version),
+        deployment=DeploymentOut.model_validate(deployment),
+        risk_limits=_risk_limits_out(limits),
+        protocol_version=version.runtime_protocol_version,
+        sdk_version=sdk_version,
+        compatibility=evaluate_compatibility(
+            version.runtime_protocol_version, sdk_version
+        ),
+        agent_version_number=version.version_number,
+    )
 
 
 @router.post(
@@ -802,6 +853,26 @@ def get_vault_endpoint(
     session: Session = Depends(get_session),
 ):
     return _vault_out(_owned_vault(session, vault_id, principal))
+
+
+@router.get(
+    "/vaults/{vault_id}/risk-limits",
+    response_model=VaultRiskLimitsOut,
+    summary="Read current platform-owned vault risk limits",
+)
+def get_vault_risk_limits_endpoint(
+    vault_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    _owned_vault(session, vault_id, principal)
+    limits = session.exec(
+        select(VaultRiskLimits).where(VaultRiskLimits.vault_id == vault_id)
+    ).one_or_none()
+    if limits is None:
+        raise HTTPException(status_code=404, detail="vault risk limits not found")
+    return _risk_limits_out(limits)
 
 
 @router.post("/vaults/{vault_id}/state", response_model=VaultOut, summary="Transition a V1 vault state")

@@ -252,7 +252,7 @@ def test_phase2_migration_refuses_to_discard_security_or_readiness_evidence(
                     digest_algorithm, credential_schema_version, legacy_scope_version
                 ) VALUES (
                     999, 'phase2', 'phase2-hash', '[]', 'paper', CURRENT_TIMESTAMP,
-                    'hmac_sha256', 2, 1
+                    'HMAC_SHA256', 2, 1
                 )
                 """
             )

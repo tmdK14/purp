@@ -14,7 +14,7 @@ from app.main import app
 from app.models import AgentDeployment, AuditEvent, StrategyAgent, UserSession
 from app.services.auth import _hash
 from app.v1.domain import DeploymentStatus, validate_transition
-from app.v1.models import AgentVersion, IdempotencyRecord, User, Vault, VaultRiskLimits
+from app.v1.models import AgentApiKey, AgentVersion, IdempotencyRecord, User, Vault, VaultRiskLimits
 from app.v1.services import create_agent_identity
 
 
@@ -27,6 +27,9 @@ OTHER_TOKEN = "v2-lifecycle-other-token"
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setattr(settings, "admin_token", "v2-lifecycle-admin")
+    monkeypatch.setattr(settings, "agent_key_pepper", "v2-lifecycle-pepper")
+    monkeypatch.setattr(settings, "agent_key_pepper_version", 19)
+    monkeypatch.setattr(settings, "agent_key_previous_peppers_json", "{}")
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
@@ -420,6 +423,100 @@ def test_deployment_creation_rejects_zero_agent_version_id(client):
                 )
             ).all()
         ) == 0
+
+
+def test_new_deployment_atomically_supersedes_old_runtime_and_revokes_its_keys(client):
+    aggregate = create_aggregate(client)
+    agent_id = aggregate["agent"]["id"]
+    old_deployment_id = aggregate["deployment"]["id"]
+    with Session(client.engine) as session:
+        old = session.get(AgentDeployment, old_deployment_id)
+        assert old is not None
+        old.status = "running"
+        session.add(old)
+        session.commit()
+
+    activated = client.post(
+        f"/v1/agents/{agent_id}/versions/{aggregate['version']['id']}/activate",
+        headers=headers("supersession-activate-version"),
+    )
+    assert activated.status_code == 200, activated.text
+
+    issued = client.post(
+        f"/v1/agents/{agent_id}/keys",
+        headers=headers("supersession-old-key"),
+        json={
+            "deployment_id": old_deployment_id,
+            "scopes": ["market:read", "vault:read", "positions:read", "risk:read"],
+        },
+    )
+    assert issued.status_code == 201, issued.text
+
+    created = client.post(
+        f"/v1/agents/{agent_id}/deployments",
+        headers=headers("supersession-new-deployment"),
+        json={
+            "agent_version_id": aggregate["version"]["id"],
+            "environment": "paper",
+            "mode": "paper",
+            "spec_hash": "superseding-spec",
+        },
+    )
+
+    assert created.status_code == 201, created.text
+    with Session(client.engine) as session:
+        old = session.get(AgentDeployment, old_deployment_id)
+        key = session.get(AgentApiKey, issued.json()["id"])
+        assert old is not None and old.status == "stopped"
+        assert old.stopped_at is not None
+        assert key is not None and key.revoked_at is not None
+        active = session.exec(
+            select(AgentDeployment).where(
+                AgentDeployment.agent_id == agent_id,
+                AgentDeployment.environment == "paper",
+                AgentDeployment.status.notin_(("stopped", "killed", "failed")),
+            )
+        ).all()
+        assert [item.id for item in active] == [created.json()["id"]]
+
+
+def test_owner_can_read_current_risk_limits_for_developer_setup(client):
+    aggregate = create_aggregate(client)
+
+    response = client.get(
+        f"/v1/vaults/{aggregate['vault']['id']}/risk-limits",
+        headers=headers("risk-limits-read"),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["vault_id"] == aggregate["vault"]["id"]
+    assert response.json()["allowed_markets"] == ["BTC-PERP"]
+
+
+def test_owner_gets_one_backend_attested_developer_runtime_projection(client):
+    aggregate = create_aggregate(client)
+    agent_id = aggregate["agent"]["id"]
+    activated = client.post(
+        f"/v1/agents/{agent_id}/versions/{aggregate['version']['id']}/activate",
+        headers=headers("developer-projection-activate"),
+    )
+    assert activated.status_code == 200, activated.text
+
+    response = client.get(
+        f"/v1/agents/{agent_id}/developer-runtime",
+        headers=headers("developer-projection-read"),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "version": activated.json(),
+        "deployment": aggregate["deployment"],
+        "risk_limits": aggregate["risk_limits"],
+        "protocol_version": "2.0",
+        "sdk_version": "0.2.0",
+        "compatibility": "SUPPORTED",
+        "agent_version_number": 1,
+    }
 
 
 @pytest.mark.parametrize("initial", ["running", "degraded", "disconnected"])
