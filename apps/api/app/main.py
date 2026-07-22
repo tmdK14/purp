@@ -10,14 +10,12 @@ import asyncio
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -200,6 +198,15 @@ class ErrorEnvelope(BaseModel):
     )
 
 
+_OPENAPI_METHODS = frozenset(
+    {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+)
+
+# Captured before the override below so the generator keeps every FastAPI
+# option (servers, webhooks, schema separation) instead of a partial re-call.
+_generate_openapi = app.openapi
+
+
 def versioned_openapi() -> dict[str, Any]:
     """Publish the versioned error envelope alongside the generated contract.
 
@@ -209,13 +216,7 @@ def versioned_openapi() -> dict[str, Any]:
     """
     if app.openapi_schema:
         return app.openapi_schema
-    document = get_openapi(
-        title=app.title,
-        version=app.version,
-        description=app.description,
-        tags=app.openapi_tags,
-        routes=app.routes,
-    )
+    document = _generate_openapi()
     envelope = ErrorEnvelope.model_json_schema(
         ref_template="#/components/schemas/{model}"
     )
@@ -237,10 +238,6 @@ def versioned_openapi() -> dict[str, Any]:
     app.openapi_schema = document
     return document
 
-
-_OPENAPI_METHODS = frozenset(
-    {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
-)
 
 app.openapi = versioned_openapi
 
