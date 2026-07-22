@@ -12,6 +12,8 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -149,6 +151,30 @@ _mutation_windows: dict[str, deque[float]] = defaultdict(deque)
 @app.exception_handler(V1Error)
 async def handle_v1_error(request: Request, error: V1Error):  # noqa: ANN201
     return error_response(request, error)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation_error(  # noqa: ANN201
+    request: Request, error: RequestValidationError
+):
+    if not request.url.path.startswith("/v1/"):
+        return await request_validation_exception_handler(request, error)
+    fields = sorted(
+        {
+            str(location[-1])[:120]
+            for item in error.errors()
+            if (location := item.get("loc"))
+        }
+    )[:20]
+    return error_response(
+        request,
+        V1Error(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            "Request validation failed",
+            {"fields": fields},
+        ),
+    )
 
 
 @app.exception_handler(Exception)

@@ -11,7 +11,9 @@ explosion (~4 queries × thousands of markets). Instead we:
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from threading import RLock
 from typing import Optional
 
 from sqlalchemy import func, text
@@ -195,6 +197,10 @@ def build_rows(session: Session) -> list[dict]:
                 "depth_50bps_bid": ob.depth_50bps_bid if ob else None,
                 "depth_50bps_ask": ob.depth_50bps_ask if ob else None,
                 "timestamp": ms.timestamp,
+                "orderbook_timestamp": ob.timestamp if ob else None,
+                "orderbook_age_seconds": (
+                    round(_age_seconds(ob.timestamp), 1) if ob else None
+                ),
                 "best_bid": ob.best_bid if ob else None,
                 "best_ask": ob.best_ask if ob else None,
                 "price": cur_price,
@@ -222,29 +228,62 @@ def build_rows(session: Session) -> list[dict]:
 # ---------------------------------------------------------------------------
 # In-memory cache (single process; refreshed after each collection)
 # ---------------------------------------------------------------------------
-_cache: dict = {"rows": None, "built_at": 0.0}
+_cache: dict = {"rows": None, "built_at": 0.0, "generation": 0}
+_cache_lock = RLock()
 _CACHE_TTL = 120.0  # safety fallback; collection refreshes the cache explicitly
+
+
+@dataclass(frozen=True)
+class RowsCacheSnapshot:
+    """One atomic cache generation and its residence age."""
+
+    rows: list[dict]
+    age_seconds: float
+    generation: int
+
+
+def get_rows_snapshot(session: Session) -> RowsCacheSnapshot:
+    """Return rows and age from the same cache generation.
+
+    Refresh is serialized with readers so a caller cannot pair old rows with a
+    newer generation's build time (or vice versa).
+    """
+    with _cache_lock:
+        rows = _cache.get("rows")
+        built_at = float(_cache.get("built_at", 0.0))
+        if rows is None or (time.time() - built_at) >= _CACHE_TTL:
+            refresh_rows_cache(session)
+            rows = _cache["rows"]
+            built_at = float(_cache["built_at"])
+        return RowsCacheSnapshot(
+            rows=rows,
+            age_seconds=max(0.0, time.time() - built_at),
+            generation=int(_cache.get("generation", 0)),
+        )
 
 
 def get_rows(session: Session) -> list[dict]:
     """Cached rows for read endpoints. Rebuilds only if the cache is cold/stale."""
-    rows = _cache["rows"]
-    if rows is not None and (time.time() - _cache["built_at"]) < _CACHE_TTL:
-        return rows
-    return refresh_rows_cache(session)
+    return get_rows_snapshot(session).rows
 
 
 def refresh_rows_cache(session: Session) -> list[dict]:
-    rows = build_rows(session)
-    _cache["rows"] = rows
-    _cache["built_at"] = time.time()
-    return rows
+    global _cache
+    with _cache_lock:
+        rows = build_rows(session)
+        _cache = {
+            "rows": rows,
+            "built_at": time.time(),
+            "generation": int(_cache.get("generation", 0)) + 1,
+        }
+        return rows
 
 
 def cache_age_seconds() -> Optional[float]:
-    if _cache["rows"] is None:
-        return None
-    return time.time() - _cache["built_at"]
+    with _cache_lock:
+        if _cache.get("rows") is None:
+            return None
+        return max(0.0, time.time() - float(_cache.get("built_at", 0.0)))
 
 
 # Retention lives in services/retention.py — it must run independently of a

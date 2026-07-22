@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .compatibility import CompatibilityStatus
 from .domain import AgentStatus, VaultStatus
@@ -153,6 +153,16 @@ class AgentApiKeyOut(BaseModel):
 
 
 DECIMAL_PATTERN = r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"
+MAX_ALLOWED_MARKETS = 100
+MAX_ALLOWED_MARKET_LENGTH = 120
+MAX_ALLOWED_ORDER_TYPES = 16
+MAX_ALLOWED_ORDER_TYPE_LENGTH = 40
+AllowedMarket = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_ALLOWED_MARKET_LENGTH)
+]
+AllowedOrderType = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_ALLOWED_ORDER_TYPE_LENGTH)
+]
 
 
 class VaultCreateRequest(BaseModel):
@@ -203,8 +213,12 @@ class VaultRiskLimitsRequest(BaseModel):
     max_orders_per_minute: int = Field(ge=0)
     max_slippage_bps: int = Field(ge=0, le=10_000)
     minimum_liquidity: str = Field(pattern=DECIMAL_PATTERN)
-    allowed_markets: list[str] = Field(default_factory=list)
-    allowed_order_types: list[str] = Field(default_factory=list)
+    allowed_markets: list[AllowedMarket] = Field(
+        default_factory=list, max_length=MAX_ALLOWED_MARKETS
+    )
+    allowed_order_types: list[AllowedOrderType] = Field(
+        default_factory=list, max_length=MAX_ALLOWED_ORDER_TYPES
+    )
     cooldown_seconds: int = Field(ge=0)
     close_only: bool = False
 
@@ -305,8 +319,10 @@ class RuntimeRiskLimitsOut(BaseModel):
     max_orders_per_minute: int
     max_slippage_bps: int
     minimum_liquidity: str
-    allowed_markets: list[str]
-    allowed_order_types: list[str]
+    allowed_markets: list[AllowedMarket] = Field(max_length=MAX_ALLOWED_MARKETS)
+    allowed_order_types: list[AllowedOrderType] = Field(
+        max_length=MAX_ALLOWED_ORDER_TYPES
+    )
     cooldown_seconds: int
     close_only: bool
     updated_at: datetime
@@ -359,8 +375,10 @@ class RuntimeContextOut(BaseModel):
     nav: str
     positions: list[RuntimePositionOut]
     risk_limits: RuntimeRiskLimitsOut
-    allowed_markets: list[str]
-    allowed_order_types: list[str]
+    allowed_markets: list[AllowedMarket] = Field(max_length=MAX_ALLOWED_MARKETS)
+    allowed_order_types: list[AllowedOrderType] = Field(
+        max_length=MAX_ALLOWED_ORDER_TYPES
+    )
     compatibility: CompatibilityStatus
     feature_flags: dict[str, bool]
     close_only: bool

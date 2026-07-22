@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from threading import Event, Thread
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +32,7 @@ from app.v1.models import (
     Vault,
     VaultRiskLimits,
 )
+from app.v1.schemas import VaultRiskLimitsRequest
 
 
 OWNER = "0x" + "6" * 40
@@ -323,20 +325,20 @@ def test_positions_and_risk_limits_are_safe_decimal_string_projections(client):
     assert "owner" not in limits.text.lower()
 
 
-def test_market_data_reuses_shared_cache_and_bounds_one_candle_query_per_market(
+def test_market_data_reuses_generation_consistent_shared_cache(
     client, monkeypatch
 ):
     calls = 0
-    original_get_rows = queries.get_rows
+    original_get_rows_snapshot = queries.get_rows_snapshot
     with Session(client.engine) as session:
-        original_get_rows(session)  # warm the public cache before measuring
+        original_get_rows_snapshot(session)  # warm the public cache before measuring
 
-    def recording_get_rows(session):
+    def recording_get_rows_snapshot(session):
         nonlocal calls
         calls += 1
-        return original_get_rows(session)
+        return original_get_rows_snapshot(session)
 
-    monkeypatch.setattr(queries, "get_rows", recording_get_rows)
+    monkeypatch.setattr(queries, "get_rows_snapshot", recording_get_rows_snapshot)
     candle_queries: list[tuple[str, object]] = []
 
     def capture(_connection, _cursor, statement, parameters, _context, _executemany):
@@ -355,13 +357,10 @@ def test_market_data_reuses_shared_cache_and_bounds_one_candle_query_per_market(
 
     assert response.status_code == 200, response.text
     assert calls == 1
-    assert len(candle_queries) == 1
-    statement, parameters = candle_queries[0]
-    assert " limit " in statement
-    assert 2 in parameters
+    assert candle_queries == []
     body = response.json()
     assert len(body) == 1
-    assert len(body[0]["candles"]) == 2
+    assert body[0]["candles"] == []
     assert body[0]["market"] == "BTC-PERP"
     assert body[0]["mark_price"] == "61000.5"
     assert body[0]["bid"] == "60999.5"
@@ -369,7 +368,24 @@ def test_market_data_reuses_shared_cache_and_bounds_one_candle_query_per_market(
     assert body[0]["funding_rate"] == "0.0001"
     assert body[0]["open_interest"] == "1234.5"
     assert body[0]["freshness"] == "fresh"
-    assert all(isinstance(candle["close"], str) for candle in body[0]["candles"])
+
+
+def test_candles_are_explicitly_unavailable_for_every_timeframe(client):
+    one_minute = client.get(
+        "/v1/runtime/market-data?markets=BTC-PERP&timeframe=1m&limit=20",
+        headers=client.runtime_headers,
+    )
+    one_hour = client.get(
+        "/v1/runtime/market-data?markets=BTC-PERP&timeframe=1h&limit=20",
+        headers=client.runtime_headers,
+    )
+
+    assert one_minute.status_code == 200, one_minute.text
+    assert one_hour.status_code == 200, one_hour.text
+    assert one_minute.json()[0]["timeframe"] == "1m"
+    assert one_hour.json()[0]["timeframe"] == "1h"
+    assert one_minute.json()[0]["candles"] == []
+    assert one_hour.json()[0]["candles"] == []
 
 
 def test_disallowed_market_is_rejected_before_shared_or_candle_reads(client, monkeypatch):
@@ -380,7 +396,7 @@ def test_disallowed_market_is_rejected_before_shared_or_candle_reads(client, mon
         called = True
         raise AssertionError("shared cache must not be read before allowlist validation")
 
-    monkeypatch.setattr(queries, "get_rows", forbidden_get_rows)
+    monkeypatch.setattr(queries, "get_rows_snapshot", forbidden_get_rows)
     response = client.get(
         "/v1/runtime/market-data?markets=SOL-PERP&timeframe=1m&limit=20",
         headers=client.runtime_headers,
@@ -459,8 +475,13 @@ def test_freshness_includes_shared_cache_age(client, monkeypatch):
     btc = next(row for row in cached if row["symbol"] == "BTC-PERP")
     btc["age_seconds"] = 700
     btc["stale"] = False
-    monkeypatch.setattr(queries, "get_rows", lambda _session: cached)
-    monkeypatch.setattr(queries, "cache_age_seconds", lambda: 100.0)
+    monkeypatch.setattr(
+        queries,
+        "get_rows_snapshot",
+        lambda _session: queries.RowsCacheSnapshot(
+            rows=cached, age_seconds=100.0, generation=42
+        ),
+    )
 
     response = client.get(
         "/v1/runtime/market-data?markets=BTC-PERP&timeframe=1m&limit=1",
@@ -470,6 +491,118 @@ def test_freshness_includes_shared_cache_age(client, monkeypatch):
     assert response.status_code == 409
     assert response.json()["code"] == "MARKET_STALE"
     assert response.json()["details"]["freshness_seconds"] == 800
+
+
+def test_cache_snapshot_rows_and_age_are_generation_consistent_under_refresh(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        queries,
+        "_cache",
+        {"rows": None, "built_at": 0.0, "generation": 0},
+    )
+    counter = 0
+
+    def build_rows(_session):
+        nonlocal counter
+        counter += 1
+        return [{"generation": counter}]
+
+    monkeypatch.setattr(queries, "build_rows", build_rows)
+    queries.refresh_rows_cache(None)
+    stop = Event()
+    started = Event()
+    observations: list[tuple[int, int, float]] = []
+
+    def read_repeatedly():
+        while not stop.is_set():
+            snapshot = queries.get_rows_snapshot(None)
+            observations.append(
+                (
+                    snapshot.rows[0]["generation"],
+                    snapshot.generation,
+                    snapshot.age_seconds,
+                )
+            )
+            started.set()
+
+    reader = Thread(target=read_repeatedly)
+    reader.start()
+    assert started.wait(timeout=1)
+    for _ in range(100):
+        queries.refresh_rows_cache(None)
+    stop.set()
+    reader.join(timeout=1)
+
+    assert observations
+    assert not reader.is_alive()
+    assert all(
+        row_generation == generation and age >= 0
+        for row_generation, generation, age in observations
+    )
+
+
+def test_stale_orderbook_quotes_are_omitted(client):
+    with Session(client.engine) as session:
+        orderbook = session.exec(
+            select(OrderbookSnapshot).where(
+                OrderbookSnapshot.market_id == client.seeded["btc_market_id"]
+            )
+        ).one()
+        orderbook.timestamp = datetime.now(timezone.utc) - timedelta(seconds=1000)
+        session.add(orderbook)
+        session.commit()
+    queries._cache = {"rows": None, "built_at": 0.0}
+
+    response = client.get(
+        "/v1/runtime/market-data?markets=BTC-PERP&timeframe=1m&limit=1",
+        headers=client.runtime_headers,
+    )
+
+    assert response.status_code == 200, response.text
+    market = response.json()[0]
+    assert market["mark_price"] == "61000.5"
+    assert market["bid"] is None
+    assert market["ask"] is None
+    assert market["spread_bps"] is None
+
+
+def test_cold_cache_and_multi_market_reads_remain_query_bounded(client):
+    with Session(client.engine) as session:
+        session.add(
+            MarketSnapshot(
+                market_id=client.seeded["eth_market_id"],
+                timestamp=datetime.now(timezone.utc) - timedelta(seconds=5),
+                mark_price=3500.25,
+            )
+        )
+        session.commit()
+    queries._cache = {"rows": None, "built_at": 0.0}
+    statements: list[str] = []
+
+    def capture(_connection, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lower())
+
+    event.listen(client.engine, "before_cursor_execute", capture)
+    try:
+        response = client.get(
+            "/v1/runtime/market-data?markets=BTC-PERP,ETH-PERP&timeframe=5m&limit=500",
+            headers=client.runtime_headers,
+        )
+    finally:
+        event.remove(client.engine, "before_cursor_execute", capture)
+
+    assert response.status_code == 200, response.text
+    assert [item["market"] for item in response.json()] == ["BTC-PERP", "ETH-PERP"]
+    per_market_candle_queries = [
+        statement
+        for statement in statements
+        if "from market_snapshots" in statement
+        and "where market_snapshots.market_id =" in statement
+        and "order by market_snapshots.timestamp desc" in statement
+    ]
+    assert per_market_candle_queries == []
+    assert len(statements) <= 12
 
 
 def test_market_query_is_bounded_to_500_rows_and_requested_market_count(client):
@@ -493,3 +626,95 @@ def test_unsupported_timeframe_is_rejected_as_query_validation(client):
     )
 
     assert response.status_code == 422
+    assert response.json() == {
+        "code": "VALIDATION_ERROR",
+        "message": "Request validation failed",
+        "request_id": response.headers["x-request-id"],
+        "details": {"fields": ["timeframe"]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [
+        ("markets=&timeframe=1m&limit=20", "markets"),
+        ("markets=BTC-PERP&timeframe=1m&limit=501", "limit"),
+    ],
+)
+def test_runtime_query_validation_has_exact_stable_redacted_envelope(
+    client, query, field
+):
+    response = client.get(
+        f"/v1/runtime/market-data?{query}", headers=client.runtime_headers
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "code": "VALIDATION_ERROR",
+        "message": "Request validation failed",
+        "request_id": response.headers["x-request-id"],
+        "details": {"fields": [field]},
+    }
+    assert client.seeded["credential"] not in response.text
+
+
+def test_management_allowlists_bound_count_and_item_length():
+    valid = {
+        "max_leverage": "2",
+        "max_position_notional": "1000",
+        "max_position_pct_nav": "0.2",
+        "max_total_exposure_pct_nav": "1",
+        "max_market_exposure_pct_nav": "0.5",
+        "max_daily_loss_pct": "0.05",
+        "max_drawdown_pct": "0.2",
+        "max_order_notional": "500",
+        "max_orders_per_minute": 10,
+        "max_slippage_bps": 25,
+        "minimum_liquidity": "1000",
+        "allowed_markets": ["BTC-PERP"],
+        "allowed_order_types": ["limit"],
+        "cooldown_seconds": 5,
+    }
+
+    VaultRiskLimitsRequest(**valid)
+    with pytest.raises(ValueError):
+        VaultRiskLimitsRequest(**(valid | {"allowed_markets": ["M"] * 101}))
+    with pytest.raises(ValueError):
+        VaultRiskLimitsRequest(
+            **(valid | {"allowed_markets": ["M" * 121]})
+        )
+    with pytest.raises(ValueError):
+        VaultRiskLimitsRequest(
+            **(valid | {"allowed_order_types": ["O" * 41]})
+        )
+
+
+def test_runtime_context_bounds_corrupt_legacy_allowlist_outputs(client):
+    with Session(client.engine) as session:
+        limits = session.exec(
+            select(VaultRiskLimits).where(
+                VaultRiskLimits.vault_id == client.seeded["vault_id"]
+            )
+        ).one()
+        limits.allowed_markets = [f"M{i:03d}" for i in range(150)] + ["X" * 200]
+        limits.allowed_order_types = [f"type-{i:02d}" for i in range(30)] + ["Y" * 80]
+        session.add(limits)
+        session.commit()
+
+    response = client.get("/v1/runtime/context", headers=client.runtime_headers)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["allowed_markets"]) == 100
+    assert len(body["allowed_order_types"]) == 16
+    assert max(map(len, body["allowed_markets"])) <= 120
+    assert max(map(len, body["allowed_order_types"])) <= 40
+    assert body["risk_limits"]["allowed_markets"] == body["allowed_markets"]
+    assert body["risk_limits"]["allowed_order_types"] == body["allowed_order_types"]
+
+    dropped_market = client.get(
+        "/v1/runtime/market-data?markets=M149&timeframe=1m&limit=1",
+        headers=client.runtime_headers,
+    )
+    assert dropped_market.status_code == 422
+    assert dropped_market.json()["code"] == "UNSUPPORTED_MARKET"

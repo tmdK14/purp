@@ -8,20 +8,19 @@ from typing import Any
 from sqlmodel import Session, select
 
 from ..config import settings
-from ..models import MarketSnapshot
 from ..services import queries
 from .errors import ErrorCode, V1Error
 from .models import Vault, VaultRiskLimits
 from .runtime_auth import RuntimePrincipal
 from .schemas import (
-    RuntimeCandle,
+    MAX_ALLOWED_MARKET_LENGTH,
+    MAX_ALLOWED_MARKETS,
     RuntimeMarketDataOut,
     RuntimeMarketDataQuery,
 )
 
 
 MAX_RUNTIME_MARKETS = 20
-MAX_CANDLE_ROWS = 500
 
 
 def _decimal(value: Any) -> str | None:
@@ -66,7 +65,16 @@ def _load_allowed_markets(
             ErrorCode.DEPLOYMENT_UNAVAILABLE,
             "Runtime market permissions are unavailable",
         )
-    return {market.strip().upper() for market in limits.allowed_markets}
+    normalized = sorted(
+        {
+            market.strip().upper()
+            for market in limits.allowed_markets
+            if isinstance(market, str)
+            and market.strip()
+            and len(market.strip()) <= MAX_ALLOWED_MARKET_LENGTH
+        }
+    )
+    return set(normalized[:MAX_ALLOWED_MARKETS])
 
 
 def _classify_freshness(
@@ -114,32 +122,23 @@ def _timestamp(row: dict[str, Any], age: int) -> datetime:
     return datetime.now(timezone.utc) - timedelta(seconds=age)
 
 
-def _candles(
-    session: Session, *, market_id: int, limit: int
-) -> list[RuntimeCandle]:
-    snapshots = session.exec(
-        select(MarketSnapshot)
-        .where(MarketSnapshot.market_id == market_id)
-        .order_by(MarketSnapshot.timestamp.desc(), MarketSnapshot.id.desc())
-        .limit(min(limit, MAX_CANDLE_ROWS, settings.runtime_market_candle_limit))
-    ).all()
-    candles: list[RuntimeCandle] = []
-    for snapshot in reversed(snapshots):
-        price = snapshot.mark_price if snapshot.mark_price is not None else snapshot.last_price
-        price_string = _decimal(price)
-        if price_string is None:
-            continue
-        candles.append(
-            RuntimeCandle(
-                timestamp=_as_utc(snapshot.timestamp),
-                open=price_string,
-                high=price_string,
-                low=price_string,
-                close=price_string,
-                volume=_decimal(snapshot.volume_24h) or "0",
-            )
-        )
-    return candles
+def _fresh_quotes(
+    row: dict[str, Any], *, cache_age_seconds: float
+) -> tuple[str | None, str | None, str | None]:
+    """Return top-of-book only while its own normalized timestamp is usable."""
+    timestamp = row.get("orderbook_timestamp")
+    raw_age = row.get("orderbook_age_seconds")
+    if not isinstance(timestamp, datetime) or raw_age is None:
+        return None, None, None
+    age = max(0.0, float(raw_age)) + max(0.0, cache_age_seconds)
+    stale_after = max(120.0, settings.collect_interval_seconds * 2.5)
+    if age > stale_after:
+        return None, None, None
+    return (
+        _decimal(row.get("best_bid")),
+        _decimal(row.get("best_ask")),
+        _decimal(row.get("spread_bps")),
+    )
 
 
 def read_runtime_market_data(
@@ -158,8 +157,9 @@ def read_runtime_market_data(
                 {"market": market},
             )
 
-    rows = queries.get_rows(session)
-    cache_age = queries.cache_age_seconds() or 0.0
+    cache_snapshot = queries.get_rows_snapshot(session)
+    rows = cache_snapshot.rows
+    cache_age = cache_snapshot.age_seconds
     selected: list[tuple[str, dict[str, Any], int, str]] = []
     for market in requested:
         row = _cached_market(rows, market)
@@ -184,23 +184,19 @@ def read_runtime_market_data(
 
     output: list[RuntimeMarketDataOut] = []
     for market, row, age, freshness in selected:
-        candles = _candles(session, market_id=int(row["db_id"]), limit=query.limit)
-        if not candles:
-            raise V1Error(
-                409,
-                ErrorCode.MARKET_UNAVAILABLE,
-                "Allowed market candle data is unavailable",
-                {"market": market},
-            )
+        bid, ask, spread_bps = _fresh_quotes(row, cache_age_seconds=cache_age)
         output.append(
             RuntimeMarketDataOut(
                 market=market,
                 timeframe=query.timeframe,
-                candles=candles,
+                # MarketSnapshot stores sampled prices and rolling 24-hour
+                # volume, not interval OHLCV. Returning an empty series is the
+                # only honest candle representation until an interval store exists.
+                candles=[],
                 mark_price=_decimal(row.get("price")),
-                bid=_decimal(row.get("best_bid")),
-                ask=_decimal(row.get("best_ask")),
-                spread_bps=_decimal(row.get("spread_bps")),
+                bid=bid,
+                ask=ask,
+                spread_bps=spread_bps,
                 recent_volume=_decimal(row.get("volume_24h")),
                 funding_rate=_decimal(row.get("funding_rate")),
                 open_interest=_decimal(row.get("open_interest")),

@@ -14,7 +14,15 @@ from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureFlag, is_feature_enabled
 from .models import FeatureFlagOverride, NavSnapshot, Position, Vault, VaultRiskLimits
 from .runtime_auth import RuntimePrincipal
-from .schemas import RuntimeContextOut, RuntimePositionOut, RuntimeRiskLimitsOut
+from .schemas import (
+    MAX_ALLOWED_MARKET_LENGTH,
+    MAX_ALLOWED_MARKETS,
+    MAX_ALLOWED_ORDER_TYPE_LENGTH,
+    MAX_ALLOWED_ORDER_TYPES,
+    RuntimeContextOut,
+    RuntimePositionOut,
+    RuntimeRiskLimitsOut,
+)
 
 
 MAX_RUNTIME_POSITIONS = 500
@@ -46,6 +54,20 @@ def _position_out(position: Position) -> RuntimePositionOut:
     )
 
 
+def _bounded_allowlist(
+    values: list[str], *, count: int, item_length: int
+) -> list[str]:
+    return sorted(
+        {
+            value.strip()
+            for value in values
+            if isinstance(value, str)
+            and value.strip()
+            and len(value.strip()) <= item_length
+        }
+    )[:count]
+
+
 def _risk_out(limits: VaultRiskLimits) -> RuntimeRiskLimitsOut:
     return RuntimeRiskLimitsOut(
         vault_id=limits.vault_id,
@@ -60,8 +82,16 @@ def _risk_out(limits: VaultRiskLimits) -> RuntimeRiskLimitsOut:
         max_orders_per_minute=limits.max_orders_per_minute,
         max_slippage_bps=limits.max_slippage_bps,
         minimum_liquidity=_decimal(limits.minimum_liquidity),
-        allowed_markets=sorted(set(limits.allowed_markets)),
-        allowed_order_types=sorted(set(limits.allowed_order_types)),
+        allowed_markets=_bounded_allowlist(
+            limits.allowed_markets,
+            count=MAX_ALLOWED_MARKETS,
+            item_length=MAX_ALLOWED_MARKET_LENGTH,
+        ),
+        allowed_order_types=_bounded_allowlist(
+            limits.allowed_order_types,
+            count=MAX_ALLOWED_ORDER_TYPES,
+            item_length=MAX_ALLOWED_ORDER_TYPE_LENGTH,
+        ),
         cooldown_seconds=limits.cooldown_seconds,
         close_only=limits.close_only,
         updated_at=limits.updated_at,
