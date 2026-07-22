@@ -650,6 +650,92 @@ def test_heartbeat_schema_rejects_nested_normalized_key_collisions():
         )
 
 
+def test_heartbeat_schema_iteratively_bounds_very_deep_metadata():
+    from app.v1.schemas import HeartbeatRequest
+
+    metadata: object = "leaf"
+    for _ in range(1_500):
+        metadata = {"level": metadata}
+
+    first = HeartbeatRequest(**heartbeat_payload(metadata=metadata))
+    second = HeartbeatRequest(**heartbeat_payload(metadata=metadata))
+
+    assert first.metadata == second.metadata
+    stack = [(first.metadata, 0)]
+    maximum_depth = 0
+    flattened_values = []
+    while stack:
+        value, depth = stack.pop()
+        maximum_depth = max(maximum_depth, depth)
+        if isinstance(value, dict):
+            stack.extend((item, depth + 1) for item in value.values())
+        elif isinstance(value, list):
+            stack.extend((item, depth + 1) for item in value)
+        else:
+            flattened_values.append(value)
+    assert maximum_depth <= 7
+    assert "[TRUNCATED]" in flattened_values
+
+
+def test_heartbeat_schema_stably_bounds_excessive_width_and_nodes():
+    from app.v1.schemas import HeartbeatRequest
+
+    metadata = {
+        f"branch-{branch}": [
+            {"value": f"item-{branch}-{item}"} for item in range(80)
+        ]
+        for branch in range(80)
+    }
+
+    first = HeartbeatRequest(**heartbeat_payload(metadata=metadata))
+    second = HeartbeatRequest(**heartbeat_payload(metadata=metadata))
+
+    assert first.metadata == second.metadata
+    stack = [first.metadata]
+    node_count = 0
+    while stack:
+        value = stack.pop()
+        node_count += 1
+        if isinstance(value, dict):
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
+    assert node_count <= 501
+    assert len(first.metadata) <= 51
+    assert "TRUNCATED" in str(first.metadata)
+
+
+def test_heartbeat_route_accepts_excessive_metadata_with_stable_bounded_projection(
+    client,
+):
+    now = database_time(client)
+    set_deployment(
+        client,
+        last_heartbeat_persisted_at=now - timedelta(
+            seconds=settings.runtime_heartbeat_persist_seconds + 1
+        ),
+    )
+    metadata = {
+        f"branch-{branch}": [
+            {"value": f"item-{branch}-{item}"} for item in range(80)
+        ]
+        for branch in range(80)
+    }
+
+    response = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(sequence=9, metadata=metadata),
+    )
+
+    assert response.status_code == 200, response.text
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        stored = deployment.runtime_metadata["metadata"]
+        assert len(stored) <= 51
+        assert "TRUNCATED" in str(stored)
+
+
 def test_heartbeat_route_rejects_nested_normalized_key_collisions_without_mutation(
     client,
 ):
@@ -666,8 +752,16 @@ def test_heartbeat_route_rejects_nested_normalized_key_collisions_without_mutati
     assert response.json()["code"] == "VALIDATION_ERROR"
     with Session(client.engine) as session:
         deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        assert deployment.accepted_runtime_boot_id == BOOT_ID
         assert deployment.accepted_heartbeat_sequence == 8
+        assert deployment.runtime_boot_id == BOOT_ID
         assert deployment.heartbeat_sequence == 8
+        assert session.exec(
+            select(RuntimeEvent).where(
+                RuntimeEvent.deployment_id == deployment.id,
+                RuntimeEvent.event_type == "runtime.heartbeat",
+            )
+        ).all() == []
 
 
 def test_degraded_runtime_error_is_persisted_immediately_but_bounded(client):

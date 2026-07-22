@@ -409,7 +409,7 @@ class HeartbeatRequest(BaseModel):
     @field_validator("metadata")
     @classmethod
     def normalize_metadata(cls, value: dict) -> dict:
-        return _normalize_runtime_json(value)
+        return _normalize_bounded_heartbeat_metadata(value)
 
 
 class HeartbeatOut(BaseModel):
@@ -423,8 +423,10 @@ class HeartbeatOut(BaseModel):
 
 _MAX_RUNTIME_JSON_DEPTH = 6
 _MAX_RUNTIME_JSON_NODES = 500
+_MAX_HEARTBEAT_METADATA_ITEMS = 50
 _MAX_RUNTIME_JSON_KEY_LENGTH = 120
 _MAX_RUNTIME_JSON_STRING_LENGTH = 4096
+_TRUNCATED_RUNTIME_VALUE = "[TRUNCATED]"
 
 
 def _normalize_runtime_text(value: str) -> str:
@@ -452,6 +454,90 @@ def _normalize_runtime_json(value: Any) -> Any:
             normalized[safe_key] = _normalize_runtime_json(item)
         return normalized
     return value
+
+
+def _normalize_bounded_heartbeat_metadata(value: dict) -> dict:
+    """Iteratively normalize heartbeat metadata within storage-safe bounds."""
+    root: list[Any] = []
+    stack: list[tuple[Any, int, dict[str, Any] | list[Any], str | None]] = [
+        (value, 0, root, None)
+    ]
+    nodes = 0
+
+    def assign(
+        parent: dict[str, Any] | list[Any], key: str | None, item: Any
+    ) -> None:
+        if isinstance(parent, list):
+            parent.append(item)
+        else:
+            assert key is not None
+            parent[key] = item
+
+    while stack:
+        current, depth, parent, key = stack.pop()
+        if nodes >= _MAX_RUNTIME_JSON_NODES:
+            assign(parent, key, _TRUNCATED_RUNTIME_VALUE)
+            break
+        nodes += 1
+
+        if depth > _MAX_RUNTIME_JSON_DEPTH:
+            assign(parent, key, _TRUNCATED_RUNTIME_VALUE)
+            continue
+        if isinstance(current, str):
+            normalized = _normalize_runtime_text(current)
+            if len(normalized) > _MAX_RUNTIME_JSON_STRING_LENGTH:
+                normalized = (
+                    normalized[:_MAX_RUNTIME_JSON_STRING_LENGTH]
+                    + _TRUNCATED_RUNTIME_VALUE
+                )
+            assign(parent, key, normalized)
+            continue
+        if isinstance(current, dict):
+            normalized_dict: dict[str, Any] = {}
+            assign(parent, key, normalized_dict)
+            selected: list[tuple[str, Any]] = []
+            normalized_keys: set[str] = set()
+            for index, (raw_key, item) in enumerate(current.items()):
+                if index >= _MAX_HEARTBEAT_METADATA_ITEMS:
+                    break
+                safe_key = _normalize_runtime_text(raw_key)
+                if safe_key in normalized_keys:
+                    raise ValueError(
+                        "structured runtime data has colliding normalized keys"
+                    )
+                normalized_keys.add(safe_key)
+                selected.append((safe_key, item))
+            if len(current) > _MAX_HEARTBEAT_METADATA_ITEMS:
+                marker_key = "_truncated"
+                suffix = 2
+                while marker_key in normalized_keys:
+                    marker_key = f"_truncated_{suffix}"
+                    suffix += 1
+                stack.append(
+                    (True, depth + 1, normalized_dict, marker_key)
+                )
+            stack.extend(
+                (item, depth + 1, normalized_dict, safe_key)
+                for safe_key, item in reversed(selected)
+            )
+            continue
+        if isinstance(current, list):
+            normalized_list: list[Any] = []
+            assign(parent, key, normalized_list)
+            selected_items = current[:_MAX_HEARTBEAT_METADATA_ITEMS]
+            if len(current) > _MAX_HEARTBEAT_METADATA_ITEMS:
+                stack.append(
+                    (_TRUNCATED_RUNTIME_VALUE, depth + 1, normalized_list, None)
+                )
+            stack.extend(
+                (item, depth + 1, normalized_list, None)
+                for item in reversed(selected_items)
+            )
+            continue
+        assign(parent, key, current)
+
+    normalized = root[0] if root else {}
+    return normalized if isinstance(normalized, dict) else {}
 
 
 def _validate_runtime_json(value: Any) -> Any:
