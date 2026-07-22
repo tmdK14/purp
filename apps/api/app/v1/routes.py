@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlmodel import Session, select
 
 from ..config import settings
@@ -28,7 +29,15 @@ from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
 from .feature_flags import set_feature_override
 from .models import AgentApiKey, AgentVersion, Vault, VaultRiskLimits
+from .models import ReadinessRun
+from .readiness import readiness_run_out
 from .redaction import contains_secret
+from .sse import (
+    STREAM_TICKET_TTL_SECONDS,
+    consume_stream_ticket,
+    mint_stream_ticket_record,
+    stream_agent_events,
+)
 from .lifecycle import (
     LifecycleValidationError,
     activate_version,
@@ -61,6 +70,8 @@ from .schemas import (
     VaultStateRequest,
     FeatureFlagOverrideOut,
     FeatureFlagOverrideRequest,
+    ReadinessRunOut,
+    StreamTicketOut,
 )
 from .services import (
     create_agent_identity,
@@ -434,6 +445,96 @@ def resume_agent_endpoint(
     session: Session = Depends(get_session),
 ):
     return _owner_deployment_transition(agent_id, "resume", principal, idempotency_key, session)
+
+
+@router.get(
+    "/agents/{agent_id}/readiness-runs",
+    response_model=list[ReadinessRunOut],
+    summary="List immutable runtime readiness history",
+)
+def list_readiness_runs_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    runs = session.exec(
+        select(ReadinessRun)
+        .where(ReadinessRun.agent_id == agent.id)
+        .order_by(ReadinessRun.started_at.desc(), ReadinessRun.id.desc())
+        .limit(100)
+    ).all()
+    return [readiness_run_out(session, run) for run in runs]
+
+
+@router.get(
+    "/agents/{agent_id}/readiness-runs/{run_id}",
+    response_model=ReadinessRunOut,
+    summary="Read one immutable runtime readiness run",
+)
+def get_readiness_run_endpoint(
+    agent_id: int,
+    run_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    run = session.get(ReadinessRun, run_id)
+    if run is None or run.agent_id != agent.id:
+        raise HTTPException(status_code=404, detail="readiness run not found")
+    return readiness_run_out(session, run)
+
+
+@router.post(
+    "/agents/{agent_id}/stream-ticket",
+    response_model=StreamTicketOut,
+    summary="Mint a single-use owner event-stream ticket",
+)
+def mint_v1_stream_ticket_endpoint(
+    agent_id: int,
+    idempotency_key: str = Depends(_idempotency_key),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    del idempotency_key  # Each single-use ticket is intentionally a fresh credential.
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    raw = mint_stream_ticket_record(session, principal, agent.id)
+    return StreamTicketOut(ticket=raw, expires_in_seconds=STREAM_TICKET_TTL_SECONDS)
+
+
+@router.get(
+    "/agents/{agent_id}/events",
+    summary="Open a bounded deployment/runtime/readiness event stream",
+)
+async def v1_agent_events_endpoint(
+    agent_id: int,
+    request: Request,
+    ticket: str = Query(min_length=32, max_length=200),
+    last_event_id: int | None = Query(default=None, ge=0, le=9_223_372_036_854_775_807),
+    resume_header: int | None = Header(
+        default=None,
+        alias="Last-Event-ID",
+        ge=0,
+        le=9_223_372_036_854_775_807,
+    ),
+    session: Session = Depends(get_session),
+):
+    consumed = consume_stream_ticket(session, ticket, agent_id)
+    agent = session.get(StrategyAgent, agent_id)
+    if agent is None or (
+        consumed.address != "admin" and agent.owner_address != consumed.address
+    ):
+        raise HTTPException(status_code=404, detail="agent not found")
+    engine = session.get_bind()
+    cursor = last_event_id if last_event_id is not None else (resume_header or 0)
+    return StreamingResponse(
+        stream_agent_events(request, engine, agent_id, last_event_id=cursor),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post(

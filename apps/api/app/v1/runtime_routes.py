@@ -9,6 +9,14 @@ from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
 from .heartbeat import accept_heartbeat
+from .models import RuntimeEvent
+from .readiness import (
+    attest_readiness_result,
+    finalize_readiness_run,
+    readiness_run_out,
+    start_readiness_run,
+    validate_readiness_run,
+)
 from .runtime_auth import RuntimePrincipal, require_runtime_principal, require_runtime_scope
 from .runtime_context import (
     build_runtime_context,
@@ -29,6 +37,7 @@ from .schemas import (
     RuntimeMarketDataQuery,
     RuntimePositionOut,
     RuntimeRiskLimitsOut,
+    ReadinessRunOut,
     LogBatchAcceptedOut,
     LogBatchRequest,
     TradeIntentAcceptedOut,
@@ -37,6 +46,15 @@ from .schemas import (
 
 
 router = APIRouter(prefix="/v1/runtime", tags=["runtime"])
+
+
+def optional_readiness_run(
+    x_purp_readiness_run: Annotated[
+        int | None,
+        Header(alias="X-Purp-Readiness-Run", ge=1),
+    ] = None,
+) -> int | None:
+    return x_purp_readiness_run
 
 
 def require_idempotency_key(
@@ -100,19 +118,60 @@ def runtime_capabilities(
 
 @router.get("/context", response_model=RuntimeContextOut)
 def runtime_context(
+    request: Request,
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_context_principal),
 ) -> RuntimeContextOut:
-    return build_runtime_context(session, principal)
+    validate_readiness_run(session, principal, readiness_run_id)
+    output = build_runtime_context(session, principal)
+    attest_readiness_result(
+        session,
+        principal,
+        readiness_run_id,
+        "context",
+        request_id=request.state.request_id,
+        referenced_resource_type="deployment",
+        referenced_resource_id=str(principal.deployment_id),
+    )
+    session.commit()
+    return output
 
 
 @router.post("/heartbeat", response_model=HeartbeatOut)
 def runtime_heartbeat(
     request: HeartbeatRequest,
+    http_request: Request,
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("heartbeat:write")),
 ) -> HeartbeatOut:
-    return accept_heartbeat(session, principal, request)
+    validate_readiness_run(session, principal, readiness_run_id)
+    output = accept_heartbeat(session, principal, request)
+    if readiness_run_id is not None:
+        event = RuntimeEvent(
+            agent_id=principal.agent_id,
+            deployment_id=principal.deployment_id,
+            event_type="runtime.readiness.heartbeat",
+            credential_id=principal.credential_id,
+            request_id=http_request.state.request_id,
+            readiness_run_id=readiness_run_id,
+            message="Readiness heartbeat accepted",
+            payload={"sequence": request.sequence},
+        )
+        session.add(event)
+        session.flush()
+        attest_readiness_result(
+            session,
+            principal,
+            readiness_run_id,
+            "heartbeat",
+            request_id=http_request.state.request_id,
+            referenced_resource_type="runtime_event",
+            referenced_resource_id=str(event.id),
+        )
+        session.commit()
+    return output
 
 
 @router.get("/positions", response_model=list[RuntimePositionOut])
@@ -125,28 +184,74 @@ def runtime_positions(
 
 @router.get("/risk-limits", response_model=RuntimeRiskLimitsOut)
 def runtime_risk_limits(
+    request: Request,
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("risk:read")),
 ) -> RuntimeRiskLimitsOut:
-    return read_runtime_risk_limits(session, principal)
+    validate_readiness_run(session, principal, readiness_run_id)
+    output = read_runtime_risk_limits(session, principal)
+    attest_readiness_result(
+        session,
+        principal,
+        readiness_run_id,
+        "risk_limits",
+        request_id=request.state.request_id,
+        referenced_resource_type="vault_risk_limits",
+        referenced_resource_id=str(output.vault_id),
+    )
+    session.commit()
+    return output
 
 
 @router.get("/market-data", response_model=list[RuntimeMarketDataOut])
 def runtime_market_data(
+    request: Request,
     markets: str = Query(min_length=1, max_length=2000),
     timeframe: Literal["1m", "5m", "15m", "1h", "4h", "1d"] = Query(
         default="1m"
     ),
     limit: int = Query(default=100, ge=1, le=500),
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("market:read")),
 ) -> list[RuntimeMarketDataOut]:
+    validate_readiness_run(session, principal, readiness_run_id)
     query = RuntimeMarketDataQuery(
         markets=markets,
         timeframe=timeframe,
         limit=limit,
     )
-    return read_runtime_market_data(session, principal, query)
+    try:
+        output = read_runtime_market_data(session, principal, query)
+    except V1Error as error:
+        if readiness_run_id is not None:
+            expected = error.code == ErrorCode.UNSUPPORTED_MARKET
+            attest_readiness_result(
+                session,
+                principal,
+                readiness_run_id,
+                "invalid_market" if expected else "market_data",
+                request_id=request.state.request_id,
+                referenced_resource_type="error",
+                referenced_resource_id=request.state.request_id,
+                status="passed" if expected else "failed",
+                failure_code=error.code.value,
+                diagnostic_details=error.details,
+            )
+            session.commit()
+        raise
+    attest_readiness_result(
+        session,
+        principal,
+        readiness_run_id,
+        "market_data",
+        request_id=request.state.request_id,
+        referenced_resource_type="normalized_market_data",
+        referenced_resource_id=",".join(item.market for item in output),
+    )
+    session.commit()
+    return output
 
 
 @router.post(
@@ -157,11 +262,42 @@ def runtime_market_data(
 )
 def runtime_decision(
     request: DecisionRequest,
+    http_request: Request,
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     idempotency_key: str = Depends(require_idempotency_key),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("decision:write")),
 ) -> DecisionAcceptedOut:
-    return write_decision(session, principal, request, idempotency_key)
+    validate_readiness_run(session, principal, readiness_run_id)
+    try:
+        output = write_decision(session, principal, request, idempotency_key)
+    except V1Error as error:
+        if readiness_run_id is not None:
+            attest_readiness_result(
+                session,
+                principal,
+                readiness_run_id,
+                "decision_write",
+                request_id=http_request.state.request_id,
+                referenced_resource_type="error",
+                referenced_resource_id=http_request.state.request_id,
+                status="failed",
+                failure_code=error.code.value,
+                diagnostic_details=error.details,
+            )
+            session.commit()
+        raise
+    attest_readiness_result(
+        session,
+        principal,
+        readiness_run_id,
+        "decision_write",
+        request_id=http_request.state.request_id,
+        referenced_resource_type="decision",
+        referenced_resource_id=str(output.id),
+    )
+    session.commit()
+    return output
 
 
 @router.post(
@@ -173,17 +309,55 @@ def runtime_decision(
 def runtime_logs(
     request: LogBatchRequest,
     http_request: Request,
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     idempotency_key: str = Depends(require_idempotency_key),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("logs:write")),
 ) -> LogBatchAcceptedOut:
     del idempotency_key  # Transport contract only; log deduplication is batch-ID based.
-    return write_log_batch(
+    validate_readiness_run(session, principal, readiness_run_id)
+    if readiness_run_id is not None:
+        if request.readiness_run_id not in (None, readiness_run_id):
+            raise V1Error(
+                409,
+                ErrorCode.READINESS_RESTRICTED,
+                "Readiness header and payload do not match",
+            )
+        request = request.model_copy(update={"readiness_run_id": readiness_run_id})
+    try:
+        output = write_log_batch(
+            session,
+            principal,
+            request,
+            request_id=http_request.state.request_id,
+        )
+    except V1Error as error:
+        if readiness_run_id is not None:
+            attest_readiness_result(
+                session,
+                principal,
+                readiness_run_id,
+                "log_write",
+                request_id=http_request.state.request_id,
+                referenced_resource_type="error",
+                referenced_resource_id=http_request.state.request_id,
+                status="failed",
+                failure_code=error.code.value,
+                diagnostic_details=error.details,
+            )
+            session.commit()
+        raise
+    attest_readiness_result(
         session,
         principal,
-        request,
+        readiness_run_id,
+        "log_write",
         request_id=http_request.state.request_id,
+        referenced_resource_type="log_batch",
+        referenced_resource_id=str(output.id),
     )
+    session.commit()
+    return output
 
 
 @router.post(
@@ -194,8 +368,92 @@ def runtime_logs(
 )
 def runtime_trade_intent(
     request: TradeIntentRequest,
+    http_request: Request,
+    readiness_run_id: int | None = Depends(optional_readiness_run),
     idempotency_key: str = Depends(require_idempotency_key),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
 ) -> TradeIntentAcceptedOut:
-    return submit_structural_intent(session, principal, request, idempotency_key)
+    validate_readiness_run(session, principal, readiness_run_id)
+    if readiness_run_id is not None:
+        if request.readiness_run_id not in (None, readiness_run_id):
+            raise V1Error(
+                409,
+                ErrorCode.READINESS_RESTRICTED,
+                "Readiness header and payload do not match",
+            )
+        request = request.model_copy(update={"readiness_run_id": readiness_run_id})
+    try:
+        output = submit_structural_intent(session, principal, request, idempotency_key)
+    except V1Error as error:
+        if readiness_run_id is not None:
+            expected = error.code == ErrorCode.IDEMPOTENCY_REPLAY
+            resource_id = str(error.details.get("resource_id", http_request.state.request_id))
+            attest_readiness_result(
+                session,
+                principal,
+                readiness_run_id,
+                "duplicate_idempotency" if expected else "intent_schema",
+                request_id=http_request.state.request_id,
+                referenced_resource_type="trade_intent" if expected else "error",
+                referenced_resource_id=resource_id,
+                status="passed" if expected else "failed",
+                failure_code=error.code.value,
+                diagnostic_details=error.details,
+            )
+            session.commit()
+        raise
+    attest_readiness_result(
+        session,
+        principal,
+        readiness_run_id,
+        "intent_schema",
+        request_id=http_request.state.request_id,
+        referenced_resource_type="trade_intent",
+        referenced_resource_id=str(output.id),
+    )
+    session.commit()
+    return output
+
+
+@router.post(
+    "/readiness-runs",
+    response_model=ReadinessRunOut,
+    status_code=status.HTTP_201_CREATED,
+    description="Starts an immutable paper-only server-attested readiness run.",
+)
+def runtime_readiness_start(
+    request: Request,
+    idempotency_key: str = Depends(require_idempotency_key),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_principal),
+) -> ReadinessRunOut:
+    run = start_readiness_run(
+        session,
+        principal,
+        idempotency_key,
+        request_id=request.state.request_id,
+    )
+    return readiness_run_out(session, run)
+
+
+@router.post(
+    "/readiness-runs/{run_id}/finalize",
+    response_model=ReadinessRunOut,
+    description="Finalizes solely from immutable required endpoint evidence.",
+)
+def runtime_readiness_finalize(
+    run_id: int,
+    request: Request,
+    idempotency_key: str = Depends(require_idempotency_key),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_principal),
+) -> ReadinessRunOut:
+    run = finalize_readiness_run(
+        session,
+        principal,
+        run_id,
+        idempotency_key,
+        request_id=request.state.request_id,
+    )
+    return readiness_run_out(session, run)

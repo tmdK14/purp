@@ -697,6 +697,34 @@ class TradeIntentAcceptedOut(BaseModel):
     readiness_run_id: int | None = None
 
 
+class ReadinessResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    test_name: str
+    status: Literal["passed", "failed"]
+    request_id: str
+    referenced_resource_type: str
+    referenced_resource_id: str
+    failure_code: str
+    diagnostic_details: dict[str, Any]
+    completed_at: datetime
+
+
+class ReadinessRunOut(BaseModel):
+    id: int
+    historical_status: Literal["running", "passed", "failed"]
+    current_validity: Literal["CURRENT", "STALE"]
+    validity_reasons: list[str]
+    results: list[ReadinessResultOut]
+    started_at: datetime
+    completed_at: datetime | None
+
+
+class StreamTicketOut(BaseModel):
+    ticket: str
+    expires_in_seconds: int
+
+
 class FeatureFlagOverrideRequest(BaseModel):
     flag: FeatureFlag
     subject_type: Literal["global", "user", "agent"] = "global"
