@@ -13,6 +13,9 @@ PHASE2_REVISION = "74ac0c85427e"
 UNSAFE_DOWNGRADE_MESSAGE = (
     "Phase 2 credential or readiness evidence requires a forward fix"
 )
+UNSAFE_HEARTBEAT_DOWNGRADE_MESSAGE = (
+    "Phase 2 heartbeat authority evidence requires a forward fix"
+)
 
 
 def alembic(
@@ -133,8 +136,12 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
     assert "route_version_id IS NOT NULL OR agent_version_id IS NOT NULL" in deployment_sql
     with sqlite3.connect(database) as connection:
         assert connection.execute(
-            "SELECT route_version_id, agent_version_id FROM agent_deployments WHERE id = 1"
-        ).fetchone() == (999, None)
+            """
+            SELECT route_version_id, agent_version_id, accepted_runtime_boot_id,
+                   accepted_heartbeat_sequence
+            FROM agent_deployments WHERE id = 1
+            """
+        ).fetchone() == (999, None, "", None)
     with sqlite3.connect(database) as connection:
         assert connection.execute(
             """
@@ -166,6 +173,65 @@ def test_phase2_migration_upgrade_downgrade_and_upgrade_again(tmp_path):
 
     alembic(database, "upgrade", PHASE2_REVISION)
     assert {"idempotency_records", "readiness_runs", "readiness_results"} <= table_names(database)
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            """
+            SELECT accepted_runtime_boot_id, accepted_heartbeat_sequence
+            FROM agent_deployments WHERE id = 1
+            """
+        ).fetchone() == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("accepted_runtime_boot_id", "accepted_heartbeat_sequence"),
+    [
+        ("boot-000000000001", None),
+        ("", 7),
+        ("boot-000000000001", 7),
+    ],
+)
+def test_phase2_migration_refuses_to_discard_current_heartbeat_authority(
+    tmp_path, accepted_runtime_boot_id, accepted_heartbeat_sequence
+):
+    database = tmp_path / "current-heartbeat-authority.db"
+    alembic(database, "upgrade", PHASE1_REVISION)
+    insert_legacy_deployment(database)
+    alembic(database, "upgrade", PHASE2_REVISION)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            UPDATE agent_deployments
+            SET accepted_runtime_boot_id = ?, accepted_heartbeat_sequence = ?
+            WHERE id = 1
+            """,
+            (accepted_runtime_boot_id, accepted_heartbeat_sequence),
+        )
+        assert connection.execute(
+            "SELECT COUNT(*) FROM runtime_heartbeat_retired_boots"
+        ).fetchone() == (0,)
+
+    result = alembic(database, "downgrade", PHASE1_REVISION, check=False)
+
+    assert result.returncode != 0
+    assert UNSAFE_HEARTBEAT_DOWNGRADE_MESSAGE in result.stderr
+    assert {
+        "idempotency_records",
+        "readiness_runs",
+        "readiness_results",
+        "runtime_heartbeat_retired_boots",
+    } <= table_names(database)
+    assert {
+        "accepted_runtime_boot_id",
+        "accepted_heartbeat_sequence",
+    } <= column_names(database, "agent_deployments")
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            """
+            SELECT accepted_runtime_boot_id, accepted_heartbeat_sequence
+            FROM agent_deployments WHERE id = 1
+            """
+        ).fetchone() == (accepted_runtime_boot_id, accepted_heartbeat_sequence)
 
 
 @pytest.mark.parametrize(

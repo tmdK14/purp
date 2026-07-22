@@ -217,3 +217,50 @@ Implementation commit: `975a29b fix(v2): serialize heartbeat authority`.
 - Retired-boot rows are authority history, not durable heartbeat response replay
   or idempotency records. Heartbeat remains naturally repeatable and creates no
   durable replay row.
+
+## Second Fix Gate / Rereview
+
+### Remaining Important finding resolved
+
+Downgrade now checks current accepted heartbeat authority before any destructive
+schema operation. It refuses with `Phase 2 heartbeat authority evidence requires
+a forward fix` when any deployment has either a non-empty
+`accepted_runtime_boot_id` or a non-null `accepted_heartbeat_sequence`, including
+partially populated watermark states. The existing retired-boot refusal remains
+in the same pre-DDL gate.
+
+The supported legacy route-bound fixture still downgrades and re-upgrades when
+its accepted watermark is exactly the safe empty state `("", None)`. Refusal
+regressions confirm that a deployment with current authority and no retired rows
+keeps all Phase 2 tables, both watermark columns, and their original values after
+the failed downgrade.
+
+### Second fix TDD evidence
+
+Focused RED before the migration change:
+
+`python -m pytest app/tests/test_v2_migration.py::test_phase2_migration_refuses_to_discard_current_heartbeat_authority -q`
+
+Result: **3 failed** in 23.25s. Boot-only, sequence-only, and fully populated
+current watermarks all downgraded successfully, proving the migration discarded
+current anti-replay authority when no retired-boot row existed.
+
+The same command after the minimum pre-DDL guard returned **3 passed** in
+24.70s. The complete migration file then returned **9 passed** in 62.30s,
+including the explicit empty-watermark downgrade/re-upgrade path.
+
+### Second fix verification
+
+Focused migration, heartbeat, model, and runtime-auth command:
+
+`python -m pytest app/tests/test_v2_migration.py app/tests/test_v2_heartbeat.py app/tests/test_v2_models.py app/tests/test_v2_runtime_auth.py -q`
+
+Result: **81 passed**, 1 existing Starlette/httpx deprecation warning, in
+75.31s.
+
+Fresh completion-gate command:
+
+`python -m compileall -q app; if ($LASTEXITCODE -eq 0) { python -m pytest -q }`
+
+Result: compile exited cleanly and the full backend returned **629 passed, 0
+failed**, with 26 existing dependency deprecation warnings, in 161.54s.

@@ -378,7 +378,14 @@ def downgrade() -> None:
     has_retired_boot = connection.execute(
         sa.text("SELECT EXISTS (SELECT 1 FROM runtime_heartbeat_retired_boots)")
     ).scalar()
-    if has_retired_boot:
+    has_current_heartbeat_authority = connection.execute(
+        sa.text(
+            "SELECT EXISTS (SELECT 1 FROM agent_deployments "
+            "WHERE accepted_runtime_boot_id <> '' "
+            "OR accepted_heartbeat_sequence IS NOT NULL)"
+        )
+    ).scalar()
+    if has_retired_boot or has_current_heartbeat_authority:
         raise RuntimeError(
             "Phase 2 heartbeat authority evidence requires a forward fix"
         )
