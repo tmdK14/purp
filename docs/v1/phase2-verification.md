@@ -16,6 +16,12 @@ occurred for any commit in this document.
 | purp-agent-kit | codex/v2-sdk-cli | `cb23379efdf7ac3ac4e284efe872af4842244a1d` |
 | purp-app (frontend) | codex/v2-developer-onboarding | `4f417c3b67fa0a242ef373e55d9c903b933b88a4` |
 
+The backend row names the commit every result below was executed against.
+Commits after it on this branch that touch only `docs/` — including the one
+carrying this document — change no code and no OpenAPI artifact, so they do not
+affect any result here and no consumer pin needs to move for them. Verify with
+`git diff --stat dd0a80a..HEAD`, which must show `docs/` paths only.
+
 None of these commits has been pushed. purp-agent-kit has no configured git
 remote.
 
