@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from fastapi import Depends, Header
+from sqlalchemy import and_, or_, update
 from sqlmodel import Session, select
 
 from ..config import settings
@@ -14,6 +15,7 @@ from ..models import AgentDeployment, StrategyAgent
 from .compatibility import CompatibilityStatus, evaluate_compatibility
 from .credentials import (
     CANONICAL_RUNTIME_SCOPES,
+    LEGACY_KEY_PATTERN,
     TERMINAL_DEPLOYMENT_STATUSES,
     extract_candidate_prefix,
     normalize_runtime_scopes,
@@ -132,6 +134,10 @@ def _load_credential(session: Session, raw: str) -> tuple[AgentApiKey, bool]:
         parsed = parse_agent_key(raw)
         if parsed.prefix != record.key_prefix:
             raise _invalid_credential()
+    elif is_legacy:
+        legacy = LEGACY_KEY_PATTERN.fullmatch(raw)
+        if legacy is None or legacy.group(1) != record.key_prefix:
+            raise _invalid_credential()
     if not verify_credential_digest(raw, record, settings.pepper_registry):
         raise _invalid_credential()
     return record, is_legacy
@@ -143,43 +149,48 @@ def _load_deployment(
     *,
     is_legacy: bool,
 ) -> AgentDeployment:
-    if credential.deployment_id is not None:
-        deployment = session.get(AgentDeployment, credential.deployment_id)
-        if deployment is None:
-            raise V1Error(
-                409,
-                ErrorCode.DEPLOYMENT_UNAVAILABLE,
-                "Credential deployment is unavailable",
-            )
-        return deployment
-    if not is_legacy:
+    if credential.deployment_id is None:
+        message = (
+            "Legacy credential has no durable deployment binding"
+            if is_legacy
+            else "Credential deployment is unavailable"
+        )
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            message,
+        )
+
+    if is_legacy:
+        candidates = list(
+            session.exec(
+                select(AgentDeployment)
+                .where(
+                    AgentDeployment.id == credential.deployment_id,
+                    AgentDeployment.agent_id == credential.agent_id,
+                    AgentDeployment.environment == credential.environment,
+                    AgentDeployment.status.not_in(TERMINAL_DEPLOYMENT_STATUSES),
+                    AgentDeployment.agent_version_id.is_not(None),
+                )
+                .limit(2)
+            ).all()
+        )
+        if len(candidates) == 1:
+            return candidates[0]
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Legacy credential deployment is unavailable",
+        )
+
+    deployment = session.get(AgentDeployment, credential.deployment_id)
+    if deployment is None:
         raise V1Error(
             409,
             ErrorCode.DEPLOYMENT_UNAVAILABLE,
             "Credential deployment is unavailable",
         )
-
-    candidates = list(
-        session.exec(
-            select(AgentDeployment).where(
-                AgentDeployment.agent_id == credential.agent_id,
-                AgentDeployment.environment == credential.environment,
-            )
-        ).all()
-    )
-    candidates = [
-        deployment
-        for deployment in candidates
-        if deployment.status not in TERMINAL_DEPLOYMENT_STATUSES
-        and deployment.agent_version_id is not None
-    ]
-    if len(candidates) != 1:
-        raise V1Error(
-            409,
-            ErrorCode.DEPLOYMENT_UNAVAILABLE,
-            "Legacy credential deployment is ambiguous or unavailable",
-        )
-    return candidates[0]
+    return deployment
 
 
 def _effective_scopes(credential: AgentApiKey, *, is_legacy: bool) -> frozenset[str]:
@@ -259,13 +270,35 @@ def _validate_credential_lifetime(credential: AgentApiKey, now: datetime) -> Non
         raise V1Error(401, ErrorCode.CREDENTIAL_EXPIRED, "Runtime credential is expired")
 
 
+def _last_used_update_statement(
+    credential_id: int,
+    now: datetime,
+    persist_seconds: int,
+):
+    cutoff = now - timedelta(seconds=persist_seconds)
+    return (
+        update(AgentApiKey)
+        .where(
+            AgentApiKey.id == credential_id,
+            or_(
+                AgentApiKey.last_used_at.is_(None),
+                and_(
+                    AgentApiKey.last_used_at <= cutoff,
+                    AgentApiKey.last_used_at < now,
+                ),
+            ),
+        )
+        .values(last_used_at=now)
+    )
+
+
 def _persist_last_used(session: Session, credential: AgentApiKey, now: datetime) -> None:
-    last_used = credential.last_used_at
-    persist_after = timedelta(seconds=settings.runtime_last_used_persist_seconds)
-    if last_used is not None and _as_utc(last_used) > now - persist_after:
-        return
-    credential.last_used_at = now
-    session.add(credential)
+    statement = _last_used_update_statement(
+        credential.id,
+        now,
+        settings.runtime_last_used_persist_seconds,
+    ).execution_options(synchronize_session=False)
+    session.exec(statement)
     session.commit()
 
 
@@ -297,18 +330,23 @@ def require_runtime_principal(
         raise _invalid_credential()
 
     credential, is_legacy = _load_credential(session, raw)
-    protocol, sdk, runtime, reported_agent_version_raw = _required_version_headers(
-        x_purp_protocol_version,
-        x_purp_sdk_version,
-        x_purp_runtime_version,
-        x_purp_agent_version,
-    )
     now = _now()
     _validate_credential_lifetime(credential, now)
     deployment = _load_deployment(session, credential, is_legacy=is_legacy)
     _, version = _validate_binding(session, credential, deployment)
     scopes = _effective_scopes(credential, is_legacy=is_legacy)
 
+    limiter.hit(
+        f"credential:{credential.id}",
+        limit=RUNTIME_RATE_LIMIT,
+        window_seconds=RUNTIME_RATE_WINDOW_SECONDS,
+    )
+    protocol, sdk, runtime, reported_agent_version_raw = _required_version_headers(
+        x_purp_protocol_version,
+        x_purp_sdk_version,
+        x_purp_runtime_version,
+        x_purp_agent_version,
+    )
     compatibility = evaluate_compatibility(protocol, sdk)
     if compatibility == CompatibilityStatus.UPGRADE_REQUIRED:
         raise _upgrade_required(protocol, sdk)
@@ -327,11 +365,6 @@ def require_runtime_principal(
             },
         )
 
-    limiter.hit(
-        f"credential:{credential.id}",
-        limit=RUNTIME_RATE_LIMIT,
-        window_seconds=RUNTIME_RATE_WINDOW_SECONDS,
-    )
     principal = RuntimePrincipal(
         credential_id=credential.id,
         key_prefix=credential.key_prefix,

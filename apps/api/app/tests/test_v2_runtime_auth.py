@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -285,6 +287,28 @@ def test_deprecated_protocol_is_authenticated_with_explicit_metadata(client):
 
 
 @pytest.mark.parametrize(
+    ("protocol", "sdk"),
+    [
+        ("1.0", "9.9.9"),
+        ("2.0", "0.1.0"),
+        ("9.9", "0.2.0"),
+    ],
+)
+def test_compatibility_requires_an_allowed_protocol_and_sdk_pair(
+    client, protocol, sdk
+):
+    response = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(
+            client.seeded["runtime_key"], protocol=protocol, sdk=sdk
+        ),
+    )
+
+    assert response.status_code == 426
+    assert response.json()["code"] == "UPGRADE_REQUIRED"
+
+
+@pytest.mark.parametrize(
     ("mutation", "expected_code"),
     [
         ("revoked", "CREDENTIAL_REVOKED"),
@@ -380,6 +404,52 @@ def test_legacy_locator_is_metadata_driven_and_scopes_only_narrow(client):
     assert rejected.json()["code"] == "INVALID_CREDENTIAL"
 
 
+def test_bound_legacy_deployment_lookup_is_eligible_and_limited_to_two(client):
+    raw = "purp_feedface." + "L" * 43
+    with Session(client.engine) as session:
+        legacy = AgentApiKey(
+            agent_id=client.seeded["agent_id"],
+            deployment_id=client.seeded["deployment_id"],
+            key_prefix="purp_feedface",
+            key_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            scopes=["runtime:read"],
+            environment="paper",
+            digest_algorithm="sha256_legacy",
+            pepper_version=None,
+            credential_schema_version=1,
+            legacy_scope_version=1,
+        )
+        session.add(legacy)
+        session.commit()
+
+    deployment_queries: list[tuple[str, object]] = []
+
+    def capture_deployment_query(
+        _connection, _cursor, statement, parameters, _context, _executemany
+    ):
+        if "from agent_deployments" in statement.lower():
+            deployment_queries.append((statement.lower(), parameters))
+
+    event.listen(client.engine, "before_cursor_execute", capture_deployment_query)
+    try:
+        response = client.get(
+            "/v1/runtime/capabilities",
+            headers=runtime_headers(raw, protocol="1.0"),
+        )
+    finally:
+        event.remove(client.engine, "before_cursor_execute", capture_deployment_query)
+
+    assert response.status_code == 200, response.text
+    assert len(deployment_queries) == 1
+    statement, parameters = deployment_queries[0]
+    assert "agent_deployments.agent_id =" in statement
+    assert "agent_deployments.environment =" in statement
+    assert "agent_deployments.status not in" in statement
+    assert "agent_deployments.agent_version_id is not null" in statement
+    assert " limit " in statement
+    assert 2 in parameters
+
+
 def test_last_used_write_is_throttled_to_configured_interval(client):
     first = client.get(
         "/v1/runtime/capabilities",
@@ -398,6 +468,78 @@ def test_last_used_write_is_throttled_to_configured_interval(client):
     with Session(client.engine) as session:
         after_second = session.get(AgentApiKey, client.seeded["credential_id"]).last_used_at
     assert after_second == after_first
+
+
+def _detached_credential(client, last_used_at):
+    with Session(client.engine) as session:
+        credential = session.get(AgentApiKey, client.seeded["credential_id"])
+        credential.last_used_at = last_used_at
+        session.add(credential)
+        session.commit()
+        session.refresh(credential)
+        session.expunge(credential)
+        return credential
+
+
+def test_atomic_last_used_guard_allows_only_one_stale_snapshot_within_interval(client):
+    runtime_auth = _runtime_auth_module()
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    first_snapshot = _detached_credential(client, base)
+    second_snapshot = _detached_credential(client, base)
+
+    with Session(client.engine) as session:
+        runtime_auth._persist_last_used(
+            session, first_snapshot, base + timedelta(seconds=301)
+        )
+    with Session(client.engine) as session:
+        runtime_auth._persist_last_used(
+            session, second_snapshot, base + timedelta(seconds=302)
+        )
+
+    with Session(client.engine) as session:
+        persisted = session.get(
+            AgentApiKey, client.seeded["credential_id"]
+        ).last_used_at
+    assert runtime_auth._as_utc(persisted) == base + timedelta(seconds=301)
+
+
+def test_atomic_last_used_guard_never_moves_timestamp_backwards(client):
+    runtime_auth = _runtime_auth_module()
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    stale_snapshot = _detached_credential(client, base)
+    with Session(client.engine) as session:
+        credential = session.get(AgentApiKey, client.seeded["credential_id"])
+        credential.last_used_at = base + timedelta(seconds=600)
+        session.add(credential)
+        session.commit()
+
+    with Session(client.engine) as session:
+        runtime_auth._persist_last_used(
+            session, stale_snapshot, base + timedelta(seconds=301)
+        )
+
+    with Session(client.engine) as session:
+        persisted = session.get(
+            AgentApiKey, client.seeded["credential_id"]
+        ).last_used_at
+    assert runtime_auth._as_utc(persisted) == base + timedelta(seconds=600)
+
+
+@pytest.mark.parametrize("dialect", [sqlite.dialect(), postgresql.dialect()])
+def test_atomic_last_used_guard_compiles_for_sqlite_and_postgresql(dialect):
+    runtime_auth = _runtime_auth_module()
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    assert hasattr(runtime_auth, "_last_used_update_statement"), (
+        "atomic guarded last-used update statement is missing"
+    )
+    statement = runtime_auth._last_used_update_statement(7, now, 300)
+    compiled = str(statement.compile(dialect=dialect)).lower()
+
+    assert "update agent_api_keys" in compiled
+    assert "last_used_at is null" in compiled
+    assert "last_used_at <=" in compiled
+    assert "agent_api_keys.id =" in compiled
 
 
 def test_hot_limit_key_is_the_stored_credential_id(client):
@@ -421,6 +563,115 @@ def test_hot_limit_key_is_the_stored_credential_id(client):
 
     assert response.status_code == 200, response.text
     assert limiter.keys == [f"credential:{client.seeded['credential_id']}"]
+
+
+def test_authenticated_rejections_are_credential_rate_limited(client):
+    runtime_auth = _runtime_auth_module()
+
+    class RecordingLimiter:
+        def __init__(self):
+            self.keys: list[str] = []
+
+        def hit(self, key: str, *, limit: int, window_seconds: int) -> None:
+            self.keys.append(key)
+
+    limiter = RecordingLimiter()
+    app.dependency_overrides[runtime_auth.get_runtime_rate_limiter] = lambda: limiter
+    missing = runtime_headers(client.seeded["runtime_key"])
+    missing.pop("X-Purp-SDK-Version")
+
+    responses = [
+        client.get("/v1/runtime/capabilities", headers=missing),
+        client.get(
+            "/v1/runtime/capabilities",
+            headers=runtime_headers(client.seeded["runtime_key"], sdk="9.9.9"),
+        ),
+        client.get(
+            "/v1/runtime/capabilities",
+            headers=runtime_headers(client.seeded["runtime_key"], agent_version="2"),
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [426, 426, 409]
+    assert limiter.keys == [f"credential:{client.seeded['credential_id']}"] * 3
+
+
+def test_unbound_legacy_credential_fails_closed_across_deployment_turnover(client):
+    raw = "purp_cafebabe." + "L" * 43
+    with Session(client.engine) as session:
+        legacy = AgentApiKey(
+            agent_id=client.seeded["agent_id"],
+            deployment_id=None,
+            key_prefix="purp_cafebabe",
+            key_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            scopes=["runtime:read"],
+            environment="paper",
+            digest_algorithm="sha256_legacy",
+            pepper_version=None,
+            credential_schema_version=1,
+            legacy_scope_version=1,
+        )
+        session.add(legacy)
+        session.commit()
+
+    before_turnover = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(raw, protocol="1.0"),
+    )
+    assert before_turnover.status_code == 409
+    assert before_turnover.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+
+    with Session(client.engine) as session:
+        original = session.get(AgentDeployment, client.seeded["deployment_id"])
+        original.status = "stopped"
+        replacement = AgentDeployment(
+            agent_id=client.seeded["agent_id"],
+            route_version_id=None,
+            agent_version_id=client.seeded["version_id"],
+            spec_hash="runtime-auth-turnover-spec",
+            owner_address=OWNER,
+            idempotency_key="runtime-auth-turnover-deployment",
+            mode="paper",
+            environment="paper",
+            status="running",
+        )
+        session.add_all([original, replacement])
+        session.commit()
+
+    after_turnover = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(raw, protocol="1.0"),
+    )
+    assert after_turnover.status_code == 409
+    assert after_turnover.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+
+
+def test_current_locator_cannot_select_legacy_digest_verification(client):
+    generated = generate_agent_key("paper", settings.pepper_registry)
+    with Session(client.engine) as session:
+        malformed_metadata = AgentApiKey(
+            agent_id=client.seeded["agent_id"],
+            deployment_id=client.seeded["deployment_id"],
+            key_prefix=generated.prefix,
+            key_hash=hashlib.sha256(generated.plaintext.encode()).hexdigest(),
+            scopes=["runtime:read"],
+            environment="paper",
+            digest_algorithm="sha256_legacy",
+            pepper_version=None,
+            credential_schema_version=1,
+            legacy_scope_version=1,
+        )
+        session.add(malformed_metadata)
+        session.commit()
+
+    response = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(generated.plaintext, protocol="1.0"),
+    )
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "INVALID_CREDENTIAL"
+    assert generated.plaintext not in response.text
 
 
 def test_exact_runtime_scope_dependency_denies_wildcards_and_missing_scope():

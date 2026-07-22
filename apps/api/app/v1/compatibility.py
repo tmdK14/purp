@@ -11,8 +11,9 @@ class CompatibilityStatus(StrEnum):
 
 
 def evaluate_compatibility(protocol: str, sdk: str) -> CompatibilityStatus:
-    if protocol == "2.0" and sdk == "0.2.0":
+    pair = (protocol, sdk)
+    if pair == ("2.0", "0.2.0"):
         return CompatibilityStatus.SUPPORTED
-    if protocol == "1.0":
+    if pair == ("1.0", "0.2.0"):
         return CompatibilityStatus.DEPRECATED
     return CompatibilityStatus.UPGRADE_REQUIRED
