@@ -635,6 +635,41 @@ def test_heartbeat_projection_removes_cc_and_cf_from_nested_runtime_text(client)
         )
 
 
+def test_heartbeat_schema_rejects_nested_normalized_key_collisions():
+    from pydantic import ValidationError
+
+    from app.v1.schemas import HeartbeatRequest
+
+    with pytest.raises(ValidationError, match="colliding normalized keys"):
+        HeartbeatRequest(
+            **heartbeat_payload(
+                metadata={
+                    "outer": {"label\u202e": "hidden", "label": "visible"}
+                }
+            )
+        )
+
+
+def test_heartbeat_route_rejects_nested_normalized_key_collisions_without_mutation(
+    client,
+):
+    response = client.post(
+        "/v1/runtime/heartbeat",
+        headers=client.runtime_headers,
+        json=heartbeat_payload(
+            sequence=9,
+            metadata={"outer": {"label\u202e": "hidden", "label": "visible"}},
+        ),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    with Session(client.engine) as session:
+        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        assert deployment.accepted_heartbeat_sequence == 8
+        assert deployment.heartbeat_sequence == 8
+
+
 def test_degraded_runtime_error_is_persisted_immediately_but_bounded(client):
     now = database_time(client)
     set_deployment(

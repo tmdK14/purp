@@ -21,7 +21,13 @@ _SECRET_PATTERNS = (
     re.compile(
         r"(?i)\b([A-Z][A-Z0-9_]*(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD))\s*=\s*([^\s,;]+)"
     ),
-    re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]+\b"),
+    re.compile(
+        r"(?<![A-Za-z0-9_-])sk-(?:"
+        r"[A-Za-z0-9]{32,}"
+        r"|(?:proj|svcacct)-[A-Za-z0-9_-]{24,}"
+        r"|ant-(?:api\d{2}|admin\d{2})-[A-Za-z0-9_-]{24,}"
+        r")(?![A-Za-z0-9_-])"
+    ),
 )
 _SENSITIVE_FIELD = re.compile(
     r"(?i)(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"

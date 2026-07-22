@@ -130,6 +130,15 @@ def write_decision(
     request: DecisionRequest,
     key: str,
 ) -> DecisionAcceptedOut:
+    payload = request.model_dump(mode="json")
+    preclassify_idempotency(
+        session,
+        "runtime",
+        str(principal.credential_id),
+        "runtime.decisions",
+        key,
+        payload,
+    )
     _require_payload_size(
         request, settings.runtime_decision_max_bytes, "decision"
     )
@@ -142,7 +151,7 @@ def write_decision(
         str(principal.credential_id),
         "runtime.decisions",
         key,
-        request.model_dump(mode="json"),
+        payload,
     )
     evidence = cast(list[dict[str, Any]], redact_secrets(request.evidence))
     decision = V1AgentDecision(
@@ -226,30 +235,34 @@ def _log_request_hash(
     return f"hmac-sha256:{digest}"
 
 
-def _stored_log_request_hash(existing: RuntimeEvent) -> str:
-    stored = existing.payload.get("_request_hash")
-    if isinstance(stored, str):
-        return stored
-    return canonical_request_hash(
-        {
-            "batch_id": existing.payload.get("batch_id"),
-            "logs": existing.payload.get("logs"),
-            "readiness_run_id": existing.readiness_run_id,
-        }
-    )
+def _stored_safe_log_payload(existing: RuntimeEvent) -> dict[str, Any]:
+    return {
+        "batch_id": existing.payload.get("batch_id"),
+        "logs": existing.payload.get("logs"),
+        "readiness_run_id": existing.readiness_run_id,
+    }
 
 
 def _classify_log_batch(
     existing: RuntimeEvent,
     request_hash: str,
-    legacy_request_hash: str,
+    normalized_payload: dict[str, Any],
+    safe_payload: dict[str, Any],
 ) -> None:
-    expected = (
-        request_hash
-        if isinstance(existing.payload.get("_request_hash"), str)
-        else legacy_request_hash
-    )
-    if _stored_log_request_hash(existing) != expected:
+    stored_request_hash = existing.payload.get("_request_hash")
+    if isinstance(stored_request_hash, str):
+        if stored_request_hash != request_hash:
+            raise _log_conflict(existing)
+        raise _log_replay(existing)
+
+    # A legacy event has no keyed fingerprint of the normalized raw request.
+    # Redaction can map distinct secrets to the same safe payload, so replay is
+    # knowable only when the incoming normalized request did not change during
+    # redaction and exactly matches the stored safe representation.
+    if (
+        normalized_payload != safe_payload
+        or safe_payload != _stored_safe_log_payload(existing)
+    ):
         raise _log_conflict(existing)
     raise _log_replay(existing)
 
@@ -272,11 +285,14 @@ def write_log_batch(
     *,
     request_id: str,
 ) -> LogBatchAcceptedOut:
+    normalized_payload = request.model_dump(mode="json")
+    safe_payload = _log_request_payload(request)
     request_hash = _log_request_hash(session, principal, request)
-    legacy_request_hash = canonical_request_hash(_log_request_payload(request))
     existing = _load_log_batch(session, principal.credential_id, request.batch_id)
     if existing is not None:
-        _classify_log_batch(existing, request_hash, legacy_request_hash)
+        _classify_log_batch(
+            existing, request_hash, normalized_payload, safe_payload
+        )
     if len(request.logs) > settings.runtime_log_batch_max_items:
         raise V1Error(
             413,
@@ -290,7 +306,6 @@ def write_log_batch(
     if request.readiness_run_id is not None:
         _validate_readiness_run(session, principal, request.readiness_run_id)
 
-    safe_payload = _log_request_payload(request)
     logs = cast(list[dict[str, Any]], safe_payload["logs"])
     severity = max(
         (entry.level for entry in request.logs),
@@ -330,7 +345,9 @@ def write_log_batch(
             session, principal.credential_id, request.batch_id
         )
         if existing is not None:
-            _classify_log_batch(existing, request_hash, legacy_request_hash)
+            _classify_log_batch(
+                existing, request_hash, normalized_payload, safe_payload
+            )
         raise
     return LogBatchAcceptedOut(id=event.id, log_count=len(logs))
 

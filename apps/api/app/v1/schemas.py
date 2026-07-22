@@ -406,6 +406,12 @@ class HeartbeatRequest(BaseModel):
     def normalize_runtime_text(cls, value: Any) -> Any:
         return _normalize_runtime_text(value) if isinstance(value, str) else value
 
+    @field_validator("metadata")
+    @classmethod
+    def normalize_metadata(cls, value: dict) -> dict:
+        return _normalize_runtime_json(value)
+
+
 class HeartbeatOut(BaseModel):
     next_heartbeat_seconds: int
     server_time: datetime

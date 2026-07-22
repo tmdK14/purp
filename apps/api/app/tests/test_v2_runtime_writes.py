@@ -295,6 +295,103 @@ def test_decision_replay_is_payload_bound_and_does_not_duplicate(client):
         assert len(session.exec(select(IdempotencyRecord)).all()) == 1
 
 
+def test_completed_decision_is_classified_before_mutable_size_and_linkage(
+    client, monkeypatch
+):
+    with Session(client.engine) as session:
+        linked_intent = TradeIntent(
+            agent_id=client.seeded["agent_id"],
+            agent_version_id=client.seeded["version_id"],
+            deployment_id=client.seeded["deployment_id"],
+            vault_id=client.seeded["vault_id"],
+            client_intent_id="decision-replay-link",
+            idempotency_key="decision-replay-link-key",
+            market="BTC-PERP",
+            side="buy",
+        )
+        session.add(linked_intent)
+        session.commit()
+        session.refresh(linked_intent)
+        linked_intent_id = linked_intent.id
+
+    key = "decision-mutable-replay"
+    payload = _decision_payload(trade_intent_id=linked_intent_id)
+    headers = client.runtime_headers(key)
+    assert client.post(
+        "/v1/runtime/decisions", headers=headers, json=payload
+    ).status_code == 201
+
+    with Session(client.engine) as session:
+        linked_intent = session.get(TradeIntent, linked_intent_id)
+        linked_intent.deployment_id = client.seeded["deployment_id"] + 1000
+        session.add(linked_intent)
+        session.commit()
+    monkeypatch.setattr(settings, "runtime_decision_max_bytes", 1)
+
+    replay = client.post("/v1/runtime/decisions", headers=headers, json=payload)
+    conflict = client.post(
+        "/v1/runtime/decisions",
+        headers=headers,
+        json=payload | {"summary": "Changed completed payload"},
+    )
+
+    assert replay.status_code == 409
+    assert replay.json()["code"] == "IDEMPOTENCY_REPLAY"
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    with Session(client.engine) as session:
+        assert len(session.exec(select(V1AgentDecision)).all()) == 1
+        assert len(session.exec(select(IdempotencyRecord)).all()) == 1
+
+
+def test_decision_service_preclassifies_before_calling_mutable_validators(
+    client, monkeypatch
+):
+    from app.v1 import runtime_telemetry
+    from app.v1.errors import V1Error
+    from app.v1.runtime_auth import RuntimePrincipal
+    from app.v1.schemas import DecisionRequest
+
+    key = "decision-service-preclassification"
+    payload = _decision_payload()
+    assert client.post(
+        "/v1/runtime/decisions",
+        headers=client.runtime_headers(key),
+        json=payload,
+    ).status_code == 201
+
+    principal = RuntimePrincipal(
+        credential_id=client.seeded["credential_id"],
+        key_prefix="abcdefghijk",
+        agent_id=client.seeded["agent_id"],
+        deployment_id=client.seeded["deployment_id"],
+        environment="paper",
+        scopes=frozenset({"decision:write"}),
+        agent_version_id=client.seeded["version_id"],
+        agent_version_number=1,
+        protocol_version="2.0",
+        sdk_version="0.2.0",
+        runtime_version="runtime-writes-test/1.0",
+    )
+    monkeypatch.setattr(
+        runtime_telemetry,
+        "_require_payload_size",
+        lambda *_args, **_kwargs: pytest.fail("mutable size validation was called"),
+    )
+    monkeypatch.setattr(
+        runtime_telemetry,
+        "_validate_intent_link",
+        lambda *_args, **_kwargs: pytest.fail("mutable linkage validation was called"),
+    )
+
+    with Session(client.engine) as session, pytest.raises(V1Error) as exc:
+        runtime_telemetry.write_decision(
+            session, principal, DecisionRequest(**payload), key
+        )
+
+    assert exc.value.code == "IDEMPOTENCY_REPLAY"
+
+
 def test_decision_confidence_and_payload_size_fail_before_persistence(client, monkeypatch):
     invalid = client.post(
         "/v1/runtime/decisions",
@@ -554,6 +651,73 @@ def test_log_batch_secret_changes_are_conflicts_while_plaintext_stays_redacted(c
         stored = json.dumps(session.exec(select(RuntimeEvent)).one().payload)
         assert first_secret not in stored
         assert second_secret not in stored
+
+
+def test_legacy_log_batch_with_redacted_input_has_unknowable_exactness(client):
+    secret = "purp_test_abcdefghijk_" + "c" * 43
+    payload = _log_payload(
+        batch_id="legacy-redacted-exactness",
+        logs=[{"level": "info", "message": secret, "metadata": {}}],
+    )
+    assert client.post(
+        "/v1/runtime/logs",
+        headers=client.runtime_headers("legacy-redacted-first"),
+        json=payload,
+    ).status_code == 201
+
+    with Session(client.engine) as session:
+        event = session.exec(
+            select(RuntimeEvent).where(
+                RuntimeEvent.log_batch_id == "legacy-redacted-exactness"
+            )
+        ).one()
+        stored_payload = dict(event.payload)
+        stored_payload.pop("_request_hash")
+        event.payload = stored_payload
+        session.add(event)
+        session.commit()
+
+    retry = client.post(
+        "/v1/runtime/logs",
+        headers=client.runtime_headers("legacy-redacted-retry"),
+        json=payload,
+    )
+
+    assert retry.status_code == 409
+    assert retry.json()["code"] == "IDEMPOTENCY_CONFLICT"
+
+
+def test_legacy_log_batch_replays_when_raw_and_stored_safe_payloads_match(client):
+    payload = _log_payload(
+        batch_id="legacy-safe-exactness",
+        logs=[{"level": "info", "message": "ordinary log", "metadata": {}}],
+    )
+    assert client.post(
+        "/v1/runtime/logs",
+        headers=client.runtime_headers("legacy-safe-first"),
+        json=payload,
+    ).status_code == 201
+
+    with Session(client.engine) as session:
+        event = session.exec(
+            select(RuntimeEvent).where(
+                RuntimeEvent.log_batch_id == "legacy-safe-exactness"
+            )
+        ).one()
+        stored_payload = dict(event.payload)
+        stored_payload.pop("_request_hash")
+        event.payload = stored_payload
+        session.add(event)
+        session.commit()
+
+    retry = client.post(
+        "/v1/runtime/logs",
+        headers=client.runtime_headers("legacy-safe-retry"),
+        json=payload,
+    )
+
+    assert retry.status_code == 409
+    assert retry.json()["code"] == "IDEMPOTENCY_REPLAY"
 
 
 def test_completed_log_batch_is_classified_before_mutable_validation(client, monkeypatch):
@@ -1106,6 +1270,36 @@ def test_secret_shaped_identifier_detection_covers_urlsafe_terminal_hyphen(clien
     with Session(client.engine) as session:
         assert session.exec(select(IdempotencyRecord)).all() == []
         assert session.exec(select(V1AgentDecision)).all() == []
+
+
+def test_short_sk_identifier_is_valid_but_real_provider_secrets_are_rejected(client):
+    from app.v1.redaction import contains_secret
+
+    ordinary_identifier = "sk-run-1"
+    provider_secrets = [
+        "sk-" + "A" * 48,
+        "sk-proj-" + "B" * 48,
+        "sk-ant-api03-" + "C" * 48,
+    ]
+
+    assert contains_secret(ordinary_identifier) is False
+    assert all(contains_secret(secret) for secret in provider_secrets)
+    accepted = client.post(
+        "/v1/runtime/decisions",
+        headers=client.runtime_headers(ordinary_identifier),
+        json=_decision_payload(),
+    )
+    assert accepted.status_code == 201, accepted.text
+
+    for secret in provider_secrets:
+        rejected = client.post(
+            "/v1/runtime/decisions",
+            headers=client.runtime_headers(secret),
+            json=_decision_payload(summary=secret[-8:]),
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["code"] == "VALIDATION_ERROR"
+        assert secret not in rejected.text
 
 
 def test_management_idempotency_dependency_rejects_secret_shaped_values():
