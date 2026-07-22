@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from decimal import Decimal
+import math
+import unicodedata
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .compatibility import CompatibilityStatus
 from .domain import AgentStatus, VaultStatus
@@ -403,6 +406,162 @@ class HeartbeatOut(BaseModel):
     state_version: int
     close_only: bool
     must_stop: bool
+
+
+_MAX_RUNTIME_JSON_DEPTH = 6
+_MAX_RUNTIME_JSON_NODES = 500
+_MAX_RUNTIME_JSON_KEY_LENGTH = 120
+_MAX_RUNTIME_JSON_STRING_LENGTH = 4096
+
+
+def _normalize_runtime_text(value: str) -> str:
+    """Normalize untrusted display text without preserving control characters."""
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    return "".join(
+        character
+        if character in {"\n", "\t"} or unicodedata.category(character) != "Cc"
+        else " "
+        for character in normalized
+    ).strip()
+
+
+def _validate_runtime_json(value: Any) -> Any:
+    """Reject non-JSON, pathologically deep, or unbounded structured telemetry."""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    nodes = 0
+    while stack:
+        current, depth = stack.pop()
+        nodes += 1
+        if nodes > _MAX_RUNTIME_JSON_NODES:
+            raise ValueError("structured runtime data has too many values")
+        if depth > _MAX_RUNTIME_JSON_DEPTH:
+            raise ValueError("structured runtime data is too deeply nested")
+        if current is None or isinstance(current, (bool, int)):
+            continue
+        if isinstance(current, float):
+            if not math.isfinite(current):
+                raise ValueError("structured runtime data contains a non-finite number")
+            continue
+        if isinstance(current, str):
+            if len(current) > _MAX_RUNTIME_JSON_STRING_LENGTH:
+                raise ValueError("structured runtime data contains an oversized string")
+            continue
+        if isinstance(current, dict):
+            for key, item in current.items():
+                if not isinstance(key, str) or len(key) > _MAX_RUNTIME_JSON_KEY_LENGTH:
+                    raise ValueError("structured runtime data contains an invalid key")
+                stack.append((item, depth + 1))
+            continue
+        if isinstance(current, list):
+            stack.extend((item, depth + 1) for item in current)
+            continue
+        raise ValueError("structured runtime data must contain only JSON values")
+    return value
+
+
+class _RuntimeWriteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DecisionRequest(_RuntimeWriteRequest):
+    decision_type: str = Field(min_length=1, max_length=80)
+    summary: str = Field(min_length=1, max_length=500)
+    reasoning: str = Field(default="", max_length=8000)
+    evidence: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    confidence: Decimal | None = Field(default=None, ge=0, le=1, max_digits=18, decimal_places=12)
+    trade_intent_id: int | None = Field(default=None, ge=1)
+
+    @field_validator("decision_type", "summary", "reasoning", mode="before")
+    @classmethod
+    def normalize_text(cls, value: Any) -> Any:
+        return _normalize_runtime_text(value) if isinstance(value, str) else value
+
+    @field_validator("evidence")
+    @classmethod
+    def validate_evidence(cls, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return _validate_runtime_json(value)
+
+
+class DecisionAcceptedOut(BaseModel):
+    id: int
+    status: Literal["recorded"] = "recorded"
+    untrusted_claim: bool = True
+
+
+class RuntimeLogEntry(_RuntimeWriteRequest):
+    level: Literal["debug", "info", "warning", "error"]
+    message: str = Field(min_length=1, max_length=8000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def normalize_message(cls, value: Any) -> Any:
+        return _normalize_runtime_text(value) if isinstance(value, str) else value
+
+    @field_validator("metadata")
+    @classmethod
+    def validate_metadata(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_runtime_json(value)
+
+
+class LogBatchRequest(_RuntimeWriteRequest):
+    batch_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    logs: list[RuntimeLogEntry] = Field(min_length=1, max_length=100)
+    readiness_run_id: int | None = Field(default=None, ge=1)
+
+
+class LogBatchAcceptedOut(BaseModel):
+    id: int
+    status: Literal["recorded"] = "recorded"
+    log_count: int = Field(ge=1, le=100)
+
+
+class TradeIntentRequest(_RuntimeWriteRequest):
+    client_intent_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    market: str = Field(min_length=1, max_length=120)
+    side: Literal["buy", "sell"]
+    intent_type: Literal["trade"] = "trade"
+    order_type: Literal["market", "limit"] = "market"
+    requested_notional: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
+    requested_quantity: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
+    limit_price: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
+    stop_price: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
+    time_in_force: Literal["gtc", "ioc", "fok"] = "gtc"
+    reduce_only: bool = False
+    reason: str = Field(default="", max_length=2000)
+    confidence: Decimal | None = Field(default=None, ge=0, le=1, max_digits=18, decimal_places=12)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    readiness_run_id: int | None = Field(default=None, ge=1)
+
+    @field_validator("market", mode="before")
+    @classmethod
+    def normalize_market(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def normalize_reason(cls, value: Any) -> Any:
+        return _normalize_runtime_text(value) if isinstance(value, str) else value
+
+    @field_validator("metadata")
+    @classmethod
+    def validate_metadata(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_runtime_json(value)
+
+    @model_validator(mode="after")
+    def validate_structural_shape(self) -> "TradeIntentRequest":
+        if self.requested_notional is None and self.requested_quantity is None:
+            raise ValueError("requested_notional or requested_quantity is required")
+        if self.order_type == "limit" and self.limit_price is None:
+            raise ValueError("limit_price is required for a limit intent")
+        return self
+
+
+class TradeIntentAcceptedOut(BaseModel):
+    id: int
+    status: Literal["received"] = "received"
+    execution_enabled: Literal[False] = False
+    readiness_run_id: int | None = None
 
 
 class FeatureFlagOverrideRequest(BaseModel):

@@ -47,6 +47,23 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
+def _ensure_sqlite_outer_transaction(session: Session) -> None:
+    """Keep releasing a first savepoint from committing the caller's claim.
+
+    Python's sqlite3 legacy transaction mode does not BEGIN for SELECT and a
+    SAVEPOINT may therefore become the outermost transaction. Releasing that
+    savepoint commits it, making a later caller rollback ineffective. Start the
+    real outer transaction explicitly; PostgreSQL already has this behavior.
+    """
+    connection = session.connection()
+    if connection.dialect.name != "sqlite":
+        return
+    proxied = connection.connection
+    driver = getattr(proxied, "driver_connection", proxied)
+    if not getattr(driver, "in_transaction", False):
+        connection.exec_driver_sql("BEGIN")
+
+
 def claim_idempotency(
     session: Session,
     principal_type: str,
@@ -97,6 +114,7 @@ def claim_idempotency(
         expires_at=utcnow() + timedelta(hours=24),
     )
     if use_savepoint:
+        _ensure_sqlite_outer_transaction(session)
         try:
             with session.begin_nested():
                 session.add(record)

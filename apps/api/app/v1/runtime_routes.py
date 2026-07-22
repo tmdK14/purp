@@ -1,7 +1,7 @@
 """Versioned custom-runtime contract."""
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlmodel import Session
 
 from ..database import get_session
@@ -16,7 +16,10 @@ from .runtime_context import (
     read_runtime_risk_limits,
 )
 from .runtime_market_data import read_runtime_market_data
+from .runtime_telemetry import submit_structural_intent, write_decision, write_log_batch
 from .schemas import (
+    DecisionAcceptedOut,
+    DecisionRequest,
     HeartbeatOut,
     HeartbeatRequest,
     RuntimeCapabilitiesOut,
@@ -25,10 +28,28 @@ from .schemas import (
     RuntimeMarketDataQuery,
     RuntimePositionOut,
     RuntimeRiskLimitsOut,
+    LogBatchAcceptedOut,
+    LogBatchRequest,
+    TradeIntentAcceptedOut,
+    TradeIntentRequest,
 )
 
 
 router = APIRouter(prefix="/v1/runtime", tags=["runtime"])
+
+
+def require_idempotency_key(
+    idempotency_key: Annotated[
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=8,
+            max_length=200,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+        ),
+    ],
+) -> str:
+    return idempotency_key
 
 
 def require_runtime_context_principal(
@@ -119,3 +140,55 @@ def runtime_market_data(
         limit=limit,
     )
     return read_runtime_market_data(session, principal, query)
+
+
+@router.post(
+    "/decisions",
+    response_model=DecisionAcceptedOut,
+    status_code=status.HTTP_201_CREATED,
+    description="Records a bounded untrusted decision claim; it never executes a trade.",
+)
+def runtime_decision(
+    request: DecisionRequest,
+    idempotency_key: str = Depends(require_idempotency_key),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("decision:write")),
+) -> DecisionAcceptedOut:
+    return write_decision(session, principal, request, idempotency_key)
+
+
+@router.post(
+    "/logs",
+    response_model=LogBatchAcceptedOut,
+    status_code=status.HTTP_201_CREATED,
+    description="Stores one redacted runtime event per operationally deduplicated batch ID.",
+)
+def runtime_logs(
+    request: LogBatchRequest,
+    http_request: Request,
+    idempotency_key: str = Depends(require_idempotency_key),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("logs:write")),
+) -> LogBatchAcceptedOut:
+    del idempotency_key  # Transport contract only; log deduplication is batch-ID based.
+    return write_log_batch(
+        session,
+        principal,
+        request,
+        request_id=http_request.state.request_id,
+    )
+
+
+@router.post(
+    "/trade-intents",
+    response_model=TradeIntentAcceptedOut,
+    status_code=status.HTTP_201_CREATED,
+    description="Validates and stores a paper-only structural intent; execution is disabled.",
+)
+def runtime_trade_intent(
+    request: TradeIntentRequest,
+    idempotency_key: str = Depends(require_idempotency_key),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> TradeIntentAcceptedOut:
+    return submit_structural_intent(session, principal, request, idempotency_key)
