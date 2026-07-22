@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .compatibility import CompatibilityStatus
 from .domain import AgentStatus, VaultStatus
 from .feature_flags import FeatureFlag
 
@@ -260,9 +261,17 @@ class AgentAggregateOut(BaseModel):
 
 class RuntimeCapabilitiesOut(BaseModel):
     protocol_version: str
+    minimum_protocol_version: str
+    sdk_version: str
+    recommended_sdk_version: str
     paper_only: bool
+    compatibility: CompatibilityStatus
+    environment: str
     allowed_scopes: list[str]
     forbidden_scopes: list[str]
+    effective_scopes: list[str]
+    execution_enabled: bool
+    readiness_live_intents_enabled: bool
 
 
 class FeatureFlagOverrideRequest(BaseModel):

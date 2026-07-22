@@ -1,0 +1,364 @@
+"""Authentication and authorization for developer-operated runtimes."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+from fastapi import Depends, Header
+from sqlmodel import Session, select
+
+from ..config import settings
+from ..database import get_session
+from ..models import AgentDeployment, StrategyAgent
+from .compatibility import CompatibilityStatus, evaluate_compatibility
+from .credentials import (
+    CANONICAL_RUNTIME_SCOPES,
+    TERMINAL_DEPLOYMENT_STATUSES,
+    extract_candidate_prefix,
+    normalize_runtime_scopes,
+    parse_agent_key,
+    verify_credential_digest,
+)
+from .errors import ErrorCode, V1Error
+from .models import AgentApiKey, AgentVersion
+
+
+RUNTIME_RATE_LIMIT = 120
+RUNTIME_RATE_WINDOW_SECONDS = 60
+_VALID_ENVIRONMENTS = frozenset({"paper", "shadow", "restricted_live"})
+_MAX_VERSION_HEADER_LENGTH = 128
+
+
+@dataclass(frozen=True)
+class RuntimePrincipal:
+    credential_id: int
+    key_prefix: str
+    agent_id: int
+    deployment_id: int
+    environment: str
+    scopes: frozenset[str]
+    agent_version_id: int
+    agent_version_number: int
+    protocol_version: str
+    sdk_version: str
+    runtime_version: str
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def get_runtime_rate_limiter() -> Any:
+    """Resolve the application singleton lazily to avoid an import cycle."""
+    from ..main import runtime_rate_limiter
+
+    return runtime_rate_limiter
+
+
+def _upgrade_required(
+    protocol: str | None,
+    sdk: str | None,
+    *,
+    missing_headers: list[str] | None = None,
+) -> V1Error:
+    details: dict[str, Any] = {
+        "reported_protocol_version": (protocol or "")[:_MAX_VERSION_HEADER_LENGTH],
+        "minimum_protocol_version": "2.0",
+        "reported_sdk_version": (sdk or "")[:_MAX_VERSION_HEADER_LENGTH],
+        "recommended_sdk_version": "0.2.0",
+    }
+    if missing_headers:
+        details["missing_headers"] = missing_headers
+    return V1Error(
+        426,
+        ErrorCode.UPGRADE_REQUIRED,
+        "Runtime protocol or SDK upgrade is required",
+        details,
+    )
+
+
+def _required_version_headers(
+    protocol: str | None,
+    sdk: str | None,
+    runtime: str | None,
+    agent_version: str | None,
+) -> tuple[str, str, str, str]:
+    values = {
+        "X-Purp-Protocol-Version": protocol,
+        "X-Purp-SDK-Version": sdk,
+        "X-Purp-Runtime-Version": runtime,
+        "X-Purp-Agent-Version": agent_version,
+    }
+    missing = [name for name, value in values.items() if value is None or not value.strip()]
+    overlong = [
+        name
+        for name, value in values.items()
+        if value is not None and len(value) > _MAX_VERSION_HEADER_LENGTH
+    ]
+    if missing or overlong:
+        raise _upgrade_required(protocol, sdk, missing_headers=missing + overlong)
+    return tuple(value.strip() for value in values.values())  # type: ignore[return-value]
+
+
+def _invalid_credential(message: str = "Runtime credential is invalid") -> V1Error:
+    return V1Error(401, ErrorCode.INVALID_CREDENTIAL, message)
+
+
+def _load_credential(session: Session, raw: str) -> tuple[AgentApiKey, bool]:
+    prefix = extract_candidate_prefix(raw)
+    record = session.exec(
+        select(AgentApiKey).where(AgentApiKey.key_prefix == prefix)
+    ).one_or_none()
+    if record is None:
+        raise _invalid_credential()
+
+    is_current = (
+        record.digest_algorithm == "HMAC_SHA256"
+        and record.credential_schema_version == 2
+    )
+    is_legacy = (
+        record.digest_algorithm == "sha256_legacy"
+        and record.credential_schema_version == 1
+        and record.legacy_scope_version == 1
+    )
+    if not (is_current or is_legacy):
+        raise _invalid_credential("Runtime credential metadata is unsupported")
+    if is_current:
+        parsed = parse_agent_key(raw)
+        if parsed.prefix != record.key_prefix:
+            raise _invalid_credential()
+    if not verify_credential_digest(raw, record, settings.pepper_registry):
+        raise _invalid_credential()
+    return record, is_legacy
+
+
+def _load_deployment(
+    session: Session,
+    credential: AgentApiKey,
+    *,
+    is_legacy: bool,
+) -> AgentDeployment:
+    if credential.deployment_id is not None:
+        deployment = session.get(AgentDeployment, credential.deployment_id)
+        if deployment is None:
+            raise V1Error(
+                409,
+                ErrorCode.DEPLOYMENT_UNAVAILABLE,
+                "Credential deployment is unavailable",
+            )
+        return deployment
+    if not is_legacy:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment is unavailable",
+        )
+
+    candidates = list(
+        session.exec(
+            select(AgentDeployment).where(
+                AgentDeployment.agent_id == credential.agent_id,
+                AgentDeployment.environment == credential.environment,
+            )
+        ).all()
+    )
+    candidates = [
+        deployment
+        for deployment in candidates
+        if deployment.status not in TERMINAL_DEPLOYMENT_STATUSES
+        and deployment.agent_version_id is not None
+    ]
+    if len(candidates) != 1:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Legacy credential deployment is ambiguous or unavailable",
+        )
+    return candidates[0]
+
+
+def _effective_scopes(credential: AgentApiKey, *, is_legacy: bool) -> frozenset[str]:
+    try:
+        scopes = normalize_runtime_scopes(
+            credential.scopes,
+            legacy_version=credential.legacy_scope_version if is_legacy else None,
+        )
+    except V1Error as error:
+        raise _invalid_credential("Runtime credential scopes are invalid") from error
+    return frozenset(scopes)
+
+
+def _validate_binding(
+    session: Session,
+    credential: AgentApiKey,
+    deployment: AgentDeployment,
+) -> tuple[StrategyAgent, AgentVersion]:
+    agent = session.get(StrategyAgent, credential.agent_id)
+    if agent is None or agent.archived_at is not None or agent.status == "archived":
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential agent is unavailable",
+        )
+    if (
+        deployment.agent_id != credential.agent_id
+        or deployment.owner_address != agent.owner_address
+    ):
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment binding is invalid",
+        )
+    if credential.environment not in _VALID_ENVIRONMENTS:
+        raise V1Error(
+            409,
+            ErrorCode.ENVIRONMENT_DENIED,
+            "Credential environment is unavailable",
+        )
+    if deployment.environment != credential.environment:
+        raise V1Error(
+            409,
+            ErrorCode.ENVIRONMENT_DENIED,
+            "Credential environment does not match its deployment",
+        )
+    if deployment.status in TERMINAL_DEPLOYMENT_STATUSES:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment is terminal",
+        )
+    if deployment.agent_version_id is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment has no immutable version",
+        )
+    version = session.get(AgentVersion, deployment.agent_version_id)
+    if (
+        version is None
+        or version.agent_id != credential.agent_id
+        or version.activated_at is None
+    ):
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Credential deployment version is unavailable",
+        )
+    return agent, version
+
+
+def _validate_credential_lifetime(credential: AgentApiKey, now: datetime) -> None:
+    if credential.revoked_at is not None:
+        raise V1Error(401, ErrorCode.CREDENTIAL_REVOKED, "Runtime credential is revoked")
+    if credential.expires_at is not None and _as_utc(credential.expires_at) <= now:
+        raise V1Error(401, ErrorCode.CREDENTIAL_EXPIRED, "Runtime credential is expired")
+
+
+def _persist_last_used(session: Session, credential: AgentApiKey, now: datetime) -> None:
+    last_used = credential.last_used_at
+    persist_after = timedelta(seconds=settings.runtime_last_used_persist_seconds)
+    if last_used is not None and _as_utc(last_used) > now - persist_after:
+        return
+    credential.last_used_at = now
+    session.add(credential)
+    session.commit()
+
+
+def require_runtime_principal(
+    authorization: str | None = Header(default=None),
+    x_purp_protocol_version: str | None = Header(
+        default=None, alias="X-Purp-Protocol-Version"
+    ),
+    x_purp_sdk_version: str | None = Header(default=None, alias="X-Purp-SDK-Version"),
+    x_purp_runtime_version: str | None = Header(
+        default=None, alias="X-Purp-Runtime-Version"
+    ),
+    x_purp_agent_version: str | None = Header(
+        default=None, alias="X-Purp-Agent-Version"
+    ),
+    session: Session = Depends(get_session),
+    limiter: Any = Depends(get_runtime_rate_limiter),
+) -> RuntimePrincipal:
+    if not authorization:
+        raise V1Error(
+            401,
+            ErrorCode.RUNTIME_AUTH_REQUIRED,
+            "Runtime authentication is required",
+        )
+    if not authorization.lower().startswith("bearer "):
+        raise _invalid_credential()
+    raw = authorization.split(" ", 1)[1].strip()
+    if not raw:
+        raise _invalid_credential()
+
+    credential, is_legacy = _load_credential(session, raw)
+    protocol, sdk, runtime, reported_agent_version_raw = _required_version_headers(
+        x_purp_protocol_version,
+        x_purp_sdk_version,
+        x_purp_runtime_version,
+        x_purp_agent_version,
+    )
+    now = _now()
+    _validate_credential_lifetime(credential, now)
+    deployment = _load_deployment(session, credential, is_legacy=is_legacy)
+    _, version = _validate_binding(session, credential, deployment)
+    scopes = _effective_scopes(credential, is_legacy=is_legacy)
+
+    compatibility = evaluate_compatibility(protocol, sdk)
+    if compatibility == CompatibilityStatus.UPGRADE_REQUIRED:
+        raise _upgrade_required(protocol, sdk)
+    try:
+        reported_agent_version = int(reported_agent_version_raw)
+    except ValueError:
+        reported_agent_version = reported_agent_version_raw
+    if reported_agent_version != version.version_number:
+        raise V1Error(
+            409,
+            ErrorCode.AGENT_VERSION_MISMATCH,
+            "Reported agent version does not match the deployed version",
+            {
+                "reported_agent_version": reported_agent_version,
+                "expected_agent_version": version.version_number,
+            },
+        )
+
+    limiter.hit(
+        f"credential:{credential.id}",
+        limit=RUNTIME_RATE_LIMIT,
+        window_seconds=RUNTIME_RATE_WINDOW_SECONDS,
+    )
+    principal = RuntimePrincipal(
+        credential_id=credential.id,
+        key_prefix=credential.key_prefix,
+        agent_id=credential.agent_id,
+        deployment_id=deployment.id,
+        environment=credential.environment,
+        scopes=scopes,
+        agent_version_id=version.id,
+        agent_version_number=version.version_number,
+        protocol_version=protocol,
+        sdk_version=sdk,
+        runtime_version=runtime,
+    )
+    _persist_last_used(session, credential, now)
+    return principal
+
+
+def require_runtime_scope(scope: str) -> Callable[[RuntimePrincipal], RuntimePrincipal]:
+    def dependency(
+        principal: RuntimePrincipal = Depends(require_runtime_principal),
+    ) -> RuntimePrincipal:
+        if scope not in principal.scopes:
+            raise V1Error(
+                403,
+                ErrorCode.SCOPE_DENIED,
+                f"Runtime scope is required: {scope}",
+            )
+        return principal
+
+    return dependency

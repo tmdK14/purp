@@ -218,10 +218,12 @@ def test_vault_risk_limits_use_decimal_strings_and_are_audited(client):
         ).first() is not None
 
 
-def test_runtime_contract_is_versioned_tagged_and_paper_only(client):
+def test_runtime_contract_is_versioned_tagged_paper_only_and_runtime_authenticated(client):
     response = client.get("/v1/runtime/capabilities")
-    assert response.status_code == 200
-    assert response.json()["paper_only"] is True
+    assert response.status_code == 401
+    assert response.json()["code"] == "RUNTIME_AUTH_REQUIRED"
     operation = app.openapi()["paths"]["/v1/runtime/capabilities"]["get"]
     assert operation["tags"] == ["runtime"]
     assert "paper" in operation["description"].lower()
+    schema = app.openapi()["components"]["schemas"]["RuntimeCapabilitiesOut"]
+    assert "paper_only" in schema["required"]
