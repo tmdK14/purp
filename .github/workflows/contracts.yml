@@ -22,8 +22,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       PURP_TEST_POSTGRES_DSN: postgresql+psycopg2://purp:purp@127.0.0.1:5432/purp_test
+      PURP_TEST_REDIS_URL: redis://127.0.0.1:6379/15
     defaults:
       run:
         working-directory: apps/api
@@ -33,7 +43,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: tmdK14/purp-agent-kit
-          ref: 4ad2bde9e4555e917126775860f3c6a15dd1a6c0
+          ref: 68b673b4cd6504151c1c84ce9e9f9f6de9e15b10
           path: purp-agent-kit
       - uses: actions/setup-python@v5
         with:
@@ -61,7 +71,9 @@ jobs:
         run: >-
           python scripts/verify_live_sdk.py
           --agent-kit "${{ github.workspace }}/purp-agent-kit"
-          --expected-agent-kit-revision 4ad2bde9e4555e917126775860f3c6a15dd1a6c0
+          --expected-agent-kit-revision 68b673b4cd6504151c1c84ce9e9f9f6de9e15b10
       - name: Exercise PostgreSQL concurrency gates
         run: python -m pytest app/tests/postgres_release_gate.py -q
+      - name: Exercise Redis multi-worker gates
+        run: python -m pytest app/tests/redis_release_gate.py -q
       - run: python -m pytest -q

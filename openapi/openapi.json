@@ -2611,6 +2611,46 @@
         "title": "DetailError",
         "type": "object"
       },
+      "DeveloperRuntimeProjectionOut": {
+        "description": "Owner-facing, backend-attested inputs for custom-runtime setup.",
+        "properties": {
+          "agent_version_number": {
+            "title": "Agent Version Number",
+            "type": "integer"
+          },
+          "compatibility": {
+            "$ref": "#/components/schemas/CompatibilityStatus"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/app__v1__schemas__DeploymentOut"
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "risk_limits": {
+            "$ref": "#/components/schemas/VaultRiskLimitsOut"
+          },
+          "sdk_version": {
+            "title": "Sdk Version",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/AgentVersionOut"
+          }
+        },
+        "required": [
+          "version",
+          "deployment",
+          "risk_limits",
+          "protocol_version",
+          "sdk_version",
+          "compatibility",
+          "agent_version_number"
+        ],
+        "title": "DeveloperRuntimeProjectionOut",
+        "type": "object"
+      },
       "DraftDeploymentCreate": {
         "properties": {
           "agent_version_id": {
@@ -16879,6 +16919,97 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/developer-runtime": {
+      "get": {
+        "operationId": "get_developer_runtime_projection_endpoint_v1_agents__agent_id__developer_runtime_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeveloperRuntimeProjectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read the backend-attested custom-runtime setup projection",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/events": {
       "get": {
         "operationId": "v1_agent_events_endpoint_v1_agents__agent_id__events_get",
@@ -20371,6 +20502,95 @@
       }
     },
     "/v1/vaults/{vault_id}/risk-limits": {
+      "get": {
+        "operationId": "get_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultRiskLimitsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read current platform-owned vault risk limits",
+        "tags": [
+          "v1"
+        ]
+      },
       "put": {
         "operationId": "set_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_put",
         "parameters": [

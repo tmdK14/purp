@@ -270,7 +270,10 @@ def test_context_omits_owner_and_uses_bounded_queries(client, query_counter):
     assert body["compatibility"] == "SUPPORTED"
     assert body["close_only"] is False
     assert body["must_stop"] is False
-    assert query_counter.count <= 8
+    # The ninth query is the deliberate post-auth deployment-status recheck
+    # that makes an owner pause revoke runtime reads without waiting for the
+    # next credential authentication cycle.
+    assert query_counter.count <= 9
 
 
 @pytest.mark.parametrize(
@@ -602,7 +605,8 @@ def test_cold_cache_and_multi_market_reads_remain_query_bounded(client):
         and "order by market_snapshots.timestamp desc" in statement
     ]
     assert per_market_candle_queries == []
-    assert len(statements) <= 12
+    # Includes the same post-auth deployment-status authority recheck.
+    assert len(statements) <= 13
 
 
 def test_market_query_is_bounded_to_500_rows_and_requested_market_count(client):

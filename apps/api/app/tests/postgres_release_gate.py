@@ -17,9 +17,10 @@ from sqlalchemy import text
 from sqlmodel import Session, create_engine, select
 
 from app.models import AgentDeployment, AuditEvent, StrategyAgent
+from app.services.auth import Principal
 from app.v1.credentials import PepperRegistry, issue_credential, rotate_credential
 from app.v1.errors import V1Error
-from app.v1.heartbeat import claim_heartbeat_watermark, database_now
+from app.v1.heartbeat import accept_heartbeat, claim_heartbeat_watermark, database_now
 from app.v1.idempotency import claim_idempotency, complete_idempotency
 from app.v1.models import (
     AgentApiKey,
@@ -31,6 +32,8 @@ from app.v1.models import (
 )
 from app.v1.readiness import finalize_readiness_run
 from app.v1.runtime_auth import RuntimePrincipal
+from app.v1.lifecycle import create_deployment, transition_owner_deployment
+from app.v1.schemas import DraftDeploymentCreate, HeartbeatRequest
 
 
 POSTGRES_DSN = os.environ["PURP_TEST_POSTGRES_DSN"]
@@ -242,6 +245,113 @@ def test_postgresql_equal_heartbeat_sequences_have_one_database_winner():
         deployment = session.get(AgentDeployment, seed.deployment_id)
         assert deployment is not None
         assert deployment.accepted_heartbeat_sequence == 9
+
+
+def test_postgresql_concurrent_deployment_creation_leaves_one_active_runtime():
+    seed = _seed_runtime()
+    start = threading.Barrier(2)
+    outcomes: list[int] = []
+    failures: list[str] = []
+    lock = threading.Lock()
+
+    def create_once(label: str) -> None:
+        try:
+            with Session(ENGINE) as session:
+                agent = session.get(StrategyAgent, seed.agent_id)
+                assert agent is not None
+                start.wait(timeout=10)
+                created = create_deployment(
+                    session,
+                    Principal(address=seed.owner, scopes=frozenset({"account:trade"})),
+                    agent,
+                    DraftDeploymentCreate(
+                        agent_version_id=seed.version_id,
+                        spec_hash=f"postgres-concurrent-{label}-{uuid4().hex}",
+                    ),
+                    f"postgres-concurrent-{label}-{uuid4().hex}",
+                )
+                outcome = created.id
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+            return
+        with lock:
+            assert outcome is not None
+            outcomes.append(outcome)
+
+    workers = [threading.Thread(target=create_once, args=(label,)) for label in ("a", "b")]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    assert len(outcomes) == 2
+    with Session(ENGINE) as session:
+        deployments = session.exec(
+            select(AgentDeployment).where(AgentDeployment.agent_id == seed.agent_id)
+        ).all()
+    active = [item for item in deployments if item.status not in {"stopped", "killed", "failed"}]
+    assert len(active) == 1
+    assert active[0].id in outcomes
+
+
+def test_postgresql_pause_and_heartbeat_race_cannot_restore_owner_paused_authority():
+    seed = _seed_runtime(credential=True)
+    principal = _principal(seed)
+    start = threading.Barrier(2)
+    failures: list[str] = []
+    lock = threading.Lock()
+
+    def pause_once() -> None:
+        try:
+            with Session(ENGINE) as session:
+                agent = session.get(StrategyAgent, seed.agent_id)
+                assert agent is not None
+                start.wait(timeout=10)
+                transition_owner_deployment(
+                    session,
+                    Principal(address=seed.owner, scopes=frozenset({"account:trade"})),
+                    agent,
+                    action="pause",
+                    idempotency_key=f"postgres-pause-race-{uuid4().hex}",
+                )
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+
+    def heartbeat_once() -> None:
+        try:
+            with Session(ENGINE) as session:
+                start.wait(timeout=10)
+                accept_heartbeat(
+                    session,
+                    principal,
+                    HeartbeatRequest(
+                        runtime_boot_id=f"postgres-race-{uuid4().hex}",
+                        sequence=1,
+                        runtime_status="healthy",
+                        runtime_language="python",
+                        uptime_seconds=1,
+                    ),
+                )
+        except BaseException as error:  # pragma: no cover - reported by assertion
+            with lock:
+                failures.append(repr(error))
+
+    workers = [threading.Thread(target=pause_once), threading.Thread(target=heartbeat_once)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert not failures
+    assert all(not worker.is_alive() for worker in workers)
+    with Session(ENGINE) as session:
+        deployment = session.get(AgentDeployment, seed.deployment_id)
+        assert deployment is not None
+        assert deployment.status == "paused"
 
 
 def test_postgresql_rotation_lock_mints_one_replacement_without_secret_persistence():

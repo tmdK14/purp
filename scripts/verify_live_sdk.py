@@ -25,6 +25,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import quote
 
+import httpx
+
 
 ROOT = Path(__file__).resolve().parents[1]
 API_ROOT = ROOT / "apps" / "api"
@@ -97,7 +99,22 @@ process.stdout.write(JSON.stringify({
 '''
 
 READINESS_HEADER = "X-Purp-Readiness-Run"
-REQUIRED_ATTESTATIONS = {"authentication", "context", "decision_write"}
+PACKED_CLI_PACKAGE = "@purp/cli"
+REQUIRED_ATTESTATIONS = {
+    "authentication",
+    "heartbeat",
+    "context",
+    "market_data",
+    "risk_limits",
+    "decision_write",
+    "log_write",
+    "intent_schema",
+    "invalid_market",
+    "duplicate_idempotency",
+}
+# Kept only for the legacy SDK probe validator's positive-control unit tests.
+# The release path below runs packed `purp test` and requires all ten names.
+LEGACY_SDK_ATTESTATIONS = {"authentication", "context", "decision_write"}
 
 
 def _run(
@@ -211,8 +228,8 @@ def _validate_probe_evidence(
 
     by_name = {result.test_name: result for result in observed}
     _require(
-        len(observed) == len(REQUIRED_ATTESTATIONS)
-        and set(by_name) == REQUIRED_ATTESTATIONS,
+        len(observed) == len(LEGACY_SDK_ATTESTATIONS)
+        and set(by_name) == LEGACY_SDK_ATTESTATIONS,
         "packed SDK attestation names are invalid",
     )
     for result in by_name.values():
@@ -338,6 +355,7 @@ def _external_consumer(agent_kit: Path, temp: Path) -> Path:
     tarballs.mkdir()
     protocol = _pack(agent_kit / "packages" / "protocol", tarballs)
     sdk = _pack(agent_kit / "packages" / "sdk-typescript", tarballs)
+    cli = _pack(agent_kit / "packages" / "cli", tarballs)
     consumer = temp / "consumer"
     consumer.mkdir()
     (consumer / "package.json").write_text(
@@ -370,6 +388,7 @@ def _external_consumer(agent_kit: Path, temp: Path) -> Path:
             "--offline",
             str(protocol),
             str(sdk),
+            str(cli),
         ],
         cwd=consumer,
         env=npm_env,
@@ -414,7 +433,7 @@ def _seed_runtime() -> tuple[str, object]:
 
     from app.config import settings
     from app.database import engine
-    from app.models import AgentDeployment, StrategyAgent
+    from app.models import AgentDeployment, Market, MarketSnapshot, StrategyAgent, Venue
     from app.v1.credentials import CANONICAL_RUNTIME_SCOPES, generate_agent_key
     from app.v1.models import AgentApiKey, AgentVersion, User, Vault, VaultRiskLimits
 
@@ -471,6 +490,26 @@ def _seed_runtime() -> tuple[str, object]:
         )
         session.add_all([agent, limits, deployment])
         session.flush()
+        venue = Venue(name="Packed gate", slug="packed-gate", type="DEX")
+        session.add(venue)
+        session.flush()
+        market = Market(
+            venue_id=venue.id,
+            symbol="BTC-PERP",
+            base_asset="BTC",
+            quote_asset="USDC",
+            market_type="perp",
+        )
+        session.add(market)
+        session.flush()
+        session.add(
+            MarketSnapshot(
+                market_id=market.id,
+                timestamp=now,
+                mark_price=60_000,
+                volume_24h=1_000_000,
+            )
+        )
         generated = generate_agent_key("paper", settings.pepper_registry)
         credential = AgentApiKey(
             agent_id=agent.id,
@@ -487,6 +526,38 @@ def _seed_runtime() -> tuple[str, object]:
         session.add(credential)
         session.commit()
     return generated.plaintext, engine
+
+
+def _validate_cli_evidence(
+    result: subprocess.CompletedProcess[str], credential: str, run: Any, observed: list[Any]
+) -> dict[str, Any]:
+    streams = f"{result.stdout or ''}\n{result.stderr or ''}"
+    if any(value and value in streams for value in _credential_representations(credential)):
+        raise RuntimeError("Packed CLI emitted protected credential material")
+    _require(result.returncode == 0, "packed purp test returned nonzero")
+    _require(run is not None, "packed CLI readiness run is missing")
+    _require(run.status == "passed" and run.completed_at is not None, "packed CLI readiness did not pass")
+    by_name = {item.test_name: item for item in observed}
+    _require(set(by_name) == REQUIRED_ATTESTATIONS, "packed CLI attestation names are invalid")
+    _require(len(observed) == 10, "packed CLI must persist exactly ten readiness results")
+    for name, item in by_name.items():
+        _require(item.status == "passed", f"packed CLI attestation failed: {name}")
+        _require(bool(item.request_id), f"packed CLI request evidence is missing: {name}")
+        _require(item.completed_at is not None, f"packed CLI completion evidence is missing: {name}")
+        _require(
+            item.deployment_id == run.deployment_id
+            and item.agent_version_id == run.agent_version_id
+            and item.credential_id == run.credential_id,
+            f"packed CLI authority evidence is invalid: {name}",
+        )
+    _require(by_name["invalid_market"].failure_code == "UNSUPPORTED_MARKET", "invalid-market proof is missing")
+    _require(by_name["duplicate_idempotency"].failure_code == "IDEMPOTENCY_REPLAY", "same-key replay proof is missing")
+    _require("paper intent" in streams and "same-key replay verified" in streams, "structural intent disclosure is missing")
+    return {
+        "attestedTests": sorted(by_name),
+        "readinessStatus": run.status,
+        "readinessHeader": READINESS_HEADER,
+    }
 
 
 def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[str, object]:
@@ -533,37 +604,64 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
                 "PURP_AGENT_API_KEY": credential,
             }
         )
+        base_url = f"http://127.0.0.1:{port}"
+        common_headers = {
+            "Authorization": f"Bearer {credential}",
+            "X-Purp-Protocol-Version": "2.0",
+            "X-Purp-SDK-Version": "0.2.0",
+        }
+        missing_runtime = httpx.get(
+            f"{base_url}/v1/runtime/capabilities",
+            headers=common_headers | {"X-Purp-Agent-Version": "1"},
+            timeout=10,
+        )
+        _require(
+            missing_runtime.status_code == 426
+            and missing_runtime.json().get("code") == "UPGRADE_REQUIRED",
+            "missing X-Purp-Runtime-Version was not rejected",
+        )
+        invalid_agent = httpx.get(
+            f"{base_url}/v1/runtime/capabilities",
+            headers=common_headers
+            | {
+                "X-Purp-Runtime-Version": "strict-auth-probe/0.2.0",
+                "X-Purp-Agent-Version": "invalid agent version",
+            },
+            timeout=10,
+        )
+        _require(
+            invalid_agent.status_code == 409
+            and invalid_agent.json().get("code") == "AGENT_VERSION_MISMATCH",
+            "invalid agent version was not rejected",
+        )
         result = _run(
-            [node, "probe.mjs"],
+            [
+                node,
+                str(consumer / "node_modules" / "@purp" / "cli" / "dist" / "cli.js"),
+                "test",
+                "--api-base-url",
+                base_url,
+                "--agent-version",
+                "1",
+                "--config-dir",
+                str(consumer / "cli-config"),
+            ],
             cwd=consumer,
             env=child_env,
             capture=True,
             timeout=30,
             check=False,
         )
-        evidence = _parse_probe_result(result, credential)
         with Session(engine) as session:
-            observed = session.exec(
-                select(ReadinessResult).where(
-                    ReadinessResult.readiness_run_id == evidence["readinessRunId"]
-                )
-            ).all()
-            run = session.get(ReadinessRun, evidence["readinessRunId"])
-            decision_result = next(
-                (
-                    item
-                    for item in observed
-                    if item.test_name == "decision_write"
-                    and item.referenced_resource_id.isdigit()
-                ),
-                None,
+            run = session.exec(select(ReadinessRun).order_by(ReadinessRun.id.desc())).first()
+            observed = (
+                session.exec(
+                    select(ReadinessResult).where(ReadinessResult.readiness_run_id == run.id)
+                ).all()
+                if run is not None
+                else []
             )
-            decision = (
-                session.get(V1AgentDecision, int(decision_result.referenced_resource_id))
-                if decision_result is not None
-                else None
-            )
-        return _validate_probe_evidence(evidence, run, observed, decision)
+        return _validate_cli_evidence(result, credential, run, observed)
     finally:
         server.should_exit = True
         worker.join(timeout=10)
@@ -593,12 +691,10 @@ def main() -> int:
             engine.dispose()
 
     print(
-        "live SDK proof: "
-        f"compatibility={evidence['compatibility']} "
+        f"live packed {PACKED_CLI_PACKAGE} proof: "
         f"readiness_header={evidence['readinessHeader']} "
         f"attested={','.join(evidence['attestedTests'])} "
-        f"readiness_status={evidence['readinessStatus']} "
-        f"conflict={evidence['conflict']}"
+        f"readiness_status={evidence['readinessStatus']}"
     )
     return 0
 
