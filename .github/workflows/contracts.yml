@@ -29,12 +29,26 @@ jobs:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout pinned agent kit
+        uses: actions/checkout@v4
+        with:
+          repository: tmdK14/purp-agent-kit
+          ref: 4ad2bde9e4555e917126775860f3c6a15dd1a6c0
+          path: purp-agent-kit
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: purp-agent-kit/package-lock.json
       - run: pip install -r requirements.txt
+      - name: Install pinned agent-kit dependencies
+        working-directory: purp-agent-kit
+        run: npm ci
       - name: Upgrade and verify PostgreSQL migrations
         env:
           PURP_DATABASE_URL: postgresql+psycopg2://purp:purp@127.0.0.1:5432/purp_test
@@ -42,6 +56,12 @@ jobs:
       - name: Check generated OpenAPI
         working-directory: .
         run: python scripts/export_openapi.py --check
+      - name: Exercise packed SDK live gate
+        working-directory: .
+        run: >-
+          python scripts/verify_live_sdk.py
+          --agent-kit "${{ github.workspace }}/purp-agent-kit"
+          --expected-agent-kit-revision 4ad2bde9e4555e917126775860f3c6a15dd1a6c0
       - name: Exercise PostgreSQL concurrency gates
         run: python -m pytest app/tests/postgres_release_gate.py -q
       - run: python -m pytest -q

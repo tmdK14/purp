@@ -8,6 +8,8 @@ removed at the end of the run.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -20,6 +22,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
+from urllib.parse import quote
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +37,20 @@ const baseUrl = process.env.PURP_BASE_URL;
 const apiKey = process.env.PURP_AGENT_API_KEY;
 assert(baseUrl && apiKey, "live SDK probe environment is incomplete");
 
+const requestObservations = [];
+const observedFetch = async (input, init = {}) => {
+  const inputRequest = input instanceof Request ? input : null;
+  const headers = new Headers(inputRequest?.headers);
+  new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+  const rawUrl = inputRequest?.url ?? String(input);
+  requestObservations.push({
+    method: String(init.method ?? inputRequest?.method ?? "GET").toUpperCase(),
+    path: new URL(rawUrl).pathname,
+    readinessRun: headers.get("X-Purp-Readiness-Run"),
+  });
+  return globalThis.fetch(input, init);
+};
+
 const agent = new PurpAgent({
   baseUrl,
   apiKey,
@@ -40,7 +58,7 @@ const agent = new PurpAgent({
   runtimeVersion: "phase2-live-proof/0.2.0",
   agentVersion: 1,
   contextCacheMs: 0,
-});
+}, { fetch: observedFetch });
 const connected = await agent.connect({ retries: 0 });
 assert.equal(connected.compatibility, "SUPPORTED");
 assert.equal(connected.serverCompatibility, "SUPPORTED");
@@ -74,9 +92,12 @@ process.stdout.write(JSON.stringify({
   compatibility: connected.serverCompatibility,
   conflict: conflict.code,
   readinessRunId: readiness.runId,
-  readinessHeader: "X-Purp-Readiness-Run",
+  requestObservations,
 }));
 '''
+
+READINESS_HEADER = "X-Purp-Readiness-Run"
+REQUIRED_ATTESTATIONS = {"authentication", "context", "decision_write"}
 
 
 def _run(
@@ -86,16 +107,207 @@ def _run(
     env: dict[str, str] | None = None,
     capture: bool = False,
     timeout: float | None = None,
+    check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         cwd=cwd,
         env=env,
-        check=True,
+        check=check,
         text=True,
         capture_output=capture,
         timeout=timeout,
     )
+
+
+def _credential_representations(credential: str) -> frozenset[str]:
+    raw = credential.encode("utf-8")
+    digest = hashlib.sha256(raw).digest()
+    standard = base64.b64encode(raw).decode("ascii")
+    urlsafe = base64.urlsafe_b64encode(raw).decode("ascii")
+    digest_standard = base64.b64encode(digest).decode("ascii")
+    digest_urlsafe = base64.urlsafe_b64encode(digest).decode("ascii")
+    return frozenset(
+        {
+            credential,
+            quote(credential, safe="~()*!.'-_"),
+            quote(credential, safe=";/?:@&=+$,-_.!~*'()#"),
+            standard,
+            standard.rstrip("="),
+            urlsafe,
+            urlsafe.rstrip("="),
+            raw.hex(),
+            raw.hex().upper(),
+            digest.hex(),
+            digest.hex().upper(),
+            digest_standard,
+            digest_standard.rstrip("="),
+            digest_urlsafe,
+            digest_urlsafe.rstrip("="),
+        }
+    )
+
+
+def _parse_probe_result(
+    result: subprocess.CompletedProcess[str], credential: str
+) -> dict[str, Any]:
+    streams = f"{result.stdout or ''}\n{result.stderr or ''}"
+    if any(
+        value and value in streams
+        for value in _credential_representations(credential)
+    ):
+        raise RuntimeError("Node probe emitted protected credential material")
+    if result.returncode != 0:
+        raise RuntimeError(f"Node probe failed with exit status {result.returncode}")
+    try:
+        evidence = json.loads(result.stdout)
+    except (TypeError, json.JSONDecodeError):
+        raise RuntimeError("Node probe returned invalid evidence") from None
+    if not isinstance(evidence, dict):
+        raise RuntimeError("Node probe returned invalid evidence")
+    return evidence
+
+
+def _validate_agent_kit_revision(agent_kit: Path, expected: str | None) -> None:
+    if expected is None:
+        return
+    if len(expected) != 40 or any(
+        character not in "0123456789abcdef" for character in expected
+    ):
+        raise RuntimeError("Expected agent-kit revision must be a full lowercase SHA-1")
+    result = _run(["git", "rev-parse", "HEAD"], cwd=agent_kit, capture=True)
+    if result.stdout.strip() != expected:
+        raise RuntimeError("Agent-kit checkout does not match the pinned revision")
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def _validate_probe_evidence(
+    evidence: dict[str, Any],
+    run: Any,
+    observed: list[Any],
+    decision: Any,
+) -> dict[str, Any]:
+    _require(
+        evidence.get("compatibility") == "SUPPORTED",
+        "packed SDK compatibility evidence is invalid",
+    )
+    _require(
+        evidence.get("conflict") == "IDEMPOTENCY_CONFLICT",
+        "packed SDK idempotency evidence is invalid",
+    )
+    _require(run is not None, "packed SDK readiness run is missing")
+    _require(
+        evidence.get("readinessRunId") == run.id,
+        "packed SDK readiness run identifier is invalid",
+    )
+    _require(
+        run.completed_at is not None and run.status == "failed",
+        "partial packed SDK readiness run was not finalized",
+    )
+
+    by_name = {result.test_name: result for result in observed}
+    _require(
+        len(observed) == len(REQUIRED_ATTESTATIONS)
+        and set(by_name) == REQUIRED_ATTESTATIONS,
+        "packed SDK attestation names are invalid",
+    )
+    for result in by_name.values():
+        _require(
+            result.readiness_run_id == run.id,
+            "packed SDK attestation run identifier is invalid",
+        )
+        _require(result.status == "passed", "packed SDK attestation status is invalid")
+        _require(
+            result.completed_at is not None,
+            "packed SDK attestation completion evidence is missing",
+        )
+        _require(bool(result.request_id), "packed SDK attestation request evidence is missing")
+        _require(result.failure_code == "", "packed SDK attestation failure is invalid")
+        _require(
+            result.deployment_id == run.deployment_id
+            and result.agent_version_id == run.agent_version_id
+            and result.credential_id == run.credential_id,
+            "packed SDK attestation authority evidence is invalid",
+        )
+        _require(
+            result.protocol_version == run.protocol_version
+            and result.sdk_version == run.sdk_version
+            and result.runtime_version == run.runtime_version,
+            "packed SDK attestation version evidence is invalid",
+        )
+
+    authentication = by_name["authentication"]
+    _require(
+        authentication.referenced_resource_type == "credential"
+        and authentication.referenced_resource_id == str(run.credential_id),
+        "packed SDK authentication resource evidence is invalid",
+    )
+    context = by_name["context"]
+    _require(
+        context.referenced_resource_type == "deployment"
+        and context.referenced_resource_id == str(run.deployment_id),
+        "packed SDK context resource evidence is invalid",
+    )
+    decision_result = by_name["decision_write"]
+    _require(
+        decision_result.referenced_resource_type == "decision" and decision is not None,
+        "packed SDK decision resource evidence is invalid",
+    )
+    _require(
+        decision_result.referenced_resource_id == str(decision.id)
+        and decision.agent_id == run.agent_id
+        and decision.deployment_id == run.deployment_id
+        and decision.agent_version_id == run.agent_version_id,
+        "packed SDK decision authority evidence is invalid",
+    )
+
+    requests = evidence.get("requestObservations")
+    _require(isinstance(requests, list), "packed SDK request observations are missing")
+    run_header = str(run.id)
+
+    def matching(method: str, path: str) -> list[dict[str, Any]]:
+        return [
+            item
+            for item in requests
+            if isinstance(item, dict)
+            and item.get("method") == method
+            and item.get("path") == path
+        ]
+
+    starts = matching("POST", "/v1/runtime/readiness-runs")
+    _require(
+        len(starts) == 1 and starts[0].get("readinessRun") is None,
+        "packed SDK readiness start header evidence is invalid",
+    )
+    contexts = matching("GET", "/v1/runtime/context")
+    _require(
+        len(contexts) == 2
+        and {item.get("readinessRun") for item in contexts} == {None, run_header},
+        "packed SDK context header evidence is invalid",
+    )
+    decisions = matching("POST", "/v1/runtime/decisions")
+    _require(
+        len(decisions) == 2
+        and all(item.get("readinessRun") == run_header for item in decisions),
+        "packed SDK decision header evidence is invalid",
+    )
+    finalizes = matching(
+        "POST", f"/v1/runtime/readiness-runs/{run.id}/finalize"
+    )
+    _require(
+        len(finalizes) == 1 and finalizes[0].get("readinessRun") == run_header,
+        "packed SDK finalize header evidence is invalid",
+    )
+
+    validated = dict(evidence)
+    validated["attestedTests"] = sorted(by_name)
+    validated["readinessStatus"] = run.status
+    validated["readinessHeader"] = READINESS_HEADER
+    return validated
 
 
 def _npm() -> str:
@@ -282,7 +494,7 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
     from sqlmodel import Session, select
 
     from app.main import app
-    from app.v1.models import ReadinessResult, ReadinessRun
+    from app.v1.models import ReadinessResult, ReadinessRun, V1AgentDecision
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -327,8 +539,9 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
             env=child_env,
             capture=True,
             timeout=30,
+            check=False,
         )
-        evidence = json.loads(result.stdout)
+        evidence = _parse_probe_result(result, credential)
         with Session(engine) as session:
             observed = session.exec(
                 select(ReadinessResult).where(
@@ -336,19 +549,21 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
                 )
             ).all()
             run = session.get(ReadinessRun, evidence["readinessRunId"])
-        names = sorted(result.test_name for result in observed)
-        required_attestations = {"authentication", "context", "decision_write"}
-        if not required_attestations.issubset(names):
-            raise AssertionError(
-                "packed SDK did not bind X-Purp-Readiness-Run to runtime calls"
+            decision_result = next(
+                (
+                    item
+                    for item in observed
+                    if item.test_name == "decision_write"
+                    and item.referenced_resource_id.isdigit()
+                ),
+                None,
             )
-        if run is None or run.completed_at is None or run.status != "failed":
-            raise AssertionError(
-                "partial packed-SDK readiness probe was not finalized as failed"
+            decision = (
+                session.get(V1AgentDecision, int(decision_result.referenced_resource_id))
+                if decision_result is not None
+                else None
             )
-        evidence["attestedTests"] = names
-        evidence["readinessStatus"] = run.status
-        return evidence
+        return _validate_probe_evidence(evidence, run, observed, decision)
     finally:
         server.should_exit = True
         worker.join(timeout=10)
@@ -360,10 +575,12 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--agent-kit", required=True, type=Path)
+    parser.add_argument("--expected-agent-kit-revision")
     args = parser.parse_args()
     agent_kit = args.agent_kit.resolve()
     if not (agent_kit / "packages" / "sdk-typescript" / "package.json").is_file():
         raise SystemExit("--agent-kit must point at the purp-agent-kit repository")
+    _validate_agent_kit_revision(agent_kit, args.expected_agent_kit_revision)
 
     with TemporaryDirectory(prefix="purp-live-sdk-") as directory:
         temp = Path(directory)
