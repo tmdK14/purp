@@ -16,6 +16,15 @@ from .engine import (
     persist_decision,
 )
 from .rules import PASS, RULES, IntentPlan, Rule, RuleResult
+from .state import (
+    clear_close_only,
+    ensure_risk_state,
+    enter_close_only,
+    on_daily_loss_breached,
+    on_drawdown_breached,
+    on_runtime_disconnected,
+    roll_risk_day,
+)
 
 __all__ = [
     "RiskContext",
@@ -31,4 +40,11 @@ __all__ = [
     "DuplicateDecisionError",
     "evaluate",
     "persist_decision",
+    "ensure_risk_state",
+    "roll_risk_day",
+    "enter_close_only",
+    "on_daily_loss_breached",
+    "on_drawdown_breached",
+    "on_runtime_disconnected",
+    "clear_close_only",
 ]
