@@ -209,6 +209,7 @@ def _count_recent_orders(session: Session, vault_id: int, now: datetime) -> int:
         select(func.count(TradeIntent.id)).where(
             TradeIntent.vault_id == vault_id,
             TradeIntent.created_at >= window_start,
+            TradeIntent.is_readiness_test.is_(False),
         )
     ).one()
 

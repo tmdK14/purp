@@ -7,6 +7,18 @@ deliberately the only place that touches the database on the decision path: the
 rules built on top of it are pure functions of the :class:`RiskContext` it
 returns, so a decision is reproducible from the context it saw.
 """
+from .codes import RiskRejectionCode
 from .context import RiskContext, book_quote_snapshot, load_risk_context
+from .rules import PASS, RULES, IntentPlan, Rule, RuleResult
 
-__all__ = ["RiskContext", "book_quote_snapshot", "load_risk_context"]
+__all__ = [
+    "RiskContext",
+    "book_quote_snapshot",
+    "load_risk_context",
+    "RiskRejectionCode",
+    "IntentPlan",
+    "RuleResult",
+    "Rule",
+    "PASS",
+    "RULES",
+]
