@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
@@ -30,10 +31,23 @@ from .credentials import (
 from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
 from .feature_flags import set_feature_override
-from .models import AgentApiKey, AgentVersion, Vault, VaultRiskLimits
+from .models import (
+    AgentApiKey,
+    AgentVersion,
+    Fill,
+    Order,
+    Position,
+    RiskDecision,
+    TradeIntent,
+    Vault,
+    VaultRiskLimits,
+    VaultRiskState,
+)
 from .models import ReadinessRun
+from .money import qs
 from .readiness import readiness_run_out
 from .redaction import contains_secret
+from .runtime_telemetry import public_trade_intents_statement
 from .sse import (
     STREAM_TICKET_TTL_SECONDS,
     consume_stream_ticket,
@@ -73,6 +87,16 @@ from .schemas import (
     VaultStateRequest,
     FeatureFlagOverrideOut,
     FeatureFlagOverrideRequest,
+    OwnerFillOut,
+    OwnerFillPageOut,
+    OwnerOrderOut,
+    OwnerOrderPageOut,
+    OwnerPositionOut,
+    OwnerRiskDecisionOut,
+    OwnerRiskDecisionPageOut,
+    OwnerRiskStateOut,
+    OwnerTradeIntentOut,
+    OwnerTradeIntentPageOut,
     ReadinessRunOut,
     StreamTicketOut,
 )
@@ -211,6 +235,167 @@ def _risk_limits_out(limits: VaultRiskLimits) -> VaultRiskLimitsOut:
     for field in decimals:
         data[field] = format(getattr(limits, field), "f")
     return VaultRiskLimitsOut(**data)
+
+
+_OWNER_ORDER_STATUSES = Literal[
+    "pending", "submitted", "partially_filled", "filled",
+    "cancelled", "rejected", "failed", "expired",
+]
+
+# Every owner list read is paginated by ``id``, never by offset: an offset
+# shifts underneath a caller when a concurrent insert lands between pages, an
+# auto-incrementing id never does. ``cursor`` is the last id seen; the next
+# page is every matching row with a strictly greater id, in id order.
+_OWNER_PAGE_MAX_LIMIT = 200
+
+
+def _owner_trade_intent_out(intent: TradeIntent) -> OwnerTradeIntentOut:
+    return OwnerTradeIntentOut(
+        id=intent.id,
+        client_intent_id=intent.client_intent_id,
+        status=intent.status,
+        action=intent.action,
+        side=intent.side,
+        market=intent.market,
+        order_type=intent.order_type,
+        requested_notional=(
+            qs(intent.requested_notional) if intent.requested_notional is not None else None
+        ),
+        requested_quantity=(
+            qs(intent.requested_quantity) if intent.requested_quantity is not None else None
+        ),
+        limit_price=qs(intent.limit_price) if intent.limit_price is not None else None,
+        reduce_only=intent.reduce_only,
+        time_in_force=intent.time_in_force,
+        # Deliberately unverified: this is the agent's own claim, not something
+        # the risk engine checked. The field name says so; see schema docstring.
+        stated_reason=intent.reason,
+        confidence=qs(intent.confidence) if intent.confidence is not None else None,
+        created_at=intent.created_at,
+        processed_at=intent.processed_at,
+    )
+
+
+def _owner_risk_decision_out(decision: RiskDecision) -> OwnerRiskDecisionOut:
+    # Only the per-rule name+passed entries survive; the trailing book-snapshot
+    # entry (no "rule" key) and the per-rule timing are internal.
+    rules = [
+        {"rule": entry["rule"], "passed": entry["passed"]}
+        for entry in decision.rules_evaluated
+        if "rule" in entry
+    ]
+    return OwnerRiskDecisionOut(
+        id=decision.id,
+        trade_intent_id=decision.trade_intent_id,
+        decision=decision.decision,
+        reason_code=decision.reason_code,
+        message=decision.human_message,
+        rejected_rule=decision.rejected_rule,
+        limit_value=qs(decision.limit_value) if decision.limit_value is not None else None,
+        requested_value=(
+            qs(decision.requested_value) if decision.requested_value is not None else None
+        ),
+        rules_evaluated=rules,
+        created_at=decision.created_at,
+    )
+
+
+def _owner_order_out(order: Order) -> OwnerOrderOut:
+    return OwnerOrderOut(
+        id=order.id,
+        trade_intent_id=order.trade_intent_id,
+        vault_id=order.vault_id,
+        execution_mode=order.execution_mode,
+        venue=order.venue,
+        market=order.market,
+        side=order.side,
+        action=order.action,
+        order_type=order.order_type,
+        time_in_force=order.time_in_force,
+        reduce_only=order.reduce_only,
+        status=order.status,
+        quantity=qs(order.quantity),
+        filled_quantity=qs(order.filled_quantity),
+        remaining_quantity=qs(order.remaining_quantity),
+        notional=qs(order.notional),
+        limit_price=qs(order.limit_price) if order.limit_price is not None else None,
+        average_fill_price=(
+            qs(order.average_fill_price) if order.average_fill_price is not None else None
+        ),
+        fees_paid=qs(order.fees_paid),
+        rejection_code=order.rejection_code,
+        submitted_at=order.submitted_at,
+        updated_at=order.updated_at,
+    )
+
+
+def _owner_fill_out(fill: Fill) -> OwnerFillOut:
+    return OwnerFillOut(
+        id=fill.id,
+        order_id=fill.order_id,
+        venue_fill_id=fill.venue_fill_id,
+        quantity=qs(fill.quantity),
+        price=qs(fill.price),
+        notional=qs(fill.notional),
+        fee=qs(fill.fee),
+        fee_asset=fill.fee_asset,
+        liquidity_type=fill.liquidity_type,
+        is_maker=fill.is_maker,
+        filled_at=fill.filled_at,
+        created_at=fill.created_at,
+    )
+
+
+def _owner_position_out(position: Position) -> OwnerPositionOut:
+    return OwnerPositionOut(
+        id=position.id,
+        market=position.market,
+        side=position.side,
+        quantity=qs(position.quantity),
+        entry_price=qs(position.entry_price),
+        mark_price=qs(position.mark_price),
+        notional=qs(position.notional),
+        leverage=qs(position.leverage),
+        unrealized_pnl=qs(position.unrealized_pnl),
+        realized_pnl=qs(position.realized_pnl),
+        fees_paid=qs(position.fees_paid),
+        funding_paid=qs(position.funding_paid),
+        liquidation_price=(
+            qs(position.liquidation_price) if position.liquidation_price is not None else None
+        ),
+        status=position.status,
+        opened_at=position.opened_at,
+        updated_at=position.updated_at,
+        closed_at=position.closed_at,
+    )
+
+
+def _owner_risk_state_out(vault_id: int, state: VaultRiskState | None) -> OwnerRiskStateOut:
+    if state is None:
+        # No breach has ever touched this vault: report the same safe default
+        # the risk engine itself would use (``ensure_risk_state``'s defaults),
+        # not a 404 -- an owner workspace read must never 500 or hide a vault
+        # behind a row that simply hasn't been created yet.
+        return OwnerRiskStateOut(
+            vault_id=vault_id,
+            close_only=False,
+            close_only_reason="",
+            close_only_since=None,
+            requires_manual_reset=False,
+            day_start_nav=qs(Decimal("0")),
+            peak_nav=qs(Decimal("0")),
+            updated_at=datetime.now(timezone.utc),
+        )
+    return OwnerRiskStateOut(
+        vault_id=state.vault_id,
+        close_only=state.close_only,
+        close_only_reason=state.close_only_reason,
+        close_only_since=state.close_only_since,
+        requires_manual_reset=state.requires_manual_reset,
+        day_start_nav=qs(state.day_start_nav),
+        peak_nav=qs(state.peak_nav),
+        updated_at=state.updated_at,
+    )
 
 
 def _api_key_out(record: AgentApiKey, *, plaintext: str | None = None, replayed: bool = False) -> AgentApiKeyOut:
@@ -542,6 +727,189 @@ def get_readiness_run_endpoint(
     if run is None or run.agent_id != agent.id:
         raise HTTPException(status_code=404, detail="readiness run not found")
     return readiness_run_out(session, run)
+
+
+@router.get(
+    "/agents/{agent_id}/trade-intents",
+    response_model=OwnerTradeIntentPageOut,
+    summary="List an agent's trade intents (owner workspace)",
+)
+def list_owner_trade_intents_endpoint(
+    agent_id: int,
+    limit: int = Query(default=50, ge=1, le=_OWNER_PAGE_MAX_LIMIT),
+    cursor: int | None = Query(default=None, ge=1),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    statement = public_trade_intents_statement().where(TradeIntent.agent_id == agent.id)
+    if cursor is not None:
+        statement = statement.where(TradeIntent.id > cursor)
+    statement = statement.order_by(TradeIntent.id).limit(limit + 1)
+    rows = list(session.exec(statement).all())
+    next_cursor = rows[limit - 1].id if len(rows) > limit else None
+    return OwnerTradeIntentPageOut(
+        items=[_owner_trade_intent_out(row) for row in rows[:limit]],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/risk-decisions",
+    response_model=OwnerRiskDecisionPageOut,
+    summary="List an agent's risk decisions (owner workspace)",
+)
+def list_owner_risk_decisions_endpoint(
+    agent_id: int,
+    limit: int = Query(default=50, ge=1, le=_OWNER_PAGE_MAX_LIMIT),
+    cursor: int | None = Query(default=None, ge=1),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    statement = (
+        select(RiskDecision)
+        .join(TradeIntent, TradeIntent.id == RiskDecision.trade_intent_id)
+        .where(
+            TradeIntent.agent_id == agent.id,
+            TradeIntent.is_readiness_test.is_(False),
+        )
+    )
+    if cursor is not None:
+        statement = statement.where(RiskDecision.id > cursor)
+    statement = statement.order_by(RiskDecision.id).limit(limit + 1)
+    rows = list(session.exec(statement).all())
+    next_cursor = rows[limit - 1].id if len(rows) > limit else None
+    return OwnerRiskDecisionPageOut(
+        items=[_owner_risk_decision_out(row) for row in rows[:limit]],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/orders",
+    response_model=OwnerOrderPageOut,
+    summary="List an agent's orders (owner workspace)",
+)
+def list_owner_orders_endpoint(
+    agent_id: int,
+    limit: int = Query(default=50, ge=1, le=_OWNER_PAGE_MAX_LIMIT),
+    cursor: int | None = Query(default=None, ge=1),
+    status: _OWNER_ORDER_STATUSES | None = Query(default=None),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    statement = (
+        select(Order)
+        .join(TradeIntent, TradeIntent.id == Order.trade_intent_id)
+        .where(
+            Order.agent_id == agent.id,
+            TradeIntent.is_readiness_test.is_(False),
+        )
+    )
+    if status is not None:
+        statement = statement.where(Order.status == status)
+    if cursor is not None:
+        statement = statement.where(Order.id > cursor)
+    statement = statement.order_by(Order.id).limit(limit + 1)
+    rows = list(session.exec(statement).all())
+    next_cursor = rows[limit - 1].id if len(rows) > limit else None
+    return OwnerOrderPageOut(
+        items=[_owner_order_out(row) for row in rows[:limit]],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/fills",
+    response_model=OwnerFillPageOut,
+    summary="List an agent's fills (owner workspace)",
+)
+def list_owner_fills_endpoint(
+    agent_id: int,
+    limit: int = Query(default=50, ge=1, le=_OWNER_PAGE_MAX_LIMIT),
+    cursor: int | None = Query(default=None, ge=1),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    statement = (
+        select(Fill)
+        .join(Order, Order.id == Fill.order_id)
+        .join(TradeIntent, TradeIntent.id == Order.trade_intent_id)
+        .where(
+            Order.agent_id == agent.id,
+            TradeIntent.is_readiness_test.is_(False),
+        )
+    )
+    if cursor is not None:
+        statement = statement.where(Fill.id > cursor)
+    statement = statement.order_by(Fill.id).limit(limit + 1)
+    rows = list(session.exec(statement).all())
+    next_cursor = rows[limit - 1].id if len(rows) > limit else None
+    return OwnerFillPageOut(
+        items=[_owner_fill_out(row) for row in rows[:limit]],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/positions",
+    response_model=list[OwnerPositionOut],
+    summary="List an agent's current and closed positions (owner workspace)",
+    description="The only owner read that is cacheable: positions are already public performance data.",
+)
+def list_owner_positions_endpoint(
+    agent_id: int,
+    response: Response,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    rows = session.exec(
+        select(Position).where(Position.agent_id == agent.id).order_by(Position.id)
+    ).all()
+    response.headers["Cache-Control"] = "public, max-age=5"
+    return [_owner_position_out(row) for row in rows]
+
+
+@router.get(
+    "/agents/{agent_id}/risk-state",
+    response_model=OwnerRiskStateOut,
+    summary="Read an agent's vault risk posture (owner workspace)",
+)
+def get_owner_risk_state_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    # An owned agent with no vault yet is a real, reachable state (the legacy
+    # launchpad path creates agents vault-less). 404 would conflate it with
+    # "not your agent"; the codebase precedent for this condition is the 409
+    # the developer-runtime projection already returns.
+    if agent.vault_id is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Agent has no vault; risk state is unavailable",
+        )
+    vault = session.get(Vault, agent.vault_id)
+    if vault is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Agent has no vault; risk state is unavailable",
+        )
+    state = session.get(VaultRiskState, vault.id)
+    return _owner_risk_state_out(vault.id, state)
 
 
 @router.post(

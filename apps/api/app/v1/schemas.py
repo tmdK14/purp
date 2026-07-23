@@ -785,6 +785,163 @@ class OrderOut(BaseModel):
     updated_at: datetime
 
 
+class OwnerRiskRuleOut(BaseModel):
+    """One evaluated rule's name and verdict -- no timing, no book snapshot."""
+
+    rule: str
+    passed: bool
+
+
+class OwnerRiskDecisionOut(BaseModel):
+    id: int
+    trade_intent_id: int
+    decision: Literal["approved", "rejected"]
+    reason_code: str
+    message: str
+    rejected_rule: str
+    limit_value: str | None = Field(
+        default=None, description="Fixed-precision decimal string when quantitative."
+    )
+    requested_value: str | None = Field(
+        default=None, description="Fixed-precision decimal string when quantitative."
+    )
+    rules_evaluated: list[OwnerRiskRuleOut] = Field(
+        description="Rule name + pass/fail only; no timing or book-snapshot internals."
+    )
+    created_at: datetime
+
+
+class OwnerTradeIntentOut(BaseModel):
+    id: int
+    client_intent_id: str
+    status: str
+    action: str
+    side: str
+    market: str
+    order_type: str
+    requested_notional: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    requested_quantity: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    limit_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    reduce_only: bool
+    time_in_force: str
+    stated_reason: str = Field(
+        description=(
+            "The agent's own stated reason for this intent. Untrusted and "
+            "unverified -- not evaluated by the risk engine."
+        )
+    )
+    confidence: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    created_at: datetime
+    processed_at: datetime | None
+
+
+class OwnerOrderOut(BaseModel):
+    id: int
+    trade_intent_id: int
+    vault_id: int
+    execution_mode: str
+    venue: str
+    market: str
+    side: str
+    action: str
+    order_type: str
+    time_in_force: str
+    reduce_only: bool
+    status: str
+    quantity: str = Field(description="Fixed-precision decimal string.")
+    filled_quantity: str = Field(description="Fixed-precision decimal string.")
+    remaining_quantity: str = Field(description="Fixed-precision decimal string.")
+    notional: str = Field(description="Fixed-precision decimal string.")
+    limit_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    average_fill_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when filled."
+    )
+    fees_paid: str = Field(description="Fixed-precision decimal string.")
+    rejection_code: str
+    submitted_at: datetime | None
+    updated_at: datetime
+
+
+class OwnerFillOut(BaseModel):
+    id: int
+    order_id: int
+    venue_fill_id: str
+    quantity: str = Field(description="Fixed-precision decimal string.")
+    price: str = Field(description="Fixed-precision decimal string.")
+    notional: str = Field(description="Fixed-precision decimal string.")
+    fee: str = Field(description="Fixed-precision decimal string.")
+    fee_asset: str
+    liquidity_type: str
+    is_maker: bool
+    filled_at: datetime
+    created_at: datetime
+
+
+class OwnerPositionOut(BaseModel):
+    id: int
+    market: str
+    side: str
+    quantity: str = Field(description="Fixed-precision decimal string.")
+    entry_price: str = Field(description="Fixed-precision decimal string.")
+    mark_price: str = Field(description="Fixed-precision decimal string.")
+    notional: str = Field(description="Fixed-precision decimal string.")
+    leverage: str = Field(description="Fixed-precision decimal string.")
+    unrealized_pnl: str = Field(description="Fixed-precision decimal string.")
+    realized_pnl: str = Field(description="Fixed-precision decimal string.")
+    fees_paid: str = Field(description="Fixed-precision decimal string.")
+    funding_paid: str = Field(description="Fixed-precision decimal string.")
+    liquidation_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when available."
+    )
+    status: str
+    opened_at: datetime
+    updated_at: datetime
+    closed_at: datetime | None
+
+
+class OwnerRiskStateOut(BaseModel):
+    vault_id: int
+    close_only: bool
+    close_only_reason: str
+    close_only_since: datetime | None
+    requires_manual_reset: bool
+    day_start_nav: str = Field(description="Fixed-precision decimal string.")
+    peak_nav: str = Field(description="Fixed-precision decimal string.")
+    updated_at: datetime
+
+
+class OwnerTradeIntentPageOut(BaseModel):
+    items: list[OwnerTradeIntentOut]
+    next_cursor: int | None = Field(
+        default=None, description="Pass as `cursor` to fetch the next page; null on the last page."
+    )
+
+
+class OwnerRiskDecisionPageOut(BaseModel):
+    items: list[OwnerRiskDecisionOut]
+    next_cursor: int | None = None
+
+
+class OwnerOrderPageOut(BaseModel):
+    items: list[OwnerOrderOut]
+    next_cursor: int | None = None
+
+
+class OwnerFillPageOut(BaseModel):
+    items: list[OwnerFillOut]
+    next_cursor: int | None = None
+
+
 class ReadinessResultOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
