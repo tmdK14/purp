@@ -110,6 +110,7 @@ def emit_intent_received(
             "action": intent.action,
             "side": intent.side,
             "order_type": intent.order_type,
+            "reason": intent.reason,
         },
     )
 
