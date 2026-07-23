@@ -9,6 +9,12 @@ returns, so a decision is reproducible from the context it saw.
 """
 from .codes import RiskRejectionCode
 from .context import RiskContext, book_quote_snapshot, load_risk_context
+from .engine import (
+    DuplicateDecisionError,
+    RiskEvaluation,
+    evaluate,
+    persist_decision,
+)
 from .rules import PASS, RULES, IntentPlan, Rule, RuleResult
 
 __all__ = [
@@ -21,4 +27,8 @@ __all__ = [
     "Rule",
     "PASS",
     "RULES",
+    "RiskEvaluation",
+    "DuplicateDecisionError",
+    "evaluate",
+    "persist_decision",
 ]
