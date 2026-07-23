@@ -27,6 +27,34 @@ def test_openapi_export_is_deterministic_and_checkable(tmp_path):
     export(first, "--check")
 
 
+COMMITTED_CONTRACT = REPO_ROOT / "openapi" / "openapi.json"
+
+
+def test_committed_openapi_contract_is_not_drifted():
+    """Mandatory release gate: the checked-in contract must equal the live app.
+
+    The other tests in this module export to a temp file and assert against
+    THAT, so they can never notice when ``openapi/openapi.json`` in the tree
+    diverges from the code. This runs ``export_openapi.py --check`` against the
+    DEFAULT committed path (no ``--output`` override), so any future
+    code/contract divergence fails the suite until the contract is regenerated.
+    """
+    assert COMMITTED_CONTRACT.exists(), (
+        f"committed contract is missing at {COMMITTED_CONTRACT}"
+    )
+    result = subprocess.run(
+        [sys.executable, str(EXPORT_SCRIPT), "--check"],
+        cwd=REPO_ROOT,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 0, (
+        "Committed openapi/openapi.json drifted from the live application. Run "
+        f"`{sys.executable} scripts/export_openapi.py` and commit the result.\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    )
+
+
 def test_openapi_contract_has_v1_enums_tags_decimal_strings_and_idempotency(tmp_path):
     target = tmp_path / "openapi.json"
     export(target)
@@ -295,25 +323,26 @@ def test_legacy_api_key_adapter_is_deprecated_but_retained(tmp_path):
 def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path):
     document = export_document(tmp_path)
     description = document["info"]["description"]
-    # Substring checks like `"2.0" in description` are satisfied by "0.2.0" and
+    # Substring checks like `"3.0" in description` are satisfied by "0.3.0" and
     # `"execution"` by "execution boundary", so they can never fail. These assert
-    # the actual normative sentences instead.
+    # the actual normative Phase 3 sentences instead.
     for phrase in (
-        "Phase 2 is paper-only.",
-        "Runtime protocol version `2.0` with SDK `0.2.0` is supported",
-        "protocol `1.0` with SDK `0.2.0` is deprecated",
-        "no endpoint performs trade execution",
+        "Phase 3 is paper-only.",
+        "The runtime protocol is frozen at version `3.0` with SDK `0.3.0`",
+        "Protocol `2.0` (Phase 2) and every other protocol or SDK version fail "
+        "closed with 426 `UPGRADE_REQUIRED`.",
+        "no endpoint reaches a live exchange or moves real funds",
         "stored credential bindings remain authoritative",
     ):
         assert phrase in description, f"API description omits {phrase!r}"
     # The published policy must match the code that enforces it, not just read well.
     from app.v1.compatibility import CompatibilityStatus, evaluate_compatibility
 
-    assert evaluate_compatibility("2.0", "0.2.0") is CompatibilityStatus.SUPPORTED
-    assert evaluate_compatibility("1.0", "0.2.0") is CompatibilityStatus.DEPRECATED
+    assert evaluate_compatibility("3.0", "0.3.0") is CompatibilityStatus.SUPPORTED
+    assert evaluate_compatibility("2.0", "0.2.0") is CompatibilityStatus.UPGRADE_REQUIRED
     tags = {tag["name"]: tag["description"] for tag in document["tags"]}
     assert "paper-only" in tags["runtime"]
-    assert "never able to execute a trade" in tags["runtime"]
+    assert "never able to execute a real-venue trade" in tags["runtime"]
 
 
 def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
@@ -367,9 +396,9 @@ def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
             scopes=frozenset({"market:read"}),
             agent_version_id=1,
             agent_version_number=1,
-            protocol_version="2.0",
-            sdk_version="0.2.0",
-            runtime_version="0.2.0",
+            protocol_version="3.0",
+            sdk_version="0.3.0",
+            runtime_version="0.3.0",
         )
     )
     assert published.paper_only is True

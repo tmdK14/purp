@@ -14,7 +14,7 @@ python -m alembic downgrade 05b07bf55341
 python -m alembic upgrade head
 ```
 
-The Phase 1 revision is `alembic/versions/20260722_0202_v1_foundation.py` (`4352f7392ef0`). The Phase 2 revision is `alembic/versions/20260722_0400_phase2_runtime_protocol.py` (`74ac0c85427e`), which has `4352f7392ef0` as its down-revision and is the current head.
+The Phase 1 revision is `alembic/versions/20260722_0202_v1_foundation.py` (`4352f7392ef0`). The Phase 2 revision is `alembic/versions/20260722_0400_phase2_runtime_protocol.py` (`74ac0c85427e`), with `4352f7392ef0` as its down-revision. The Phase 3 revision is `alembic/versions/20260723_1200_phase3_execution.py` (`a1c4f7e93b20`), which has `74ac0c85427e` as its down-revision and is the current head.
 
 `python -m alembic check` from `purp/apps/api` must report no operations detected.
 
@@ -54,6 +54,8 @@ Phase 2 adds four tables and extends four existing ones additively:
 `agent_api_keys` gains `digest_algorithm`, `pepper_version`, `credential_schema_version`, `legacy_scope_version`, `replacement_key_id`, and `replaced_key_id`. `agent_deployments` gains protocol/runtime/SDK/language claims, boot ID, heartbeat sequence, projection timestamps, operational metadata, and a monotonic `state_version`. `runtime_events` gains credential, request, and readiness-run references plus log batch IDs and a transition uniqueness constraint. `trade_intents` gains a `readiness_run_id` so readiness intents are excluded from public performance and can be cleaned up deterministically.
 
 Credential, heartbeat-authority, and readiness evidence is security-relevant and is never silently discarded. The Phase 2 downgrade runs on an empty fixture database, and raises rather than dropping data when it finds a retired boot ID, an accepted heartbeat watermark, a schema-v2 credential, a readiness run or result, or a custom deployment. Production rollback is a forward fix, not an artificial reversal.
+
+Phase 3 (`a1c4f7e93b20`) adds the columns realistic paper execution needs — the order/fill/position execution facts, the one `risk_decisions` row per intent, a mutable `risk_states` row per vault, and per-position `position_funding_accruals` keyed `"<market>:<iso-hour>"` for idempotent funding. `trade_intents` and `orders` gain the widened Phase 3 statuses. The vocabulary changes with the schema: Phase 2 spelled a direction `buy`/`sell`; Phase 3 splits that into `action` (`open`/`increase`/`reduce`/`close`) × `side` (`long`/`short`). The two are not inter-translatable — `buy` is ambiguous between opening a long and reducing a short — so the migration **refuses to run against rows that still use the old spelling** rather than guessing (`PURP_PHASE3_PURGE_LEGACY_INTENTS=1` opts in to deleting them). `orders.execution_mode` is CHECK-constrained to `paper` or `shadow` (`ck_order_execution_mode_simulated`) — the sole database-level "no real order" gate — and a shadow order must name its `venue` (`ck_order_shadow_names_its_venue`) while a paper order leaves it `''`. The downgrade is deliberately lossy: the widened `expired` status is rewritten to `cancelled` before the narrow constraints return.
 
 The existing `paper_vaults`, `paper_vault_snapshots`, `strategy_listings`, `execution_intents`, and `execution_fills` remain intact as legacy strategy-performance and guarded-account domains. They are not the V1 investor ledger.
 

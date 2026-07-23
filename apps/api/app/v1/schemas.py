@@ -63,7 +63,7 @@ class AgentVersionCreateRequest(BaseModel):
     version_label: str = Field(default="", max_length=80)
     strategy_type: str = Field(default="custom", max_length=80)
     strategy_config: dict = Field(default_factory=dict)
-    runtime_protocol_version: str = Field(default="1.0", max_length=40)
+    runtime_protocol_version: str = Field(default="3.0", max_length=40)
     system_prompt: str = Field(default="", max_length=100_000)
     model_provider: str = Field(default="", max_length=80)
     model_name: str = Field(default="", max_length=120)

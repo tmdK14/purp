@@ -106,9 +106,9 @@ class Settings(BaseSettings):
     agent_key_previous_peppers_json: str = "{}"
     runtime_redis_url: str = "redis://localhost:6379/0"
     runtime_require_redis: bool = False
-    runtime_protocol_supported: str = "2.0"
-    runtime_protocol_deprecated: str = "1.0"
-    runtime_sdk_supported: str = "0.2.0"
+    runtime_protocol_supported: str = "3.0"
+    runtime_protocol_deprecated: str = "2.0"
+    runtime_sdk_supported: str = "0.3.0"
     runtime_heartbeat_interval_seconds: int = 15
     runtime_heartbeat_persist_seconds: int = 30
     runtime_healthy_sample_seconds: int = 300

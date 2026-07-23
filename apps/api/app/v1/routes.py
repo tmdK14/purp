@@ -556,7 +556,7 @@ def get_developer_runtime_projection_endpoint(
             ErrorCode.DEPLOYMENT_UNAVAILABLE,
             "Runtime setup projection is incomplete",
         )
-    sdk_version = "0.2.0"
+    sdk_version = settings.runtime_sdk_supported
     return DeveloperRuntimeProjectionOut(
         version=AgentVersionOut.model_validate(version),
         deployment=DeploymentOut.model_validate(deployment),

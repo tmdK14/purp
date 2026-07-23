@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlmodel import Session
 
+from ..config import settings
 from ..database import get_session
 from ..models import AgentDeployment
 from .compatibility import evaluate_compatibility
@@ -118,10 +119,10 @@ def runtime_capabilities(
     principal: RuntimePrincipal = Depends(require_runtime_principal),
 ) -> RuntimeCapabilitiesOut:
     return RuntimeCapabilitiesOut(
-        protocol_version="2.0",
-        minimum_protocol_version="2.0",
-        sdk_version="0.2.0",
-        recommended_sdk_version="0.2.0",
+        protocol_version=settings.runtime_protocol_supported,
+        minimum_protocol_version=settings.runtime_protocol_supported,
+        sdk_version=settings.runtime_sdk_supported,
+        recommended_sdk_version=settings.runtime_sdk_supported,
         paper_only=True,
         compatibility=evaluate_compatibility(
             principal.protocol_version, principal.sdk_version

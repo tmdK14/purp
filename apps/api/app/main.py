@@ -145,20 +145,22 @@ async def lifespan(app: FastAPI):
 
 API_DESCRIPTION = (
     "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault "
-    "foundation with Phase 2 paper-only custom runtime connectivity.\n\n"
+    "foundation with Phase 3 paper-only custom runtime connectivity.\n\n"
     "Wallet-authenticated owners manage agents, immutable versions, deployments, vault risk "
     "configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. "
     "Independently authenticated runtime principals operate only under `/v1/runtime/*` using "
     "hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, "
     "and a runtime principal never inherits owner permissions.\n\n"
-    "Runtime protocol version `2.0` with SDK `0.2.0` is supported; protocol `1.0` with SDK "
-    "`0.2.0` is deprecated; every other pair requires an upgrade. Every runtime request sends "
+    "The runtime protocol is frozen at version `3.0` with SDK `0.3.0`; that is the only "
+    "supported pair. Protocol `2.0` (Phase 2) and every other protocol or SDK version fail "
+    "closed with 426 `UPGRADE_REQUIRED`. Every runtime request sends "
     "`X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and "
     "`X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain "
     "authoritative.\n\n"
-    "Phase 2 is paper-only. Trade intents are structural records: no endpoint performs trade "
-    "execution, and none creates risk decisions, orders, fills, positions, deposits, "
-    "withdrawals, fee settlement, or public performance.\n\n"
+    "Phase 3 is paper-only. Trade intents execute through the risk engine to simulated paper "
+    "fills only: `execution_mode` is always `paper` or `shadow`, never a real venue, and no "
+    "endpoint reaches a live exchange or moves real funds. Orders, fills, and positions are "
+    "simulated; there are no deposits, withdrawals, fee settlement, or public performance.\n\n"
     "Error bodies differ by surface, and the contract declares which one each operation "
     "returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, "
     "`message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, "
@@ -181,8 +183,8 @@ app = FastAPI(
         {
             "name": "runtime",
             "description": (
-                "Phase 2 custom runtime protocol endpoints; paper-only, authenticated by "
-                "deployment-bound agent keys, and never able to execute a trade."
+                "Phase 3 custom runtime protocol endpoints; paper-only, authenticated by "
+                "deployment-bound agent keys, and never able to execute a real-venue trade."
             ),
         },
         {"name": "admin", "description": "Administrative endpoints requiring server-side authorization."},

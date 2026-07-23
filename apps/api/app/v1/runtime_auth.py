@@ -75,18 +75,23 @@ def _upgrade_required(
     *,
     missing_headers: list[str] | None = None,
 ) -> V1Error:
+    minimum_protocol = settings.runtime_protocol_supported
+    recommended_sdk = settings.runtime_sdk_supported
     details: dict[str, Any] = {
         "reported_protocol_version": (protocol or "")[:_MAX_VERSION_HEADER_LENGTH],
-        "minimum_protocol_version": "2.0",
+        "minimum_protocol_version": minimum_protocol,
         "reported_sdk_version": (sdk or "")[:_MAX_VERSION_HEADER_LENGTH],
-        "recommended_sdk_version": "0.2.0",
+        "recommended_sdk_version": recommended_sdk,
     }
     if missing_headers:
         details["missing_headers"] = missing_headers
     return V1Error(
         426,
         ErrorCode.UPGRADE_REQUIRED,
-        "Runtime protocol or SDK upgrade is required",
+        (
+            f"Runtime protocol {minimum_protocol} is required; upgrade the Purp "
+            f"SDK to {recommended_sdk} (`pip install --upgrade purp-sdk=={recommended_sdk}`)."
+        ),
         details,
     )
 

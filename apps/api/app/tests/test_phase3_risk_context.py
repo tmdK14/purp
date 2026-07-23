@@ -46,8 +46,8 @@ def _principal(seeded: dict) -> RuntimePrincipal:
         scopes=frozenset({"orders:write"}),
         agent_version_id=seeded["version_id"],
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="risk-context-test/1.0",
     )
 

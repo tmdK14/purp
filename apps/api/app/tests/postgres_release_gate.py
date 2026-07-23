@@ -70,7 +70,7 @@ def _seed_runtime(*, credential: bool = False) -> SeededRuntime:
         version = AgentVersion(
             agent_id=agent.id,
             version_number=1,
-            runtime_protocol_version="2.0",
+            runtime_protocol_version="3.0",
             activated_at=datetime.now(timezone.utc),
         )
         session.add(version)
@@ -132,8 +132,8 @@ def _principal(seed: SeededRuntime) -> RuntimePrincipal:
         scopes=frozenset({"market:read"}),
         agent_version_id=seed.version_id,
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="postgres-release/0.2.0",
     )
 

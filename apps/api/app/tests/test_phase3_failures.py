@@ -105,8 +105,8 @@ def install_market(monkeypatch, *rows: dict) -> None:
 def _runtime_headers(credential: str, key: str) -> dict[str, str]:
     return {
         "Authorization": f"Bearer {credential}",
-        "X-Purp-Protocol-Version": "2.0",
-        "X-Purp-SDK-Version": "0.2.0",
+        "X-Purp-Protocol-Version": "3.0",
+        "X-Purp-SDK-Version": "0.3.0",
         "X-Purp-Runtime-Version": "phase3-failures-test/1.0",
         "X-Purp-Agent-Version": "1",
         "Idempotency-Key": key,
@@ -144,7 +144,7 @@ def _seed(engine) -> dict:
         version = AgentVersion(
             agent_id=agent.id,
             version_number=1,
-            runtime_protocol_version="2.0",
+            runtime_protocol_version="3.0",
             activated_at=now,
         )
         vault = Vault(
@@ -267,8 +267,8 @@ def _principal(seeded: dict) -> RuntimePrincipal:
         scopes=frozenset(SCOPES),
         agent_version_id=seeded["version_id"],
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="phase3-failures-test/1.0",
     )
 

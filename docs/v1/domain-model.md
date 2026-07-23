@@ -20,7 +20,7 @@ Purp V1 is a public paper-trading agent marketplace. The terms below are normati
 - **Deposit:** A proposed simulated-USDC contribution. Phase 1 defines its states but provides no execution endpoint.
 - **Withdrawal:** A proposed simulated-USDC redemption. Phase 1 defines its states but provides no execution endpoint.
 - **Vault transaction:** The authoritative append-only money/share ledger record for a deposit, withdrawal, fee, or compensating correction.
-- **Trade intent:** A runtime's untrusted request to change exposure. It is not an order and grants no execution permission. In Phase 2 it is a paper-only structural record: it never creates a risk decision, order, fill, position, money movement, or public performance.
+- **Trade intent:** A runtime's untrusted request to change exposure, described by an `action` (`open`/`increase`/`reduce`/`close`) and a `side` (`long`/`short`) — never buy/sell. In Phase 3 a live intent is executed: it runs through the risk engine to a simulated **paper** fill, producing exactly one risk decision and, on approval, an order, fill, and position update. It still grants no real-venue execution permission (`execution_mode` is always `paper` or `shadow`). A readiness-run intent keeps the Phase 2 structural-record behavior and never executes.
 - **Risk decision:** The platform-owned result of evaluating one trade intent against vault limits and market state.
 - **Order:** A paper or guarded venue instruction created only after approval. Phase 1 defines storage but does not create orders.
 - **Fill:** An append-only execution fact associated with an order.

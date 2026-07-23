@@ -1,11 +1,17 @@
-# Purp Runtime Protocol (Phase 2)
+# Purp Runtime Protocol (Phase 3)
 
 This document is normative for the paper-only custom runtime protocol served
 under `/v1/runtime/*`. The generated contract in `purp/openapi/openapi.json` is
 the machine-readable source for protocol, SDK, CLI, and frontend types; this
 document explains the parts of the contract a schema cannot express.
 
-Runtime protocol version: `2.0`. Reference SDK version: `0.2.0`.
+Runtime protocol version: `3.0`. Reference SDK version: `0.3.0`. This is the
+Phase 3 contract freeze: the protocol is frozen at `3.0`/`0.3.0`, and a Phase 2
+client (protocol `2.0`) is refused with `426 UPGRADE_REQUIRED` rather than
+served. In Phase 3 a live trade intent is executed — through the risk engine to
+a simulated **paper** fill; see [Trade intents, risk, and paper
+execution](#trade-intents-risk-and-paper-execution). No real venue is ever
+reachable.
 
 ## Two authentication systems
 
@@ -150,8 +156,8 @@ explicit later migration, not a silent change.
 
 ## Version headers
 
-Every runtime request sends `X-Purp-Protocol-Version: 2.0`,
-`X-Purp-SDK-Version: 0.2.0`, `X-Purp-Runtime-Version`, and
+Every runtime request sends `X-Purp-Protocol-Version: 3.0`,
+`X-Purp-SDK-Version: 0.3.0`, `X-Purp-Runtime-Version`, and
 `X-Purp-Agent-Version`. They are diagnostic claims; stored credential bindings
 are authoritative.
 
@@ -164,28 +170,38 @@ from the credential's deployment. A mismatch is `409 AGENT_VERSION_MISMATCH`
 carrying `reported_agent_version` and `expected_agent_version`. It never selects
 the version used for authorization or attribution.
 
-## Compatibility pairs
+## Compatibility policy (Phase 3 freeze)
 
-Compatibility is evaluated on the exact `(protocol, SDK)` pair. There is no
-range matching, and the table is not configurable: it is hardcoded in
-`apps/api/app/v1/compatibility.py`. The `PURP_RUNTIME_PROTOCOL_SUPPORTED`,
-`PURP_RUNTIME_PROTOCOL_DEPRECATED`, and `PURP_RUNTIME_SDK_SUPPORTED` settings do
-not participate in this decision — they are read only by readiness staleness
-evaluation. Changing the pair policy is a code change and a protocol version
-bump, not a deployment configuration change.
+The protocol is frozen at a **single** supported pair. Compatibility is
+evaluated in `apps/api/app/v1/compatibility.py` against the
+`PURP_RUNTIME_PROTOCOL_SUPPORTED` and `PURP_RUNTIME_SDK_SUPPORTED` settings, so
+the advertised capabilities, this policy, and the readiness staleness
+fingerprint all read one source of truth. The default supported values are
+`3.0` and `0.3.0`.
 
 | Protocol | SDK | Status |
 | --- | --- | --- |
-| `2.0` | `0.2.0` | `SUPPORTED` |
-| `1.0` | `0.2.0` | `DEPRECATED` |
-| any other pair | | `UPGRADE_REQUIRED` |
+| `3.0` | `0.3.x` (any patch of the `0.3` series) | `SUPPORTED` |
+| `2.0` (Phase 2) | any | `UPGRADE_REQUIRED` |
+| any other protocol or SDK | | `UPGRADE_REQUIRED` |
 
-`UPGRADE_REQUIRED` is rejected with HTTP 426 and `details` containing
-`reported_protocol_version`, `minimum_protocol_version` (`2.0`),
-`reported_sdk_version`, and `recommended_sdk_version` (`0.2.0`). `SUPPORTED` and
-`DEPRECATED` both proceed; the status is reported in
-`GET /v1/runtime/capabilities` and in the runtime context so a runtime can warn
-before it is cut off.
+The policy is **default-deny**: only protocol `3.0` with an SDK in the `0.3.x`
+series is served. Everything else — the frozen-out Phase 2 protocol `2.0`, the
+legacy `1.0`, and every unknown or future version — fails closed. This matches
+the Phase 2 philosophy of serving only an explicitly recognised pair; the freeze
+simply narrows the recognised set to one and demotes the former protocols from
+"deprecated but tolerated" to "must upgrade".
+
+`UPGRADE_REQUIRED` is rejected with HTTP 426. The `message` is actionable — it
+names the required protocol and the SDK version to install — and `details`
+carries `reported_protocol_version`, `minimum_protocol_version` (`3.0`),
+`reported_sdk_version`, and `recommended_sdk_version` (`0.3.0`). Only `SUPPORTED`
+proceeds; the status is reported in `GET /v1/runtime/capabilities` and in the
+runtime context.
+
+`CompatibilityStatus` still publishes three members (`SUPPORTED`, `DEPRECATED`,
+`UPGRADE_REQUIRED`) for contract stability, but under the freeze no pair maps to
+`DEPRECATED`.
 
 ## Error envelope
 
@@ -249,7 +265,9 @@ only through an envelope response; a `{"detail": ...}` body never carries one:
 | `IDEMPOTENCY_CONFLICT` | 409 | The same key was reused with a different request body. |
 | `IDEMPOTENCY_REPLAY` | 409 | The same key and body were already recorded. |
 | `READINESS_RESTRICTED` | 409 | Readiness is unavailable for this runtime, run, or environment. |
-| `EXECUTION_DISABLED` | — | Reserved and published for clients. No Phase 2 endpoint can reach it, because no Phase 2 endpoint attempts execution. |
+| `RISK_REJECTED` | 422 | A live trade intent was rejected by the risk engine; `details.rejection_code` carries the risk vocabulary code (see below) and the intent is durably recorded as `rejected` with its `RiskDecision`. |
+| `EXECUTION_FAILED` | 502 | The risk engine approved the intent but the paper adapter failed; the intent is stamped `failed` and no half-written order/fill/position survives. |
+| `EXECUTION_DISABLED` | — | Reserved and published for clients. Unreachable in Phase 3: paper execution is enabled and no path attempts real execution. |
 
 ## Runtime endpoints
 
@@ -267,8 +285,22 @@ GET  /v1/runtime/risk-limits                         risk:read
 POST /v1/runtime/decisions                           decision:write
 POST /v1/runtime/logs                                logs:write
 POST /v1/runtime/trade-intents                       trade:propose
+GET  /v1/runtime/trade-intents/{intent_id}           trade:propose
+GET  /v1/runtime/orders/{order_id}                   trade:propose
 POST /v1/runtime/readiness-runs                      (authenticated; no additional scope)
 POST /v1/runtime/readiness-runs/{run_id}/finalize    (authenticated; no additional scope)
+```
+
+The two runtime GETs read back a single trade intent or order, each scoped to
+the authenticated deployment — a runtime can only observe its own records. The
+owner surface adds read-only history and a close override, all
+wallet-authenticated under `/v1/agents/{agent_id}`:
+
+```text
+GET  /v1/agents/{agent_id}/readiness-runs            owner: readiness history
+GET  /v1/agents/{agent_id}/readiness-runs/{run_id}   owner: one readiness run
+GET  /v1/agents/{agent_id}/events                    owner: SSE event stream (ticketed)
+POST /v1/agents/{agent_id}/positions/{market}/close  owner: reduce-only close override
 ```
 
 `POST /v1/runtime/decisions`, `/logs`, `/trade-intents`, `/readiness-runs`, and
@@ -318,20 +350,137 @@ Redaction is layered — SDK, request validation, backend redaction, structured
 log filtering, and error reporting — and covers Purp keys, bearer tokens,
 authorization headers, common model-provider keys, and `.env` assignments.
 
-## Execution boundary
+## Trade intents, risk, and paper execution
 
-Phase 2 trade intents are paper-only structural records. They never create risk
-decisions, orders, fills, positions, or public performance.
+In Phase 3 a live `POST /v1/runtime/trade-intents` is **executed** — through the
+risk engine to a simulated paper fill. It is no longer a structural record. A
+trade intent identified as a readiness-run intent (by the `X-Purp-Readiness-Run`
+header or the payload's `readiness_run_id`) keeps the Phase 2 structural-record
+behavior and never executes; that path is what a readiness run exercises.
 
-`POST /v1/runtime/trade-intents` validates the structural shape — market, side,
-order type, requested notional or quantity, limit price where required, time in
-force, and bounded metadata — persists the record, and returns
-`TradeIntentAcceptedOut` with `status: "received"` and `execution_enabled: false`
-as a schema constant. `GET /v1/runtime/capabilities` reports `paper_only: true`,
-`execution_enabled: false`, and `readiness_live_intents_enabled: false`.
+### Vocabulary: `action` × `side`
 
-No Phase 2 endpoint performs paper execution, live execution, deposits,
-withdrawals, or fee settlement, and no runtime scope can request them.
+A trade intent is described by an `action` and a `side`, never by "buy"/"sell":
+
+```text
+action:  open | increase | reduce | close
+side:    long | short
+order_type:  market | limit
+time_in_force:  gtc | ioc | fok
+```
+
+`open`/`increase` are risk-increasing; `reduce`/`close` shed risk. `side` is the
+position direction. Buy/sell is a *pricing* direction the execution model derives
+internally from the `(action, side)` pair — it never appears in the contract.
+`execution_mode` (the simulation track: `paper` or `shadow`) is a separate axis
+from `venue` (which book priced the fill); see the boundary below.
+
+### Order of operations
+
+`submit_trade_intent` runs one fixed sequence and owns its own commit:
+
+1. preclassify idempotency (a replayed live claim short-circuits before work);
+2. payload-size + schema validation, and the **paper-only environment gate**;
+3. claim idempotency durably;
+4. persist the `TradeIntent` as `validating`; emit `runtime.intent.received`;
+5. load the risk context, build the sized plan, evaluate the ordered rules, and
+   persist exactly one `RiskDecision`;
+6. **on rejection** the intent is durably `rejected` with its decision;
+   `runtime.risk.rejected` is emitted and the call returns `422 RISK_REJECTED`
+   with `details.rejection_code`. A rejection is a recorded fact, not a rollback;
+7. **on approval** the paper adapter fills under a savepoint; the order, fill,
+   and position events are emitted and the intent advances to `completed` /
+   `ordered`. If the adapter raises, the intent is stamped `failed`
+   (`502 EXECUTION_FAILED`) and no half-written order/fill/position survives.
+
+Infrastructure failures (market data or vault context unavailable) surface from
+`load_risk_context` *before* a decision exists, so the whole transaction rolls
+back and nothing durable is written.
+
+### Risk rules and rejection codes
+
+The risk engine evaluates **25 deterministic rules in a fixed order** and
+short-circuits on the first rejection. Each rule is a pure function of the
+context and the sized plan (`apps/api/app/v1/risk/rules.py`); the ordered tuple
+is `RULES`. The evaluation order is:
+
+```text
+ 1 schema_valid            10 market_allowed          19 max_leverage
+ 2 key_authenticated       11 order_type_allowed      20 sufficient_collateral
+ 3 scope_present           12 action_side_valid       21 daily_loss
+ 4 deployment_running      13 nav_available           22 drawdown
+ 5 agent_not_paused        14 positions_available     23 slippage_within_limit
+ 6 vault_not_paused        15 max_order_notional      24 cooldown
+ 7 idempotency_valid       16 max_position            25 close_only
+ 8 rate_limit              17 max_market_exposure
+ 9 market_data_fresh       18 max_total_exposure
+```
+
+Rules 15–22 (the exposure / balance / loss family) and rule 24 (cooldown) are
+**skipped for a strictly risk-decreasing action** (a `reduce`/`close` that is not
+net risk-increasing), so a vault in close-only mode or cooldown can always shrink
+or exit. Rule 25 is the one rule that rejects a *risk-increasing* action while
+close-only. Every quantitative rule rejects strictly *above* its limit; a value
+exactly at the limit passes; a numeric cap of `0` reads as unconfigured (except
+`max_leverage`, where `<= 0` is unconfigured).
+
+A rejection carries one of the **21 stable risk rejection codes**
+(`apps/api/app/v1/risk/codes.py`). The set is closed and the string values are a
+wire contract — a value may be added but never renamed:
+
+```text
+AGENT_PAUSED             MAX_POSITION_EXCEEDED         SLIPPAGE_TOO_HIGH
+DEPLOYMENT_NOT_RUNNING   MAX_MARKET_EXPOSURE_EXCEEDED  RATE_LIMIT
+RUNTIME_DISCONNECTED     MAX_TOTAL_EXPOSURE_EXCEEDED   COOLDOWN_ACTIVE
+VAULT_PAUSED             MAX_LEVERAGE_EXCEEDED         CLOSE_ONLY_MODE
+STALE_MARKET_DATA        INSUFFICIENT_BALANCE          DUPLICATE_INTENT
+MARKET_NOT_ALLOWED       DAILY_LOSS_LIMIT
+ORDER_TYPE_NOT_ALLOWED   DRAWDOWN_LIMIT
+INVALID_ORDER            MAX_ORDER_EXCEEDED
+```
+
+`RUNTIME_DISCONNECTED` is produced by the risk-state machine (a runtime that
+drops its heartbeat forces the vault close-only), not by the 25 pure rules; it
+shares the vocabulary so the state machine and the rules speak one language.
+
+Pricing — reference price, participation, slippage, fees, partial fills, limit
+handling, and funding — is specified normatively in
+[`execution-model.md`](execution-model.md). It is deliberately pessimistic and
+deterministic, so a paper track record cannot flatter the agent and any fill can
+be reproduced from the snapshot row that produced it.
+
+### Execution boundary
+
+Execution is enabled but **paper-only**; no real venue is reachable by any code
+path:
+
+- `Order.execution_mode` is constrained at the database level to `paper` or
+  `shadow` (`ck_order_execution_mode_simulated`). That constraint is the sole
+  "no real order" gate — widening it *is* deleting the gate. `EXECUTION_MODES ==
+  {"paper", "shadow"}`.
+- `Order.venue` records which book priced the order and is intentionally
+  unconstrained, so adding a market never touches the safety constraint. A shadow
+  order must name its venue (`ck_order_shadow_names_its_venue`); a paper order
+  priced from Purp's normalized cache leaves it `''`.
+- **Shadow separation:** shadow orders are priced identically to paper but never
+  touch vault cash, positions, or public performance.
+- `GET /v1/runtime/capabilities` reports `paper_only: true`,
+  `execution_enabled: false`, and `readiness_live_intents_enabled: false` — the
+  bare `execution_enabled` flag advertises that no *real-venue* execution is
+  offered; the guarantee that the surface can express only a simulated fill is
+  enforced by the `execution_mode` CHECK constraint above, not by the flag.
+- No endpoint performs real-venue execution, deposits, withdrawals, or fee
+  settlement, and no runtime scope can request them.
+
+### Owner close override
+
+`POST /v1/agents/{agent_id}/positions/{market}/close` lets the vault owner
+reduce-only close a position regardless of agent/deployment pause state and any
+close-only risk state — an owner shutting down risk must never be trapped by
+their own pause. It requires an `Idempotency-Key`, skips the 25-rule risk engine
+(an owner's risk-reducing override), and records no risk decision (the intent's
+decision reads as `null`). A paused agent's *runtime* may submit nothing, so this
+owner path is the only reduce route available under pause.
 
 ## Readiness
 

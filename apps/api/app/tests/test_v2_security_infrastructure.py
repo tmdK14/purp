@@ -86,8 +86,8 @@ def test_redaction_covers_common_provider_key_formats_without_over_redacting_ids
 def test_runtime_receive_limit_rejects_content_length_and_chunked_bodies_before_parsing(client):
     headers = {
         "Authorization": "Bearer not-a-real-key",
-        "X-Purp-Protocol-Version": "2.0",
-        "X-Purp-SDK-Version": "0.2.0",
+        "X-Purp-Protocol-Version": "3.0",
+        "X-Purp-SDK-Version": "0.3.0",
         "X-Purp-Runtime-Version": "limit-test/0.2.0",
         "X-Purp-Agent-Version": "1",
         "Content-Type": "application/json",

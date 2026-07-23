@@ -47,8 +47,8 @@ WRITE_SCOPES = ["decision:write", "logs:write", "trade:propose"]
 def _headers(credential: str, key: str) -> dict[str, str]:
     return {
         "Authorization": f"Bearer {credential}",
-        "X-Purp-Protocol-Version": "2.0",
-        "X-Purp-SDK-Version": "0.2.0",
+        "X-Purp-Protocol-Version": "3.0",
+        "X-Purp-SDK-Version": "0.3.0",
         "X-Purp-Runtime-Version": "runtime-writes-test/1.0",
         "X-Purp-Agent-Version": "1",
         "Idempotency-Key": key,
@@ -120,7 +120,7 @@ def client(monkeypatch):
         version = AgentVersion(
             agent_id=agent.id,
             version_number=1,
-            runtime_protocol_version="2.0",
+            runtime_protocol_version="3.0",
             activated_at=now,
         )
         vault = Vault(
@@ -200,8 +200,8 @@ def client(monkeypatch):
             deployment_id=deployment.id,
             agent_version_id=version.id,
             credential_id=credential.id,
-            protocol_version="2.0",
-            sdk_version="0.2.0",
+            protocol_version="3.0",
+            sdk_version="0.3.0",
             runtime_version="runtime-writes-test/1.0",
             validity_fingerprint="runtime-writes-fingerprint",
         )
@@ -371,8 +371,8 @@ def test_decision_service_preclassifies_before_calling_mutable_validators(
         scopes=frozenset({"decision:write"}),
         agent_version_id=client.seeded["version_id"],
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="runtime-writes-test/1.0",
     )
     monkeypatch.setattr(
@@ -781,8 +781,8 @@ def test_competing_log_batch_insert_is_classified_as_replay_without_retry(tmp_pa
         scopes=frozenset({"logs:write"}),
         agent_version_id=17,
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="race-test/1.0",
     )
     request = LogBatchRequest(**_log_payload(batch_id="raced-log-batch"))
@@ -983,8 +983,8 @@ def test_simultaneous_trade_intent_writers_create_one_resource_and_one_claim(
         scopes=frozenset({"trade:propose"}),
         agent_version_id=17,
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="race-test/1.0",
     )
     request = TradeIntentRequest(**_intent_payload())
@@ -1447,8 +1447,8 @@ def test_readiness_intent_rejects_oversize_notional_and_foreign_run(client):
             deployment_id=client.seeded["deployment_id"] + 1000,
             agent_version_id=client.seeded["version_id"] + 1000,
             credential_id=client.seeded["credential_id"] + 1000,
-            protocol_version="2.0",
-            sdk_version="0.2.0",
+            protocol_version="3.0",
+            sdk_version="0.3.0",
             runtime_version="foreign",
             validity_fingerprint="foreign",
         )

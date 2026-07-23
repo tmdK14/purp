@@ -58,8 +58,8 @@ def wallet_headers(token: str = OWNER_TOKEN) -> dict[str, str]:
 def runtime_headers(credential: str, *, run_id: int | None = None, key: str | None = None):
     headers = {
         "Authorization": f"Bearer {credential}",
-        "X-Purp-Protocol-Version": "2.0",
-        "X-Purp-SDK-Version": "0.2.0",
+        "X-Purp-Protocol-Version": "3.0",
+        "X-Purp-SDK-Version": "0.3.0",
         "X-Purp-Runtime-Version": RUNTIME_VERSION,
         "X-Purp-Agent-Version": "1",
     }
@@ -81,9 +81,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "agent_key_pepper_version", 9)
     monkeypatch.setattr(settings, "agent_key_previous_peppers_json", "{}")
     monkeypatch.setattr(settings, "collect_interval_seconds", 300)
-    monkeypatch.setattr(settings, "runtime_protocol_supported", "2.0")
-    monkeypatch.setattr(settings, "runtime_protocol_deprecated", "1.0")
-    monkeypatch.setattr(settings, "runtime_sdk_supported", "0.2.0")
+    monkeypatch.setattr(settings, "runtime_protocol_supported", "3.0")
+    monkeypatch.setattr(settings, "runtime_protocol_deprecated", "2.0")
+    monkeypatch.setattr(settings, "runtime_sdk_supported", "0.3.0")
     monkeypatch.setattr(settings, "readiness_market", "BTC-PERP")
     monkeypatch.setattr(settings, "readiness_notional", Decimal("1"))
     monkeypatch.setattr(queries, "_cache", {"rows": None, "built_at": 0.0})
@@ -106,7 +106,7 @@ def client(monkeypatch, tmp_path):
         version = AgentVersion(
             agent_id=agent.id,
             version_number=1,
-            runtime_protocol_version="2.0",
+            runtime_protocol_version="3.0",
             activated_at=now,
         )
         vault = Vault(
@@ -240,8 +240,8 @@ def runtime_principal(client):
         scopes=frozenset(ALL_SCOPES),
         agent_version_id=client.seeded["version_id"],
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version=RUNTIME_VERSION,
     )
 
@@ -364,8 +364,8 @@ def test_real_endpoints_create_complete_immutable_server_attestation(client):
                 client.seeded["deployment_id"],
                 client.seeded["version_id"],
                 client.seeded["credential_id"],
-                "2.0",
-                "0.2.0",
+                "3.0",
+                "0.3.0",
                 RUNTIME_VERSION,
             )
             assert result.request_id
@@ -749,7 +749,7 @@ def test_current_validity_covers_every_authority_and_policy_change(client, monke
             replacement = AgentVersion(
                 agent_id=agent.id,
                 version_number=2,
-                runtime_protocol_version="2.0",
+                runtime_protocol_version="3.0",
                 activated_at=datetime.now(timezone.utc),
             )
             session.add(replacement)
@@ -791,9 +791,11 @@ def test_current_validity_covers_every_authority_and_policy_change(client, monke
             old.replacement_key_id = replacement.id
             session.add(old)
         elif mutation == "protocol_policy":
-            monkeypatch.setattr(settings, "runtime_protocol_supported", "3.0")
+            # The run was recorded under the pinned 3.0 policy; advancing the
+            # supported protocol must strand it as STALE.
+            monkeypatch.setattr(settings, "runtime_protocol_supported", "4.0")
         else:
-            monkeypatch.setattr(settings, "runtime_sdk_supported", "0.3.0")
+            monkeypatch.setattr(settings, "runtime_sdk_supported", "0.4.0")
         session.commit()
 
         from app.v1.readiness import readiness_validity
@@ -816,8 +818,8 @@ def test_diagnostics_are_bounded_and_secret_redacted(client):
             scopes=frozenset(ALL_SCOPES),
             agent_version_id=client.seeded["version_id"],
             agent_version_number=1,
-            protocol_version="2.0",
-            sdk_version="0.2.0",
+            protocol_version="3.0",
+            sdk_version="0.3.0",
             runtime_version=RUNTIME_VERSION,
         )
         attest_readiness_result(

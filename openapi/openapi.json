@@ -1489,7 +1489,7 @@
             "type": "string"
           },
           "runtime_protocol_version": {
-            "default": "1.0",
+            "default": "3.0",
             "maxLength": 40,
             "title": "Runtime Protocol Version",
             "type": "string"
@@ -2710,7 +2710,9 @@
           "IDEMPOTENCY_CONFLICT",
           "IDEMPOTENCY_REPLAY",
           "READINESS_RESTRICTED",
-          "EXECUTION_DISABLED"
+          "EXECUTION_DISABLED",
+          "EXECUTION_FAILED",
+          "RISK_REJECTED"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -3522,7 +3524,7 @@
             "type": "string"
           },
           "runtime_protocol_version": {
-            "default": "1.0",
+            "default": "3.0",
             "maxLength": 40,
             "title": "Runtime Protocol Version",
             "type": "string"
@@ -4785,6 +4787,152 @@
         "title": "OpportunityCard",
         "type": "object"
       },
+      "OrderOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "average_fill_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when filled.",
+            "title": "Average Fill Price"
+          },
+          "execution_mode": {
+            "title": "Execution Mode",
+            "type": "string"
+          },
+          "fees_paid": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Fees Paid",
+            "type": "string"
+          },
+          "filled_quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Filled Quantity",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Limit Price"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "notional": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Notional",
+            "type": "string"
+          },
+          "order_type": {
+            "title": "Order Type",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reduce_only": {
+            "title": "Reduce Only",
+            "type": "boolean"
+          },
+          "rejection_code": {
+            "title": "Rejection Code",
+            "type": "string"
+          },
+          "remaining_quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Remaining Quantity",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "time_in_force": {
+            "title": "Time In Force",
+            "type": "string"
+          },
+          "trade_intent_id": {
+            "title": "Trade Intent Id",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          },
+          "venue": {
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trade_intent_id",
+          "vault_id",
+          "execution_mode",
+          "venue",
+          "market",
+          "side",
+          "action",
+          "order_type",
+          "time_in_force",
+          "reduce_only",
+          "status",
+          "quantity",
+          "filled_quantity",
+          "remaining_quantity",
+          "notional",
+          "fees_paid",
+          "rejection_code",
+          "submitted_at",
+          "updated_at"
+        ],
+        "title": "OrderOut",
+        "type": "object"
+      },
       "OrderPreviewRequest": {
         "description": "Hypothetical order to estimate. No order is placed; nothing is stored.",
         "properties": {
@@ -4991,6 +5139,768 @@
           "trade_url"
         ],
         "title": "OrderPreviewResponse",
+        "type": "object"
+      },
+      "OwnerCloseRequest": {
+        "description": "Body for the owner-side reduce-only close.\n\n``quantity`` absent means a full close; present means a partial reduce of\nexactly that size (the adapter refuses a size larger than the open leg).\n``reason`` is the owner's stated, redacted reason, stored on the intent --\nunverified, exactly like the runtime's own ``reason``.",
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,31}0*$)\\d{0,12}\\.\\d{0,18}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "OwnerCloseRequest",
+        "type": "object"
+      },
+      "OwnerFillOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fee": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Fee",
+            "type": "string"
+          },
+          "fee_asset": {
+            "title": "Fee Asset",
+            "type": "string"
+          },
+          "filled_at": {
+            "format": "date-time",
+            "title": "Filled At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_maker": {
+            "title": "Is Maker",
+            "type": "boolean"
+          },
+          "liquidity_type": {
+            "title": "Liquidity Type",
+            "type": "string"
+          },
+          "notional": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Notional",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "venue_fill_id": {
+            "title": "Venue Fill Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "order_id",
+          "venue_fill_id",
+          "quantity",
+          "price",
+          "notional",
+          "fee",
+          "fee_asset",
+          "liquidity_type",
+          "is_maker",
+          "filled_at",
+          "created_at"
+        ],
+        "title": "OwnerFillOut",
+        "type": "object"
+      },
+      "OwnerFillPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerFillOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OwnerFillPageOut",
+        "type": "object"
+      },
+      "OwnerOrderOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "average_fill_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when filled.",
+            "title": "Average Fill Price"
+          },
+          "execution_mode": {
+            "title": "Execution Mode",
+            "type": "string"
+          },
+          "fees_paid": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Fees Paid",
+            "type": "string"
+          },
+          "filled_quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Filled Quantity",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Limit Price"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "notional": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Notional",
+            "type": "string"
+          },
+          "order_type": {
+            "title": "Order Type",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reduce_only": {
+            "title": "Reduce Only",
+            "type": "boolean"
+          },
+          "rejection_code": {
+            "title": "Rejection Code",
+            "type": "string"
+          },
+          "remaining_quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Remaining Quantity",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "time_in_force": {
+            "title": "Time In Force",
+            "type": "string"
+          },
+          "trade_intent_id": {
+            "title": "Trade Intent Id",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          },
+          "venue": {
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trade_intent_id",
+          "vault_id",
+          "execution_mode",
+          "venue",
+          "market",
+          "side",
+          "action",
+          "order_type",
+          "time_in_force",
+          "reduce_only",
+          "status",
+          "quantity",
+          "filled_quantity",
+          "remaining_quantity",
+          "notional",
+          "fees_paid",
+          "rejection_code",
+          "submitted_at",
+          "updated_at"
+        ],
+        "title": "OwnerOrderOut",
+        "type": "object"
+      },
+      "OwnerOrderPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerOrderOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OwnerOrderPageOut",
+        "type": "object"
+      },
+      "OwnerPositionOut": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "entry_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Entry Price",
+            "type": "string"
+          },
+          "fees_paid": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Fees Paid",
+            "type": "string"
+          },
+          "funding_paid": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Funding Paid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "leverage": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Leverage",
+            "type": "string"
+          },
+          "liquidation_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when available.",
+            "title": "Liquidation Price"
+          },
+          "mark_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Mark Price",
+            "type": "string"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "notional": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Notional",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "realized_pnl": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Realized Pnl",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unrealized_pnl": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Unrealized Pnl",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "market",
+          "side",
+          "quantity",
+          "entry_price",
+          "mark_price",
+          "notional",
+          "leverage",
+          "unrealized_pnl",
+          "realized_pnl",
+          "fees_paid",
+          "funding_paid",
+          "status",
+          "opened_at",
+          "updated_at",
+          "closed_at"
+        ],
+        "title": "OwnerPositionOut",
+        "type": "object"
+      },
+      "OwnerRiskDecisionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "limit_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when quantitative.",
+            "title": "Limit Value"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "rejected_rule": {
+            "title": "Rejected Rule",
+            "type": "string"
+          },
+          "requested_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when quantitative.",
+            "title": "Requested Value"
+          },
+          "rules_evaluated": {
+            "description": "Rule name + pass/fail only; no timing or book-snapshot internals.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerRiskRuleOut"
+            },
+            "title": "Rules Evaluated",
+            "type": "array"
+          },
+          "trade_intent_id": {
+            "title": "Trade Intent Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "trade_intent_id",
+          "decision",
+          "reason_code",
+          "message",
+          "rejected_rule",
+          "rules_evaluated",
+          "created_at"
+        ],
+        "title": "OwnerRiskDecisionOut",
+        "type": "object"
+      },
+      "OwnerRiskDecisionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerRiskDecisionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OwnerRiskDecisionPageOut",
+        "type": "object"
+      },
+      "OwnerRiskRuleOut": {
+        "description": "One evaluated rule's name and verdict -- no timing, no book snapshot.",
+        "properties": {
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "passed"
+        ],
+        "title": "OwnerRiskRuleOut",
+        "type": "object"
+      },
+      "OwnerRiskStateOut": {
+        "properties": {
+          "close_only": {
+            "title": "Close Only",
+            "type": "boolean"
+          },
+          "close_only_reason": {
+            "title": "Close Only Reason",
+            "type": "string"
+          },
+          "close_only_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Only Since"
+          },
+          "day_start_nav": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Day Start Nav",
+            "type": "string"
+          },
+          "peak_nav": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Peak Nav",
+            "type": "string"
+          },
+          "requires_manual_reset": {
+            "title": "Requires Manual Reset",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vault_id",
+          "close_only",
+          "close_only_reason",
+          "close_only_since",
+          "requires_manual_reset",
+          "day_start_nav",
+          "peak_nav",
+          "updated_at"
+        ],
+        "title": "OwnerRiskStateOut",
+        "type": "object"
+      },
+      "OwnerTradeIntentOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "client_intent_id": {
+            "title": "Client Intent Id",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Confidence"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Limit Price"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "order_type": {
+            "title": "Order Type",
+            "type": "string"
+          },
+          "processed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processed At"
+          },
+          "reduce_only": {
+            "title": "Reduce Only",
+            "type": "boolean"
+          },
+          "requested_notional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Requested Notional"
+          },
+          "requested_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Requested Quantity"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "stated_reason": {
+            "description": "The agent's own stated reason for this intent. Untrusted and unverified -- not evaluated by the risk engine.",
+            "title": "Stated Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "time_in_force": {
+            "title": "Time In Force",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client_intent_id",
+          "status",
+          "action",
+          "side",
+          "market",
+          "order_type",
+          "reduce_only",
+          "time_in_force",
+          "stated_reason",
+          "created_at",
+          "processed_at"
+        ],
+        "title": "OwnerTradeIntentOut",
+        "type": "object"
+      },
+      "OwnerTradeIntentPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerTradeIntentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` to fetch the next page; null on the last page.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OwnerTradeIntentPageOut",
         "type": "object"
       },
       "PaperVaultCreate": {
@@ -5418,6 +6328,63 @@
           "oi_expansion"
         ],
         "title": "RegimeSummary",
+        "type": "object"
+      },
+      "RiskDecisionOut": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "evaluated_at": {
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "limit_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when quantitative.",
+            "title": "Limit Value"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "requested_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when quantitative.",
+            "title": "Requested Value"
+          }
+        },
+        "required": [
+          "decision",
+          "reason_code",
+          "message",
+          "evaluated_at"
+        ],
+        "title": "RiskDecisionOut",
         "type": "object"
       },
       "RouteGenerateRequest": {
@@ -7435,19 +8402,30 @@
         "title": "SubscriptionRequest",
         "type": "object"
       },
-      "TradeIntentAcceptedOut": {
+      "TradeIntentOut": {
         "properties": {
-          "execution_enabled": {
-            "const": false,
-            "default": false,
-            "title": "Execution Enabled",
-            "type": "boolean"
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "client_intent_id": {
+            "title": "Client Intent Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
           },
           "id": {
             "title": "Id",
             "type": "integer"
           },
-          "readiness_run_id": {
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "order_id": {
             "anyOf": [
               {
                 "type": "integer"
@@ -7456,24 +8434,63 @@
                 "type": "null"
               }
             ],
-            "title": "Readiness Run Id"
+            "title": "Order Id"
+          },
+          "order_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Status"
+          },
+          "risk_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskDecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
           },
           "status": {
-            "const": "received",
-            "default": "received",
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "id"
+          "id",
+          "client_intent_id",
+          "status",
+          "action",
+          "side",
+          "market",
+          "created_at"
         ],
-        "title": "TradeIntentAcceptedOut",
+        "title": "TradeIntentOut",
         "type": "object"
       },
       "TradeIntentRequest": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "enum": [
+              "open",
+              "increase",
+              "reduce",
+              "close"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
           "client_intent_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -7498,12 +8515,6 @@
             ],
             "title": "Confidence"
           },
-          "intent_type": {
-            "const": "trade",
-            "default": "trade",
-            "title": "Intent Type",
-            "type": "string"
-          },
           "limit_price": {
             "anyOf": [
               {
@@ -7511,7 +8522,7 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,31}0*$)\\d{0,12}\\.\\d{0,18}0*$)",
                 "type": "string"
               },
               {
@@ -7531,6 +8542,22 @@
             "title": "Metadata",
             "type": "object"
           },
+          "notional_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,31}0*$)\\d{0,12}\\.\\d{0,18}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notional Usd"
+          },
           "order_type": {
             "default": "market",
             "enum": [
@@ -7539,6 +8566,22 @@
             ],
             "title": "Order Type",
             "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,31}0*$)\\d{0,12}\\.\\d{0,18}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
           },
           "readiness_run_id": {
             "anyOf": [
@@ -7563,61 +8606,13 @@
             "title": "Reduce Only",
             "type": "boolean"
           },
-          "requested_notional": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requested Notional"
-          },
-          "requested_quantity": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requested Quantity"
-          },
           "side": {
             "enum": [
-              "buy",
-              "sell"
+              "long",
+              "short"
             ],
             "title": "Side",
             "type": "string"
-          },
-          "stop_price": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,31}0*$)\\d{0,18}\\.\\d{0,12}0*$)",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Price"
           },
           "time_in_force": {
             "default": "gtc",
@@ -7633,6 +8628,7 @@
         "required": [
           "client_intent_id",
           "market",
+          "action",
           "side"
         ],
         "title": "TradeIntentRequest",
@@ -9442,7 +10438,7 @@
     }
   },
   "info": {
-    "description": "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault foundation with Phase 2 paper-only custom runtime connectivity.\n\nWallet-authenticated owners manage agents, immutable versions, deployments, vault risk configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. Independently authenticated runtime principals operate only under `/v1/runtime/*` using hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, and a runtime principal never inherits owner permissions.\n\nRuntime protocol version `2.0` with SDK `0.2.0` is supported; protocol `1.0` with SDK `0.2.0` is deprecated; every other pair requires an upgrade. Every runtime request sends `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain authoritative.\n\nPhase 2 is paper-only. Trade intents are structural records: no endpoint performs trade execution, and none creates risk decisions, orders, fills, positions, deposits, withdrawals, fee settlement, or public performance.\n\nError bodies differ by surface, and the contract declares which one each operation returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, `message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, `/v1/vaults/*`, and `/v1/admin/*` operations mostly return FastAPI's `{\"detail\": ...}` body, and return the envelope only for the specific failures raised as `V1Error` (`Idempotency-Key` content validation, deployment resolution, and the legacy environment-claim conflict). Independently of the route, the process-level mutation rate limiter returns `{\"detail\": ...}` with 429 on any `/v1/*` mutation and the unhandled-exception handler returns `{\"detail\": ...}` with 500 everywhere.\n\nSee `docs/v1/runtime-protocol.md` for the normative runtime protocol contract.",
+    "description": "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault foundation with Phase 3 paper-only custom runtime connectivity.\n\nWallet-authenticated owners manage agents, immutable versions, deployments, vault risk configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. Independently authenticated runtime principals operate only under `/v1/runtime/*` using hashed, peppered, deployment-bound agent keys. Neither principal substitutes for the other, and a runtime principal never inherits owner permissions.\n\nThe runtime protocol is frozen at version `3.0` with SDK `0.3.0`; that is the only supported pair. Protocol `2.0` (Phase 2) and every other protocol or SDK version fail closed with 426 `UPGRADE_REQUIRED`. Every runtime request sends `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain authoritative.\n\nPhase 3 is paper-only. Trade intents execute through the risk engine to simulated paper fills only: `execution_mode` is always `paper` or `shadow`, never a real venue, and no endpoint reaches a live exchange or moves real funds. Orders, fills, and positions are simulated; there are no deposits, withdrawals, fee settlement, or public performance.\n\nError bodies differ by surface, and the contract declares which one each operation returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, `message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, `/v1/vaults/*`, and `/v1/admin/*` operations mostly return FastAPI's `{\"detail\": ...}` body, and return the envelope only for the specific failures raised as `V1Error` (`Idempotency-Key` content validation, deployment resolution, and the legacy environment-claim conflict). Independently of the route, the process-level mutation rate limiter returns `{\"detail\": ...}` with 429 on any `/v1/*` mutation and the unhandled-exception handler returns `{\"detail\": ...}` with 500 everywhere.\n\nSee `docs/v1/runtime-protocol.md` for the normative runtime protocol contract.",
     "title": "purp.win API",
     "version": "1.0.0"
   },
@@ -17114,6 +18110,126 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/fills": {
+      "get": {
+        "operationId": "list_owner_fills_endpoint_v1_agents__agent_id__fills_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerFillPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's fills (owner workspace)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/keys": {
       "get": {
         "operationId": "list_credentials_endpoint_v1_agents__agent_id__keys_get",
@@ -17572,6 +18688,152 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/orders": {
+      "get": {
+        "operationId": "list_owner_orders_endpoint_v1_agents__agent_id__orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "submitted",
+                    "partially_filled",
+                    "filled",
+                    "cancelled",
+                    "rejected",
+                    "failed",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerOrderPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's orders (owner workspace)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/pause": {
       "post": {
         "operationId": "pause_agent_endpoint_v1_agents__agent_id__pause_post",
@@ -17679,6 +18941,234 @@
           }
         },
         "summary": "Pause Agent Endpoint",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/positions": {
+      "get": {
+        "description": "The only owner read that is cacheable: positions are already public performance data.",
+        "operationId": "list_owner_positions_endpoint_v1_agents__agent_id__positions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnerPositionOut"
+                  },
+                  "title": "Response List Owner Positions Endpoint V1 Agents  Agent Id  Positions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's current and closed positions (owner workspace)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/positions/{market}/close": {
+      "post": {
+        "description": "The vault owner's configured closing path. It flattens (or partially reduces) an open position regardless of agent/deployment pause state or any close-only risk state, because an owner shutting down risk must never be trapped by their own pause. Deliberately does NOT run the 25-rule risk engine -- the engine could only ever block a risk-reducing close -- and records no risk decision (the intent's decision reads as null, as a decision-less structural intent already does).",
+        "operationId": "owner_close_position_endpoint_v1_agents__agent_id__positions__market__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "market",
+            "required": true,
+            "schema": {
+              "title": "Market",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Owner-side reduce-only close of an open position",
         "tags": [
           "v1"
         ]
@@ -17991,6 +19481,217 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/risk-decisions": {
+      "get": {
+        "operationId": "list_owner_risk_decisions_endpoint_v1_agents__agent_id__risk_decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerRiskDecisionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's risk decisions (owner workspace)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/risk-state": {
+      "get": {
+        "operationId": "get_owner_risk_state_endpoint_v1_agents__agent_id__risk_state_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerRiskStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read an agent's vault risk posture (owner workspace)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/stream-ticket": {
       "post": {
         "operationId": "mint_v1_stream_ticket_endpoint_v1_agents__agent_id__stream_ticket_post",
@@ -18098,6 +19799,126 @@
           }
         },
         "summary": "Mint a single-use owner event-stream ticket",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/trade-intents": {
+      "get": {
+        "operationId": "list_owner_trade_intents_endpoint_v1_agents__agent_id__trade_intents_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerTradeIntentPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's trade intents (owner workspace)",
         "tags": [
           "v1"
         ]
@@ -19598,6 +21419,149 @@
         ]
       }
     },
+    "/v1/runtime/orders/{order_id}": {
+      "get": {
+        "description": "Reads one order scoped to the authenticated deployment.",
+        "operationId": "runtime_get_order_v1_runtime_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Get Order",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
     "/v1/runtime/positions": {
       "get": {
         "operationId": "runtime_positions_v1_runtime_positions_get",
@@ -20222,7 +22186,7 @@
     },
     "/v1/runtime/trade-intents": {
       "post": {
-        "description": "Validates and stores a paper-only structural intent; execution is disabled.",
+        "description": "Orchestrates a live trade intent through the risk engine to paper execution (201 TradeIntentOut on approval, 422 on risk rejection). A readiness-run intent keeps the Phase 2 structural-record behavior and never executes.",
         "operationId": "runtime_trade_intent_v1_runtime_trade_intents_post",
         "parameters": [
           {
@@ -20350,7 +22314,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TradeIntentAcceptedOut"
+                  "$ref": "#/components/schemas/TradeIntentOut"
                 }
               }
             },
@@ -20405,6 +22369,149 @@
           }
         },
         "summary": "Runtime Trade Intent",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/trade-intents/{intent_id}": {
+      "get": {
+        "description": "Reads one trade intent scoped to the authenticated deployment.",
+        "operationId": "runtime_get_trade_intent_v1_runtime_trade_intents__intent_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intent_id",
+            "required": true,
+            "schema": {
+              "title": "Intent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeIntentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Get Trade Intent",
         "tags": [
           "runtime"
         ]
@@ -21095,7 +23202,7 @@
       "name": "v1"
     },
     {
-      "description": "Phase 2 custom runtime protocol endpoints; paper-only, authenticated by deployment-bound agent keys, and never able to execute a trade.",
+      "description": "Phase 3 custom runtime protocol endpoints; paper-only, authenticated by deployment-bound agent keys, and never able to execute a real-venue trade.",
       "name": "runtime"
     },
     {

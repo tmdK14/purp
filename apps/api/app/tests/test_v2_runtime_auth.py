@@ -35,8 +35,8 @@ def _runtime_auth_module():
 def runtime_headers(
     credential: str,
     *,
-    protocol: str = "2.0",
-    sdk: str = "0.2.0",
+    protocol: str = "3.0",
+    sdk: str = "0.3.0",
     runtime: str = "test-runtime/1.0",
     agent_version: str = "1",
 ) -> dict[str, str]:
@@ -76,7 +76,7 @@ def client(monkeypatch):
         version = AgentVersion(
             agent_id=agent.id,
             version_number=1,
-            runtime_protocol_version="2.0",
+            runtime_protocol_version="3.0",
             activated_at=datetime.now(timezone.utc),
         )
         session.add(version)
@@ -265,10 +265,10 @@ def test_authenticated_capabilities_are_server_derived_and_supported(client):
 
     assert response.status_code == 200, response.text
     assert response.json() == {
-        "protocol_version": "2.0",
-        "minimum_protocol_version": "2.0",
-        "sdk_version": "0.2.0",
-        "recommended_sdk_version": "0.2.0",
+        "protocol_version": "3.0",
+        "minimum_protocol_version": "3.0",
+        "sdk_version": "0.3.0",
+        "recommended_sdk_version": "0.3.0",
         "paper_only": True,
         "compatibility": "SUPPORTED",
         "environment": "paper",
@@ -369,23 +369,26 @@ def test_unsupported_protocol_or_sdk_returns_bounded_upgrade_metadata(client):
     assert response.json()["code"] == "UPGRADE_REQUIRED"
     assert response.json()["details"] == {
         "reported_protocol_version": "9.9",
-        "minimum_protocol_version": "2.0",
+        "minimum_protocol_version": "3.0",
         "reported_sdk_version": "9.9.9",
-        "recommended_sdk_version": "0.2.0",
+        "recommended_sdk_version": "0.3.0",
     }
     assert client.seeded["runtime_key"] not in response.text
 
 
-def test_deprecated_protocol_is_authenticated_with_explicit_metadata(client):
-    response = client.get(
-        "/v1/runtime/capabilities",
-        headers=runtime_headers(client.seeded["runtime_key"], protocol="1.0"),
-    )
+def test_prior_protocol_is_rejected_with_actionable_upgrade_metadata(client):
+    """Phase 3 froze the protocol at 3.0; the former 1.0/2.0 protocols upgrade."""
+    for prior in ("1.0", "2.0"):
+        response = client.get(
+            "/v1/runtime/capabilities",
+            headers=runtime_headers(client.seeded["runtime_key"], protocol=prior),
+        )
 
-    assert response.status_code == 200, response.text
-    assert response.json()["compatibility"] == "DEPRECATED"
-    assert response.json()["minimum_protocol_version"] == "2.0"
-    assert response.json()["recommended_sdk_version"] == "0.2.0"
+        assert response.status_code == 426, response.text
+        assert response.json()["code"] == "UPGRADE_REQUIRED"
+        assert response.json()["details"]["minimum_protocol_version"] == "3.0"
+        assert response.json()["details"]["recommended_sdk_version"] == "0.3.0"
+        assert "0.3.0" in response.json()["message"]
 
 
 @pytest.mark.parametrize(
@@ -485,11 +488,11 @@ def test_legacy_locator_is_metadata_driven_and_scopes_only_narrow(client):
 
     response = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(raw, protocol="1.0"),
+        headers=runtime_headers(raw),
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["compatibility"] == "DEPRECATED"
+    assert response.json()["compatibility"] == "SUPPORTED"
     assert response.json()["effective_scopes"] == ["market:read", "trade:propose"]
     assert "withdraw" not in response.json()["effective_scopes"]
 
@@ -500,7 +503,7 @@ def test_legacy_locator_is_metadata_driven_and_scopes_only_narrow(client):
         session.commit()
     rejected = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(raw, protocol="1.0"),
+        headers=runtime_headers(raw),
     )
     assert rejected.status_code == 401
     assert rejected.json()["code"] == "INVALID_CREDENTIAL"
@@ -528,7 +531,7 @@ def test_missing_current_pepper_fails_closed_even_for_legacy_runtime_auth(client
 
     response = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(raw, protocol="1.0"),
+        headers=runtime_headers(raw),
     )
 
     assert response.status_code == 503
@@ -566,7 +569,7 @@ def test_bound_legacy_deployment_lookup_is_eligible_and_limited_to_two(client):
     try:
         response = client.get(
             "/v1/runtime/capabilities",
-            headers=runtime_headers(raw, protocol="1.0"),
+            headers=runtime_headers(raw),
         )
     finally:
         event.remove(client.engine, "before_cursor_execute", capture_deployment_query)
@@ -607,7 +610,7 @@ def test_bound_legacy_terminal_deployment_revokes_all_active_keys(client, termin
 
     response = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(raw, protocol="1.0"),
+        headers=runtime_headers(raw),
     )
 
     assert response.status_code == 409
@@ -789,7 +792,7 @@ def test_unbound_legacy_credential_fails_closed_across_deployment_turnover(clien
 
     before_turnover = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(raw, protocol="1.0"),
+        headers=runtime_headers(raw),
     )
     assert before_turnover.status_code == 409
     assert before_turnover.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
@@ -813,7 +816,7 @@ def test_unbound_legacy_credential_fails_closed_across_deployment_turnover(clien
 
     after_turnover = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(raw, protocol="1.0"),
+        headers=runtime_headers(raw),
     )
     assert after_turnover.status_code == 409
     assert after_turnover.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
@@ -839,7 +842,7 @@ def test_current_locator_cannot_select_legacy_digest_verification(client):
 
     response = client.get(
         "/v1/runtime/capabilities",
-        headers=runtime_headers(generated.plaintext, protocol="1.0"),
+        headers=runtime_headers(generated.plaintext),
     )
 
     assert response.status_code == 401
@@ -858,8 +861,8 @@ def test_exact_runtime_scope_dependency_denies_wildcards_and_missing_scope():
         scopes=frozenset({"market:*", "heartbeat:write"}),
         agent_version_id=4,
         agent_version_number=1,
-        protocol_version="2.0",
-        sdk_version="0.2.0",
+        protocol_version="3.0",
+        sdk_version="0.3.0",
         runtime_version="test-runtime/1.0",
     )
 
@@ -871,9 +874,37 @@ def test_exact_runtime_scope_dependency_denies_wildcards_and_missing_scope():
     assert runtime_auth.require_runtime_scope("heartbeat:write")(principal) is principal
 
 
-def test_compatibility_function_has_only_the_three_declared_states():
+def test_compatibility_function_freezes_on_the_single_supported_pair():
     compatibility = importlib.import_module("app.v1.compatibility")
 
-    assert compatibility.evaluate_compatibility("2.0", "0.2.0").value == "SUPPORTED"
-    assert compatibility.evaluate_compatibility("1.0", "0.2.0").value == "DEPRECATED"
-    assert compatibility.evaluate_compatibility("2.0", "0.1.0").value == "UPGRADE_REQUIRED"
+    # Phase 3 freeze: only protocol 3.0 with the 0.3.x SDK series is served.
+    assert compatibility.evaluate_compatibility("3.0", "0.3.0").value == "SUPPORTED"
+    assert compatibility.evaluate_compatibility("3.0", "0.3.4").value == "SUPPORTED"
+    # The prior protocol and every other pair fail closed.
+    assert compatibility.evaluate_compatibility("2.0", "0.2.0").value == "UPGRADE_REQUIRED"
+    assert compatibility.evaluate_compatibility("1.0", "0.2.0").value == "UPGRADE_REQUIRED"
+    assert compatibility.evaluate_compatibility("3.0", "0.2.0").value == "UPGRADE_REQUIRED"
+    assert compatibility.evaluate_compatibility("3.0", "0.4.0").value == "UPGRADE_REQUIRED"
+    # The DEPRECATED state stays declared for contract stability even though no
+    # pair maps to it under the freeze.
+    assert {status.value for status in compatibility.CompatibilityStatus} == {
+        "SUPPORTED",
+        "DEPRECATED",
+        "UPGRADE_REQUIRED",
+    }
+
+
+def test_phase2_protocol_receives_exactly_upgrade_required(client):
+    """Phase 3 freeze: protocol 2.0 clients must be told to upgrade, not served."""
+    response = client.get(
+        "/v1/runtime/capabilities",
+        headers=runtime_headers(
+            client.seeded["runtime_key"], protocol="2.0", sdk="0.2.0"
+        ),
+    )
+
+    assert response.status_code == 426
+    body = response.json()
+    assert body["code"] == "UPGRADE_REQUIRED"
+    assert body["details"]["minimum_protocol_version"] == "3.0"
+    assert body["details"]["recommended_sdk_version"] == "0.3.0"

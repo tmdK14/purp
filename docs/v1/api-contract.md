@@ -15,7 +15,14 @@ python scripts/export_openapi.py
 python scripts/export_openapi.py --check
 ```
 
-The exporter sorts every JSON key, uses UTF-8, adds one trailing newline, and returns nonzero in check mode when bytes differ. Backend CI runs check mode before tests.
+The exporter sorts every JSON key, uses UTF-8, adds one trailing newline, and returns nonzero in check mode when bytes differ. `--check` against the committed `openapi/openapi.json` is a mandatory release gate — the drift check runs in the test suite (`app/tests/test_openapi_contract.py::test_committed_openapi_contract_is_not_drifted`), so any code/contract divergence fails the suite until the contract is regenerated.
+
+Current frozen Phase 3 contract:
+
+| | |
+| --- | --- |
+| `purp/openapi/openapi.json` SHA-256 | `d85fbfe9c8f8b00288ea1bfa1e0daf4c4f585faa21cdb8b59d3438ac298baf6b` |
+| Size | 610,696 bytes |
 
 ## Versioning and tags
 
@@ -23,28 +30,31 @@ The exporter sorts every JSON key, uses UTF-8, adds one trailing newline, and re
 - Custom-runtime endpoints start with `/v1/runtime/` and carry the `runtime` tag.
 - V1 administrative endpoints start with `/v1/admin/` and carry the `admin` tag.
 - Existing `/launchpad/*`, `/agent/*`, `/auth/*`, `/paper-vaults`, `/marketplace/*`, `/execution/*`, market, wallet, and job paths remain backward compatible.
-- No V1 endpoint performs deposits, withdrawals, fee settlement, paper execution, or live execution. Phase 2 trade intents are structural records only.
+- No V1 endpoint performs deposits, withdrawals, fee settlement, or real-venue execution. In Phase 3 a live trade intent is executed through the risk engine to a simulated **paper** fill (`execution_mode` is always `paper` or `shadow`); a readiness-run intent stays a structural record and never executes. Response financial fields on the V1 execution and ledger schemas are decimal strings with no float in any stored or returned value; the legacy launchpad `PositionOut` (reused by the position reads) still carries `number`-typed fields and is deferred debt.
 
 Every V1 state-changing operation requires an `Idempotency-Key` header: 8–128 characters on wallet-authenticated management endpoints, 8–200 characters matching `^[A-Za-z0-9._:-]+$` on runtime endpoints. `POST /v1/runtime/heartbeat` is naturally repeatable and takes none. Explicit OpenAPI enums describe state fields. Financial values are decimal strings in V1 request/response schemas.
 
-## Phase 2 runtime surface
+## Phase 3 runtime surface
 
 The runtime protocol is normatively specified in [`runtime-protocol.md`](runtime-protocol.md). In summary:
 
 ```text
-GET  /v1/runtime/capabilities                        POST /v1/runtime/decisions
-GET  /v1/runtime/context                             POST /v1/runtime/logs
-POST /v1/runtime/heartbeat                           POST /v1/runtime/trade-intents
-GET  /v1/runtime/market-data                         POST /v1/runtime/readiness-runs
-GET  /v1/runtime/positions                           POST /v1/runtime/readiness-runs/{run_id}/finalize
-GET  /v1/runtime/risk-limits
+GET  /v1/runtime/capabilities                        POST /v1/runtime/logs
+GET  /v1/runtime/context                             POST /v1/runtime/trade-intents
+POST /v1/runtime/heartbeat                           GET  /v1/runtime/trade-intents/{intent_id}
+GET  /v1/runtime/market-data                         GET  /v1/runtime/orders/{order_id}
+GET  /v1/runtime/positions                           POST /v1/runtime/readiness-runs
+GET  /v1/runtime/risk-limits                         POST /v1/runtime/readiness-runs/{run_id}/finalize
+POST /v1/runtime/decisions
 ```
+
+A live trade intent runs `intent -> 25-rule risk engine -> paper execution`. A risk rejection is `422 RISK_REJECTED` carrying `details.rejection_code` (one of the 21 stable risk codes) with the intent durably `rejected`; an adapter failure after approval is `502 EXECUTION_FAILED`. Trade intents use the `action` (`open`/`increase`/`reduce`/`close`) × `side` (`long`/`short`) vocabulary — never buy/sell.
 
 Owner-side management adds agent versions, deployments, pause/resume, credential create/list/rotate/revoke under `/v1/agents/{agent_id}/keys`, readiness history under `/v1/agents/{agent_id}/readiness-runs`, and the SSE ticket/event pair.
 
 A paused agent's runtime may submit nothing: the pause revokes runtime authority, so there is no runtime reduce path under pause. The vault owner's reduce-only closing path — `POST /v1/agents/{agent_id}/positions/{market}/close` — works regardless of agent/deployment pause state and any close-only risk state, because an owner shutting down risk must never be trapped by their own pause. It requires an `Idempotency-Key`, skips the 25-rule risk engine (an owner's risk-reducing override), and records no risk decision (the intent's decision reads as `null`).
 
-Every runtime request carries `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version`. Compatibility is pair-exact: `2.0`/`0.2.0` is supported, `1.0`/`0.2.0` is deprecated, and every other pair returns HTTP 426.
+Every runtime request carries `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version`. Phase 3 freezes compatibility on a single pair: protocol `3.0` with an SDK in the `0.3.x` series is supported, and every other protocol or SDK — including the frozen-out Phase 2 protocol `2.0` — returns `426 UPGRADE_REQUIRED` with an actionable message and `minimum_protocol_version` / `recommended_sdk_version` in `details`.
 
 `/v1/agents/{agent_id}/api-keys` remains as a deprecated Phase 1 adapter through `0.2.x`. It is marked `deprecated: true` in the contract and is not removed.
 
