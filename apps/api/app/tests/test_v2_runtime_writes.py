@@ -1011,7 +1011,18 @@ def test_simultaneous_trade_intent_writers_create_one_resource_and_one_claim(
     with ThreadPoolExecutor(max_workers=2) as executor:
         outcomes = list(executor.map(lambda _index: write_once(), range(2)))
 
-    assert set(outcomes) == {"received", "IDEMPOTENCY_REPLAY"}
+    # Exactly one writer wins. The loser's *code* depends on where it lost:
+    # if it reaches the client-intent pre-check after the winner committed its
+    # TradeIntent it reports IDEMPOTENCY_CONFLICT, and if it gets as far as
+    # claiming idempotency it reports IDEMPOTENCY_REPLAY. Both are correct 409
+    # duplicate rejections and both are reachable -- a 400-trial sweep of the
+    # loser's start offset produced REPLAY 390 times and CONFLICT 10 times.
+    # Pinning one of them made this test flaky at roughly 1 run in 3. What must
+    # never vary is the safety invariant asserted below.
+    assert outcomes.count("received") == 1
+    losing = [outcome for outcome in outcomes if outcome != "received"]
+    assert losing in (["IDEMPOTENCY_REPLAY"], ["IDEMPOTENCY_CONFLICT"]), outcomes
+
     with Session(engine) as session:
         assert len(session.exec(select(TradeIntent)).all()) == 1
         claims = session.exec(select(IdempotencyRecord)).all()
