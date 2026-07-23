@@ -28,7 +28,8 @@ from .credentials import (
     revoke_credential,
     rotate_credential,
 )
-from .errors import ErrorCode, V1Error
+from .errors import ErrorCode, V1Error, request_id
+from .owner_close import owner_close_position
 from .feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
 from .feature_flags import set_feature_override
 from .models import (
@@ -87,6 +88,7 @@ from .schemas import (
     VaultStateRequest,
     FeatureFlagOverrideOut,
     FeatureFlagOverrideRequest,
+    OwnerCloseRequest,
     OwnerFillOut,
     OwnerFillPageOut,
     OwnerOrderOut,
@@ -877,6 +879,44 @@ def list_owner_positions_endpoint(
     ).all()
     response.headers["Cache-Control"] = "public, max-age=5"
     return [_owner_position_out(row) for row in rows]
+
+
+@router.post(
+    "/agents/{agent_id}/positions/{market}/close",
+    response_model=OwnerOrderOut,
+    summary="Owner-side reduce-only close of an open position",
+    description=(
+        "The vault owner's configured closing path. It flattens (or partially "
+        "reduces) an open position regardless of agent/deployment pause state or "
+        "any close-only risk state, because an owner shutting down risk must "
+        "never be trapped by their own pause. Deliberately does NOT run the "
+        "25-rule risk engine -- the engine could only ever block a risk-reducing "
+        "close -- and records no risk decision (the intent's decision reads as "
+        "null, as a decision-less structural intent already does)."
+    ),
+)
+def owner_close_position_endpoint(
+    agent_id: int,
+    market: str,
+    request: OwnerCloseRequest,
+    http_request: Request,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:trade")
+    agent = _owned_agent(session, agent_id, principal)
+    order = owner_close_position(
+        session,
+        agent=agent,
+        market=market,
+        quantity=request.quantity,
+        reason=request.reason,
+        actor_address=principal.address,
+        idempotency_key=idempotency_key,
+        request_id=request_id(http_request),
+    )
+    return _owner_order_out(order)
 
 
 @router.get(

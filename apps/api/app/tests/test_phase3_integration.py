@@ -62,6 +62,7 @@ from app.v1.models import (
     Order,
     Position,
     RiskDecision,
+    RuntimeEvent,
     TradeIntent,
     User,
     Vault,
@@ -511,35 +512,29 @@ def test_runtime_disconnect_cancels_orders_preserves_positions_and_gates_intents
     assert reduce.status_code == 201, reduce.text
 
 
-# --- 5: pause (close-only paused) blocks open, allows reduce ---------------
+# --- 5: a paused agent -- the runtime submits nothing, the owner closes ----
 
 
-def test_paused_vault_blocks_risk_increase_but_allows_reduce(client):
-    # Open a position first so a reduce has something to shrink.
+def test_paused_agent_blocks_runtime_reduce_but_owner_close_succeeds(client, monkeypatch):
+    # A deterministic, fresh book so the owner close has a price to cross.
+    install_market(monkeypatch, market_row())
+
+    # Open a position while the agent is running, so there is risk to shed.
     assert _submit(client, "int-pause-open").status_code == 201
+    assert _positions(client)[0]["status"] == "open"
 
-    # A pause is the mildest close-only hold: risk-increasing intents are
-    # blocked, risk-decreasing ones always pass. (A deployment/agent/vault pause
-    # would block a reduce too via rules 4-6, which is exactly what close-only
-    # ``paused`` exists to avoid.)
-    with Session(client.engine) as session:
-        session.add(
-            VaultRiskState(
-                vault_id=client.seeded["vault_id"],
-                close_only=True,
-                close_only_reason="paused",
-                day_start_nav=Decimal("100000"),
-                peak_nav=Decimal("100000"),
-            )
-        )
-        session.commit()
-
-    blocked = _submit(
-        client, "int-pause-open2", client_intent_id="ci-pause-open2", notional_usd="50"
+    # Pause via the REAL owner path: transition_owner_deployment flips the
+    # deployment to ``paused`` and the agent to ``paused`` in one move.
+    pause = client.post(
+        f"/v1/agents/{client.seeded['agent_id']}/pause",
+        headers=_owner_headers() | {"Idempotency-Key": "int-pause-key-0001"},
     )
-    assert blocked.status_code == 422
-    assert blocked.json()["details"]["reason_code"] == "CLOSE_ONLY_MODE"
+    assert pause.status_code == 200, pause.text
 
+    # A paused runtime may submit NOTHING -- not even a risk-reducing reduce.
+    # The owner's pause revokes runtime authority at the auth gate, ahead of the
+    # risk engine's rules 4/5/6 (deployment running / agent / vault not paused);
+    # a paused runtime has no reduce path at all.
     reduce = _submit(
         client,
         "int-pause-reduce",
@@ -549,7 +544,79 @@ def test_paused_vault_blocks_risk_increase_but_allows_reduce(client):
         notional_usd=None,
         quantity="0.1",
     )
-    assert reduce.status_code == 201, reduce.text
+    assert reduce.status_code == 409, reduce.text
+    assert reduce.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
+
+    # The owner's configured closing path works regardless of pause state: the
+    # owner shutting down risk must never be trapped by their own pause.
+    close = client.post(
+        f"/v1/agents/{client.seeded['agent_id']}/positions/BTC-PERP/close",
+        headers=_owner_headers() | {"Idempotency-Key": "int-owner-close-0001"},
+        json={"reason": "owner flattening on pause"},
+    )
+    assert close.status_code == 200, close.text
+    body = close.json()
+    assert body["action"] == "close"
+    assert body["reduce_only"] is True
+    assert body["status"] == "filled"
+    assert Decimal(body["filled_quantity"]) > 0
+
+    # The position is flattened, visible the way an operator would see it.
+    closed = _positions(client)[0]
+    assert closed["status"] == "closed"
+    assert Decimal(closed["quantity"]) == Decimal("0")
+
+    # The standard lifecycle events were emitted for the owner close, so SSE
+    # shows it: an order.submitted, a fill, and the terminal position.closed.
+    with Session(client.engine) as session:
+        event_types = [
+            row.event_type
+            for row in session.exec(
+                select(RuntimeEvent).order_by(RuntimeEvent.id)
+            ).all()
+        ]
+    assert "runtime.order.submitted" in event_types
+    assert "runtime.order.fill" in event_types
+    assert "runtime.position.closed" in event_types
+
+
+def test_owner_close_same_key_retry_after_full_flatten_replays_the_order(client, monkeypatch):
+    """The canonical replay case: full close leaves nothing open, yet a retry
+    with the same key must return the recorded order, not "no open position"."""
+    install_market(monkeypatch, market_row())
+    assert _submit(client, "int-replay-open").status_code == 201
+
+    key = "int-owner-close-replay-01"
+    first = client.post(
+        f"/v1/agents/{client.seeded['agent_id']}/positions/BTC-PERP/close",
+        headers=_owner_headers() | {"Idempotency-Key": key},
+        json={},
+    )
+    assert first.status_code == 200, first.text
+
+    retry = client.post(
+        f"/v1/agents/{client.seeded['agent_id']}/positions/BTC-PERP/close",
+        headers=_owner_headers() | {"Idempotency-Key": key},
+        json={},
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+
+    # Exactly one order and one fill exist: the retry executed nothing.
+    with Session(client.engine) as session:
+        orders = session.exec(select(Order)).all()
+        close_orders = [o for o in orders if o.action == "close"]
+        assert len(close_orders) == 1
+        fills = session.exec(select(Fill).where(Fill.order_id == close_orders[0].id)).all()
+        assert len(fills) == 1
+
+    # A DIFFERENT key after the flatten is honestly refused.
+    fresh = client.post(
+        f"/v1/agents/{client.seeded['agent_id']}/positions/BTC-PERP/close",
+        headers=_owner_headers() | {"Idempotency-Key": "int-owner-close-replay-02"},
+        json={},
+    )
+    assert fresh.status_code == 409, fresh.text
 
 
 # --- 6: limit order rests via endpoint, crosses via job --------------------

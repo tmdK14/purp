@@ -42,6 +42,8 @@ GET  /v1/runtime/risk-limits
 
 Owner-side management adds agent versions, deployments, pause/resume, credential create/list/rotate/revoke under `/v1/agents/{agent_id}/keys`, readiness history under `/v1/agents/{agent_id}/readiness-runs`, and the SSE ticket/event pair.
 
+A paused agent's runtime may submit nothing: the pause revokes runtime authority, so there is no runtime reduce path under pause. The vault owner's reduce-only closing path — `POST /v1/agents/{agent_id}/positions/{market}/close` — works regardless of agent/deployment pause state and any close-only risk state, because an owner shutting down risk must never be trapped by their own pause. It requires an `Idempotency-Key`, skips the 25-rule risk engine (an owner's risk-reducing override), and records no risk decision (the intent's decision reads as `null`).
+
 Every runtime request carries `X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and `X-Purp-Agent-Version`. Compatibility is pair-exact: `2.0`/`0.2.0` is supported, `1.0`/`0.2.0` is deprecated, and every other pair returns HTTP 426.
 
 `/v1/agents/{agent_id}/api-keys` remains as a deprecated Phase 1 adapter through `0.2.x`. It is marked `deprecated: true` in the contract and is not removed.

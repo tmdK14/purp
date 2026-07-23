@@ -843,6 +843,19 @@ class OwnerTradeIntentOut(BaseModel):
     processed_at: datetime | None
 
 
+class OwnerCloseRequest(BaseModel):
+    """Body for the owner-side reduce-only close.
+
+    ``quantity`` absent means a full close; present means a partial reduce of
+    exactly that size (the adapter refuses a size larger than the open leg).
+    ``reason`` is the owner's stated, redacted reason, stored on the intent --
+    unverified, exactly like the runtime's own ``reason``.
+    """
+
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=18)
+    reason: str = Field(default="", max_length=500)
+
+
 class OwnerOrderOut(BaseModel):
     id: int
     trade_intent_id: int

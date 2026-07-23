@@ -280,6 +280,36 @@ def make_risk_state(engine, seeded, **overrides) -> VaultRiskState:
         return row
 
 
+# --- owner-side reduce-only close: refusals -------------------------------
+
+
+def _close_path(seeded, market: str = "BTC-PERP") -> str:
+    return f"/v1/agents/{seeded['agent_id']}/positions/{market}/close"
+
+
+def test_owner_close_non_owner_gets_404(client):
+    # A stranger's close is a 404, never a 403 -- same ownership convention as
+    # every other owner mutation. The endpoint must not even reveal the vault.
+    make_position(client.engine, client.seeded)
+    response = client.post(
+        _close_path(client.seeded),
+        headers=stranger_headers() | {"Idempotency-Key": "close-nonowner-0001"},
+        json={},
+    )
+    assert response.status_code == 404, response.text
+
+
+def test_owner_close_with_no_open_position_is_409(client):
+    # An honest refusal, not a silent no-op: there is nothing to close.
+    response = client.post(
+        _close_path(client.seeded),
+        headers=owner_headers() | {"Idempotency-Key": "close-noposition-0001"},
+        json={},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
 # --- ownership: 404, never 403 --------------------------------------------
 
 
