@@ -78,8 +78,9 @@ def _intent_payload(**overrides):
     payload = {
         "client_intent_id": "client-intent-1",
         "market": "BTC-PERP",
+        "action": "open",
         "side": "long",
-        "requested_notional": "10",
+        "notional_usd": "10",
         "reason": "Structural validation only",
         "confidence": "0.6",
         "metadata": {"strategy": "deterministic-test"},
@@ -129,6 +130,7 @@ def client(monkeypatch):
             mode="paper",
             status="active",
             net_asset_value=Decimal("10000"),
+            cash_balance=Decimal("10000"),
         )
         session.add_all([version, vault])
         session.flush()
@@ -513,7 +515,9 @@ def test_runtime_text_normalization_removes_all_control_characters(client):
 
     with Session(client.engine) as session:
         stored_decision = session.exec(select(V1AgentDecision)).one()
-        stored_event = session.exec(select(RuntimeEvent)).one()
+        stored_event = session.exec(
+            select(RuntimeEvent).where(RuntimeEvent.event_type == "runtime.logs")
+        ).one()
         stored_intent = session.exec(select(TradeIntent)).one()
         stored_text = [
             stored_decision.summary,
@@ -1093,7 +1097,10 @@ def test_configured_log_item_limit_is_enforced_before_persistence(client, monkey
         assert session.exec(select(RuntimeEvent)).all() == []
 
 
-def test_structural_intent_is_paper_only_server_linked_and_never_executes(client):
+def test_live_intent_is_paper_only_server_linked_and_executes_through_risk(client):
+    # Phase 3: a non-readiness intent is orchestrated through the risk engine to
+    # paper execution. It is approved, an Order and a RiskDecision are created,
+    # and the intent is server-attributed to the authenticated deployment.
     response = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-0001"),
@@ -1101,8 +1108,9 @@ def test_structural_intent_is_paper_only_server_linked_and_never_executes(client
     )
 
     assert response.status_code == 201, response.text
-    assert response.json()["execution_enabled"] is False
-    assert response.json()["status"] == "received"
+    body = response.json()
+    assert body["risk_decision"]["decision"] == "approved"
+    assert body["order_id"] is not None
     with Session(client.engine) as session:
         intent = session.exec(select(TradeIntent)).one()
         assert (intent.agent_id, intent.agent_version_id, intent.deployment_id, intent.vault_id) == (
@@ -1111,15 +1119,17 @@ def test_structural_intent_is_paper_only_server_linked_and_never_executes(client
             client.seeded["deployment_id"],
             client.seeded["vault_id"],
         )
-        assert intent.metadata_["execution_enabled"] is False
+        assert intent.metadata_["execution_enabled"] is True
         assert intent.is_readiness_test is False
-        assert session.exec(select(RiskDecision)).all() == []
-        assert session.exec(select(Order)).all() == []
-        assert session.exec(select(Fill)).all() == []
-        assert session.exec(select(Position)).all() == []
+        decision = session.exec(select(RiskDecision)).one()
+        assert decision.decision == "approved"
+        assert decision.trade_intent_id == intent.id
+        order = session.exec(select(Order)).one()
+        assert order.trade_intent_id == intent.id
+        assert order.execution_mode == "paper"
 
 
-def test_duplicate_intent_has_explicit_payload_bound_replay_and_one_record(client):
+def test_duplicate_intent_has_explicit_payload_bound_replay_and_one_execution(client):
     headers = client.runtime_headers("intent-duplicate-1")
     assert client.post("/v1/runtime/trade-intents", headers=headers, json=_intent_payload()).status_code == 201
     replay = client.post("/v1/runtime/trade-intents", headers=headers, json=_intent_payload())
@@ -1133,12 +1143,13 @@ def test_duplicate_intent_has_explicit_payload_bound_replay_and_one_record(clien
     assert replay.json()["code"] == "IDEMPOTENCY_REPLAY"
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    # A replayed key must execute exactly once: one intent, one decision, one
+    # order -- the second and third calls create nothing.
     with Session(client.engine) as session:
         assert len(session.exec(select(TradeIntent)).all()) == 1
         assert len(session.exec(select(IdempotencyRecord)).all()) == 1
-        assert session.exec(select(RiskDecision)).all() == []
-        assert session.exec(select(Order)).all() == []
-        assert session.exec(select(Fill)).all() == []
+        assert len(session.exec(select(RiskDecision)).all()) == 1
+        assert len(session.exec(select(Order)).all()) == 1
 
 
 def test_completed_intent_is_classified_before_mutable_semantic_validation(
@@ -1147,7 +1158,7 @@ def test_completed_intent_is_classified_before_mutable_semantic_validation(
     key = "intent-mutable-replay"
     payload = _intent_payload(
         client_intent_id="intent-mutable-client",
-        requested_notional="1",
+        notional_usd="1",
         readiness_run_id=client.seeded["readiness_run_id"],
     )
     headers = client.runtime_headers(key)
@@ -1353,12 +1364,26 @@ def test_secret_shaped_runtime_identifier_is_rejected_without_echo_or_storage(
         assert session.exec(select(TradeIntent)).all() == []
 
 
-def test_trade_intent_rejects_unallowed_or_stale_market_without_partial_claim(client):
+def test_live_intent_unavailable_market_rolls_back_without_partial_claim(client):
+    # An absent market fails hard in load_risk_context before any decision
+    # exists, so nothing durable is written: no intent, no claim.
     unsupported = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-unsupported"),
         json=_intent_payload(client_intent_id="unsupported", market="ETH-PERP"),
     )
+
+    assert unsupported.status_code == 409
+    assert unsupported.json()["code"] == "MARKET_UNAVAILABLE"
+    with Session(client.engine) as session:
+        assert session.exec(select(TradeIntent)).all() == []
+        assert session.exec(select(IdempotencyRecord)).all() == []
+
+
+def test_live_intent_stale_market_is_a_durable_risk_rejection(client):
+    # A stale market is a risk-rule rejection (STALE_MARKET_DATA), which -- unlike
+    # an infrastructure failure -- is a recorded fact: the intent is persisted as
+    # rejected with its decision, and idempotency is completed.
     with Session(client.engine) as session:
         snapshot = session.exec(select(MarketSnapshot)).one()
         snapshot.timestamp = datetime.now(timezone.utc) - timedelta(hours=1)
@@ -1371,13 +1396,16 @@ def test_trade_intent_rejects_unallowed_or_stale_market_without_partial_claim(cl
         json=_intent_payload(client_intent_id="stale"),
     )
 
-    assert unsupported.status_code == 422
-    assert unsupported.json()["code"] == "UNSUPPORTED_MARKET"
-    assert stale.status_code == 409
-    assert stale.json()["code"] == "MARKET_STALE"
+    assert stale.status_code == 422
+    assert stale.json()["code"] == "RISK_REJECTED"
+    assert stale.json()["details"]["reason_code"] == "STALE_MARKET_DATA"
     with Session(client.engine) as session:
-        assert session.exec(select(TradeIntent)).all() == []
-        assert session.exec(select(IdempotencyRecord)).all() == []
+        intent = session.exec(select(TradeIntent)).one()
+        assert intent.status == "rejected"
+        decision = session.exec(select(RiskDecision)).one()
+        assert decision.reason_code == "STALE_MARKET_DATA"
+        claim = session.exec(select(IdempotencyRecord)).one()
+        assert claim.status == "completed"
 
 
 def test_readiness_intent_is_flagged_bounded_and_server_evidence_linked(client):
@@ -1387,7 +1415,7 @@ def test_readiness_intent_is_flagged_bounded_and_server_evidence_linked(client):
         headers=client.runtime_headers("readiness-intent-1"),
         json=_intent_payload(
             client_intent_id="readiness-client-1",
-            requested_notional="1",
+            notional_usd="1",
             readiness_run_id=run_id,
         ),
     )
@@ -1409,7 +1437,7 @@ def test_readiness_intent_rejects_oversize_notional_and_foreign_run(client):
         headers=client.runtime_headers("readiness-oversized"),
         json=_intent_payload(
             client_intent_id="readiness-oversized",
-            requested_notional="2",
+            notional_usd="2",
             readiness_run_id=client.seeded["readiness_run_id"],
         ),
     )
@@ -1433,7 +1461,7 @@ def test_readiness_intent_rejects_oversize_notional_and_foreign_run(client):
         headers=client.runtime_headers("readiness-foreign"),
         json=_intent_payload(
             client_intent_id="readiness-foreign",
-            requested_notional="1",
+            notional_usd="1",
             readiness_run_id=foreign_id,
         ),
     )
@@ -1485,7 +1513,7 @@ def test_restricted_live_runtime_cannot_run_automated_readiness_intent(client):
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("readiness-live-denied"),
         json=_intent_payload(
-            requested_notional="1",
+            notional_usd="1",
             readiness_run_id=client.seeded["readiness_run_id"],
         ),
     )
@@ -1510,7 +1538,7 @@ def test_public_intent_projection_always_excludes_readiness_rows(client):
         headers=client.runtime_headers("intent-readiness-projection"),
         json=_intent_payload(
             client_intent_id="readiness-projection",
-            requested_notional="1",
+            notional_usd="1",
             readiness_run_id=client.seeded["readiness_run_id"],
         ),
     )
@@ -1530,7 +1558,7 @@ def test_readiness_cleanup_cancels_in_place_and_retains_evidence_references(clie
         headers=client.runtime_headers("intent-readiness-cleanup"),
         json=_intent_payload(
             client_intent_id="readiness-cleanup",
-            requested_notional="1",
+            notional_usd="1",
             readiness_run_id=client.seeded["readiness_run_id"],
         ),
     )

@@ -284,8 +284,9 @@ def exercise_required_evidence(client, run_id: int) -> None:
     intent_payload = {
         "client_intent_id": "readiness-client-intent-0001",
         "market": "BTC-PERP",
+        "action": "open",
         "side": "long",
-        "requested_notional": "1",
+        "notional_usd": "1",
     }
     first = client.post("/v1/runtime/trade-intents", headers=intent_headers, json=intent_payload)
     assert first.status_code == 201, first.text
@@ -888,8 +889,9 @@ def test_successful_readiness_mutation_rolls_back_when_attestation_fails(
             {
                 "client_intent_id": "readiness-atomic-client-intent",
                 "market": "BTC-PERP",
+                "action": "open",
                 "side": "long",
-                "requested_notional": "1",
+                "notional_usd": "1",
             },
         ),
     }

@@ -32,11 +32,13 @@ from .runtime_context import (
 from .runtime_market_data import read_runtime_market_data
 from .redaction import contains_secret
 from .runtime_telemetry import submit_structural_intent, write_decision, write_log_batch
+from .trade_intents import get_order, get_trade_intent, submit_trade_intent
 from .schemas import (
     DecisionAcceptedOut,
     DecisionRequest,
     HeartbeatOut,
     HeartbeatRequest,
+    OrderOut,
     RuntimeCapabilitiesOut,
     RuntimeContextOut,
     RuntimeMarketDataOut,
@@ -47,6 +49,7 @@ from .schemas import (
     LogBatchAcceptedOut,
     LogBatchRequest,
     TradeIntentAcceptedOut,
+    TradeIntentOut,
     TradeIntentRequest,
 )
 
@@ -398,9 +401,22 @@ def runtime_logs(
 
 @router.post(
     "/trade-intents",
-    response_model=TradeIntentAcceptedOut,
+    # The live execution path returns ``TradeIntentOut``; the readiness/structural
+    # path returns ``TradeIntentAcceptedOut``. FastAPI cannot coerce both through a
+    # single ``response_model`` (the accepted shape lacks the intent-out fields),
+    # so the 201 success body is documented explicitly here -- the primary
+    # execution response -- while ``response_model=None`` leaves the two return
+    # shapes un-coerced. ``TradeIntentAcceptedOut`` stays intentionally
+    # unpublished: the surface must not advertise an execution-disabled body.
+    response_model=None,
     status_code=status.HTTP_201_CREATED,
-    description="Validates and stores a paper-only structural intent; execution is disabled.",
+    responses={status.HTTP_201_CREATED: {"model": TradeIntentOut}},
+    description=(
+        "Orchestrates a live trade intent through the risk engine to paper "
+        "execution (201 TradeIntentOut on approval, 422 on risk rejection). A "
+        "readiness-run intent keeps the Phase 2 structural-record behavior and "
+        "never executes."
+    ),
 )
 def runtime_trade_intent(
     request: TradeIntentRequest,
@@ -409,8 +425,24 @@ def runtime_trade_intent(
     idempotency_key: str = Depends(require_idempotency_key),
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
-) -> TradeIntentAcceptedOut:
+) -> TradeIntentOut | TradeIntentAcceptedOut:
     validate_readiness_run(session, principal, readiness_run_id)
+    if readiness_run_id is None and request.readiness_run_id is None:
+        # Live path: full risk -> execution orchestration, which owns its commit.
+        # A readiness intent identified by either the header or the payload keeps
+        # the Phase 2 structural-record behavior below and never executes.
+        return submit_trade_intent(
+            session,
+            principal,
+            request,
+            idempotency_key,
+            request_id=http_request.state.request_id,
+        )
+
+    # Readiness path: structural record only -- no risk decision, no execution.
+    # Identified by the header or the payload; the header-vs-payload match and
+    # the server attestation only apply when the header is present, exactly as
+    # in Phase 2.
     if readiness_run_id is not None:
         if request.readiness_run_id not in (None, readiness_run_id):
             raise V1Error(
@@ -430,7 +462,9 @@ def runtime_trade_intent(
     except V1Error as error:
         if readiness_run_id is not None:
             expected = error.code == ErrorCode.IDEMPOTENCY_REPLAY
-            resource_id = str(error.details.get("resource_id", http_request.state.request_id))
+            resource_id = str(
+                error.details.get("resource_id", http_request.state.request_id)
+            )
             attest_readiness_result(
                 session,
                 principal,
@@ -456,6 +490,32 @@ def runtime_trade_intent(
     )
     session.commit()
     return output
+
+
+@router.get(
+    "/trade-intents/{intent_id}",
+    response_model=TradeIntentOut,
+    description="Reads one trade intent scoped to the authenticated deployment.",
+)
+def runtime_get_trade_intent(
+    intent_id: int,
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> TradeIntentOut:
+    return get_trade_intent(session, principal, intent_id)
+
+
+@router.get(
+    "/orders/{order_id}",
+    response_model=OrderOut,
+    description="Reads one order scoped to the authenticated deployment.",
+)
+def runtime_get_order(
+    order_id: int,
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> OrderOut:
+    return get_order(session, principal, order_id)
 
 
 @router.post(

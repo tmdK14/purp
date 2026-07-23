@@ -81,6 +81,8 @@ RUNTIME_OPERATIONS = {
     "/v1/runtime/decisions": {"post"},
     "/v1/runtime/logs": {"post"},
     "/v1/runtime/trade-intents": {"post"},
+    "/v1/runtime/trade-intents/{intent_id}": {"get"},
+    "/v1/runtime/orders/{order_id}": {"get"},
     "/v1/runtime/readiness-runs": {"post"},
     "/v1/runtime/readiness-runs/{run_id}/finalize": {"post"},
 }
@@ -317,8 +319,31 @@ def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path)
 def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
     document = export_document(tmp_path)
     schemas = document["components"]["schemas"]
-    assert schemas["TradeIntentAcceptedOut"]["properties"]["execution_enabled"]["const"] is False
-    assert schemas["TradeIntentAcceptedOut"]["properties"]["status"]["const"] == "received"
+    # Phase 3: the POST trade-intents route now orchestrates a live intent to
+    # PAPER execution, so the old `TradeIntentAcceptedOut` execution-disabled
+    # placeholder is gone. The paper-only guarantee is unchanged and must stay
+    # machine-asserted: the only execution the surface can express is simulated.
+    #
+    # The published order surface exposes `execution_mode` as a bare string, so
+    # -- exactly as with `RuntimeCapabilitiesOut.execution_enabled` below -- the
+    # schema alone cannot encode the guarantee. Assert it against the code that
+    # enforces it: both the order store and the `orders.execution_mode` CHECK
+    # constraint admit only the simulated pair, so no path can persist (and thus
+    # no `OrderOut` can publish) a live/real-venue fill.
+    assert "TradeIntentAcceptedOut" not in schemas
+    assert "execution_mode" in schemas["OrderOut"]["properties"]
+    from app.v1.models import Order
+    from app.v1.orders import EXECUTION_MODES
+
+    assert EXECUTION_MODES == {"paper", "shadow"}
+    execution_mode_check = next(
+        constraint
+        for constraint in Order.__table__.constraints
+        if getattr(constraint, "name", None) == "ck_order_execution_mode_simulated"
+    )
+    check_sql = str(execution_mode_check.sqltext)
+    assert "'paper'" in check_sql and "'shadow'" in check_sql
+    assert "'live'" not in check_sql and "'real'" not in check_sql
     # `RuntimeCapabilitiesOut.execution_enabled` is a bare `bool`, not a `const`,
     # so the published schema alone cannot encode the paper-only guarantee --
     # asserting `type == "boolean"` here would pass even with execution enabled.

@@ -412,9 +412,9 @@ def _validate_readiness_intent(
         )
     maximum = Decimal(str(settings.readiness_notional))
     if (
-        request.requested_notional is None
-        or request.requested_notional > maximum
-        or request.requested_quantity is not None
+        request.notional_usd is None
+        or request.notional_usd > maximum
+        or request.quantity is not None
     ):
         raise V1Error(
             409,
@@ -533,12 +533,12 @@ def submit_structural_intent(
         market=request.market,
         action=request.action,
         side=request.side,
-        intent_type=request.intent_type,
+        intent_type="trade",
         order_type=request.order_type,
-        requested_notional=request.requested_notional,
-        requested_quantity=request.requested_quantity,
+        requested_notional=request.notional_usd,
+        requested_quantity=request.quantity,
         limit_price=request.limit_price,
-        stop_price=request.stop_price,
+        stop_price=None,
         time_in_force=request.time_in_force,
         reduce_only=request.reduce_only,
         reason=cast(str, redact_secrets(request.reason)),

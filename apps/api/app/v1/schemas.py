@@ -659,17 +659,20 @@ class TradeIntentRequest(_RuntimeWriteRequest):
     market: str = Field(min_length=1, max_length=120)
     # Phase 3 vocabulary: `action` says what happens to the position and `side`
     # says which direction that position is. The Phase 2 buy/sell spelling could
-    # not express "reduce a short" without ambiguity.
-    action: Literal["open", "increase", "reduce", "close"] = "open"
+    # not express "reduce a short" without ambiguity. `action` is required: a
+    # trade intent that does not say what it does to the position is not a
+    # complete instruction, and the risk engine's exposure rules key off it.
+    action: Literal["open", "increase", "reduce", "close"]
     side: Literal["long", "short"]
-    intent_type: Literal["trade"] = "trade"
     order_type: Literal["market", "limit"] = "market"
-    requested_notional: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
-    requested_quantity: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
-    limit_price: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
-    stop_price: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)
-    time_in_force: Literal["gtc", "ioc", "fok"] = "gtc"
+    # Exactly one of these two arrives for an opening/reducing intent; the
+    # orchestration derives the other from the book. A `close` carries neither
+    # -- it flattens whatever the position holds.
+    notional_usd: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=18)
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=18)
+    limit_price: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=18)
     reduce_only: bool = False
+    time_in_force: Literal["gtc", "ioc", "fok"] = "gtc"
     reason: str = Field(default="", max_length=2000)
     confidence: Decimal | None = Field(default=None, ge=0, le=1, max_digits=18, decimal_places=12)
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -698,11 +701,25 @@ class TradeIntentRequest(_RuntimeWriteRequest):
         return _validate_runtime_json(value)
 
     @model_validator(mode="after")
-    def validate_structural_shape(self) -> "TradeIntentRequest":
-        if self.requested_notional is None and self.requested_quantity is None:
-            raise ValueError("requested_notional or requested_quantity is required")
+    def validate_trade_shape(self) -> "TradeIntentRequest":
+        if self.action == "close":
+            if self.notional_usd is not None or self.quantity is not None:
+                raise ValueError("a close intent must not carry a sizing method")
+        else:
+            provided = sum(
+                value is not None for value in (self.notional_usd, self.quantity)
+            )
+            if provided != 1:
+                raise ValueError("exactly one of notional_usd or quantity is required")
         if self.order_type == "limit" and self.limit_price is None:
             raise ValueError("limit_price is required for a limit intent")
+        if self.order_type != "limit" and self.limit_price is not None:
+            raise ValueError("limit_price is only valid for a limit intent")
+        # A reduce or a close only ever sheds exposure; forcing the flag closed
+        # here means neither the store nor the engine can be handed a
+        # risk-decreasing action that claims it may increase the position.
+        if self.action in {"reduce", "close"}:
+            self.reduce_only = True
         return self
 
 
@@ -711,6 +728,61 @@ class TradeIntentAcceptedOut(BaseModel):
     status: Literal["received"] = "received"
     execution_enabled: Literal[False] = False
     readiness_run_id: int | None = None
+
+
+class RiskDecisionOut(BaseModel):
+    decision: Literal["approved", "rejected"]
+    reason_code: str
+    message: str
+    limit_value: str | None = Field(
+        default=None, description="Fixed-precision decimal string when quantitative."
+    )
+    requested_value: str | None = Field(
+        default=None, description="Fixed-precision decimal string when quantitative."
+    )
+    evaluated_at: datetime
+
+
+class TradeIntentOut(BaseModel):
+    id: int
+    client_intent_id: str
+    status: str
+    action: str
+    side: str
+    market: str
+    risk_decision: RiskDecisionOut | None = None
+    order_id: int | None = None
+    order_status: str | None = None
+    created_at: datetime
+
+
+class OrderOut(BaseModel):
+    id: int
+    trade_intent_id: int
+    vault_id: int
+    execution_mode: str
+    venue: str
+    market: str
+    side: str
+    action: str
+    order_type: str
+    time_in_force: str
+    reduce_only: bool
+    status: str
+    quantity: str = Field(description="Fixed-precision decimal string.")
+    filled_quantity: str = Field(description="Fixed-precision decimal string.")
+    remaining_quantity: str = Field(description="Fixed-precision decimal string.")
+    notional: str = Field(description="Fixed-precision decimal string.")
+    limit_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    average_fill_price: str | None = Field(
+        default=None, description="Fixed-precision decimal string when filled."
+    )
+    fees_paid: str = Field(description="Fixed-precision decimal string.")
+    rejection_code: str
+    submitted_at: datetime | None
+    updated_at: datetime
 
 
 class ReadinessResultOut(BaseModel):

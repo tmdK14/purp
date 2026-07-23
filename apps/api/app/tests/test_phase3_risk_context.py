@@ -161,8 +161,9 @@ def request_payload():
     return TradeIntentRequest(
         client_intent_id="c-risk-1",
         market="BTC-PERP",
+        action="open",
         side="long",
-        requested_notional=Decimal("1000"),
+        notional_usd=Decimal("1000"),
     )
 
 
