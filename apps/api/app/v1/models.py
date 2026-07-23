@@ -214,6 +214,9 @@ class Vault(SQLModel, table=True):
     total_shares: Decimal = decimal_field("0")
     gross_asset_value: Decimal = decimal_field("0")
     net_asset_value: Decimal = decimal_field("0")
+    # Live simulated collateral ledger. NavSnapshot.cash_balance is a periodic
+    # observation of this value; execution debits and credits this one.
+    cash_balance: Decimal = decimal_field("0")
     share_price: Decimal = decimal_field("1")
     high_water_mark: Decimal = decimal_field("1")
     performance_fee_bps: int = 0
@@ -300,7 +303,9 @@ class TradeIntent(SQLModel, table=True):
         Index("ix_trade_intent_deployment_created", "deployment_id", "created_at"),
         Index("uq_trade_intent_client", "deployment_id", "client_intent_id", unique=True),
         Index("uq_trade_intent_idempotency", "deployment_id", "idempotency_key", unique=True),
-        CheckConstraint("status IN ('received','validating','approved','rejected','ordered','completed','cancelled','failed')", name="ck_trade_intent_status"),
+        CheckConstraint("status IN ('received','validating','approved','rejected','ordered','completed','cancelled','failed','expired')", name="ck_trade_intent_status"),
+        CheckConstraint("action IN ('open','increase','reduce','close')", name="ck_trade_intent_action"),
+        CheckConstraint("side IN ('long','short')", name="ck_trade_intent_side"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -311,6 +316,10 @@ class TradeIntent(SQLModel, table=True):
     client_intent_id: str
     idempotency_key: str
     market: str
+    # Phase 3 vocabulary: an intent declares what it does to the position
+    # (action) and which direction that position is (side). The Phase 2
+    # buy/sell spelling could not express "reduce a short" unambiguously.
+    action: str = "open"
     side: str
     intent_type: str = "trade"
     order_type: str = "market"
@@ -343,6 +352,12 @@ class RiskDecision(SQLModel, table=True):
     human_message: str = ""
     rules_evaluated: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     market_snapshot_id: Optional[int] = Field(default=None, foreign_key="market_snapshots.id")
+    # The named rule that rejected, plus the two numbers a developer needs to
+    # understand why. Both are omitted when disclosure would leak other data.
+    rejected_rule: str = ""
+    limit_value: Optional[Decimal] = optional_decimal_field()
+    requested_value: Optional[Decimal] = optional_decimal_field()
+    evaluation_ms: Decimal = decimal_field("0")
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -350,24 +365,52 @@ class Order(SQLModel, table=True):
     __tablename__ = "orders"
     __table_args__ = (
         Index("ix_order_vault_status", "vault_id", "status"),
-        CheckConstraint("status IN ('pending','submitted','partially_filled','filled','cancelled','rejected','failed')", name="ck_order_status"),
+        Index("ix_order_pending_expiry", "status", "expires_at"),
+        CheckConstraint("status IN ('pending','submitted','partially_filled','filled','cancelled','rejected','failed','expired')", name="ck_order_status"),
+        # The sole database-level "no real order" guarantee. Widening this
+        # constraint *is* deleting the gate; the name is meant to say so out
+        # loud in whatever diff proposes it.
+        CheckConstraint("execution_mode IN ('paper','shadow')", name="ck_order_execution_mode_simulated"),
+        CheckConstraint("execution_mode <> 'shadow' OR venue <> ''", name="ck_order_shadow_names_its_venue"),
+        CheckConstraint("side IN ('long','short')", name="ck_order_side"),
+        CheckConstraint("action IN ('open','increase','reduce','close')", name="ck_order_action"),
+        CheckConstraint("time_in_force IN ('gtc','ioc','fok')", name="ck_order_time_in_force"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     trade_intent_id: int = Field(foreign_key="trade_intents.id", index=True)
     vault_id: int = Field(foreign_key="vaults.id", index=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
-    venue: str = "paper"
+    # How the order executed. Constrained to simulated modes; this is the sole
+    # database-level "no real order" guarantee.
+    execution_mode: str = "paper"
+    # Which market's book priced this order. '' when Purp's normalized cache
+    # priced it with no single upstream venue. Deliberately unconstrained: a
+    # shadow order must be able to record the real venue it shadows, and adding
+    # a market must never require touching the safety constraint above.
+    venue: str = ""
     venue_order_id: str = ""
+    client_order_id: str = ""
     market: str
     side: str
+    action: str = "open"
     order_type: str
+    time_in_force: str = "gtc"
+    reduce_only: bool = False
     quantity: Decimal = decimal_field("0")
+    filled_quantity: Decimal = decimal_field("0")
+    remaining_quantity: Decimal = decimal_field("0")
     notional: Decimal = decimal_field("0")
     limit_price: Optional[Decimal] = optional_decimal_field()
     average_fill_price: Optional[Decimal] = optional_decimal_field()
+    fees_paid: Decimal = decimal_field("0")
+    rejection_code: str = ""
+    # High-water mark of applied fill sequences; a lower sequence arriving late
+    # updates quantities but must never regress the status.
+    sequence: int = 0
     status: str = Field(default="pending", index=True)
     submitted_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
     updated_at: datetime = Field(default_factory=utcnow)
     completed_at: Optional[datetime] = None
 
@@ -385,6 +428,8 @@ class Fill(SQLModel, table=True):
     fee: Decimal = decimal_field("0")
     fee_asset: str = "USDC"
     liquidity_type: str = "simulated"
+    is_maker: bool = False
+    sequence: int = 0
     filled_at: datetime
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -395,7 +440,22 @@ class Position(SQLModel, table=True):
         Index("ix_position_vault_status", "vault_id", "status"),
         Index("uq_position_vault_market", "vault_id", "market", unique=True),
         CheckConstraint("status IN ('open','closed')", name="ck_position_status"),
+        CheckConstraint("side IN ('long','short')", name="ck_position_side"),
     )
+
+    # Two lifetimes live in this row, and a NAV or performance query that
+    # confuses them is wrong by a whole position.
+    #
+    # PER-POSITION -- reset when a flat row is reused or a leg is reversed, so
+    # they describe only the currently-open (or last-closed) position:
+    #   ``average_exit_price``, ``exited_quantity``, ``closed_at``, ``opened_at``
+    #
+    # ROW-LIFETIME -- cumulative across every position this (vault, market) row
+    # has ever held, and never reset:
+    #   ``realized_pnl``, ``fees_paid``, ``funding_paid``
+    #
+    # The unique index on (vault_id, market) is what makes row reuse the normal
+    # path and therefore makes the distinction load-bearing.
 
     id: Optional[int] = Field(default=None, primary_key=True)
     vault_id: int = Field(foreign_key="vaults.id", index=True)
@@ -409,11 +469,81 @@ class Position(SQLModel, table=True):
     leverage: Decimal = decimal_field("1")
     unrealized_pnl: Decimal = decimal_field("0")
     realized_pnl: Decimal = decimal_field("0")
+    fees_paid: Decimal = decimal_field("0")
+    funding_paid: Decimal = decimal_field("0")
+    average_exit_price: Optional[Decimal] = optional_decimal_field()
+    # Cumulative quantity closed at ``average_exit_price``. It is the weight
+    # that makes that average maintainable across several closing fills; both
+    # reset when a flat row is reused for a new position.
+    exited_quantity: Decimal = decimal_field("0")
+    # Written by a later task (the order/fill store). Nothing populates them
+    # yet, so do not read them as live lifetime volume.
+    total_bought: Decimal = decimal_field("0")
+    total_sold: Decimal = decimal_field("0")
     liquidation_price: Optional[Decimal] = optional_decimal_field()
     status: str = Field(default="open", index=True)
     opened_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     closed_at: Optional[datetime] = None
+
+
+class VaultRiskState(SQLModel, table=True):
+    """Mutable risk posture for one vault, separate from its static limits.
+
+    Limits are owner configuration; this row is what the engine *did* about
+    them. Keeping them apart means a breach cannot be erased by editing config.
+    """
+
+    __tablename__ = "vault_risk_state"
+    __table_args__ = (
+        CheckConstraint(
+            "close_only_reason IN ('','daily_loss','drawdown','disconnected','paused','manual')",
+            name="ck_vault_risk_state_reason",
+        ),
+        # A close-only row with no reason, or a reason with close-only off, is
+        # a risk posture nobody can explain after the fact.
+        CheckConstraint(
+            "(close_only = false AND close_only_reason = '')"
+            " OR (close_only = true AND close_only_reason <> '')",
+            name="ck_vault_risk_state_close_only_coherent",
+        ),
+    )
+
+    vault_id: int = Field(foreign_key="vaults.id", primary_key=True)
+    close_only: bool = False
+    close_only_reason: str = ""
+    close_only_since: Optional[datetime] = None
+    # Drawdown sets this. No scheduled job may clear it; only an explicit
+    # owner or risk-admin action can, so a breach cannot silently self-heal.
+    requires_manual_reset: bool = False
+    day_boundary_date: str = ""
+    day_start_nav: Decimal = decimal_field("0")
+    peak_nav: Decimal = decimal_field("0")
+    last_intent_at: Optional[datetime] = None
+    state_version: int = 0
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class PositionFundingAccrual(SQLModel, table=True):
+    """One funding charge per position per funding hour.
+
+    ``period_key`` carries the unique index that makes the funding job safe to
+    run twice, on two workers, or after a crash mid-cycle.
+    """
+
+    __tablename__ = "position_funding_accruals"
+    __table_args__ = (
+        Index("uq_funding_position_period", "position_id", "period_key", unique=True),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    position_id: int = Field(foreign_key="positions.id", index=True)
+    vault_id: int = Field(foreign_key="vaults.id", index=True)
+    period_key: str
+    funding_rate: Decimal = decimal_field("0")
+    position_notional: Decimal = decimal_field("0")
+    amount: Decimal = decimal_field("0")
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class NavSnapshot(SQLModel, table=True):

@@ -78,7 +78,7 @@ def _intent_payload(**overrides):
     payload = {
         "client_intent_id": "client-intent-1",
         "market": "BTC-PERP",
-        "side": "buy",
+        "side": "long",
         "requested_notional": "10",
         "reason": "Structural validation only",
         "confidence": "0.6",
@@ -307,7 +307,7 @@ def test_completed_decision_is_classified_before_mutable_size_and_linkage(
             client_intent_id="decision-replay-link",
             idempotency_key="decision-replay-link-key",
             market="BTC-PERP",
-            side="buy",
+            side="long",
         )
         session.add(linked_intent)
         session.commit()
@@ -424,7 +424,7 @@ def test_decision_intent_linkage_must_match_authenticated_deployment(client):
             client_intent_id="foreign-intent",
             idempotency_key="foreign-intent-key",
             market="BTC-PERP",
-            side="buy",
+            side="long",
         )
         session.add(foreign)
         session.commit()
@@ -1115,7 +1115,7 @@ def test_duplicate_intent_has_explicit_payload_bound_replay_and_one_record(clien
     conflict = client.post(
         "/v1/runtime/trade-intents",
         headers=headers,
-        json=_intent_payload(side="sell"),
+        json=_intent_payload(side="short"),
     )
 
     assert replay.status_code == 409
@@ -1162,7 +1162,7 @@ def test_completed_intent_is_classified_before_mutable_semantic_validation(
     conflict = client.post(
         "/v1/runtime/trade-intents",
         headers=headers,
-        json=payload | {"side": "sell"},
+        json=payload | {"side": "short"},
     )
 
     assert replay.status_code == 409

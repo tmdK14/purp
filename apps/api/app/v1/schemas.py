@@ -657,7 +657,11 @@ class LogBatchAcceptedOut(BaseModel):
 class TradeIntentRequest(_RuntimeWriteRequest):
     client_intent_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     market: str = Field(min_length=1, max_length=120)
-    side: Literal["buy", "sell"]
+    # Phase 3 vocabulary: `action` says what happens to the position and `side`
+    # says which direction that position is. The Phase 2 buy/sell spelling could
+    # not express "reduce a short" without ambiguity.
+    action: Literal["open", "increase", "reduce", "close"] = "open"
+    side: Literal["long", "short"]
     intent_type: Literal["trade"] = "trade"
     order_type: Literal["market", "limit"] = "market"
     requested_notional: Decimal | None = Field(default=None, gt=0, max_digits=30, decimal_places=12)

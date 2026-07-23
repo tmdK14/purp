@@ -531,6 +531,7 @@ def submit_structural_intent(
         client_intent_id=request.client_intent_id,
         idempotency_key=key,
         market=request.market,
+        action=request.action,
         side=request.side,
         intent_type=request.intent_type,
         order_type=request.order_type,

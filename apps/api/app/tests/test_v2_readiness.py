@@ -284,7 +284,7 @@ def exercise_required_evidence(client, run_id: int) -> None:
     intent_payload = {
         "client_intent_id": "readiness-client-intent-0001",
         "market": "BTC-PERP",
-        "side": "buy",
+        "side": "long",
         "requested_notional": "1",
     }
     first = client.post("/v1/runtime/trade-intents", headers=intent_headers, json=intent_payload)
@@ -474,7 +474,7 @@ def test_public_intent_projection_excludes_readiness_evidence(client):
             "deployment_id": client.seeded["deployment_id"],
             "vault_id": client.seeded["vault_id"],
             "market": "BTC-PERP",
-            "side": "buy",
+            "side": "long",
         }
         session.add_all(
             [
@@ -888,7 +888,7 @@ def test_successful_readiness_mutation_rolls_back_when_attestation_fails(
             {
                 "client_intent_id": "readiness-atomic-client-intent",
                 "market": "BTC-PERP",
-                "side": "buy",
+                "side": "long",
                 "requested_notional": "1",
             },
         ),
