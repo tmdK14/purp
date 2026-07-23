@@ -15,6 +15,7 @@ from ..v1.heartbeat import (
     _transition_statement,
     database_now,
 )
+from ..v1.risk.state import on_runtime_disconnected
 
 
 def transition_stale_deployments_once(session: Session, limit: int = 100) -> int:
@@ -71,6 +72,14 @@ def transition_stale_deployments_once(session: Session, limit: int = 100) -> int
                 now=now,
                 credential_id=None,
             )
+            # The guarded transition above fires at most once per real edge, so
+            # wiring the disconnect handler here -- and only when the edge that
+            # actually took is degraded->disconnected -- calls it exactly once
+            # per transition rather than once per scan. Cancelling the vault's
+            # working orders and locking it close-only is the risk-state
+            # consequence of the runtime going dark.
+            if target == "disconnected":
+                on_runtime_disconnected(session, deployment)
             changed += 1
         session.commit()
         return changed
