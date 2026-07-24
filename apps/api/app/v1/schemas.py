@@ -1148,3 +1148,99 @@ class FeeAccrualOut(BaseModel):
     settled_at: datetime | None
     reversal_of_id: int | None
     replayed: bool = False
+
+
+# --- Phase 4: investor portfolio and public vault reads ---------------------
+
+
+class PortfolioVaultRowOut(BaseModel):
+    vault_id: int
+    vault_name: str
+    vault_status: str
+    vault_mode: str
+    shares: str = Field(description="Fixed-precision decimal string.")
+    share_price: str | None = Field(description="Null while NAV is unavailable.")
+    value: str | None = Field(description="Null while NAV is unavailable.")
+    nav_status: Literal["complete", "unavailable"]
+    total_deposited: str = Field(description="Fixed-precision decimal string.")
+    total_withdrawn: str = Field(description="Fixed-precision decimal string.")
+    average_entry_share_price: str = Field(description="Fixed-precision decimal string.")
+
+
+class PortfolioOut(BaseModel):
+    paper_balance: str = Field(description="Fixed-precision decimal string.")
+    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
+    vaults: list[PortfolioVaultRowOut]
+
+
+class ActivityItemOut(BaseModel):
+    id: int
+    kind: str
+    amount: str = Field(description="Signed fixed-precision decimal string.")
+    balance_after: str = Field(description="Fixed-precision decimal string.")
+    vault_id: int | None
+    transaction_id: int | None
+    note: str
+    created_at: datetime
+
+
+class ActivityPageOut(BaseModel):
+    items: list[ActivityItemOut]
+    next_cursor: int | None
+
+
+class PortfolioVaultDetailOut(BaseModel):
+    account: PortfolioVaultRowOut
+    vault: "PublicVaultOut"
+
+
+class PublicVaultOut(BaseModel):
+    """The public vault card. Deliberately carries no investor account data."""
+
+    id: int
+    name: str
+    mode: str
+    status: str
+    share_price: str = Field(description="Fixed-precision decimal string.")
+    net_asset_value: str = Field(description="Fixed-precision decimal string.")
+    capacity: str = Field(description="Fixed-precision decimal string.")
+    minimum_deposit: str = Field(description="Fixed-precision decimal string.")
+    maximum_deposit_per_user: str = Field(description="Fixed-precision decimal string.")
+    performance_fee_bps: int
+    protocol_fee_share_bps: int
+    deposits_enabled: bool
+    withdrawals_enabled: bool
+    vault_age_seconds: int
+    created_at: datetime
+
+
+class VaultPerformanceOut(BaseModel):
+    return_24h: str | None
+    return_7d: str | None
+    return_30d: str | None
+    return_all_time: str | None
+    current_drawdown: str | None
+    max_drawdown: str | None
+    volatility: str | None
+    best_day: str | None
+    worst_day: str | None
+    win_rate: str | None
+    profit_factor: str | None
+    average_leverage: str | None
+    peak_leverage: str | None
+    trade_count: int
+    vault_age_seconds: int
+    calculation_version: int
+
+
+class NavPointOut(BaseModel):
+    timestamp: datetime
+    share_price: str = Field(description="Fixed-precision decimal string.")
+    net_assets: str = Field(description="Fixed-precision decimal string.")
+    status: Literal["complete", "unavailable"]
+
+
+class NavSeriesOut(BaseModel):
+    vault_id: int
+    interval: Literal["raw", "hour", "day"]
+    points: list[NavPointOut]

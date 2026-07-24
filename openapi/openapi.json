@@ -1,6 +1,71 @@
 {
   "components": {
     "schemas": {
+      "ActivityItemOut": {
+        "properties": {
+          "amount": {
+            "description": "Signed fixed-precision decimal string.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "balance_after": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Balance After",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "transaction_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Id"
+          },
+          "vault_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Id"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "balance_after",
+          "vault_id",
+          "transaction_id",
+          "note",
+          "created_at"
+        ],
+        "title": "ActivityItemOut",
+        "type": "object"
+      },
       "ActivityOut": {
         "properties": {
           "agent_id": {
@@ -65,6 +130,34 @@
           "created_at"
         ],
         "title": "ActivityOut",
+        "type": "object"
+      },
+      "ActivityPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ActivityPageOut",
         "type": "object"
       },
       "AgentAggregateCreateRequest": {
@@ -4533,6 +4626,72 @@
         "title": "MetricsOut",
         "type": "object"
       },
+      "NavPointOut": {
+        "properties": {
+          "net_assets": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Net Assets",
+            "type": "string"
+          },
+          "share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Price",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "share_price",
+          "net_assets",
+          "status"
+        ],
+        "title": "NavPointOut",
+        "type": "object"
+      },
+      "NavSeriesOut": {
+        "properties": {
+          "interval": {
+            "enum": [
+              "raw",
+              "hour",
+              "day"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/NavPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vault_id",
+          "interval",
+          "points"
+        ],
+        "title": "NavSeriesOut",
+        "type": "object"
+      },
       "NetworkMessageOut": {
         "properties": {
           "body": {
@@ -6463,6 +6622,137 @@
         "title": "PaperVaultTickRequest",
         "type": "object"
       },
+      "PortfolioOut": {
+        "properties": {
+          "currency": {
+            "const": "PAPER_USDC",
+            "default": "PAPER_USDC",
+            "title": "Currency",
+            "type": "string"
+          },
+          "paper_balance": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Paper Balance",
+            "type": "string"
+          },
+          "vaults": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioVaultRowOut"
+            },
+            "title": "Vaults",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paper_balance",
+          "vaults"
+        ],
+        "title": "PortfolioOut",
+        "type": "object"
+      },
+      "PortfolioVaultDetailOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/PortfolioVaultRowOut"
+          },
+          "vault": {
+            "$ref": "#/components/schemas/PublicVaultOut"
+          }
+        },
+        "required": [
+          "account",
+          "vault"
+        ],
+        "title": "PortfolioVaultDetailOut",
+        "type": "object"
+      },
+      "PortfolioVaultRowOut": {
+        "properties": {
+          "average_entry_share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Average Entry Share Price",
+            "type": "string"
+          },
+          "nav_status": {
+            "enum": [
+              "complete",
+              "unavailable"
+            ],
+            "title": "Nav Status",
+            "type": "string"
+          },
+          "share_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while NAV is unavailable.",
+            "title": "Share Price"
+          },
+          "shares": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Shares",
+            "type": "string"
+          },
+          "total_deposited": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Total Deposited",
+            "type": "string"
+          },
+          "total_withdrawn": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Total Withdrawn",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while NAV is unavailable.",
+            "title": "Value"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          },
+          "vault_mode": {
+            "title": "Vault Mode",
+            "type": "string"
+          },
+          "vault_name": {
+            "title": "Vault Name",
+            "type": "string"
+          },
+          "vault_status": {
+            "title": "Vault Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_id",
+          "vault_name",
+          "vault_status",
+          "vault_mode",
+          "shares",
+          "share_price",
+          "value",
+          "nav_status",
+          "total_deposited",
+          "total_withdrawn",
+          "average_entry_share_price"
+        ],
+        "title": "PortfolioVaultRowOut",
+        "type": "object"
+      },
       "PositionOut": {
         "properties": {
           "entry_price": {
@@ -6527,6 +6817,96 @@
           "entry_price"
         ],
         "title": "PositionOut",
+        "type": "object"
+      },
+      "PublicVaultOut": {
+        "description": "The public vault card. Deliberately carries no investor account data.",
+        "properties": {
+          "capacity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Capacity",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deposits_enabled": {
+            "title": "Deposits Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "maximum_deposit_per_user": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Maximum Deposit Per User",
+            "type": "string"
+          },
+          "minimum_deposit": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Minimum Deposit",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net_asset_value": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Net Asset Value",
+            "type": "string"
+          },
+          "performance_fee_bps": {
+            "title": "Performance Fee Bps",
+            "type": "integer"
+          },
+          "protocol_fee_share_bps": {
+            "title": "Protocol Fee Share Bps",
+            "type": "integer"
+          },
+          "share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Price",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "vault_age_seconds": {
+            "title": "Vault Age Seconds",
+            "type": "integer"
+          },
+          "withdrawals_enabled": {
+            "title": "Withdrawals Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mode",
+          "status",
+          "share_price",
+          "net_asset_value",
+          "capacity",
+          "minimum_deposit",
+          "maximum_deposit_per_user",
+          "performance_fee_bps",
+          "protocol_fee_share_bps",
+          "deposits_enabled",
+          "withdrawals_enabled",
+          "vault_age_seconds",
+          "created_at"
+        ],
+        "title": "PublicVaultOut",
         "type": "object"
       },
       "ReadinessResultOut": {
@@ -9536,6 +9916,185 @@
           "updated_at"
         ],
         "title": "VaultOut",
+        "type": "object"
+      },
+      "VaultPerformanceOut": {
+        "properties": {
+          "average_leverage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Leverage"
+          },
+          "best_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Day"
+          },
+          "calculation_version": {
+            "title": "Calculation Version",
+            "type": "integer"
+          },
+          "current_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Drawdown"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown"
+          },
+          "peak_leverage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Leverage"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "return_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 24H"
+          },
+          "return_30d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 30D"
+          },
+          "return_7d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 7D"
+          },
+          "return_all_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return All Time"
+          },
+          "trade_count": {
+            "title": "Trade Count",
+            "type": "integer"
+          },
+          "vault_age_seconds": {
+            "title": "Vault Age Seconds",
+            "type": "integer"
+          },
+          "volatility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "worst_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Day"
+          }
+        },
+        "required": [
+          "return_24h",
+          "return_7d",
+          "return_30d",
+          "return_all_time",
+          "current_drawdown",
+          "max_drawdown",
+          "volatility",
+          "best_day",
+          "worst_day",
+          "win_rate",
+          "profit_factor",
+          "average_leverage",
+          "peak_leverage",
+          "trade_count",
+          "vault_age_seconds",
+          "calculation_version"
+        ],
+        "title": "VaultPerformanceOut",
         "type": "object"
       },
       "VaultRiskLimitsOut": {
@@ -21530,6 +22089,290 @@
         ]
       }
     },
+    "/v1/portfolio": {
+      "get": {
+        "operationId": "portfolio_endpoint_v1_portfolio_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read the caller's paper portfolio",
+        "tags": [
+          "v1-investor"
+        ]
+      }
+    },
+    "/v1/portfolio/activity": {
+      "get": {
+        "operationId": "portfolio_activity_endpoint_v1_portfolio_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read the caller's paper-ledger activity",
+        "tags": [
+          "v1-investor"
+        ]
+      }
+    },
+    "/v1/portfolio/vaults/{vault_id}": {
+      "get": {
+        "operationId": "portfolio_vault_endpoint_v1_portfolio_vaults__vault_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioVaultDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read the caller's position in one vault",
+        "tags": [
+          "v1-investor"
+        ]
+      }
+    },
     "/v1/runtime/capabilities": {
       "get": {
         "description": "Authenticated paper-only runtime compatibility and scope metadata.",
@@ -23666,6 +24509,7 @@
     },
     "/v1/vaults/{vault_id}": {
       "get": {
+        "description": "The owner (or an admin) receives the full vault record; everyone else receives the public card, which never carries any investor's account information.",
         "operationId": "get_vault_endpoint_v1_vaults__vault_id__get",
         "parameters": [
           {
@@ -23715,7 +24559,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VaultOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VaultOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicVaultOut"
+                    }
+                  ],
+                  "title": "Response Get Vault Endpoint V1 Vaults  Vault Id  Get"
                 }
               }
             },
@@ -24109,6 +24961,170 @@
         "summary": "Configure a vault's performance fee terms",
         "tags": [
           "v1"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/nav": {
+      "get": {
+        "description": "Downsampled to the last snapshot per interval bucket, capped at 500 points per response. Never the unlimited history.",
+        "operationId": "vault_nav_series_endpoint_v1_vaults__vault_id__nav_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "pattern": "^(raw|hour|day)$",
+              "title": "Interval",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavSeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read a vault's NAV series",
+        "tags": [
+          "v1-investor"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/performance": {
+      "get": {
+        "operationId": "vault_performance_endpoint_v1_vaults__vault_id__performance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultPerformanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read a vault's performance metrics",
+        "tags": [
+          "v1-investor"
         ]
       }
     },

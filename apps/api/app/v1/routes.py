@@ -111,6 +111,7 @@ from .schemas import (
     VaultFeeConfigRequest,
     PaperGrantOut,
     PaperGrantRequest,
+    PublicVaultOut,
     ReadinessRunOut,
     StreamTicketOut,
 )
@@ -1352,13 +1353,35 @@ def create_vault_endpoint(
     ))
 
 
-@router.get("/vaults/{vault_id}", response_model=VaultOut, summary="Read a V1 paper vault")
+@router.get(
+    "/vaults/{vault_id}",
+    response_model=VaultOut | PublicVaultOut,
+    summary="Read a V1 paper vault",
+    description=(
+        "The owner (or an admin) receives the full vault record; everyone "
+        "else receives the public card, which never carries any investor's "
+        "account information."
+    ),
+)
 def get_vault_endpoint(
     vault_id: int,
-    principal: Principal = Depends(require_principal),
+    response: Response,
+    principal: Principal | None = Depends(_optional_principal),
     session: Session = Depends(get_session),
 ):
-    return _vault_out(_owned_vault(session, vault_id, principal))
+    vault = session.get(Vault, vault_id)
+    if vault is None:
+        raise HTTPException(status_code=404, detail="vault not found")
+    if principal is not None:
+        agent = session.get(StrategyAgent, vault.agent_id)
+        if agent is not None and (
+            principal.is_admin or agent.owner_address == principal.address
+        ):
+            return _vault_out(vault)
+    from .investor_routes import _public_vault_out
+
+    response.headers["Cache-Control"] = "public, max-age=30"
+    return _public_vault_out(vault)
 
 
 @router.get(
