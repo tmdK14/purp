@@ -18455,6 +18455,114 @@
         ]
       }
     },
+    "/v1/admin/jobs/vault-accounting/run": {
+      "post": {
+        "description": "Snapshots, aggregation, fee settlement (when enabled) and invariant checks. Every step is idempotent; running twice changes nothing.",
+        "operationId": "run_vault_accounting_endpoint_v1_admin_jobs_vault_accounting_run_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Run Vault Accounting Endpoint V1 Admin Jobs Vault Accounting Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Run one vault-accounting job cycle",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/paper-grants": {
       "post": {
         "description": "Administrative simulated-balance grant. Audited and idempotent.",

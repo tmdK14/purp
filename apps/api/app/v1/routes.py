@@ -1679,6 +1679,28 @@ def _fee_accrual_out(accrual, *, replayed: bool = False):
     )
 
 
+@admin_router.post(
+    "/jobs/vault-accounting/run",
+    response_model=dict[str, int],
+    summary="Run one vault-accounting job cycle",
+    description=(
+        "Snapshots, aggregation, fee settlement (when enabled) and invariant "
+        "checks. Every step is idempotent; running twice changes nothing."
+    ),
+)
+def run_vault_accounting_endpoint(
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    del idempotency_key  # the cycle is idempotent by construction
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="admin access required")
+    from ..jobs.vault_accounting import run_vault_accounting_cycle
+
+    return run_vault_accounting_cycle(session, now=datetime.now(timezone.utc))
+
+
 @admin_router.get(
     "/accounting/invariants",
     response_model=InvariantReportOut,
