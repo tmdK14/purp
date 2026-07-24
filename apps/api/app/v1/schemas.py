@@ -1070,3 +1070,35 @@ class VaultTransactionOut(BaseModel):
     created_at: datetime
     completed_at: datetime | None
     replayed: bool = False
+
+
+class WithdrawalQuoteRequest(BaseModel):
+    shares: str | None = Field(
+        default=None, description="Positive fixed-precision decimal string of shares."
+    )
+    withdraw_all: bool = Field(
+        default=False, description="Withdraw the entire share balance."
+    )
+
+
+class WithdrawalQuoteOut(BaseModel):
+    shares_to_burn: str = Field(description="Fixed-precision decimal string.")
+    share_price: str = Field(description="Fixed-precision decimal string.")
+    estimated_amount: str = Field(description="Fixed-precision decimal string.")
+    fee: str = Field(description="Fixed-precision decimal string. Always 0 in paper V1.")
+    available_liquidity: str = Field(
+        description=(
+            "The vault's simulated cash. Paper-only observability; not a "
+            "liquidity promise and never one live mode may inherit."
+        )
+    )
+    quote_expires_at: datetime
+
+
+class WithdrawalRequest(BaseModel):
+    shares: str | None = Field(
+        default=None, description="Positive fixed-precision decimal string of shares."
+    )
+    withdraw_all: bool = Field(
+        default=False, description="Withdraw the entire share balance."
+    )

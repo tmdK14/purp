@@ -23,9 +23,13 @@ from .schemas import (
     DepositQuoteRequest,
     DepositRequest,
     VaultTransactionOut,
+    WithdrawalQuoteOut,
+    WithdrawalQuoteRequest,
+    WithdrawalRequest,
 )
 from .services import get_or_create_user
 from .vaults import deposits as deposit_service
+from .vaults import withdrawals as withdrawal_service
 
 
 router = APIRouter(prefix="/v1", tags=["v1-investor"])
@@ -139,6 +143,75 @@ def deposit_endpoint(
         amount=_parse_amount(request.amount),
         idempotency_key=idempotency_key,
         quoted_share_price=quoted,
+        now=_now(),
+    )
+    session.commit()
+    session.refresh(transaction)
+    body = _transaction_out(transaction, replayed=replayed)
+    if replayed:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(status_code=200, content=body.model_dump(mode="json"))
+    return body
+
+
+@router.post(
+    "/vaults/{vault_id}/withdrawal/quote",
+    response_model=WithdrawalQuoteOut,
+    summary="Quote a paper withdrawal",
+    description="Validates everything a withdrawal would validate; changes nothing.",
+)
+def withdrawal_quote_endpoint(
+    vault_id: int,
+    request: WithdrawalQuoteRequest,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    vault = _vault_or_404(session, vault_id)
+    user = _investor(session, principal)
+    shares = _parse_amount(request.shares) if request.shares is not None else None
+    quote = withdrawal_service.quote_withdrawal(
+        session,
+        vault=vault,
+        user=user,
+        shares_requested=shares,
+        withdraw_all=request.withdraw_all,
+        now=_now(),
+    )
+    session.rollback()
+    return WithdrawalQuoteOut(
+        shares_to_burn=qs(quote.shares_to_burn),
+        share_price=qs(quote.share_price),
+        estimated_amount=qs(quote.estimated_amount),
+        fee=qs(quote.fee),
+        available_liquidity=qs(quote.available_liquidity),
+        quote_expires_at=quote.quote_expires_at,
+    )
+
+
+@router.post(
+    "/vaults/{vault_id}/withdrawals",
+    response_model=VaultTransactionOut,
+    status_code=201,
+    summary="Withdraw paper USDC from a vault",
+)
+def withdrawal_endpoint(
+    vault_id: int,
+    request: WithdrawalRequest,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    _vault_or_404(session, vault_id)
+    user = _investor(session, principal)
+    shares = _parse_amount(request.shares) if request.shares is not None else None
+    transaction, replayed = withdrawal_service.execute_withdrawal(
+        session,
+        vault_id=vault_id,
+        user=user,
+        shares_requested=shares,
+        withdraw_all=request.withdraw_all,
+        idempotency_key=idempotency_key,
         now=_now(),
     )
     session.commit()

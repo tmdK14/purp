@@ -10229,6 +10229,98 @@
         "title": "WalletPositionObservation",
         "type": "object"
       },
+      "WithdrawalQuoteOut": {
+        "properties": {
+          "available_liquidity": {
+            "description": "The vault's simulated cash. Paper-only observability; not a liquidity promise and never one live mode may inherit.",
+            "title": "Available Liquidity",
+            "type": "string"
+          },
+          "estimated_amount": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Estimated Amount",
+            "type": "string"
+          },
+          "fee": {
+            "description": "Fixed-precision decimal string. Always 0 in paper V1.",
+            "title": "Fee",
+            "type": "string"
+          },
+          "quote_expires_at": {
+            "format": "date-time",
+            "title": "Quote Expires At",
+            "type": "string"
+          },
+          "share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Price",
+            "type": "string"
+          },
+          "shares_to_burn": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Shares To Burn",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shares_to_burn",
+          "share_price",
+          "estimated_amount",
+          "fee",
+          "available_liquidity",
+          "quote_expires_at"
+        ],
+        "title": "WithdrawalQuoteOut",
+        "type": "object"
+      },
+      "WithdrawalQuoteRequest": {
+        "properties": {
+          "shares": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positive fixed-precision decimal string of shares.",
+            "title": "Shares"
+          },
+          "withdraw_all": {
+            "default": false,
+            "description": "Withdraw the entire share balance.",
+            "title": "Withdraw All",
+            "type": "boolean"
+          }
+        },
+        "title": "WithdrawalQuoteRequest",
+        "type": "object"
+      },
+      "WithdrawalRequest": {
+        "properties": {
+          "shares": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positive fixed-precision decimal string of shares.",
+            "title": "Shares"
+          },
+          "withdraw_all": {
+            "default": false,
+            "description": "Withdraw the entire share balance.",
+            "title": "Withdraw All",
+            "type": "boolean"
+          }
+        },
+        "title": "WithdrawalRequest",
+        "type": "object"
+      },
       "app__schemas__AlertOut": {
         "properties": {
           "alert_type": {
@@ -23632,6 +23724,240 @@
         "summary": "Transition a V1 vault state",
         "tags": [
           "v1"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/withdrawal/quote": {
+      "post": {
+        "description": "Validates everything a withdrawal would validate; changes nothing.",
+        "operationId": "withdrawal_quote_endpoint_v1_vaults__vault_id__withdrawal_quote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalQuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalQuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Quote a paper withdrawal",
+        "tags": [
+          "v1-investor"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/withdrawals": {
+      "post": {
+        "operationId": "withdrawal_endpoint_v1_vaults__vault_id__withdrawals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultTransactionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Withdraw paper USDC from a vault",
+        "tags": [
+          "v1-investor"
         ]
       }
     },
