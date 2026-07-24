@@ -93,6 +93,9 @@ def world(monkeypatch):
         with Session(engine) as inner:
             yield inner
 
+    import app.main as main_module
+
+    main_module._mutation_windows.clear()
     app.dependency_overrides[get_session] = override
     client = TestClient(app)
     client.engine = engine
