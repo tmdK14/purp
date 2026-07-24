@@ -767,6 +767,72 @@ class ReconciliationAlert(SQLModel, table=True):
     resolved_at: Optional[datetime] = None
 
 
+class VaultMarketplaceMetrics(SQLModel, table=True):
+    """Precomputed marketplace snapshot for one eligible vault.
+
+    Refreshed by ``vaults/marketplace_metrics.py::refresh_marketplace_metrics``
+    at the end of every accounting-job cycle, upserted one row per eligible
+    vault (agent not archived, ``published_at`` set, ``visibility='public'``,
+    linked vault). Public marketplace endpoints read this table only -- never
+    NAV or the price series directly -- so a public list stays a single
+    indexed scan regardless of how expensive the underlying computation is.
+
+    Every metric that Purp cannot honestly produce is NULL, never a
+    fabricated zero: an unavailable NAV leaves ``share_price``/``aum`` NULL
+    with ``nav_status='unavailable'``; a vault younger than 7 days leaves
+    ``risk_adjusted_score`` NULL.
+
+    Score definitions (calculation version 1, pinned by
+    ``test_v1_marketplace_metrics.py``):
+
+    - ``risk_adjusted_score = return_30d / max(volatility_30d, 0.005)`` when
+      both exist and the vault is at least 7 days old; else NULL, which sorts
+      last in any ranking that orders NULLs last.
+    - ``trending_score = clamp(return_7d, -0.5, 0.5) * ln(1 + aum) * freshness``,
+      where ``freshness`` is 1 when the latest ``status='complete'`` NAV
+      snapshot is under 2 hours old, else 0.5. NULL whenever ``return_7d`` or
+      ``aum`` is unavailable (the formula needs both). Mixing return with
+      adoption (AUM) and freshness is deliberate: it keeps the default
+      marketplace ranking from being pure raw-return chasing.
+    """
+
+    __tablename__ = "vault_marketplace_metrics"
+    __table_args__ = (
+        Index("ix_marketplace_metrics_agent", "agent_id"),
+        CheckConstraint(
+            "runtime_status IN ('online','stale','offline','none')",
+            name="ck_marketplace_metrics_runtime_status",
+        ),
+        CheckConstraint(
+            "nav_status IN ('complete','unavailable')",
+            name="ck_marketplace_metrics_nav_status",
+        ),
+    )
+
+    vault_id: int = Field(foreign_key="vaults.id", primary_key=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id")
+    mode: str = "paper"
+    runtime_status: str = "none"
+    share_price: Optional[Decimal] = optional_decimal_field()
+    aum: Optional[Decimal] = optional_decimal_field()
+    return_7d: Optional[Decimal] = optional_decimal_field()
+    return_30d: Optional[Decimal] = optional_decimal_field()
+    return_all_time: Optional[Decimal] = optional_decimal_field()
+    max_drawdown: Optional[Decimal] = optional_decimal_field()
+    current_drawdown: Optional[Decimal] = optional_decimal_field()
+    volatility_30d: Optional[Decimal] = optional_decimal_field()
+    investor_count: int = 0
+    trade_count: int = 0
+    vault_age_seconds: int = 0
+    deposits_open: bool = False
+    strategy_category: str = ""
+    markets: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    nav_status: str = "unavailable"
+    risk_adjusted_score: Optional[Decimal] = optional_decimal_field()
+    trending_score: Optional[Decimal] = optional_decimal_field()
+    computed_at: datetime = Field(default_factory=utcnow)
+
+
 class V1AgentDecision(SQLModel, table=True):
     __tablename__ = "v1_agent_decisions"
     __table_args__ = (Index("ix_v1_agent_decision_created", "agent_id", "created_at"),)

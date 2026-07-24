@@ -32,6 +32,7 @@ from ..v1.models import NavSnapshot, Vault
 from ..v1.money import q
 from ..v1.vaults import invariants
 from ..v1.vaults.fees import settle_fees
+from ..v1.vaults.marketplace_metrics import refresh_marketplace_metrics
 from ..v1.vaults.nav import compute_nav, record_snapshot
 from ..v1.vaults.returns import compute_performance
 
@@ -156,6 +157,15 @@ def invariant_checks(session: Session, *, now: datetime) -> int:
     return len(findings)
 
 
+def marketplace_metrics_refresh(session: Session, *, now: datetime) -> int:
+    """Upsert the public marketplace-metrics snapshot for every eligible vault.
+
+    Runs after the snapshot steps so the metrics reflect this cycle's NAV
+    observations, not the previous one's.
+    """
+    return refresh_marketplace_metrics(session, now=now)
+
+
 def run_vault_accounting_cycle(session: Session, *, now: datetime) -> dict[str, int]:
     """One full cycle. Report-only counters, mirroring the paper engine."""
     report = {
@@ -165,6 +175,7 @@ def run_vault_accounting_cycle(session: Session, *, now: datetime) -> dict[str, 
         "fee_estimation": fee_estimation(session, now=now),
         "fee_settlement": fee_settlement(session, now=now),
         "invariant_checks": invariant_checks(session, now=now),
+        "marketplace_metrics": marketplace_metrics_refresh(session, now=now),
     }
     session.commit()
     return report

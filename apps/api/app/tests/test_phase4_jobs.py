@@ -173,5 +173,6 @@ def test_admin_trigger_endpoint(world, monkeypatch):
     assert set(body) == {
         "snapshot_interval", "snapshot_daily", "performance_aggregation",
         "fee_estimation", "fee_settlement", "invariant_checks",
+        "marketplace_metrics",
     }
     assert body["snapshot_interval"] == 1

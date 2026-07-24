@@ -318,8 +318,14 @@ def diagnose_migration_state() -> dict:
                 "creates": sorted(creates),
                 "already_present": sorted(present),
                 # fully_applied: everything it adds already exists, so running it
-                # would fail and stamping past it is correct.
-                "fully_applied": bool(creates) and present == creates,
+                # would fail and stamping past it is correct. A revision with no
+                # detectable creates (e.g. c3f1b8d67e22, a data-only affinity
+                # conversion with no create_table/add_column) has nothing to be
+                # partially applied and must count as vacuously fully applied —
+                # otherwise it wrongly halts the stamp-forward run and strands
+                # later revisions (like a table-creating one that genuinely is
+                # already present) behind it.
+                "fully_applied": not creates or present == creates,
                 # partial: the dangerous middle. Some objects exist and some do
                 # not, so neither running nor skipping is safe.
                 "partial": bool(present) and present != creates,

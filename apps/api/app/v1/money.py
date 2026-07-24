@@ -166,6 +166,26 @@ def bps(value: Decimal, basis_points: Decimal) -> Decimal:
     return q(div(mul(value, basis_points), Decimal(10000)))
 
 
+def dln(value: Decimal) -> Decimal:
+    """Deterministic natural log, quantized to the storage scale.
+
+    ``Decimal.ln`` is correctly rounded to the active context precision, so
+    pinning the precision here makes the result reproducible across platforms
+    and Python builds -- unlike ``math.log``, which would reintroduce a float.
+    """
+    _reject_float(value)
+    if not isinstance(value, Decimal):
+        value = Decimal(value)
+    if not value.is_finite():
+        raise ValueError("financial values must be finite")
+    if value <= 0:
+        raise ValueError("logarithm of a non-positive financial value is undefined")
+    with localcontext() as context:
+        context.prec = _SQRT_PRECISION
+        result = value.ln()
+    return q(result)
+
+
 def dsqrt(value: Decimal) -> Decimal:
     """Deterministic square root, quantized to the storage scale.
 
