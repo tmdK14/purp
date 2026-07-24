@@ -311,6 +311,16 @@ def execute_deposit(
         session, vault, result, now=now, flow_key=f"{user.id}:{idempotency_key}"
     )
 
+    if q(result.total_shares) == 0 and q(vault.high_water_mark) != q(Decimal(1)):
+        # First mint into an empty vault opens a new economic generation at
+        # the initial price of 1.00. The previous generation's high-water
+        # mark belongs to a share series that no longer exists; carrying it
+        # over would silently exempt the new generation's first band of
+        # profit from the performance fee. Any fee the old generation owed
+        # was crystallized before its final burn.
+        vault.high_water_mark = q(Decimal(1))
+        session.add(vault)
+
     minted = shares_for_deposit(amount, result.net_asset_value, result.total_shares)
 
     transaction = VaultTransaction(

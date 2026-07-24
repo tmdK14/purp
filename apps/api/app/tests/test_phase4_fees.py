@@ -362,3 +362,40 @@ def test_admin_settle_and_reverse_endpoints(world, monkeypatch):
     assert reversed_.status_code == 200, reversed_.text
     assert reversed_.json()["gross_performance_fee"] == "-20.000000000000000000"
     assert q(vault_state(world).cash_balance) == Decimal("1100")
+
+
+def test_a_new_investor_generation_resets_the_high_water_mark(world):
+    """Hand-computed generation restart (repair group 3).
+
+    Gen 1: 1000 in, profit to 1100, settle (fee 20, HWM 1.08, cash 1080),
+    full withdrawal pays 1080 and empties the vault. Gen 2: 1000 in at 1.00
+    must reset the mark to 1.00; profit to 1050 (price 1.05, BELOW the old
+    1.08 mark) accrues 0.05 x 1000 x 20% = 10 and settles exactly that.
+    """
+    from app.tests.test_phase4_withdrawals import withdraw
+
+    configure(world, cash="1100")
+    settle(world, key="fee:1")
+    assert q(vault_state(world).high_water_mark) == Decimal("1.08")
+
+    exit_response = withdraw(world, withdraw_all=True, key="gen-exit")
+    assert exit_response.status_code == 201
+    assert exit_response.json()["asset_amount"] == "1080.000000000000000000"
+    assert q(vault_state(world).total_shares) == Decimal("0")
+
+    rejoin = deposit(world, amount="1000", key="gen2-d1")
+    assert rejoin.status_code == 201
+    assert rejoin.json()["share_amount"] == "1000.000000000000000000"
+    # The new generation starts at 1.00: the old mark must not carry over.
+    assert q(vault_state(world).high_water_mark) == Decimal("1")
+
+    set_cash(world, "1050")  # price 1.05, below the previous generation's 1.08
+    accrual, _ = settle(world, key="fee:2")
+    assert q(accrual.starting_high_water_mark) == Decimal("1")
+    assert q(accrual.eligible_profit) == Decimal("50")
+    assert q(accrual.gross_performance_fee) == Decimal("10")
+    vault = vault_state(world)
+    assert q(vault.cash_balance) == Decimal("1040")
+    assert q(vault.high_water_mark) == Decimal("1.04")
+    with Session(world.engine) as session:
+        assert_vault_invariants(session)
