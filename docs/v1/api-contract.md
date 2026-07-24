@@ -103,6 +103,75 @@ npm run api:check
 
 The generated file carries a do-not-edit header. New V1 response interfaces must not be copied into `lib/types.ts`. `lib/api.ts` wraps generated schemas while retaining the established request policy: every request times out, GET requests may retry with backoff, and mutations never retry automatically.
 
+## Public marketplace surface
+
+Phase 5A (A1–A7) added the unauthenticated public marketplace surface: no wallet session, no runtime key, no `Idempotency-Key`. Every route lives on `app/v1/public_routes.py::public_router`, and the eligibility rule below is enforced identically by every endpoint that reads a single agent or the catalog as a whole.
+
+**Eligibility ("public"/listed):** an agent (and its vault) appears on this surface iff `StrategyAgent.status != "archived"`, `StrategyAgent.published_at IS NOT NULL`, and `StrategyAgent.visibility == "public"`. `/v1/explore/agents` also requires the agent to carry a `VaultMarketplaceMetrics` row (written by the precompute job); the agent-detail/sub-resource routes require a linked vault (`StrategyAgent.vault_id IS NOT NULL`). A private, unpublished, archived, vault-less, or nonexistent agent id is indistinguishable: every one of them 404s the same way.
+
+### Endpoints
+
+| Method | Path | Query/path params |
+| --- | --- | --- |
+| GET | `/v1/explore/agents` | `sort` (`trending`\|`risk_adjusted`\|`return_7d`\|`return_30d`\|`aum`\|`drawdown`\|`newest`, default `trending`), `mode` (`paper`\|`shadow`\|`live`), `market`, `strategy`, `min_track_days` (int ≥0), `max_drawdown` (decimal string), `deposits_open` (bool), `q` (name/ticker prefix, ≤120 chars), `limit` (1–100, default 24), `cursor` |
+| GET | `/v1/explore/stats` | none |
+| GET | `/v1/public/agents/{agent_id}` | path: `agent_id` |
+| GET | `/v1/public/agents/{agent_id}/positions` | path: `agent_id`; `limit` (1–100, default 25), `cursor` |
+| GET | `/v1/public/agents/{agent_id}/trades` | path: `agent_id`; `limit` (1–100, default 25), `cursor` |
+| GET | `/v1/public/agents/{agent_id}/decisions` | path: `agent_id`; `limit` (1–100, default 25), `cursor` |
+| GET | `/v1/public/agents/{agent_id}/versions` | path: `agent_id`; `limit` (1–100, default 25), `cursor` |
+| GET | `/v1/public/vaults/{vault_id}/performance-series` | path: `vault_id`; `range` (`7d`\|`30d`\|`90d`\|`all`, default `30d`), `interval` (`hour`\|`day`, default `day`; forced to `day` whenever `hour` would exceed the 400-point cap) |
+| GET | `/v1/developers` | `limit` (1–100, default 24), `cursor` |
+| GET | `/v1/developers/{developer_id}` | path: `developer_id` (a `User.id`) |
+
+Every list route defaults to page size 24 and caps `limit` at 100 (`422` above that) — there is no unpaginated public list.
+
+### Response projections (field names)
+
+- **`ExplorePageOut`**: `items: ExploreAgentCardOut[]`, `next_cursor`, `as_of`. Each `ExploreAgentCardOut`: `agent_id`, `vault_id`, `name`, `slug`, `ticker`, `avatar_url`, `developer` (`ExploreDeveloperOut`: `id`, `display_name`), `mode`, `runtime_status` (`online`\|`stale`\|`offline`\|`none`), `return_7d`, `return_30d`, `max_drawdown`, `aum`, `share_price`, `vault_age_seconds`, `strategy_category`, `capacity`, `capacity_remaining`, `performance_fee_bps`, `deposits_open`, `nav_status` (`complete`\|`unavailable`), `sparkline` (≤32 daily closes, decimal strings).
+- **`ExploreStatsOut`**: `agent_count`, `total_paper_aum`, `investor_count`, `trades_24h`, `unpriced_vault_count`, `as_of`.
+- **`PublicAgentDetailOut`**: `agent` (`PublicAgentRefOut`: `id`, `name`, `slug`, `ticker`, `avatar_url`, `description`, `strategy_category`, `created_at`), `developer` (`PublicDeveloperRefOut`: `id`, `display_name`), `mode`, `runtime_status`, `vault` (`PublicVaultOut`: `id`, `name`, `mode`, `status`, `share_price`, `net_asset_value`, `capacity`, `minimum_deposit`, `maximum_deposit_per_user`, `performance_fee_bps`, `protocol_fee_share_bps`, `deposits_enabled`, `withdrawals_enabled`, `vault_age_seconds`, `created_at`), `performance` (`VaultPerformanceOut`, null when unavailable), `risk` (`PublicRiskSummaryOut`), `investor_count`, `capacity_remaining`, `data_freshness` (`PublicDataFreshnessOut`: `latest_nav_at`, `nav_status`), `close_only`, `risk_state`.
+- **`PublicPositionPageOut`**: `items: PublicPositionOut[]` (`market`, `side`, `size`, `entry_price`, `mark_price`, `unrealized_pnl`, `leverage`, `liquidation_distance_pct`), `next_cursor`.
+- **`PublicTradePageOut`**: `items: PublicTradeOut[]` (`market`, `side`, `size`, `price`, `fee`, `executed_at`), `next_cursor`.
+- **`PublicDecisionPageOut`**: `items: PublicDecisionOut[]` (`id`, `created_at`, `source`, `summary`, `evidence[]`, `confidence`, `intent` (`market`, `side`, `notional`), `risk_outcome`, `rejection_reason_code`, `outcome_pnl`), `next_cursor`.
+- **`PublicVersionPageOut`**: `items: PublicVersionOut[]` (`version`, `activated_at`, `changelog`), `next_cursor`.
+- **`NavSeriesOut`**: `vault_id`, `interval` (`raw`\|`hour`\|`day`), `points: NavPointOut[]` (`timestamp`, `share_price`, `net_assets`, `status`: `complete`\|`unavailable`). A bucket with no recorded snapshot is an explicit `status="unavailable"` gap point — never interpolated.
+- **`DeveloperPageOut`**: `items: DeveloperCardOut[]` (`id`, `display_name`, `agent_count`, `active_agent_count`, `combined_paper_aum`, `track_record_seconds`, `simulated_fees_earned`), `next_cursor`.
+- **`DeveloperProfileOut`**: the `DeveloperCardOut` fields plus `agents: ExploreAgentCardOut[]` (active public agents) and `archived_agents: DeveloperArchivedAgentOut[]` (`id`, `name`, `ticker`, `archived_at`); `repository_url` is always `null` (no such field exists on any user/agent record today, kept rather than omitted).
+
+All financial fields above are fixed-precision decimal strings, never floats or bare numbers; an unavailable NAV/AUM/`combined_paper_aum` is `null`, never `0`.
+
+### Cursor format
+
+Every `cursor` value across this surface is an opaque, signed token minted by `app/v1/public_cursor.py`. **Do not parse it** — treat it strictly as an opaque continuation token. A cursor minted for one `sort` is rejected (`422 CURSOR_INVALID`) if replayed against a different `sort`; a tampered cursor is rejected with `422`.
+
+### Cache headers
+
+Every `public_router` GET carries, via the `public_cache_headers()` dependency wired at router construction (`app/v1/public_cache.py`):
+
+```text
+Cache-Control: public, max-age=30, stale-while-revalidate=60
+Vary: Accept-Encoding
+```
+
+This is router-level (new routes inherit it automatically) and applies only to 200 responses: a public 404 (e.g. a nonexistent/ineligible `agent_id`) is **not** cached, because the registered `V1Error` exception handler builds a fresh `JSONResponse` that never inherits the dependency-set header. The authenticated `/v1/portfolio` (a different router) keeps its own unrelated `private, no-store` header, untouched by this mechanism.
+
+### `agent_reported` reasoning label
+
+`GET /v1/public/agents/{agent_id}/decisions` returns each item's `source` field pinned to the literal `"agent_reported"` (`PublicDecisionOut.source: Literal["agent_reported"] = "agent_reported"`). This marks every decision as the agent's own self-reported claim (summary/evidence/confidence) — never something the risk engine independently verified. `risk_outcome`/`rejection_reason_code` are populated only when the decision is linked to an actual `RiskDecision` row; `outcome_pnl` is always `null` today (no linkage from a runtime decision to realized P&L exists yet).
+
+### Keyset-drift contract (concurrent writes during pagination)
+
+Both `/v1/explore/agents` (ranked over precomputed `VaultMarketplaceMetrics`, refreshed periodically by the accounting cycle) and `/v1/developers` (ranked over a live-recomputed `combined_paper_aum` aggregate, re-derived from current `VaultMarketplaceMetrics` on every request) use keyset (cursor) pagination: the cursor encodes only `(sort value, id)` from the last row of the previous page, not a frozen snapshot ordering. Per `developers_endpoint`'s documented behavior (`app/v1/public_routes.py`, `/v1/developers`):
+
+- **Guaranteed, always:** a well-formed `200` page, never an error from a stale cursor value; no duplicate item *within* a single page.
+- **Guaranteed, per single request:** a deterministic total order (`combined_paper_aum`/ranked metric desc, NULLs last, `id` desc as tiebreak), applied fresh on every call.
+- **Not guaranteed across two separate page fetches whose underlying values drifted in between:** an item can be skipped (its old rank position no longer satisfies the stale cursor predicate) or, less commonly, re-shown. This is accepted, not solved with a snapshot/materialized ordering — see `test_pagination_drift_when_aum_changes_between_page_fetches` in `app/tests/test_v1_public_developers.py`.
+
+### Privacy
+
+No public route on this surface returns `owner_address`/`owner_wallet_address`, any investor account/share-balance data, API-key metadata, or idempotency internals. The only owner-identifying field anywhere is the public developer identity (`{id, display_name}`, from `ExploreDeveloperOut`/`PublicDeveloperRefOut`/`DeveloperCardOut`): `display_name` is the developer's chosen name if set, else a truncated wallet address (`0xa1a1…a1a1` style) computed by the shared `_developer_identity` helper so the fallback can never drift between endpoints.
+
 ## Credential and trust semantics
 
 - Wallet/admin authentication and runtime-key authentication are separate systems. A wallet session is rejected by `/v1/runtime/*`, a runtime key is rejected by management and admin endpoints, and neither principal substitutes for the other.
