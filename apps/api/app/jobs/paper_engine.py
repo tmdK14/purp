@@ -56,6 +56,7 @@ from ..v1.models import (
 )
 from ..v1.money import add, div, mul, neg, parse_money, q
 from ..v1.orders import TERMINAL_STATUSES, record_fill, transition
+from ..v1.vaults.nav import record_snapshot as record_nav_snapshot
 from ..v1.runtime_auth import RuntimePrincipal
 from ..v1.runtime_market_data import (
     _cached_market,
@@ -309,6 +310,13 @@ def _settle_job_fill(
     vault.updated_at = datetime.now(timezone.utc)
     session.add(vault)
     session.flush()
+
+    record_nav_snapshot(
+        session,
+        vault,
+        now=datetime.now(timezone.utc),
+        trigger="position_close" if delta.closed else "fill",
+    )
     return position
 
 
@@ -417,6 +425,7 @@ def accrue_funding(session: Session, *, now: datetime) -> int:
     """
     hour = _hour_key(now)
     accrued = 0
+    touched_vaults: set[int] = set()
 
     for position in _open_positions(session):
         view = _market_view(session, position.market)
@@ -461,8 +470,16 @@ def accrue_funding(session: Session, *, now: datetime) -> int:
 
         apply_funding(position, amount)
         session.add(position)
+        touched_vaults.add(position.vault_id)
         accrued += 1
 
+    session.flush()
+
+    # One NAV observation per vault whose positions accrued funding this pass.
+    for vault_id in sorted(touched_vaults):
+        vault = session.get(Vault, vault_id)
+        if vault is not None:
+            record_nav_snapshot(session, vault, now=now, trigger="funding")
     session.flush()
     return accrued
 

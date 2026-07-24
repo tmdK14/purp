@@ -402,6 +402,17 @@ class PaperExecutionAdapter:
         self.session.add(self.vault)
         self.session.flush()
 
+        # Every settlement observes NAV. Shadow never reaches here -- its
+        # ``_settle`` is a no-op -- so shadow activity leaves no snapshot.
+        from ..vaults.nav import record_snapshot
+
+        record_snapshot(
+            self.session,
+            self.vault,
+            now=utcnow(),
+            trigger="position_close" if delta.closed else "fill",
+        )
+
     def _retire_unfilled(self, order: Order) -> None:
         """Decide what an order that filled nothing becomes.
 
