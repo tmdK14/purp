@@ -7,17 +7,49 @@ expensive the underlying accounting job is. See
 ``app/v1/vaults/marketplace_metrics.py`` for the precomputation this endpoint
 depends on and ``app/v1/public_cursor.py`` for the opaque keyset cursor.
 
-Every sortable/filterable score here (``trending_score``, ``return_7d``,
-``aum``, ``max_drawdown``, ...) lives in a ``PreciseNumeric`` column, which
-``app/v1/models.py::PreciseNumeric`` stores as plain TEXT on SQLite to stay
-exact -- "no V1 query compares or aggregates these columns in SQL" is the
-rule that type documents. A SQL ``ORDER BY``/``WHERE`` on one of them would
-therefore sort lexicographically instead of numerically on SQLite (and would
-diverge from Postgres behavior even where it "worked"). This endpoint filters
-eligibility and every *non*-decimal predicate (mode, market, strategy,
-deposits_open, min_track_days, the name/ticker prefix) in SQL, then sorts,
-filters by ``max_drawdown``, and paginates entirely in Python once the
-decimal values are real ``Decimal`` objects again.
+Every sortable score here (``trending_score``, ``risk_adjusted_score``,
+``return_7d``, ``return_30d``, ``aum``, ``max_drawdown``) lives in a
+``PreciseNumeric`` column, which ``app/v1/models.py::PreciseNumeric`` stores
+as plain TEXT on SQLite to stay exact -- "no V1 query compares or aggregates
+these columns in SQL" is the rule that type documents. A SQL ``ORDER
+BY``/``WHERE`` on one of them would therefore sort lexicographically instead
+of numerically on SQLite (and would diverge from PostgreSQL behavior even
+where it "worked").
+
+Instead, ``VaultMarketplaceMetrics`` carries a paired ``*_rank`` int64
+column for each sortable metric (``trending_rank``, ``risk_adjusted_rank``,
+``return_7d_rank``, ``return_30d_rank``, ``aum_rank``, ``drawdown_rank``),
+computed by ``refresh_marketplace_metrics`` via ``money.decimal_to_rank``:
+the exact Decimal scaled by 1e9 and quantized to the nearest integer, then
+saturating-clamped into ``[-(2**63-1), 2**63-1]``. This endpoint filters
+eligibility, every non-decimal predicate (mode, market, strategy,
+deposits_open, min_track_days, the name/ticker prefix), *and* orders/paginates
+entirely in SQL against these int64 ranks -- a single indexed ``SELECT ...
+ORDER BY ... LIMIT`` with a keyset ``WHERE``, not an unbounded load-then-sort.
+``max_drawdown`` filtering also compares against ``drawdown_rank``.
+
+Two things follow from ranks being an integer *scaling* of the exact value,
+not the value itself:
+
+- **Ordering precision is ~1e-9.** Two Decimal values that differ by less
+  than roughly one part in a billion can map to the same rank and therefore
+  compare equal in SQL; the ``vault_id DESC`` tie-break then decides their
+  relative order. This is a documented, acceptable approximation for
+  ranking -- every response payload still serializes the exact Decimal
+  string (via ``qs()``/``q()``), never the rank.
+- **Ranks saturate rather than overflow.** A Decimal magnitude large enough
+  that ``value * 1e9`` would not fit in a signed 64-bit integer is clamped to
+  ``+/-(2**63-1)`` instead of raising or wrapping, so an absurd AUM (or any
+  other metric) can never crash the refresh job or corrupt ordering -- it
+  just sorts as the most extreme value representable.
+
+``NULL`` metrics keep ``NULL`` ranks and always sort last regardless of sort
+direction (``drawdown`` sorts ascending; every other sort key sorts
+descending), via a ``CASE WHEN rank IS NULL THEN 1 ELSE 0 END`` ordering
+prefix -- portable across SQLite (which has no ``NULLS LAST``) and
+PostgreSQL. ``newest`` is the one sort key that isn't a rank at all: it
+orders directly on ``StrategyAgent.created_at``, which is never NULL and has
+no PreciseNumeric precision problem.
 
 No authentication, no owner wallet, no investor data: every card exposes only
 what a logged-out visitor is meant to see. The public developer identity is a
@@ -32,14 +64,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import String, cast, or_
+from sqlalchemy import String, and_, case, cast, or_
 from sqlmodel import Session, select
 
 from ..database import get_session
 from ..models import StrategyAgent
 from .errors import ErrorCode, V1Error
 from .models import NavSnapshot, User, Vault, VaultMarketplaceMetrics
-from .money import q, qs
+from .money import decimal_to_rank, q, qs
 from .public_cursor import decode_cursor, encode_cursor
 from .schemas import ExploreAgentCardOut, ExploreDeveloperOut, ExplorePageOut
 
@@ -49,18 +81,19 @@ public_router = APIRouter(prefix="/v1", tags=["v1-public"])
 
 # --- sort keys -------------------------------------------------------------
 
-# Each sort key maps to the metrics field it orders by and its direction.
-# Every direction is DESC NULLS LAST except `drawdown`, which is explicitly
-# ascending (lowest drawdown first) per the marketplace contract. `newest`
-# sorts by StrategyAgent.created_at, which is never NULL.
-_SORT_FIELDS: dict[str, tuple[str, Literal["asc", "desc"]]] = {
-    "trending": ("trending_score", "desc"),
-    "risk_adjusted": ("risk_adjusted_score", "desc"),
-    "return_7d": ("return_7d", "desc"),
-    "return_30d": ("return_30d", "desc"),
-    "aum": ("aum", "desc"),
-    "drawdown": ("max_drawdown", "asc"),
-    "newest": ("__created_at__", "desc"),
+# Each sort key maps to the column it orders by (an int64 `*_rank` column for
+# every Decimal metric, or `StrategyAgent.created_at` for `newest`), its
+# direction, and whether NULLs are possible on that column. Every direction
+# is DESC NULLS LAST except `drawdown`, which is explicitly ascending (lowest
+# drawdown first) per the marketplace contract; NULLs still sort last there.
+_SORT_FIELDS: dict[str, tuple[object, Literal["asc", "desc"], bool]] = {
+    "trending": (VaultMarketplaceMetrics.trending_rank, "desc", True),
+    "risk_adjusted": (VaultMarketplaceMetrics.risk_adjusted_rank, "desc", True),
+    "return_7d": (VaultMarketplaceMetrics.return_7d_rank, "desc", True),
+    "return_30d": (VaultMarketplaceMetrics.return_30d_rank, "desc", True),
+    "aum": (VaultMarketplaceMetrics.aum_rank, "desc", True),
+    "drawdown": (VaultMarketplaceMetrics.drawdown_rank, "asc", True),
+    "newest": (StrategyAgent.created_at, "desc", False),
 }
 
 _SPARKLINE_LIMIT = 32
@@ -70,12 +103,27 @@ _SPARKLINE_LIMIT = 32
 _MODE_PUBLIC_TO_INTERNAL = {"paper": "paper", "shadow": "shadow", "live": "restricted_live"}
 _MODE_INTERNAL_TO_PUBLIC = {"paper": "paper", "shadow": "shadow", "restricted_live": "live"}
 
+# LIKE wildcard escaping: `%`/`_` (and the escape character itself) in a
+# user-supplied `q`/`market` value must match literally, not as SQL wildcard
+# syntax, or a value like `q=a_b` would broaden to "a" + any-one-char + "b"
+# instead of the literal string "a_b".
+_LIKE_ESCAPE = "\\"
 
-def _sort_value(sort: str, metrics: VaultMarketplaceMetrics, agent: StrategyAgent):
-    field, _direction = _SORT_FIELDS[sort]
-    if field == "__created_at__":
+
+def _escape_like(value: str) -> str:
+    return (
+        value.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+        .replace("%", _LIKE_ESCAPE + "%")
+        .replace("_", _LIKE_ESCAPE + "_")
+    )
+
+
+def _row_sort_value(sort: str, metrics: VaultMarketplaceMetrics, agent: StrategyAgent):
+    """The value of the row's sort column, read off the already-loaded ORM row."""
+    if sort == "newest":
         return agent.created_at
-    return getattr(metrics, field)
+    column, _direction, _nullable = _SORT_FIELDS[sort]
+    return getattr(metrics, column.key)
 
 
 def _encode_sort_value(sort: str, value) -> str | None:
@@ -84,7 +132,7 @@ def _encode_sort_value(sort: str, value) -> str | None:
     if sort == "newest":
         dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
         return dt.isoformat()
-    return qs(value)
+    return str(value)
 
 
 def _decode_sort_value(sort: str, raw: str | None):
@@ -97,47 +145,40 @@ def _decode_sort_value(sort: str, raw: str | None):
             raise V1Error(422, ErrorCode.CURSOR_INVALID, "cursor value is not a valid timestamp") from error
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
     try:
-        return Decimal(raw)
-    except InvalidOperation as error:
-        raise V1Error(422, ErrorCode.CURSOR_INVALID, "cursor value is not a valid decimal") from error
+        return int(raw)
+    except ValueError as error:
+        raise V1Error(422, ErrorCode.CURSOR_INVALID, "cursor value is not a valid integer") from error
 
 
-def _comparable(sort: str, value):
-    """A value ``newest``'s datetimes and every other sort's Decimals can both compare against."""
-    if value is None:
-        return None
-    if sort == "newest":
-        dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-        return dt.timestamp()
-    return value
+def _order_by_clauses(sort: str) -> list:
+    column, direction, nullable = _SORT_FIELDS[sort]
+    clauses = []
+    if nullable:
+        clauses.append(case((column.is_(None), 1), else_=0))
+    clauses.append(column.desc() if direction == "desc" else column.asc())
+    clauses.append(VaultMarketplaceMetrics.vault_id.desc())
+    return clauses
 
 
-def _sort_key(sort: str, direction: Literal["asc", "desc"], row) -> tuple:
-    """Python sort key: NULLS LAST always; value direction per ``sort``; vault_id DESC tie-break."""
-    metrics, agent, _vault = row
-    value = _comparable(sort, _sort_value(sort, metrics, agent))
-    if value is None:
-        return (1, 0, -metrics.vault_id)
-    ordered = -value if direction == "desc" else value
-    return (0, ordered, -metrics.vault_id)
+def _keyset_predicate(sort: str, cursor_value, cursor_id: int):
+    """A SQL predicate selecting rows that come strictly after the cursor.
 
-
-def _after_cursor(sort: str, direction: Literal["asc", "desc"], row, *, cursor_value, cursor_id: int) -> bool:
-    """True when ``row`` comes strictly after the cursor position in traversal order."""
-    metrics, agent, _vault = row
-    value = _comparable(sort, _sort_value(sort, metrics, agent))
-    vault_id = metrics.vault_id
+    Mirrors keyset-pagination semantics for a ``(rank DESC/ASC NULLS LAST,
+    vault_id DESC)`` ordering: tie on value -> smaller ``vault_id``; NULL
+    cursor -> only the rest of the NULLS-LAST block; otherwise
+    direction-aware ``<``/``>``, with NULLs always sorting after any non-null
+    cursor value.
+    """
+    column, direction, nullable = _SORT_FIELDS[sort]
+    vault_id_col = VaultMarketplaceMetrics.vault_id
     if cursor_value is None:
-        # The previous page ended inside the NULLS-LAST block: only the rest
-        # of that block remains.
-        return value is None and vault_id < cursor_id
-    if value is None:
-        return True  # NULLs always sort after any non-null cursor value.
-    if value == cursor_value:
-        return vault_id < cursor_id
-    if direction == "desc":
-        return value < cursor_value
-    return value > cursor_value
+        return and_(column.is_(None), vault_id_col < cursor_id)
+    tie = and_(column == cursor_value, vault_id_col < cursor_id)
+    beyond = column < cursor_value if direction == "desc" else column > cursor_value
+    conditions = [tie, beyond]
+    if nullable:
+        conditions.append(column.is_(None))
+    return or_(*conditions)
 
 
 def _truncate_address(address: str) -> str:
@@ -236,9 +277,7 @@ def explore_agents_endpoint(
         except InvalidOperation as error:
             raise V1Error(422, ErrorCode.VALIDATION_ERROR, "max_drawdown is not a valid decimal") from error
 
-    # Every predicate here is on a plain string/int/bool/JSON column -- never
-    # a PreciseNumeric one -- so SQL WHERE stays safe on both SQLite and
-    # Postgres. Eligibility mirrors marketplace_metrics.refresh_marketplace_metrics
+    # Eligibility mirrors marketplace_metrics.refresh_marketplace_metrics
     # exactly: not archived, published, public.
     statement = (
         select(VaultMarketplaceMetrics, StrategyAgent, Vault)
@@ -255,7 +294,9 @@ def explore_agents_endpoint(
         statement = statement.where(VaultMarketplaceMetrics.mode == _MODE_PUBLIC_TO_INTERNAL[mode])
     if market is not None:
         statement = statement.where(
-            cast(VaultMarketplaceMetrics.markets, String).like(f'%"{market}"%')
+            cast(VaultMarketplaceMetrics.markets, String).like(
+                f'%"{_escape_like(market)}"%', escape=_LIKE_ESCAPE
+            )
         )
     if strategy is not None:
         statement = statement.where(VaultMarketplaceMetrics.strategy_category == strategy)
@@ -266,35 +307,30 @@ def explore_agents_endpoint(
     if deposits_open is not None:
         statement = statement.where(VaultMarketplaceMetrics.deposits_open == deposits_open)
     if q_:
-        needle = q_.lower()
+        needle = _escape_like(q_.lower())
         statement = statement.where(
             or_(
-                StrategyAgent.name.ilike(f"{needle}%"),
-                StrategyAgent.ticker.ilike(f"{needle}%"),
+                StrategyAgent.name.ilike(f"{needle}%", escape=_LIKE_ESCAPE),
+                StrategyAgent.ticker.ilike(f"{needle}%", escape=_LIKE_ESCAPE),
             )
         )
-
-    # One query: every eligible, non-decimal-filtered row. The precomputed
-    # metrics table is small (published agents only), so sorting/filtering
-    # the decimal fields in Python here is the "cheap indexed scan" the
-    # module docstring promises, not a departure from it.
-    rows = session.exec(statement).all()
-
     if max_drawdown_threshold is not None:
-        rows = [
-            row for row in rows
-            if row[0].max_drawdown is not None and row[0].max_drawdown >= max_drawdown_threshold
-        ]
-
-    _field, direction = _SORT_FIELDS[sort]
-    rows = sorted(rows, key=lambda row: _sort_key(sort, direction, row))
+        threshold_rank = decimal_to_rank(max_drawdown_threshold)
+        statement = statement.where(
+            VaultMarketplaceMetrics.drawdown_rank.is_not(None),
+            VaultMarketplaceMetrics.drawdown_rank >= threshold_rank,
+        )
 
     if cursor is not None:
         parsed_cursor_value = _decode_sort_value(sort, cursor_value_raw)
-        rows = [
-            row for row in rows
-            if _after_cursor(sort, direction, row, cursor_value=parsed_cursor_value, cursor_id=cursor_id)
-        ]
+        statement = statement.where(_keyset_predicate(sort, parsed_cursor_value, cursor_id))
+
+    # A single SELECT: eligibility, every filter (including max_drawdown, via
+    # drawdown_rank), ordering, and the keyset WHERE all happen in SQL. LIMIT
+    # bounds the rows this request ever loads to page size + 1, regardless of
+    # total marketplace size.
+    statement = statement.order_by(*_order_by_clauses(sort)).limit(limit + 1)
+    rows = session.exec(statement).all()
 
     has_next = len(rows) > limit
     page_rows = rows[:limit]
@@ -342,7 +378,7 @@ def explore_agents_endpoint(
     next_cursor: str | None = None
     if has_next and page_rows:
         last_metrics, last_agent, _last_vault = page_rows[-1]
-        last_value = _sort_value(sort, last_metrics, last_agent)
+        last_value = _row_sort_value(sort, last_metrics, last_agent)
         next_cursor = encode_cursor(sort, _encode_sort_value(sort, last_value), last_metrics.vault_id)
 
     return ExplorePageOut(

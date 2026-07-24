@@ -10,6 +10,7 @@ so the trending-vs-return_7d inequality is proven, not assumed.
 """
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -24,7 +25,7 @@ from app.database import get_session
 from app.main import app
 from app.models import AgentProfileVersion, StrategyAgent
 from app.v1.models import NavSnapshot, User, Vault, VaultMarketplaceMetrics, VaultRiskLimits
-from app.v1.money import q
+from app.v1.money import decimal_to_rank, q
 from app.v1.public_cursor import decode_cursor, encode_cursor
 from app.v1.vaults.marketplace_metrics import refresh_marketplace_metrics
 
@@ -431,6 +432,241 @@ def test_max_drawdown_filter_narrows(client, seeded_marketplace):
 def test_q_matches_ticker_prefix_case_insensitively(client, seeded_marketplace):
     body = client.get("/v1/explore/agents?limit=100&q=bet").json()
     assert _all_vault_ids(body) == [seeded_marketplace.beta]
+
+
+# --- LIKE wildcard escaping --------------------------------------------------
+#
+# `q` and `market` are bound parameters (never string-formatted into SQL), so
+# unescaped `%`/`_` is a correctness bug, not an injection risk: it silently
+# widens a "prefix"/"exact" filter into a wildcard one. These prove the
+# escape actually changes behavior, not just that the query runs.
+
+
+def test_q_underscore_does_not_match_as_any_char_wildcard(client, engine):
+    with Session(engine) as session:
+        literal_agent = _make_agent(
+            session, name="a_b literal", ticker="A_B", owner_address="0x" + "10" * 20
+        )
+        literal_vault = _make_vault(session, literal_agent, cash="100", shares="100")
+        _markets(session, literal_vault, ["BTC-PERP"])
+        _strategy(session, literal_agent, "momentum")
+        wildcard_agent = _make_agent(
+            session, name="axb wildcard", ticker="AXB", owner_address="0x" + "11" * 20
+        )
+        wildcard_vault = _make_vault(session, wildcard_agent, cash="100", shares="100")
+        _markets(session, wildcard_vault, ["BTC-PERP"])
+        _strategy(session, wildcard_agent, "momentum")
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+        literal_vault_id, wildcard_vault_id = literal_vault.id, wildcard_vault.id
+
+    body = client.get("/v1/explore/agents", params={"limit": 100, "q": "a_b"}).json()
+    ids = _all_vault_ids(body)
+    assert literal_vault_id in ids
+    assert wildcard_vault_id not in ids, "unescaped '_' must not match 'axb' as a wildcard"
+
+
+def test_q_percent_does_not_match_as_zero_or_more_wildcard(client, engine):
+    with Session(engine) as session:
+        literal_agent = _make_agent(
+            session, name="100% literal", ticker="PCT", owner_address="0x" + "12" * 20
+        )
+        literal_vault = _make_vault(session, literal_agent, cash="100", shares="100")
+        _markets(session, literal_vault, ["BTC-PERP"])
+        _strategy(session, literal_agent, "momentum")
+        wildcard_agent = _make_agent(
+            session, name="1000 wildcard", ticker="THOU", owner_address="0x" + "13" * 20
+        )
+        wildcard_vault = _make_vault(session, wildcard_agent, cash="100", shares="100")
+        _markets(session, wildcard_vault, ["BTC-PERP"])
+        _strategy(session, wildcard_agent, "momentum")
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+        literal_vault_id, wildcard_vault_id = literal_vault.id, wildcard_vault.id
+
+    body = client.get("/v1/explore/agents", params={"limit": 100, "q": "100%"}).json()
+    ids = _all_vault_ids(body)
+    assert literal_vault_id in ids
+    assert wildcard_vault_id not in ids, "unescaped '%' must not match '1000' as a wildcard"
+
+
+def test_market_filter_escapes_like_wildcards(client, engine):
+    with Session(engine) as session:
+        literal_agent = _make_agent(
+            session, name="Pct Market", ticker="PCTM", owner_address="0x" + "14" * 20
+        )
+        literal_vault = _make_vault(session, literal_agent, cash="100", shares="100")
+        _markets(session, literal_vault, ["100%"])
+        _strategy(session, literal_agent, "momentum")
+        wildcard_agent = _make_agent(
+            session, name="Thousand Market", ticker="THOM", owner_address="0x" + "15" * 20
+        )
+        wildcard_vault = _make_vault(session, wildcard_agent, cash="100", shares="100")
+        _markets(session, wildcard_vault, ["1000"])
+        _strategy(session, wildcard_agent, "momentum")
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+        literal_vault_id, wildcard_vault_id = literal_vault.id, wildcard_vault.id
+
+    body = client.get("/v1/explore/agents", params={"limit": 100, "market": "100%"}).json()
+    ids = _all_vault_ids(body)
+    assert literal_vault_id in ids
+    assert wildcard_vault_id not in ids, "unescaped '%' must not match the '1000' market"
+
+
+# --- SQL rank ordering matches exact-Decimal Python ordering ----------------
+#
+# Mutation-sensitive: wrong rank scaling, wrong ORDER BY direction, or wrong
+# NULLS-LAST placement for any sort key changes the observed page order here,
+# whereas a test that only checks "page 1 disjoint from page 2" would not
+# catch a systematically-wrong-but-self-consistent ordering.
+
+_RANK_FIELD_BY_METRIC = {
+    "trending_score": "trending_rank",
+    "risk_adjusted_score": "risk_adjusted_rank",
+    "return_7d": "return_7d_rank",
+    "return_30d": "return_30d_rank",
+    "aum": "aum_rank",
+    "max_drawdown": "drawdown_rank",
+}
+
+_SORT_SPECS = [
+    ("trending", "trending_score", "desc"),
+    ("risk_adjusted", "risk_adjusted_score", "desc"),
+    ("return_7d", "return_7d", "desc"),
+    ("return_30d", "return_30d", "desc"),
+    ("aum", "aum", "desc"),
+    ("drawdown", "max_drawdown", "asc"),
+]
+
+
+def _random_metric_value(rng: random.Random) -> Decimal | None:
+    if rng.random() < 0.25:
+        return None
+    # Coarse-grained (0.001) so distinct random draws stay far apart relative
+    # to the ~1e-9 rank precision -- this test is about ordering/NULL
+    # placement/direction being right, not about probing precision loss.
+    return q(Decimal(rng.randint(-100_000_000, 100_000_000)) / Decimal(1000))
+
+
+def test_sql_rank_ordering_matches_exact_decimal_ordering(client, engine):
+    """>=6 randomized vaults: SQL-ranked page order == Python-sorted exact Decimals.
+
+    Also exercises the saturation clamp: one vault carries an AUM far beyond
+    what fits in a signed 64-bit rank once scaled by 1e9, and must neither
+    crash the page render nor land anywhere but first in `sort=aum`.
+    """
+    rng = random.Random(20260724)
+    built: list[dict] = []
+
+    with Session(engine) as session:
+        for i in range(8):
+            agent = _make_agent(
+                session,
+                name=f"RandAgent{i}",
+                ticker=f"RAND{i}",
+                owner_address="0x" + f"{i:02x}" * 20,
+            )
+            vault = _make_vault(
+                session,
+                agent,
+                cash="1000",
+                shares="1000",
+                capacity="0",
+                created_at=FIXED_NOW - timedelta(days=rng.randint(1, 500), seconds=i),
+            )
+            metrics = VaultMarketplaceMetrics(
+                vault_id=vault.id,
+                agent_id=agent.id,
+                mode="paper",
+                nav_status="complete",
+                deposits_open=True,
+                strategy_category="momentum",
+                vault_age_seconds=rng.randint(0, 50_000_000),
+            )
+            row = {"vault_id": vault.id, "created_at": agent.created_at}
+            for metric_field, rank_field in _RANK_FIELD_BY_METRIC.items():
+                value = _random_metric_value(rng)
+                row[metric_field] = value
+                setattr(metrics, metric_field, value)
+                setattr(metrics, rank_field, decimal_to_rank(value))
+            session.add(metrics)
+            session.flush()
+            built.append(row)
+
+        # Saturation clamp: a magnitude that, scaled by 1e9, overflows int64.
+        huge_agent = _make_agent(
+            session, name="Absurd AUM", ticker="HUGE", owner_address="0x" + "ff" * 20
+        )
+        huge_vault = _make_vault(session, huge_agent, cash="1000", shares="1000", capacity="0")
+        huge_aum = Decimal("99999999999999999999")
+        huge_metrics = VaultMarketplaceMetrics(
+            vault_id=huge_vault.id,
+            agent_id=huge_agent.id,
+            mode="paper",
+            nav_status="complete",
+            deposits_open=True,
+            strategy_category="momentum",
+            vault_age_seconds=1,
+            aum=huge_aum,
+            aum_rank=decimal_to_rank(huge_aum),
+        )
+        session.add(huge_metrics)
+        session.flush()
+        huge_vault_id = huge_vault.id
+        built.append(
+            {
+                "vault_id": huge_vault_id,
+                "created_at": huge_agent.created_at,
+                "trending_score": None,
+                "risk_adjusted_score": None,
+                "return_7d": None,
+                "return_30d": None,
+                "max_drawdown": None,
+                "aum": huge_aum,
+            }
+        )
+        session.commit()
+
+    def _expected_order(field: str, direction: str) -> list[int]:
+        def key(row):
+            value = row[field]
+            if value is None:
+                return (1, 0, -row["vault_id"])
+            ordered = -value if direction == "desc" else value
+            return (0, ordered, -row["vault_id"])
+
+        return [row["vault_id"] for row in sorted(built, key=key)]
+
+    for sort, field, direction in _SORT_SPECS:
+        response = client.get(f"/v1/explore/agents?sort={sort}&limit=100")
+        assert response.status_code == 200, response.text
+        assert _all_vault_ids(response.json()) == _expected_order(field, direction), sort
+
+    def _newest_key(row):
+        return (-row["created_at"].timestamp(), -row["vault_id"])
+
+    expected_newest = [row["vault_id"] for row in sorted(built, key=_newest_key)]
+    newest_response = client.get("/v1/explore/agents?sort=newest&limit=100")
+    assert _all_vault_ids(newest_response.json()) == expected_newest
+
+    # The absurd AUM did not crash the refresh-equivalent rank computation
+    # and sorts as the single largest value, saturated but not overflowed.
+    aum_desc = client.get("/v1/explore/agents?sort=aum&limit=1").json()
+    assert _all_vault_ids(aum_desc) == [huge_vault_id]
+    assert decimal_to_rank(huge_aum) == 2**63 - 1
+
+
+def test_decimal_to_rank_saturates_without_raising():
+    absurdly_large = Decimal("99999999999999999999")
+    absurdly_negative = Decimal("-99999999999999999999")
+    assert decimal_to_rank(absurdly_large) == 2**63 - 1
+    assert decimal_to_rank(absurdly_negative) == -(2**63 - 1)
+    assert decimal_to_rank(None) is None
+    assert decimal_to_rank(Decimal("0.000000001")) == 1  # 1e-9 is exactly one rank unit
 
 
 # --- privacy ------------------------------------------------------------

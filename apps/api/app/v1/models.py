@@ -9,7 +9,17 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, ForeignKey, Index, Numeric, String, text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    CheckConstraint,
+    Column,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    text,
+)
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel
 
@@ -93,6 +103,20 @@ def optional_decimal_field():
     return Field(
         default=None,
         sa_column=Column(PreciseNumeric(), nullable=True),
+    )
+
+
+def optional_rank_field():
+    """A nullable int64 SQL ``ORDER BY`` key -- see ``money.decimal_to_rank``.
+
+    Plain ``BigInteger`` is correct here (not ``PreciseNumeric``): these
+    columns hold an integer scaling of a Decimal metric, not money itself, so
+    they need ordinary numeric SQL comparison/ordering on every dialect, not
+    exact-decimal storage.
+    """
+    return Field(
+        default=None,
+        sa_column=Column(BigInteger(), nullable=True),
     )
 
 
@@ -794,6 +818,12 @@ class VaultMarketplaceMetrics(SQLModel, table=True):
       ``aum`` is unavailable (the formula needs both). Mixing return with
       adoption (AUM) and freshness is deliberate: it keeps the default
       marketplace ranking from being pure raw-return chasing.
+
+    Each sortable Decimal metric also carries a ``*_rank`` int64 column
+    (``money.decimal_to_rank``): the metric scaled by 1e9 and saturated into
+    signed-64-bit range, NULL exactly when the metric is NULL. These exist
+    only so SQL can ``ORDER BY``/``WHERE`` on them directly -- see
+    ``money.decimal_to_rank`` and ``app/v1/public_routes.py`` for why.
     """
 
     __tablename__ = "vault_marketplace_metrics"
@@ -831,6 +861,21 @@ class VaultMarketplaceMetrics(SQLModel, table=True):
     risk_adjusted_score: Optional[Decimal] = optional_decimal_field()
     trending_score: Optional[Decimal] = optional_decimal_field()
     computed_at: datetime = Field(default_factory=utcnow)
+
+    # Int64 SQL ORDER BY keys, one per sortable Decimal metric above --
+    # `money.decimal_to_rank(<metric>)`, recomputed alongside the metric
+    # every refresh cycle. NULL exactly when the metric is NULL. Public
+    # explore-endpoint keyset pagination orders/filters on these instead of
+    # the PreciseNumeric columns because those store TEXT (not native
+    # NUMERIC) on SQLite, so a SQL ORDER BY on them sorts lexicographically
+    # there. See `app/v1/public_routes.py`'s module docstring for the
+    # ordering-precision and saturation caveats these ranks carry.
+    trending_rank: Optional[int] = optional_rank_field()
+    risk_adjusted_rank: Optional[int] = optional_rank_field()
+    return_7d_rank: Optional[int] = optional_rank_field()
+    return_30d_rank: Optional[int] = optional_rank_field()
+    aum_rank: Optional[int] = optional_rank_field()
+    drawdown_rank: Optional[int] = optional_rank_field()
 
 
 class V1AgentDecision(SQLModel, table=True):

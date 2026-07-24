@@ -19,6 +19,14 @@ from typing import Iterator
 MONEY_SCALE = 18
 _QUANTUM = Decimal(1).scaleb(-MONEY_SCALE)
 
+# Scale used to turn an exact Decimal metric into an int64 SQL ORDER BY key
+# (see `decimal_to_rank`). 1e9 gives roughly nine significant decimal digits
+# of ordering precision -- ample for ranking, not a replacement for the exact
+# Decimal value, which always remains the source of truth.
+RANK_SCALE = Decimal(10) ** 9
+RANK_MAX = 2**63 - 1
+RANK_MIN = -(2**63 - 1)
+
 # A full 38-digit x 38-digit product would need 76 digits to be exact; 60 is
 # NOT that. It is wide enough for every magnitude this system can reach: with
 # capacity-bounded NAVs (far below 10^23) and 18-decimal quantities, no
@@ -159,6 +167,32 @@ def parse_money(value: str) -> Decimal:
     if not parsed.is_finite():
         raise ValueError("financial values must be finite")
     return parsed
+
+
+def decimal_to_rank(value: Decimal | None) -> int | None:
+    """Scale an exact Decimal metric into an int64 SQL ``ORDER BY``/``WHERE`` key.
+
+    Multiplies by ``RANK_SCALE`` (1e9) and rounds to the nearest integer
+    (banker's rounding), then saturates into ``[RANK_MIN, RANK_MAX]`` --
+    ``[-(2**63-1), 2**63-1]`` -- so no reachable Decimal magnitude can ever
+    overflow a signed 64-bit column. This is an ordering key only: two
+    Decimal values that differ by less than ~1e-9 can map to the same rank
+    and therefore compare equal in SQL (ties then resolve via the tie-break
+    column, e.g. ``vault_id``). The exact Decimal string remains the value
+    every response payload and every other comparison uses; this integer
+    exists solely so SQLite/Postgres can ``ORDER BY``/``WHERE`` on it without
+    the TEXT-affinity lexicographic-sort problem ``PreciseNumeric`` has on
+    SQLite. ``None`` maps to ``None`` (NULL stays NULL).
+    """
+    if value is None:
+        return None
+    with working_context():
+        scaled = (value * RANK_SCALE).quantize(Decimal(1), rounding=ROUND_HALF_EVEN)
+    if scaled > RANK_MAX:
+        return RANK_MAX
+    if scaled < RANK_MIN:
+        return RANK_MIN
+    return int(scaled)
 
 
 def bps(value: Decimal, basis_points: Decimal) -> Decimal:

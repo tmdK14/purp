@@ -46,6 +46,14 @@ deployment (there is at most one active one in practice): ``running`` ->
 ``markets`` is the vault's ``VaultRiskLimits.allowed_markets`` (empty list
 when no risk-limits row exists) -- the enforced trading set, not the agent's
 aspirational goal text.
+
+Alongside every sortable Decimal metric (``trending_score``,
+``risk_adjusted_score``, ``return_7d``, ``return_30d``, ``aum``,
+``max_drawdown``) this job also writes a paired ``*_rank`` int64 column via
+``money.decimal_to_rank``: the metric scaled by 1e9 and saturated into
+signed-64-bit range, NULL exactly when the metric is NULL. The public explore
+endpoint orders and filters on these ranks in SQL instead of the
+``PreciseNumeric`` columns themselves (see ``app/v1/public_routes.py``).
 """
 from __future__ import annotations
 
@@ -56,7 +64,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ...models import AgentDeployment, AgentProfileVersion, StrategyAgent
-from ..money import add, div, dln, mul, q
+from ..money import add, decimal_to_rank, div, dln, mul, q
 from ..models import NavSnapshot, Vault, VaultAccount, VaultMarketplaceMetrics, VaultRiskLimits
 from .nav import compute_nav
 from .returns import compute_performance
@@ -249,6 +257,13 @@ def refresh_marketplace_metrics(session: Session, *, now: datetime) -> int:
         row.risk_adjusted_score = risk_adjusted_score
         row.trending_score = trending_score
         row.computed_at = now
+
+        row.trending_rank = decimal_to_rank(trending_score)
+        row.risk_adjusted_rank = decimal_to_rank(risk_adjusted_score)
+        row.return_7d_rank = decimal_to_rank(performance.return_7d)
+        row.return_30d_rank = decimal_to_rank(performance.return_30d)
+        row.aum_rank = decimal_to_rank(aum)
+        row.drawdown_rank = decimal_to_rank(performance.max_drawdown)
 
         session.add(row)
         written += 1
