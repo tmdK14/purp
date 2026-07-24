@@ -115,3 +115,35 @@ def test_bps_ignores_a_narrowed_ambient_context():
         context.prec = 15
         narrowed = bps(Decimal("101.000000000000000001"), Decimal("5.361167600887973875"))
     assert narrowed == baseline
+
+
+# --- Phase 4: q_down --------------------------------------------------------
+
+
+def test_q_down_truncates_toward_zero_at_18dp():
+    from app.v1.money import q_down
+
+    assert q_down(Decimal("0.3333333333333333339")) == Decimal("0.333333333333333333")
+    assert format(q_down(Decimal("1")), "f") == "1.000000000000000000"
+
+
+def test_q_down_never_rounds_up():
+    from app.v1.money import q_down
+
+    assert q_down(Decimal("0.9999999999999999999")) == Decimal("0.999999999999999999")
+
+
+def test_q_down_rejects_floats():
+    from app.v1.money import q_down
+
+    with pytest.raises(ValueError):
+        q_down(0.1)
+
+
+def test_q_down_ignores_a_narrowed_ambient_context():
+    from app.v1.money import q_down
+
+    value = Decimal("0.012345678912345678901")
+    with localcontext() as context:
+        context.prec = 15
+        assert q_down(value) == Decimal("0.012345678912345678")

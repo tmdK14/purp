@@ -280,6 +280,16 @@ class Settings(BaseSettings):
     paper_deposits_enabled: bool = False
     paper_withdrawals_enabled: bool = False
     developer_fees_enabled: bool = False
+    # Phase 4 paper-investor accounting. The initial balance is a decimal
+    # string because floats never enter a financial path, even in settings.
+    v1_paper_initial_balance: str = "10000"
+    v1_nav_max_mark_age_seconds: int = 300
+    v1_nav_snapshot_interval_seconds: int = 3600
+    v1_deposit_quote_tolerance_bps: int = 50
+    v1_quote_ttl_seconds: int = 30
+    v1_fee_period_days: int = 30
+    v1_fee_settlement_enabled: bool = False
+    v1_max_performance_fee_bps: int = 3000
     restricted_live_enabled: bool = False
     public_live_enabled: bool = False
     # JSON maps from flag name to subject IDs. Allowlists can enable a subject

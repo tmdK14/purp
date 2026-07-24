@@ -12,7 +12,7 @@ operands is exact before the single final quantize to 18 decimal places.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_EVEN, localcontext
 from typing import Iterator
 
 
@@ -111,6 +111,22 @@ def q(value: Decimal | int | str) -> Decimal:
         raise ValueError("financial values must be finite")
     with working_context():
         return value.quantize(_QUANTUM, rounding=ROUND_HALF_EVEN)
+
+
+def q_down(value: Decimal | int | str) -> Decimal:
+    """Quantize to the storage scale, truncating toward zero.
+
+    Conversions between assets and shares round *in the vault's favor* so that
+    rounding can only ever strand dust inside the vault, never mint value an
+    investor could extract by cycling deposits and withdrawals.
+    """
+    _reject_float(value)
+    if not isinstance(value, Decimal):
+        value = Decimal(value)
+    if not value.is_finite():
+        raise ValueError("financial values must be finite")
+    with working_context():
+        return value.quantize(_QUANTUM, rounding=ROUND_DOWN)
 
 
 def qs(value: Decimal) -> str:

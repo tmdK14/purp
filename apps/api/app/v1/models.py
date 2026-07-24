@@ -548,34 +548,78 @@ class PositionFundingAccrual(SQLModel, table=True):
 
 class NavSnapshot(SQLModel, table=True):
     __tablename__ = "nav_snapshots"
-    __table_args__ = (Index("ix_nav_vault_timestamp", "vault_id", "timestamp"),)
+    __table_args__ = (
+        Index("ix_nav_vault_timestamp", "vault_id", "timestamp"),
+        # Job-ran-twice safety: periodic snapshots carry a period key and may
+        # exist once; event-triggered snapshots carry none and may repeat.
+        Index(
+            "uq_nav_snapshot_period",
+            "vault_id",
+            "trigger",
+            "period_key",
+            unique=True,
+            postgresql_where=text("period_key IS NOT NULL"),
+            sqlite_where=text("period_key IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "status IN ('complete','unavailable')", name="ck_nav_snapshot_status"
+        ),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     vault_id: int = Field(foreign_key="vaults.id", index=True)
     timestamp: datetime = Field(default_factory=utcnow, index=True)
+    trigger: str = "manual"
+    period_key: Optional[str] = None
+    # 'unavailable' records that NAV could not be computed (stale or missing
+    # marks) -- the components are zeroed and reconciliation says why. Nothing
+    # may price against an unavailable snapshot.
+    status: str = "complete"
+    calculation_version: int = 1
     cash_balance: Decimal = decimal_field("0")
     position_value: Decimal = decimal_field("0")
+    receivables: Decimal = decimal_field("0")
+    liabilities: Decimal = decimal_field("0")
+    accrued_trading_fees: Decimal = decimal_field("0")
+    accrued_funding: Decimal = decimal_field("0")
+    accrued_performance_fees: Decimal = decimal_field("0")
     unrealized_pnl: Decimal = decimal_field("0")
     realized_pnl: Decimal = decimal_field("0")
     accrued_fees: Decimal = decimal_field("0")
     gross_assets: Decimal = decimal_field("0")
+    gross_exposure: Decimal = decimal_field("0")
     net_assets: Decimal = decimal_field("0")
     total_shares: Decimal = decimal_field("0")
     share_price: Decimal = decimal_field("1")
     high_water_mark: Decimal = decimal_field("1")
     drawdown_pct: Decimal = decimal_field("0")
+    reconciliation: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
 
 
 class FeeAccrual(SQLModel, table=True):
     __tablename__ = "fee_accruals"
     __table_args__ = (
         Index("ix_fee_accrual_vault_period", "vault_id", "period_start", "period_end"),
-        CheckConstraint("status IN ('pending','settled','cancelled')", name="ck_fee_accrual_status"),
+        # Two workers racing to settle the same period collide here; the loser
+        # replays the winner's row instead of charging the fee twice.
+        Index(
+            "uq_fee_accrual_period",
+            "vault_id",
+            "period_key",
+            unique=True,
+            postgresql_where=text("period_key != ''"),
+            sqlite_where=text("period_key != ''"),
+        ),
+        CheckConstraint(
+            "status IN ('pending','settled','cancelled','reversal')",
+            name="ck_fee_accrual_status",
+        ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     vault_id: int = Field(foreign_key="vaults.id", index=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
+    period_key: str = ""
     period_start: datetime
     period_end: datetime
     starting_high_water_mark: Decimal = decimal_field("0")
@@ -585,9 +629,81 @@ class FeeAccrual(SQLModel, table=True):
     gross_performance_fee: Decimal = decimal_field("0")
     developer_fee: Decimal = decimal_field("0")
     protocol_fee: Decimal = decimal_field("0")
+    total_shares: Decimal = decimal_field("0")
+    new_high_water_mark: Optional[Decimal] = optional_decimal_field()
+    # A reversal is a compensating row pointing at what it reverses; the
+    # settled original is never edited.
+    reversal_of_id: Optional[int] = Field(default=None, foreign_key="fee_accruals.id")
+    settlement_transaction_id: Optional[int] = Field(
+        default=None, foreign_key="vault_transactions.id"
+    )
     status: str = "pending"
     created_at: datetime = Field(default_factory=utcnow)
     settled_at: Optional[datetime] = None
+
+
+class PaperBalance(SQLModel, table=True):
+    """Cached materialization of one user's paper USDC ledger.
+
+    The ``paper_balance_entries`` ledger is authoritative; this row is only
+    ever written in the same transaction that appends an entry.
+    """
+
+    __tablename__ = "paper_balances"
+    __table_args__ = (
+        Index("uq_paper_balance_user", "user_id", unique=True),
+        CheckConstraint("balance >= 0", name="ck_paper_balance_nonnegative"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id")
+    balance: Decimal = decimal_field("0")
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class PaperBalanceEntry(SQLModel, table=True):
+    __tablename__ = "paper_balance_entries"
+    __table_args__ = (
+        Index("ix_paper_balance_entry_user_created", "user_id", "created_at"),
+        Index(
+            "uq_paper_balance_entry_idempotency",
+            "user_id",
+            "entry_type",
+            "idempotency_key",
+            unique=True,
+        ),
+        CheckConstraint(
+            "entry_type IN ('initial_grant','admin_grant','deposit_debit',"
+            "'withdrawal_credit','adjustment')",
+            name="ck_paper_balance_entry_type",
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    entry_type: str
+    amount: Decimal = decimal_field("0")  # signed
+    balance_after: Decimal = decimal_field("0")
+    reference_type: str = ""
+    reference_id: Optional[int] = None
+    idempotency_key: str
+    note: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ReconciliationAlert(SQLModel, table=True):
+    __tablename__ = "reconciliation_alerts"
+    __table_args__ = (Index("ix_reconciliation_alert_created", "created_at"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    vault_id: Optional[int] = Field(default=None, foreign_key="vaults.id", index=True)
+    check_name: str
+    severity: str = "critical"
+    message: str
+    details: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow)
+    resolved_at: Optional[datetime] = None
 
 
 class V1AgentDecision(SQLModel, table=True):
