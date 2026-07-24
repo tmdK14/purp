@@ -62,6 +62,18 @@ investor count, 24h trade count) computed from a bounded, fixed number of
 queries -- never a per-vault loop -- regardless of catalog size. See
 ``explore_stats_endpoint`` for the exact query shape and why each of the
 three queries is necessary.
+
+``GET /v1/public/agents/{agent_id}`` is the third public surface: the full
+projection for one published agent. Unlike the list endpoint, it is allowed
+to compute NAV and performance live (``compute_nav``/``compute_performance``)
+-- a single-resource detail read is exactly the "reads each vault's own
+price/position series" case the marketplace-metrics precompute job's own
+docstring calls out as acceptable, and a detail page must not lag behind the
+metrics-refresh job's cadence just to reflect a just-published agent.
+Eligibility (not archived, published, public, has a vault) is identical to
+``explore_agents_endpoint``'s, and a private/unpublished/archived/nonexistent
+agent id all produce the exact same typed 404 body -- the response must never
+let a caller distinguish "exists but hidden" from "does not exist".
 """
 from __future__ import annotations
 
@@ -75,12 +87,37 @@ from sqlalchemy import String, and_, case, cast, func, or_
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import StrategyAgent
+from ..models import AgentDeployment, AgentProfileVersion, StrategyAgent
 from .errors import ErrorCode, V1Error
-from .models import Fill, NavSnapshot, Order, User, Vault, VaultAccount, VaultMarketplaceMetrics
-from .money import add, decimal_to_rank, q, qs
+from .models import (
+    Fill,
+    NavSnapshot,
+    Order,
+    Position,
+    User,
+    Vault,
+    VaultAccount,
+    VaultMarketplaceMetrics,
+    VaultRiskState,
+)
+from .money import add, decimal_to_rank, div, q, qs
 from .public_cursor import decode_cursor, encode_cursor
-from .schemas import ExploreAgentCardOut, ExploreDeveloperOut, ExplorePageOut, ExploreStatsOut
+from .schemas import (
+    ExploreAgentCardOut,
+    ExploreDeveloperOut,
+    ExplorePageOut,
+    ExploreStatsOut,
+    PublicAgentDetailOut,
+    PublicAgentRefOut,
+    PublicDataFreshnessOut,
+    PublicDeveloperRefOut,
+    PublicRiskSummaryOut,
+    VaultPerformanceOut,
+)
+from .vaults.nav import compute_nav
+from .vaults.public_projection import public_vault_out
+from .vaults.returns import compute_performance
+from .vaults.runtime_status import latest_deployment, runtime_status_from_deployment
 
 
 public_router = APIRouter(prefix="/v1", tags=["v1-public"])
@@ -238,13 +275,31 @@ def _capacity_remaining(capacity: Decimal, aum: Decimal | None) -> str | None:
     return qs(remaining)
 
 
-def _developer_out(agent: StrategyAgent, users_by_id: dict[int, User]) -> ExploreDeveloperOut:
+def _developer_identity(
+    agent: StrategyAgent, users_by_id: dict[int, User]
+) -> tuple[int | None, str]:
+    """``(user_id, display_name)`` for the public developer identity.
+
+    Shared by every public/investor-facing card and detail projection so
+    "chosen display name, else truncated wallet address" cannot drift between
+    them.
+    """
     user = users_by_id.get(agent.owner_user_id) if agent.owner_user_id is not None else None
     if user is not None and user.display_name:
-        return ExploreDeveloperOut(id=user.id, display_name=user.display_name)
-    return ExploreDeveloperOut(
-        id=agent.owner_user_id, display_name=_truncate_address(agent.owner_address)
-    )
+        return user.id, user.display_name
+    return agent.owner_user_id, _truncate_address(agent.owner_address)
+
+
+def _developer_out(agent: StrategyAgent, users_by_id: dict[int, User]) -> ExploreDeveloperOut:
+    user_id, display_name = _developer_identity(agent, users_by_id)
+    return ExploreDeveloperOut(id=user_id, display_name=display_name)
+
+
+def _public_developer_out(
+    agent: StrategyAgent, users_by_id: dict[int, User]
+) -> PublicDeveloperRefOut:
+    user_id, display_name = _developer_identity(agent, users_by_id)
+    return PublicDeveloperRefOut(id=user_id, display_name=display_name)
 
 
 @public_router.get(
@@ -479,4 +534,203 @@ def explore_stats_endpoint(session: Session = Depends(get_session)):
         trades_24h=int(trades_24h),
         unpriced_vault_count=unpriced_vault_count,
         as_of=as_of,
+    )
+
+
+# --- GET /v1/public/agents/{agent_id} ---------------------------------------
+
+_ZERO = q(Decimal(0))
+
+
+def _open_positions(positions: list[Position]) -> list[Position]:
+    return [p for p in positions if p.status == "open" and q(p.quantity) != 0]
+
+
+def _largest_position_pct(positions: list[Position], nav: Decimal | None) -> str | None:
+    """Largest open position's notional as a fraction of NAV.
+
+    Null (never zero) whenever NAV is unavailable or no position is open --
+    "unavailable" must stay an explicit state, not a fabricated 0%.
+    """
+    open_positions = _open_positions(positions)
+    if nav is None or nav <= 0 or not open_positions:
+        return None
+    largest = max(q(p.notional).copy_abs() for p in open_positions)
+    return qs(q(div(largest, nav)))
+
+
+def _market_concentration_pct(positions: list[Position]) -> str | None:
+    """The single most-exposed market's share of total gross open exposure.
+
+    Null when no position is open. (The vault_id/market unique index means
+    at most one open position per market, so "market" and "position" totals
+    coincide today, but this sums by market rather than assuming that stays
+    true.)
+    """
+    open_positions = _open_positions(positions)
+    if not open_positions:
+        return None
+    by_market: dict[str, Decimal] = {}
+    total = _ZERO
+    for position in open_positions:
+        exposure = q(position.notional).copy_abs()
+        by_market[position.market] = q(add(by_market.get(position.market, _ZERO), exposure))
+        total = q(add(total, exposure))
+    if total <= 0:
+        return None
+    return qs(q(div(max(by_market.values()), total)))
+
+
+def _agent_detail_eligible(
+    session: Session, agent_id: int
+) -> tuple[StrategyAgent, Vault] | None:
+    """The (agent, vault) pair for ``agent_id`` iff it is publicly visible.
+
+    Eligibility mirrors ``explore_agents_endpoint`` exactly: not archived,
+    published, public, and linked to a vault. A private, unpublished,
+    archived, vault-less, or nonexistent agent id all fail this the same
+    way -- returning ``None`` -- so the caller can raise one indistinguishable
+    404.
+    """
+    return session.exec(
+        select(StrategyAgent, Vault)
+        .join(Vault, Vault.id == StrategyAgent.vault_id)
+        .where(
+            StrategyAgent.id == agent_id,
+            StrategyAgent.status != "archived",
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.visibility == "public",
+        )
+    ).first()
+
+
+@public_router.get(
+    "/public/agents/{agent_id}",
+    response_model=PublicAgentDetailOut,
+    summary="Read one published public agent's full projection (no auth)",
+    description=(
+        "Computes NAV and performance live for this single vault (allowed -- "
+        "unlike the list endpoint, a detail read is bounded to one vault's own "
+        "series). Private, unpublished, archived, and nonexistent agent ids all "
+        "return the identical typed 404 body."
+    ),
+)
+def public_agent_detail_endpoint(agent_id: int, session: Session = Depends(get_session)):
+    row = _agent_detail_eligible(session, agent_id)
+    if row is None:
+        raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
+    agent, vault = row
+    now = datetime.now(timezone.utc)
+
+    users_by_id: dict[int, User] = {}
+    if agent.owner_user_id is not None:
+        user = session.get(User, agent.owner_user_id)
+        if user is not None:
+            users_by_id[user.id] = user
+
+    profile = None
+    if agent.active_profile_version_id is not None:
+        profile = session.get(AgentProfileVersion, agent.active_profile_version_id)
+    strategy_category = profile.trading_style if profile is not None else ""
+
+    deployments = session.exec(
+        select(AgentDeployment).where(AgentDeployment.agent_id == agent.id)
+    ).all()
+    runtime_status = runtime_status_from_deployment(latest_deployment(deployments))
+
+    nav_result = compute_nav(session, vault, now=now)
+    nav_status = "complete" if nav_result.available else "unavailable"
+    aum = nav_result.net_asset_value if nav_result.available else None
+
+    latest_complete_at = session.exec(
+        select(func.max(NavSnapshot.timestamp)).where(
+            NavSnapshot.vault_id == vault.id, NavSnapshot.status == "complete"
+        )
+    ).one()
+    if latest_complete_at is not None and latest_complete_at.tzinfo is None:
+        latest_complete_at = latest_complete_at.replace(tzinfo=timezone.utc)
+
+    performance = compute_performance(session, vault, now=now)
+    performance_out: VaultPerformanceOut | None = None
+    if nav_status == "complete":
+        performance_out = VaultPerformanceOut(
+            return_24h=qs(performance.return_24h) if performance.return_24h is not None else None,
+            return_7d=qs(performance.return_7d) if performance.return_7d is not None else None,
+            return_30d=qs(performance.return_30d) if performance.return_30d is not None else None,
+            return_all_time=(
+                qs(performance.return_all_time) if performance.return_all_time is not None else None
+            ),
+            current_drawdown=(
+                qs(performance.current_drawdown) if performance.current_drawdown is not None else None
+            ),
+            max_drawdown=qs(performance.max_drawdown) if performance.max_drawdown is not None else None,
+            volatility=qs(performance.volatility) if performance.volatility is not None else None,
+            best_day=qs(performance.best_day) if performance.best_day is not None else None,
+            worst_day=qs(performance.worst_day) if performance.worst_day is not None else None,
+            win_rate=qs(performance.win_rate) if performance.win_rate is not None else None,
+            profit_factor=qs(performance.profit_factor) if performance.profit_factor is not None else None,
+            average_leverage=(
+                qs(performance.average_leverage) if performance.average_leverage is not None else None
+            ),
+            peak_leverage=qs(performance.peak_leverage) if performance.peak_leverage is not None else None,
+            trade_count=performance.trade_count,
+            vault_age_seconds=performance.vault_age_seconds,
+            calculation_version=performance.calculation_version,
+        )
+
+    positions = session.exec(
+        select(Position).where(Position.vault_id == vault.id, Position.status == "open")
+    ).all()
+
+    risk = PublicRiskSummaryOut(
+        max_drawdown=qs(performance.max_drawdown) if performance.max_drawdown is not None else None,
+        current_drawdown=(
+            qs(performance.current_drawdown) if performance.current_drawdown is not None else None
+        ),
+        average_leverage=(
+            qs(performance.average_leverage) if performance.average_leverage is not None else None
+        ),
+        peak_leverage=qs(performance.peak_leverage) if performance.peak_leverage is not None else None,
+        largest_position_pct=_largest_position_pct(positions, aum),
+        market_concentration_pct=_market_concentration_pct(positions),
+        worst_day=qs(performance.worst_day) if performance.worst_day is not None else None,
+    )
+
+    investor_count = session.exec(
+        select(func.count(VaultAccount.id)).where(
+            VaultAccount.vault_id == vault.id, VaultAccount.share_balance > 0
+        )
+    ).one()
+
+    risk_state_row = session.get(VaultRiskState, vault.id)
+    close_only = bool(risk_state_row.close_only) if risk_state_row is not None else False
+    if risk_state_row is not None and risk_state_row.close_only and risk_state_row.close_only_reason:
+        risk_state_label = risk_state_row.close_only_reason
+    else:
+        risk_state_label = "normal"
+
+    return PublicAgentDetailOut(
+        agent=PublicAgentRefOut(
+            id=agent.id,
+            name=agent.name,
+            slug=agent.slug,
+            ticker=agent.ticker,
+            avatar_url=agent.avatar_url,
+            description=agent.description,
+            strategy_category=strategy_category,
+            created_at=agent.created_at,
+        ),
+        developer=_public_developer_out(agent, users_by_id),
+        mode=_MODE_INTERNAL_TO_PUBLIC.get(vault.mode, "paper"),
+        runtime_status=runtime_status,
+        vault=public_vault_out(vault),
+        performance=performance_out,
+        risk=risk,
+        investor_count=int(investor_count),
+        capacity_remaining=_capacity_remaining(q(vault.capacity), aum),
+        data_freshness=PublicDataFreshnessOut(
+            latest_nav_at=latest_complete_at, nav_status=nav_status
+        ),
+        close_only=close_only,
+        risk_state=risk_state_label,
     )

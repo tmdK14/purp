@@ -1338,3 +1338,88 @@ class ExploreStatsOut(BaseModel):
         "excluded from total_paper_aum."
     )
     as_of: datetime
+
+
+# --- Phase 5A: public, unauthenticated agent detail --------------------------
+
+
+class PublicDeveloperRefOut(BaseModel):
+    """The public developer identity: never the full wallet address."""
+
+    id: int | None = Field(description="The developer's user id, when one exists yet.")
+    display_name: str = Field(
+        description="Chosen display name, or a truncated wallet address as a fallback."
+    )
+
+
+class PublicAgentRefOut(BaseModel):
+    """The public-safe agent identity fields on the detail projection."""
+
+    id: int
+    name: str
+    slug: str | None
+    ticker: str
+    avatar_url: str
+    description: str
+    strategy_category: str
+    created_at: datetime
+
+
+class PublicRiskSummaryOut(BaseModel):
+    """Public-safe risk aggregates.
+
+    Every field is null, never zero, when its underlying data is unavailable
+    -- e.g. no completed NAV history yet, or no currently open position.
+    """
+
+    max_drawdown: str | None = Field(description="Fixed-precision decimal string.")
+    current_drawdown: str | None = Field(description="Fixed-precision decimal string.")
+    average_leverage: str | None = Field(description="Fixed-precision decimal string.")
+    peak_leverage: str | None = Field(description="Fixed-precision decimal string.")
+    largest_position_pct: str | None = Field(
+        description="Largest open position's notional as a fraction of net asset "
+        "value; null when NAV is unavailable or no position is open."
+    )
+    market_concentration_pct: str | None = Field(
+        description="The single most-exposed market's share of total gross open "
+        "exposure; null when no position is open."
+    )
+    worst_day: str | None = Field(description="Fixed-precision decimal string.")
+
+
+class PublicDataFreshnessOut(BaseModel):
+    latest_nav_at: datetime | None = Field(
+        description="Timestamp of the most recent status='complete' NAV snapshot; "
+        "null when the vault has never priced."
+    )
+    nav_status: Literal["complete", "unavailable"]
+
+
+class PublicAgentDetailOut(BaseModel):
+    """The full public projection for one published agent.
+
+    No auth, no owner wallet beyond the public developer identity, no
+    investor account data, no API-key/idempotency internals.
+    """
+
+    agent: PublicAgentRefOut
+    developer: PublicDeveloperRefOut
+    mode: Literal["paper", "shadow", "live"]
+    runtime_status: Literal["online", "stale", "offline", "none"]
+    vault: PublicVaultOut
+    performance: VaultPerformanceOut | None = Field(
+        description="Null when nav_status is 'unavailable' -- an unpriced vault "
+        "must never render fabricated returns."
+    )
+    risk: PublicRiskSummaryOut
+    investor_count: int
+    capacity_remaining: str | None = Field(
+        description="Fixed-precision decimal string, or null when capacity is "
+        "unlimited or NAV is unavailable."
+    )
+    data_freshness: PublicDataFreshnessOut
+    close_only: bool
+    risk_state: str = Field(
+        description="'normal', or the vault risk state's close_only_reason "
+        "('daily_loss'|'drawdown'|'disconnected'|'paused'|'manual') when close-only."
+    )

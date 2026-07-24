@@ -46,6 +46,7 @@ class ErrorCode(StrEnum):
     ACCOUNTING_MISMATCH = "ACCOUNTING_MISMATCH"
     # Phase 5A public marketplace explore.
     CURSOR_INVALID = "CURSOR_INVALID"
+    AGENT_NOT_FOUND = "AGENT_NOT_FOUND"
 
 
 class V1Error(Exception):

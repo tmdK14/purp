@@ -3034,7 +3034,8 @@
           "QUOTE_TOLERANCE_EXCEEDED",
           "FEE_LOCKED",
           "ACCOUNTING_MISMATCH",
-          "CURSOR_INVALID"
+          "CURSOR_INVALID",
+          "AGENT_NOT_FOUND"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -7277,6 +7278,313 @@
           "entry_price"
         ],
         "title": "PositionOut",
+        "type": "object"
+      },
+      "PublicAgentDetailOut": {
+        "description": "The full public projection for one published agent.\n\nNo auth, no owner wallet beyond the public developer identity, no\ninvestor account data, no API-key/idempotency internals.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/PublicAgentRefOut"
+          },
+          "capacity_remaining": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string, or null when capacity is unlimited or NAV is unavailable.",
+            "title": "Capacity Remaining"
+          },
+          "close_only": {
+            "title": "Close Only",
+            "type": "boolean"
+          },
+          "data_freshness": {
+            "$ref": "#/components/schemas/PublicDataFreshnessOut"
+          },
+          "developer": {
+            "$ref": "#/components/schemas/PublicDeveloperRefOut"
+          },
+          "investor_count": {
+            "title": "Investor Count",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "paper",
+              "shadow",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VaultPerformanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when nav_status is 'unavailable' -- an unpriced vault must never render fabricated returns."
+          },
+          "risk": {
+            "$ref": "#/components/schemas/PublicRiskSummaryOut"
+          },
+          "risk_state": {
+            "description": "'normal', or the vault risk state's close_only_reason ('daily_loss'|'drawdown'|'disconnected'|'paused'|'manual') when close-only.",
+            "title": "Risk State",
+            "type": "string"
+          },
+          "runtime_status": {
+            "enum": [
+              "online",
+              "stale",
+              "offline",
+              "none"
+            ],
+            "title": "Runtime Status",
+            "type": "string"
+          },
+          "vault": {
+            "$ref": "#/components/schemas/PublicVaultOut"
+          }
+        },
+        "required": [
+          "agent",
+          "developer",
+          "mode",
+          "runtime_status",
+          "vault",
+          "performance",
+          "risk",
+          "investor_count",
+          "capacity_remaining",
+          "data_freshness",
+          "close_only",
+          "risk_state"
+        ],
+        "title": "PublicAgentDetailOut",
+        "type": "object"
+      },
+      "PublicAgentRefOut": {
+        "description": "The public-safe agent identity fields on the detail projection.",
+        "properties": {
+          "avatar_url": {
+            "title": "Avatar Url",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "strategy_category": {
+            "title": "Strategy Category",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "ticker",
+          "avatar_url",
+          "description",
+          "strategy_category",
+          "created_at"
+        ],
+        "title": "PublicAgentRefOut",
+        "type": "object"
+      },
+      "PublicDataFreshnessOut": {
+        "properties": {
+          "latest_nav_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp of the most recent status='complete' NAV snapshot; null when the vault has never priced.",
+            "title": "Latest Nav At"
+          },
+          "nav_status": {
+            "enum": [
+              "complete",
+              "unavailable"
+            ],
+            "title": "Nav Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latest_nav_at",
+          "nav_status"
+        ],
+        "title": "PublicDataFreshnessOut",
+        "type": "object"
+      },
+      "PublicDeveloperRefOut": {
+        "description": "The public developer identity: never the full wallet address.",
+        "properties": {
+          "display_name": {
+            "description": "Chosen display name, or a truncated wallet address as a fallback.",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The developer's user id, when one exists yet.",
+            "title": "Id"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "PublicDeveloperRefOut",
+        "type": "object"
+      },
+      "PublicRiskSummaryOut": {
+        "description": "Public-safe risk aggregates.\n\nEvery field is null, never zero, when its underlying data is unavailable\n-- e.g. no completed NAV history yet, or no currently open position.",
+        "properties": {
+          "average_leverage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Average Leverage"
+          },
+          "current_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Current Drawdown"
+          },
+          "largest_position_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest open position's notional as a fraction of net asset value; null when NAV is unavailable or no position is open.",
+            "title": "Largest Position Pct"
+          },
+          "market_concentration_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The single most-exposed market's share of total gross open exposure; null when no position is open.",
+            "title": "Market Concentration Pct"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Max Drawdown"
+          },
+          "peak_leverage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Peak Leverage"
+          },
+          "worst_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Worst Day"
+          }
+        },
+        "required": [
+          "max_drawdown",
+          "current_drawdown",
+          "average_leverage",
+          "peak_leverage",
+          "largest_position_pct",
+          "market_concentration_pct",
+          "worst_day"
+        ],
+        "title": "PublicRiskSummaryOut",
         "type": "object"
       },
       "PublicVaultOut": {
@@ -23399,6 +23707,66 @@
         "summary": "Read the caller's position in one vault",
         "tags": [
           "v1-investor"
+        ]
+      }
+    },
+    "/v1/public/agents/{agent_id}": {
+      "get": {
+        "description": "Computes NAV and performance live for this single vault (allowed -- unlike the list endpoint, a detail read is bounded to one vault's own series). Private, unpublished, archived, and nonexistent agent ids all return the identical typed 404 body.",
+        "operationId": "public_agent_detail_endpoint_v1_public_agents__agent_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAgentDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read one published public agent's full projection (no auth)",
+        "tags": [
+          "v1-public"
         ]
       }
     },

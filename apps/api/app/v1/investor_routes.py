@@ -41,6 +41,7 @@ from .vaults import deposits as deposit_service
 from .vaults import portfolio as portfolio_service
 from .vaults import returns as returns_service
 from .vaults import withdrawals as withdrawal_service
+from .vaults.public_projection import public_vault_out as _public_vault_out
 
 
 router = APIRouter(prefix="/v1", tags=["v1-investor"])
@@ -258,30 +259,6 @@ def _portfolio_row_out(row) -> PortfolioVaultRowOut:
         total_deposited=qs(row.total_deposited),
         total_withdrawn=qs(row.total_withdrawn),
         average_entry_share_price=qs(row.average_entry_share_price),
-    )
-
-
-def _public_vault_out(vault: Vault) -> PublicVaultOut:
-    created = vault.created_at
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
-    age = max(0, int((datetime.now(timezone.utc) - created).total_seconds()))
-    return PublicVaultOut(
-        id=vault.id,
-        name=vault.name,
-        mode=vault.mode,
-        status=vault.status,
-        share_price=qs(vault.share_price),
-        net_asset_value=qs(vault.net_asset_value),
-        capacity=qs(vault.capacity),
-        minimum_deposit=qs(vault.minimum_deposit),
-        maximum_deposit_per_user=qs(vault.maximum_deposit_per_user),
-        performance_fee_bps=vault.performance_fee_bps,
-        protocol_fee_share_bps=vault.protocol_fee_share_bps,
-        deposits_enabled=vault.deposits_enabled,
-        withdrawals_enabled=vault.withdrawals_enabled,
-        vault_age_seconds=age,
-        created_at=vault.created_at,
     )
 
 

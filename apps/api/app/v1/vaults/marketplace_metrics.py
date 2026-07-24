@@ -68,6 +68,7 @@ from ..money import add, decimal_to_rank, div, dln, mul, q
 from ..models import NavSnapshot, Vault, VaultAccount, VaultMarketplaceMetrics, VaultRiskLimits
 from .nav import compute_nav
 from .returns import compute_performance
+from .runtime_status import runtime_status_from_deployment
 
 
 ZERO = q(Decimal(0))
@@ -94,16 +95,6 @@ def _clamp(value: Decimal, lo: Decimal, hi: Decimal) -> Decimal:
     if value > hi:
         return hi
     return value
-
-
-def _runtime_status(deployment: AgentDeployment | None) -> str:
-    if deployment is None:
-        return "none"
-    if deployment.status == "running":
-        return "online"
-    if deployment.status == "degraded":
-        return "stale"
-    return "offline"
 
 
 def _risk_adjusted_score(
@@ -238,7 +229,7 @@ def refresh_marketplace_metrics(session: Session, *, now: datetime) -> int:
 
         row.agent_id = agent.id
         row.mode = vault.mode
-        row.runtime_status = _runtime_status(deployment)
+        row.runtime_status = runtime_status_from_deployment(deployment)
         row.share_price = share_price
         row.aum = aum
         row.return_7d = performance.return_7d
