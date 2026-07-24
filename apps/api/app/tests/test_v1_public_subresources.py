@@ -658,6 +658,64 @@ def test_decisions_pagination_cursor(client, decisions_world):
     assert second["next_cursor"] is None
 
 
+def test_decisions_excludes_readiness_probes(client, engine):
+    """write_decision persists a decision row identically whether it's a live
+    run or a readiness run -- the only signal is the linked trade intent's
+    ``is_readiness_test`` flag. A structural paper probe from a readiness run
+    must never surface on the public decisions feed as a real decision."""
+    with Session(engine) as session:
+        agent = _make_agent(
+            session, name="Readiness Decision Bot", ticker="RDYB", owner_address="0x" + "f6" * 20
+        )
+        vault = _make_vault(session, agent)
+        version, deployment_id = _deployment_version(session, agent)
+
+        real_intent = _trade_intent(
+            session, agent, vault, version, deployment_id,
+            market="BTC-PERP", side="long", notional="1000",
+            created_at=FIXED_NOW - timedelta(hours=2),
+        )
+        _risk_decision(session, real_intent, decision="approved", reason_code="ok")
+        _decision(
+            session, agent, version, deployment_id,
+            trade_intent_id=real_intent.id, summary="real decision",
+            created_at=FIXED_NOW - timedelta(hours=2),
+        )
+
+        readiness_intent = _trade_intent(
+            session, agent, vault, version, deployment_id,
+            market="ETH-PERP", side="short", notional="500",
+            created_at=FIXED_NOW - timedelta(hours=1), is_readiness_test=True,
+        )
+        _risk_decision(session, readiness_intent, decision="approved", reason_code="ok")
+        _decision(
+            session, agent, version, deployment_id,
+            trade_intent_id=readiness_intent.id, summary="readiness probe decision",
+            created_at=FIXED_NOW - timedelta(hours=1),
+        )
+
+        session.commit()
+        agent_id = agent.id
+
+    response = client.get(f"/v1/public/agents/{agent_id}/decisions")
+    assert response.status_code == 200, response.text
+    summaries = [item["summary"] for item in response.json()["items"]]
+    assert summaries == ["real decision"]
+    assert "readiness probe decision" not in summaries
+
+
+def test_trades_and_decisions_already_scoped_fills_via_readiness_intent_join(client, trades_world):
+    """The trades endpoint's fill leak is prevented by joining through
+    Order -> TradeIntent and filtering ``is_readiness_test``: a fill can only
+    exist if it belongs to an order, and every order carries a
+    trade_intent_id, so this join is exhaustive -- no fill can bypass it."""
+    response = client.get(f"/v1/public/agents/{trades_world}/trades")
+    assert response.status_code == 200, response.text
+    # trades_world seeds one readiness fill alongside two real ones; only the
+    # real ones may appear.
+    assert len(response.json()["items"]) == 2
+
+
 # --- versions ------------------------------------------------------------------
 
 

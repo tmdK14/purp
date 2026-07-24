@@ -939,7 +939,23 @@ def public_agent_decisions_endpoint(
         raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
     agent, _vault = row
 
-    statement = select(V1AgentDecision).where(V1AgentDecision.agent_id == agent.id)
+    # Readiness runs write real decision rows (the agent's structural paper
+    # probes reason and report like any live run), but they must never
+    # surface as public decisions. A decision is only identifiable as a
+    # readiness probe through its linked trade intent, so exclude rows whose
+    # intent is a readiness row; unlinked decisions (no trade_intent_id) pass
+    # through unaffected.
+    statement = (
+        select(V1AgentDecision)
+        .join(TradeIntent, TradeIntent.id == V1AgentDecision.trade_intent_id, isouter=True)
+        .where(
+            V1AgentDecision.agent_id == agent.id,
+            or_(
+                V1AgentDecision.trade_intent_id.is_(None),
+                TradeIntent.is_readiness_test.is_(False),
+            ),
+        )
+    )
     if cursor is not None:
         cursor_raw, cursor_id = decode_cursor(cursor, expected_sort="decisions")
         cursor_dt = _parse_cursor_datetime(cursor_raw)
@@ -966,7 +982,10 @@ def public_agent_decisions_endpoint(
         intents_by_id = {
             i.id: i
             for i in session.exec(
-                select(TradeIntent).where(TradeIntent.id.in_(trade_intent_ids))
+                select(TradeIntent).where(
+                    TradeIntent.id.in_(trade_intent_ids),
+                    TradeIntent.is_readiness_test.is_(False),
+                )
             ).all()
         }
         risk_by_intent_id = {
