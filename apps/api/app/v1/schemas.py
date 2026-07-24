@@ -1423,3 +1423,107 @@ class PublicAgentDetailOut(BaseModel):
         description="'normal', or the vault risk state's close_only_reason "
         "('daily_loss'|'drawdown'|'disconnected'|'paused'|'manual') when close-only."
     )
+
+
+# --- Phase 5A: public agent sub-resources + downsampled performance series ---
+
+
+class PublicPositionOut(BaseModel):
+    """One currently open position, stripped of vault/account identifiers."""
+
+    market: str
+    side: str
+    size: str = Field(description="Fixed-precision decimal string.")
+    entry_price: str = Field(description="Fixed-precision decimal string.")
+    mark_price: str = Field(description="Fixed-precision decimal string.")
+    unrealized_pnl: str = Field(description="Fixed-precision decimal string.")
+    leverage: str = Field(description="Fixed-precision decimal string.")
+    liquidation_distance_pct: str | None = Field(
+        description="abs(liquidation_price - mark_price) / mark_price as a "
+        "fraction; null when no liquidation price is set or mark_price is not "
+        "positive."
+    )
+
+
+class PublicPositionPageOut(BaseModel):
+    items: list[PublicPositionOut]
+    next_cursor: str | None
+
+
+class PublicTradeOut(BaseModel):
+    """One fill, stripped of order/vault identifiers."""
+
+    market: str
+    side: str
+    size: str = Field(description="Fixed-precision decimal string.")
+    price: str = Field(description="Fixed-precision decimal string.")
+    fee: str = Field(description="Fixed-precision decimal string.")
+    executed_at: datetime
+
+
+class PublicTradePageOut(BaseModel):
+    items: list[PublicTradeOut]
+    next_cursor: str | None
+
+
+class PublicDecisionIntentOut(BaseModel):
+    market: str
+    side: str
+    notional: str | None = Field(
+        description="Fixed-precision decimal string; null when the linked "
+        "trade intent did not state a notional."
+    )
+
+
+class PublicDecisionOut(BaseModel):
+    """A runtime-posted agent decision, joined to its risk outcome.
+
+    ``source`` is a contract-level constant: every decision surfaced here is
+    the agent's own self-reported claim (summary/reasoning/evidence), never
+    something the risk engine verified. ``risk_outcome``/``rejection_reason_code``
+    come from the linked ``RiskDecision`` row when one exists.
+    """
+
+    id: int
+    created_at: datetime
+    source: Literal["agent_reported"] = "agent_reported"
+    summary: str
+    evidence: list[str] = Field(
+        description="Each runtime-submitted evidence entry, canonically "
+        "JSON-stringified -- evidence entries carry no fixed schema."
+    )
+    confidence: str | None = Field(
+        default=None, description="Fixed-precision decimal string when set."
+    )
+    intent: PublicDecisionIntentOut | None = Field(
+        description="Null when this decision is not linked to a trade intent."
+    )
+    risk_outcome: Literal["approved", "rejected"] | None = Field(
+        description="Null when not linked to a risk decision."
+    )
+    rejection_reason_code: str | None = Field(
+        description="Set only when risk_outcome is 'rejected'."
+    )
+    outcome_pnl: str | None = Field(
+        default=None,
+        description="Always null today: no existing linkage connects a "
+        "runtime-posted decision to realized P&L, so this is never fabricated.",
+    )
+
+
+class PublicDecisionPageOut(BaseModel):
+    items: list[PublicDecisionOut]
+    next_cursor: str | None
+
+
+class PublicVersionOut(BaseModel):
+    """An agent version with no strategy_config/system_prompt internals."""
+
+    version: int
+    activated_at: datetime | None
+    changelog: str
+
+
+class PublicVersionPageOut(BaseModel):
+    items: list[PublicVersionOut]
+    next_cursor: str | None

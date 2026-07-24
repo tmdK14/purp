@@ -7459,6 +7459,171 @@
         "title": "PublicDataFreshnessOut",
         "type": "object"
       },
+      "PublicDecisionIntentOut": {
+        "properties": {
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "notional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string; null when the linked trade intent did not state a notional.",
+            "title": "Notional"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "side",
+          "notional"
+        ],
+        "title": "PublicDecisionIntentOut",
+        "type": "object"
+      },
+      "PublicDecisionOut": {
+        "description": "A runtime-posted agent decision, joined to its risk outcome.\n\n``source`` is a contract-level constant: every decision surfaced here is\nthe agent's own self-reported claim (summary/reasoning/evidence), never\nsomething the risk engine verified. ``risk_outcome``/``rejection_reason_code``\ncome from the linked ``RiskDecision`` row when one exists.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when set.",
+            "title": "Confidence"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Each runtime-submitted evidence entry, canonically JSON-stringified -- evidence entries carry no fixed schema.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicDecisionIntentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when this decision is not linked to a trade intent."
+          },
+          "outcome_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always null today: no existing linkage connects a runtime-posted decision to realized P&L, so this is never fabricated.",
+            "title": "Outcome Pnl"
+          },
+          "rejection_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when risk_outcome is 'rejected'.",
+            "title": "Rejection Reason Code"
+          },
+          "risk_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "approved",
+                  "rejected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not linked to a risk decision.",
+            "title": "Risk Outcome"
+          },
+          "source": {
+            "const": "agent_reported",
+            "default": "agent_reported",
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "summary",
+          "evidence",
+          "intent",
+          "risk_outcome",
+          "rejection_reason_code"
+        ],
+        "title": "PublicDecisionOut",
+        "type": "object"
+      },
+      "PublicDecisionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicDecisionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PublicDecisionPageOut",
+        "type": "object"
+      },
       "PublicDeveloperRefOut": {
         "description": "The public developer identity: never the full wallet address.",
         "properties": {
@@ -7485,6 +7650,96 @@
           "display_name"
         ],
         "title": "PublicDeveloperRefOut",
+        "type": "object"
+      },
+      "PublicPositionOut": {
+        "description": "One currently open position, stripped of vault/account identifiers.",
+        "properties": {
+          "entry_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Entry Price",
+            "type": "string"
+          },
+          "leverage": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Leverage",
+            "type": "string"
+          },
+          "liquidation_distance_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "abs(liquidation_price - mark_price) / mark_price as a fraction; null when no liquidation price is set or mark_price is not positive.",
+            "title": "Liquidation Distance Pct"
+          },
+          "mark_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Mark Price",
+            "type": "string"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "size": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Size",
+            "type": "string"
+          },
+          "unrealized_pnl": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Unrealized Pnl",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "side",
+          "size",
+          "entry_price",
+          "mark_price",
+          "unrealized_pnl",
+          "leverage",
+          "liquidation_distance_pct"
+        ],
+        "title": "PublicPositionOut",
+        "type": "object"
+      },
+      "PublicPositionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPositionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PublicPositionPageOut",
         "type": "object"
       },
       "PublicRiskSummaryOut": {
@@ -7587,6 +7842,77 @@
         "title": "PublicRiskSummaryOut",
         "type": "object"
       },
+      "PublicTradeOut": {
+        "description": "One fill, stripped of order/vault identifiers.",
+        "properties": {
+          "executed_at": {
+            "format": "date-time",
+            "title": "Executed At",
+            "type": "string"
+          },
+          "fee": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Fee",
+            "type": "string"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Price",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "size": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "side",
+          "size",
+          "price",
+          "fee",
+          "executed_at"
+        ],
+        "title": "PublicTradeOut",
+        "type": "object"
+      },
+      "PublicTradePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTradeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PublicTradePageOut",
+        "type": "object"
+      },
       "PublicVaultOut": {
         "description": "The public vault card. Deliberately carries no investor account data.",
         "properties": {
@@ -7675,6 +8001,66 @@
           "created_at"
         ],
         "title": "PublicVaultOut",
+        "type": "object"
+      },
+      "PublicVersionOut": {
+        "description": "An agent version with no strategy_config/system_prompt internals.",
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "changelog": {
+            "title": "Changelog",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "activated_at",
+          "changelog"
+        ],
+        "title": "PublicVersionOut",
+        "type": "object"
+      },
+      "PublicVersionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PublicVersionPageOut",
         "type": "object"
       },
       "ReadinessResultOut": {
@@ -23765,6 +24151,448 @@
           }
         },
         "summary": "Read one published public agent's full projection (no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/public/agents/{agent_id}/decisions": {
+      "get": {
+        "description": "Every decision here is the agent's own self-reported claim -- `source` is pinned to 'agent_reported'. Joined (via two batched queries, never a per-row loop) to the linked trade intent and its risk outcome when one exists. `outcome_pnl` is always null: no existing linkage connects a runtime decision to realized P&L. Cursor-paginated on (created_at, id), newest first.",
+        "operationId": "public_agent_decisions_endpoint_v1_public_agents__agent_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDecisionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List a published public agent's runtime-reported decisions (no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/public/agents/{agent_id}/positions": {
+      "get": {
+        "description": "Currently open positions only, stripped of vault/account identifiers. Cursor-paginated on (opened_at, id), newest first.",
+        "operationId": "public_agent_positions_endpoint_v1_public_agents__agent_id__positions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPositionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List a published public agent's open positions (no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/public/agents/{agent_id}/trades": {
+      "get": {
+        "description": "Readiness-test fills are excluded, exactly like the owner fills endpoint. Cursor-paginated on (created_at, id), newest first.",
+        "operationId": "public_agent_trades_endpoint_v1_public_agents__agent_id__trades_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTradePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List a published public agent's fills (no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/public/agents/{agent_id}/versions": {
+      "get": {
+        "description": "No strategy_config, system_prompt, or other build internals -- only the version number, activation time, and changelog. Cursor-paginated on (created_at, id), newest first.",
+        "operationId": "public_agent_versions_endpoint_v1_public_agents__agent_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVersionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List a published public agent's versions (no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/public/vaults/{vault_id}/performance-series": {
+      "get": {
+        "description": "One bucket per interval across the requested range, newest bucket last. A bucket with no recorded NAV snapshot is an explicit status='unavailable' gap point -- it is never interpolated from a neighboring bucket. Hard-capped at 400 points: `interval=hour` is forced to `day` whenever the requested range would otherwise exceed the cap (always true for `range=all` on a sufficiently old vault, and also true for wide fixed ranges at hourly granularity).",
+        "operationId": "public_vault_performance_series_endpoint_v1_public_vaults__vault_id__performance_series_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "30d",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "title": "Interval",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavSeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read a published public agent's downsampled NAV performance series (no auth)",
         "tags": [
           "v1-public"
         ]

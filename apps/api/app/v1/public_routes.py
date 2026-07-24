@@ -77,6 +77,7 @@ let a caller distinguish "exists but hidden" from "does not exist".
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -90,28 +91,43 @@ from ..database import get_session
 from ..models import AgentDeployment, AgentProfileVersion, StrategyAgent
 from .errors import ErrorCode, V1Error
 from .models import (
+    AgentVersion,
     Fill,
     NavSnapshot,
     Order,
     Position,
+    RiskDecision,
+    TradeIntent,
     User,
+    V1AgentDecision,
     Vault,
     VaultAccount,
     VaultMarketplaceMetrics,
     VaultRiskState,
 )
-from .money import add, decimal_to_rank, div, q, qs
+from .money import add, decimal_to_rank, div, q, qs, sub
 from .public_cursor import decode_cursor, encode_cursor
 from .schemas import (
     ExploreAgentCardOut,
     ExploreDeveloperOut,
     ExplorePageOut,
     ExploreStatsOut,
+    NavPointOut,
+    NavSeriesOut,
     PublicAgentDetailOut,
     PublicAgentRefOut,
     PublicDataFreshnessOut,
+    PublicDecisionIntentOut,
+    PublicDecisionOut,
+    PublicDecisionPageOut,
     PublicDeveloperRefOut,
+    PublicPositionOut,
+    PublicPositionPageOut,
     PublicRiskSummaryOut,
+    PublicTradeOut,
+    PublicTradePageOut,
+    PublicVersionOut,
+    PublicVersionPageOut,
     VaultPerformanceOut,
 )
 from .vaults.nav import compute_nav
@@ -734,3 +750,464 @@ def public_agent_detail_endpoint(agent_id: int, session: Session = Depends(get_s
         close_only=close_only,
         risk_state=risk_state_label,
     )
+
+
+# --- Task A5: public agent sub-resources + downsampled performance series ---
+#
+# Four cursor-paginated sub-resource lists (positions, trades, decisions,
+# versions) plus one keyset-free downsampled NAV series. Every list uses the
+# same opaque `encode_cursor`/`decode_cursor` keyset machinery as
+# `explore_agents_endpoint`, but keyed on (created_at, id) instead of a
+# ranked metric -- each sub-resource has exactly one order (newest first),
+# so there is no `sort` query parameter and no per-sort column table.
+#
+# Eligibility for every endpoint here is `_agent_detail_eligible` (agent-keyed)
+# or `_agent_by_vault_eligible` (vault-keyed, for performance-series) -- the
+# identical not-archived/published/public/has-a-vault guard as the detail
+# endpoint above, so a private/unpublished/archived/nonexistent agent (or the
+# vault behind one) all 404 the same indistinguishable way.
+
+
+def _parse_cursor_datetime(raw: str | None) -> datetime:
+    if raw is None:
+        raise V1Error(422, ErrorCode.CURSOR_INVALID, "cursor value must not be null")
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as error:
+        raise V1Error(422, ErrorCode.CURSOR_INVALID, "cursor value is not a valid timestamp") from error
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _created_at_keyset_predicate(created_at_col, id_col, cursor_created_at: datetime, cursor_id: int):
+    """Rows strictly after ``(cursor_created_at, cursor_id)`` in a DESC, DESC ordering."""
+    return or_(
+        created_at_col < cursor_created_at,
+        and_(created_at_col == cursor_created_at, id_col < cursor_id),
+    )
+
+
+def _liquidation_distance_pct(position: Position) -> str | None:
+    if position.liquidation_price is None:
+        return None
+    mark = q(position.mark_price)
+    if mark <= 0:
+        return None
+    distance = q(sub(q(position.liquidation_price), mark)).copy_abs()
+    return qs(q(div(distance, mark)))
+
+
+def _public_position_out(position: Position) -> PublicPositionOut:
+    return PublicPositionOut(
+        market=position.market,
+        side=position.side,
+        size=qs(position.quantity),
+        entry_price=qs(position.entry_price),
+        mark_price=qs(position.mark_price),
+        unrealized_pnl=qs(position.unrealized_pnl),
+        leverage=qs(position.leverage),
+        liquidation_distance_pct=_liquidation_distance_pct(position),
+    )
+
+
+@public_router.get(
+    "/public/agents/{agent_id}/positions",
+    response_model=PublicPositionPageOut,
+    summary="List a published public agent's open positions (no auth)",
+    description=(
+        "Currently open positions only, stripped of vault/account "
+        "identifiers. Cursor-paginated on (opened_at, id), newest first."
+    ),
+)
+def public_agent_positions_endpoint(
+    agent_id: int,
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    row = _agent_detail_eligible(session, agent_id)
+    if row is None:
+        raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
+    _agent, vault = row
+
+    statement = select(Position).where(Position.vault_id == vault.id, Position.status == "open")
+    if cursor is not None:
+        cursor_raw, cursor_id = decode_cursor(cursor, expected_sort="positions")
+        cursor_dt = _parse_cursor_datetime(cursor_raw)
+        statement = statement.where(
+            _created_at_keyset_predicate(Position.opened_at, Position.id, cursor_dt, cursor_id)
+        )
+    statement = statement.order_by(Position.opened_at.desc(), Position.id.desc()).limit(limit + 1)
+    rows = session.exec(statement).all()
+
+    has_next = len(rows) > limit
+    page = rows[:limit]
+    next_cursor: str | None = None
+    if has_next and page:
+        last = page[-1]
+        next_cursor = encode_cursor("positions", last.opened_at.isoformat(), last.id)
+
+    return PublicPositionPageOut(
+        items=[_public_position_out(p) for p in page], next_cursor=next_cursor
+    )
+
+
+def _public_trade_out(fill: Fill, order: Order) -> PublicTradeOut:
+    return PublicTradeOut(
+        market=order.market,
+        side=order.side,
+        size=qs(fill.quantity),
+        price=qs(fill.price),
+        fee=qs(fill.fee),
+        executed_at=fill.filled_at,
+    )
+
+
+@public_router.get(
+    "/public/agents/{agent_id}/trades",
+    response_model=PublicTradePageOut,
+    summary="List a published public agent's fills (no auth)",
+    description=(
+        "Readiness-test fills are excluded, exactly like the owner fills "
+        "endpoint. Cursor-paginated on (created_at, id), newest first."
+    ),
+)
+def public_agent_trades_endpoint(
+    agent_id: int,
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    row = _agent_detail_eligible(session, agent_id)
+    if row is None:
+        raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
+    agent, _vault = row
+
+    statement = (
+        select(Fill, Order)
+        .join(Order, Order.id == Fill.order_id)
+        .join(TradeIntent, TradeIntent.id == Order.trade_intent_id)
+        .where(Order.agent_id == agent.id, TradeIntent.is_readiness_test.is_(False))
+    )
+    if cursor is not None:
+        cursor_raw, cursor_id = decode_cursor(cursor, expected_sort="trades")
+        cursor_dt = _parse_cursor_datetime(cursor_raw)
+        statement = statement.where(
+            _created_at_keyset_predicate(Fill.created_at, Fill.id, cursor_dt, cursor_id)
+        )
+    statement = statement.order_by(Fill.created_at.desc(), Fill.id.desc()).limit(limit + 1)
+    rows = session.exec(statement).all()
+
+    has_next = len(rows) > limit
+    page = rows[:limit]
+    next_cursor: str | None = None
+    if has_next and page:
+        last_fill, _last_order = page[-1]
+        next_cursor = encode_cursor("trades", last_fill.created_at.isoformat(), last_fill.id)
+
+    return PublicTradePageOut(
+        items=[_public_trade_out(fill, order) for fill, order in page], next_cursor=next_cursor
+    )
+
+
+@public_router.get(
+    "/public/agents/{agent_id}/decisions",
+    response_model=PublicDecisionPageOut,
+    summary="List a published public agent's runtime-reported decisions (no auth)",
+    description=(
+        "Every decision here is the agent's own self-reported claim -- "
+        "`source` is pinned to 'agent_reported'. Joined (via two batched "
+        "queries, never a per-row loop) to the linked trade intent and its "
+        "risk outcome when one exists. `outcome_pnl` is always null: no "
+        "existing linkage connects a runtime decision to realized P&L. "
+        "Cursor-paginated on (created_at, id), newest first."
+    ),
+)
+def public_agent_decisions_endpoint(
+    agent_id: int,
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    row = _agent_detail_eligible(session, agent_id)
+    if row is None:
+        raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
+    agent, _vault = row
+
+    statement = select(V1AgentDecision).where(V1AgentDecision.agent_id == agent.id)
+    if cursor is not None:
+        cursor_raw, cursor_id = decode_cursor(cursor, expected_sort="decisions")
+        cursor_dt = _parse_cursor_datetime(cursor_raw)
+        statement = statement.where(
+            _created_at_keyset_predicate(V1AgentDecision.created_at, V1AgentDecision.id, cursor_dt, cursor_id)
+        )
+    statement = statement.order_by(V1AgentDecision.created_at.desc(), V1AgentDecision.id.desc()).limit(
+        limit + 1
+    )
+    rows = session.exec(statement).all()
+
+    has_next = len(rows) > limit
+    page = rows[:limit]
+
+    # Two bounded, batched queries across the whole page -- never a
+    # per-decision round trip -- to join each decision's linked trade intent
+    # and (via the intent) its risk outcome.
+    trade_intent_ids = sorted(
+        {d.trade_intent_id for d in page if d.trade_intent_id is not None}
+    )
+    intents_by_id: dict[int, TradeIntent] = {}
+    risk_by_intent_id: dict[int, RiskDecision] = {}
+    if trade_intent_ids:
+        intents_by_id = {
+            i.id: i
+            for i in session.exec(
+                select(TradeIntent).where(TradeIntent.id.in_(trade_intent_ids))
+            ).all()
+        }
+        risk_by_intent_id = {
+            r.trade_intent_id: r
+            for r in session.exec(
+                select(RiskDecision).where(RiskDecision.trade_intent_id.in_(trade_intent_ids))
+            ).all()
+        }
+
+    items: list[PublicDecisionOut] = []
+    for decision in page:
+        intent_out: PublicDecisionIntentOut | None = None
+        risk_outcome: Literal["approved", "rejected"] | None = None
+        rejection_reason_code: str | None = None
+        if decision.trade_intent_id is not None:
+            intent = intents_by_id.get(decision.trade_intent_id)
+            if intent is not None:
+                intent_out = PublicDecisionIntentOut(
+                    market=intent.market,
+                    side=intent.side,
+                    notional=(
+                        qs(intent.requested_notional)
+                        if intent.requested_notional is not None
+                        else None
+                    ),
+                )
+                risk = risk_by_intent_id.get(intent.id)
+                if risk is not None:
+                    risk_outcome = risk.decision
+                    if risk.decision == "rejected":
+                        rejection_reason_code = risk.reason_code
+        items.append(
+            PublicDecisionOut(
+                id=decision.id,
+                created_at=decision.created_at,
+                source="agent_reported",
+                summary=decision.summary,
+                evidence=[
+                    json.dumps(entry, sort_keys=True, separators=(",", ":"))
+                    for entry in decision.evidence
+                ],
+                confidence=qs(decision.confidence) if decision.confidence is not None else None,
+                intent=intent_out,
+                risk_outcome=risk_outcome,
+                rejection_reason_code=rejection_reason_code,
+                outcome_pnl=None,
+            )
+        )
+
+    next_cursor: str | None = None
+    if has_next and page:
+        last = page[-1]
+        next_cursor = encode_cursor("decisions", last.created_at.isoformat(), last.id)
+
+    return PublicDecisionPageOut(items=items, next_cursor=next_cursor)
+
+
+@public_router.get(
+    "/public/agents/{agent_id}/versions",
+    response_model=PublicVersionPageOut,
+    summary="List a published public agent's versions (no auth)",
+    description=(
+        "No strategy_config, system_prompt, or other build internals -- "
+        "only the version number, activation time, and changelog. "
+        "Cursor-paginated on (created_at, id), newest first."
+    ),
+)
+def public_agent_versions_endpoint(
+    agent_id: int,
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    row = _agent_detail_eligible(session, agent_id)
+    if row is None:
+        raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
+    agent, _vault = row
+
+    statement = select(AgentVersion).where(AgentVersion.agent_id == agent.id)
+    if cursor is not None:
+        cursor_raw, cursor_id = decode_cursor(cursor, expected_sort="versions")
+        cursor_dt = _parse_cursor_datetime(cursor_raw)
+        statement = statement.where(
+            _created_at_keyset_predicate(AgentVersion.created_at, AgentVersion.id, cursor_dt, cursor_id)
+        )
+    statement = statement.order_by(AgentVersion.created_at.desc(), AgentVersion.id.desc()).limit(
+        limit + 1
+    )
+    rows = session.exec(statement).all()
+
+    has_next = len(rows) > limit
+    page = rows[:limit]
+    next_cursor: str | None = None
+    if has_next and page:
+        last = page[-1]
+        next_cursor = encode_cursor("versions", last.created_at.isoformat(), last.id)
+
+    return PublicVersionPageOut(
+        items=[
+            PublicVersionOut(version=v.version_number, activated_at=v.activated_at, changelog=v.changelog)
+            for v in page
+        ],
+        next_cursor=next_cursor,
+    )
+
+
+# --- performance-series: downsampled NAV, keyed by vault_id -----------------
+
+_PERFORMANCE_SERIES_CAP = 400
+_PERFORMANCE_RANGE_DELTAS: dict[str, timedelta] = {
+    "7d": timedelta(days=7),
+    "30d": timedelta(days=30),
+    "90d": timedelta(days=90),
+}
+
+
+def _agent_by_vault_eligible(session: Session, vault_id: int) -> tuple[StrategyAgent, Vault] | None:
+    """The (agent, vault) pair for ``vault_id`` iff its agent is publicly visible.
+
+    Applies the exact same eligibility guard as ``_agent_detail_eligible``,
+    just entered from the vault side -- this endpoint is keyed by vault_id,
+    but a vault behind a private/unpublished/archived agent must 404 the same
+    indistinguishable way.
+    """
+    return session.exec(
+        select(StrategyAgent, Vault)
+        .join(Vault, Vault.id == StrategyAgent.vault_id)
+        .where(
+            Vault.id == vault_id,
+            StrategyAgent.status != "archived",
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.visibility == "public",
+        )
+    ).first()
+
+
+def _bucket_floor(ts: datetime, interval: str) -> datetime:
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    if interval == "hour":
+        return ts.replace(minute=0, second=0, microsecond=0)
+    return ts.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _bucket_key(ts: datetime, interval: str) -> str:
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts.strftime("%Y-%m-%dT%H") if interval == "hour" else ts.strftime("%Y-%m-%d")
+
+
+def _bucket_starts(start: datetime, end: datetime, interval: str) -> list[datetime]:
+    step = timedelta(hours=1) if interval == "hour" else timedelta(days=1)
+    cursor = _bucket_floor(start, interval)
+    end_bucket = _bucket_floor(end, interval)
+    buckets: list[datetime] = []
+    while cursor <= end_bucket:
+        buckets.append(cursor)
+        cursor += step
+    return buckets or [end_bucket]
+
+
+@public_router.get(
+    "/public/vaults/{vault_id}/performance-series",
+    response_model=NavSeriesOut,
+    summary="Read a published public agent's downsampled NAV performance series (no auth)",
+    description=(
+        "One bucket per interval across the requested range, newest bucket "
+        "last. A bucket with no recorded NAV snapshot is an explicit "
+        "status='unavailable' gap point -- it is never interpolated from a "
+        "neighboring bucket. Hard-capped at 400 points: `interval=hour` is "
+        "forced to `day` whenever the requested range would otherwise exceed "
+        "the cap (always true for `range=all` on a sufficiently old vault, "
+        "and also true for wide fixed ranges at hourly granularity)."
+    ),
+)
+def public_vault_performance_series_endpoint(
+    vault_id: int,
+    range: Literal["7d", "30d", "90d", "all"] = Query(default="30d"),
+    interval: Literal["hour", "day"] = Query(default="day"),
+    session: Session = Depends(get_session),
+):
+    row = _agent_by_vault_eligible(session, vault_id)
+    if row is None:
+        raise V1Error(404, ErrorCode.AGENT_NOT_FOUND, "Agent not found")
+    _agent, vault = row
+    now = datetime.now(timezone.utc)
+
+    if range == "all":
+        start = vault.created_at
+    else:
+        start = now - _PERFORMANCE_RANGE_DELTAS[range]
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if start > now:
+        start = now
+
+    effective_interval = interval
+    buckets = _bucket_starts(start, now, effective_interval)
+    if effective_interval == "hour" and len(buckets) > _PERFORMANCE_SERIES_CAP:
+        effective_interval = "day"
+        buckets = _bucket_starts(start, now, effective_interval)
+    if len(buckets) > _PERFORMANCE_SERIES_CAP:
+        buckets = buckets[-_PERFORMANCE_SERIES_CAP:]
+
+    rows = session.exec(
+        select(NavSnapshot)
+        .where(
+            NavSnapshot.vault_id == vault.id,
+            NavSnapshot.timestamp >= start,
+            NavSnapshot.timestamp <= now,
+        )
+        .order_by(NavSnapshot.id)
+    ).all()
+
+    # Last snapshot per bucket wins -- the same "last observation in the
+    # bucket" downsampling `vault_nav_series_endpoint` uses, just against a
+    # full expected bucket list instead of only the buckets that have data,
+    # so a bucket with zero snapshots surfaces as an explicit gap below
+    # rather than silently disappearing from the series.
+    by_bucket: dict[str, NavSnapshot] = {}
+    for snap_row in rows:
+        by_bucket[_bucket_key(snap_row.timestamp, effective_interval)] = snap_row
+
+    points: list[NavPointOut] = []
+    for bucket_start in buckets:
+        snap_row = by_bucket.get(_bucket_key(bucket_start, effective_interval))
+        if snap_row is not None:
+            points.append(
+                NavPointOut(
+                    timestamp=snap_row.timestamp,
+                    share_price=qs(snap_row.share_price),
+                    net_assets=qs(snap_row.net_assets),
+                    status=snap_row.status,
+                )
+            )
+        else:
+            # A true gap: never carried forward from a neighboring bucket,
+            # never fabricated -- status alone conveys "no data", and the
+            # zero value mirrors how an unavailable NavSnapshot row itself
+            # is already recorded (see vaults/nav.py::write_nav_snapshot).
+            points.append(
+                NavPointOut(
+                    timestamp=bucket_start,
+                    share_price=qs(Decimal(0)),
+                    net_assets=qs(Decimal(0)),
+                    status="unavailable",
+                )
+            )
+
+    return NavSeriesOut(vault_id=vault.id, interval=effective_interval, points=points)
