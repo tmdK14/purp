@@ -14,9 +14,10 @@ public marketplace reads`), branch `codex/v2-runtime-sdk-impl`.
 > 1666 passed, 1 skipped as of head `a892ecb` (controller-verified, not
 > re-run in this task).
 
-This count is cited as given by the task brief / prior controller
-verification. This session did not re-run the full suite (explicitly out of
-scope per the Task A8 gate).
+This count comes from the controller's raw pytest run at head `a892ecb`
+(`1666 passed, 1 skipped, 26 warnings in 788.69s`), executed immediately
+before Task A8 began. This task did not re-run the full suite (explicitly
+out of scope per the Task A8 gate).
 
 ## 2. Alembic verification (executed)
 
@@ -155,6 +156,9 @@ re-verified in this session, with brief corroborating detail found in
 The following have **not** been executed in this task, and every claim
 above excludes them:
 
+- **Concurrent load.** The timing evidence is sequential single-client
+  requests; concurrent access to the keyset-pagination and drift paths
+  under load was neither exercised nor measured.
 - **PostgreSQL.** Only SQLite (in-memory `StaticPool` for the test suite;
   file-based scratch DB for the Alembic check) was exercised. No PostgreSQL
   instance was run, so `alembic check`'s PostgreSQL-specific behavior, real
