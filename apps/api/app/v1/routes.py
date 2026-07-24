@@ -988,10 +988,13 @@ def get_owner_risk_state_endpoint(
     ),
 )
 def get_paper_balance_endpoint(
+    response: Response,
     principal: Principal = Depends(require_principal),
     session: Session = Depends(get_session),
 ):
     require_scope(principal, "account:read")
+    # An authenticated balance must never be served from a shared cache.
+    response.headers["Cache-Control"] = "private, no-store"
     user = get_or_create_user(session, principal.address)
     balance = paper_balances.ensure_initial_grant(session, user.id)
     granted = (

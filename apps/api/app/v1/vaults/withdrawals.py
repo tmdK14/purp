@@ -137,10 +137,21 @@ def execute_withdrawal(
     now: datetime,
 ) -> tuple[VaultTransaction, bool]:
     """Run the withdrawal transaction. Returns ``(transaction, replayed)``."""
+    from ..idempotency import canonical_request_hash
+
+    request_hash = canonical_request_hash(
+        {
+            "type": "withdraw",
+            "vault_id": vault_id,
+            "shares": format(q(shares_requested), "f") if shares_requested is not None else None,
+            "withdraw_all": bool(withdraw_all),
+        }
+    )
+
     existing = _existing_transaction(session, vault_id, user.id, idempotency_key)
     if existing is not None:
         try:
-            _classify_existing(existing, "withdraw")
+            _classify_existing(existing, "withdraw", request_hash)
         except V1Error as error:
             if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
                 raise
@@ -176,7 +187,11 @@ def execute_withdrawal(
         share_price=result.share_price,
         status="processing",
         idempotency_key=idempotency_key,
-        metadata_={"paper": True, "withdraw_all": withdraw_all},
+        metadata_={
+            "paper": True,
+            "withdraw_all": withdraw_all,
+            "request_hash": request_hash,
+        },
     )
     _ensure_sqlite_outer_transaction(session)
     nested = session.begin_nested()
@@ -200,7 +215,7 @@ def execute_withdrawal(
         if winner is None:
             raise
         try:
-            _classify_existing(winner, "withdraw")
+            _classify_existing(winner, "withdraw", request_hash)
         except V1Error as replay_error:
             if replay_error.code != ErrorCode.IDEMPOTENCY_REPLAY:
                 raise
@@ -217,8 +232,9 @@ def execute_withdrawal(
     session.add(vault)
 
     if payout > 0:
-        # Exactly one credit per completed withdrawal, keyed by the same
-        # idempotency key as the transaction row.
+        # Exactly one credit per completed withdrawal, keyed by the
+        # transaction's idempotency key scoped by vault, so key reuse on
+        # another vault is a distinct, valid operation.
         paper_balances.credit(
             session,
             user_id=user.id,
@@ -226,7 +242,7 @@ def execute_withdrawal(
             entry_type="withdrawal_credit",
             reference_type="vault_transaction",
             reference_id=transaction.id,
-            idempotency_key=idempotency_key,
+            idempotency_key=f"{vault.id}:{idempotency_key}",
         )
 
     transaction.status = "completed"

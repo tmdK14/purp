@@ -309,3 +309,10 @@ def test_no_endpoint_accepts_a_client_balance(client):
     from app.v1.schemas import PaperGrantRequest
 
     assert set(PaperGrantRequest.model_fields) == {"user_id", "amount", "note"}
+
+
+def test_read_endpoint_sets_private_no_store(client, deposits_enabled):
+    """An authenticated balance must never be served from a shared cache."""
+    response = client.get("/v1/paper-balance", headers=auth())
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"

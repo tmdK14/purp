@@ -382,3 +382,71 @@ def test_quote_within_tolerance_proceeds(world):
         world, amount="540", key="d2", quoted_share_price="1.000000000000000000"
     )
     assert response.status_code == 201
+
+
+# --- repair group 4: payload conflicts and vault-scoped ledger keys ---------
+
+
+def test_same_key_with_a_different_amount_is_a_conflict(world):
+    grant(world)
+    first = deposit(world, amount="1000", key="pc-1")
+    assert first.status_code == 201
+    changed = deposit(world, amount="999", key="pc-1")
+    assert changed.status_code == 409
+    assert changed.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    # Nothing new was written: one transaction, one debit, shares unchanged.
+    with Session(world.engine) as session:
+        assert len(session.exec(select(VaultTransaction)).all()) == 1
+        debits = session.exec(
+            select(PaperBalanceEntry).where(
+                PaperBalanceEntry.entry_type == "deposit_debit"
+            )
+        ).all()
+        assert len(debits) == 1
+    assert q(vault_row(world).total_shares) == Decimal("1000")
+
+
+def test_same_key_same_payload_still_replays(world):
+    grant(world)
+    first = deposit(world, amount="1000", key="pc-2")
+    replay = deposit(world, amount="1000", key="pc-2")
+    assert first.status_code == 201
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+
+
+def test_the_same_key_on_another_vault_is_a_fresh_deposit(world):
+    """Key uniqueness is per vault; reuse elsewhere must not be misreported
+    as a replay of an operation that never happened there."""
+    from app.models import StrategyAgent
+
+    grant(world)
+    with Session(world.engine) as session:
+        agent = StrategyAgent(
+            owner_address="0x" + "d4" * 20, owner_wallet_address="0x" + "d4" * 20,
+            name="Second Cat", slug="second-cat", status="paper",
+        )
+        session.add(agent)
+        session.flush()
+        second = Vault(
+            agent_id=agent.id, name="Second Vault", mode="paper", status="active",
+            deposits_enabled=True, withdrawals_enabled=True,
+        )
+        session.add(second)
+        session.flush()
+        agent.vault_id = second.id
+        session.add(agent)
+        session.commit()
+        second_id = second.id
+
+    first = deposit(world, amount="300", key="cross-1")
+    other = deposit(world, amount="300", key="cross-1", vault_id=second_id)
+    assert first.status_code == 201
+    assert other.status_code == 201, other.text
+    with Session(world.engine) as session:
+        debits = session.exec(
+            select(PaperBalanceEntry).where(
+                PaperBalanceEntry.entry_type == "deposit_debit"
+            )
+        ).all()
+        assert len(debits) == 2

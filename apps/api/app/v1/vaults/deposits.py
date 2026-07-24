@@ -200,13 +200,32 @@ def _existing_transaction(
     ).first()
 
 
-def _classify_existing(existing: VaultTransaction, transaction_type: str) -> VaultTransaction:
+def _classify_existing(
+    existing: VaultTransaction,
+    transaction_type: str,
+    request_hash: str | None = None,
+) -> VaultTransaction:
+    """Raise REPLAY for the same operation, CONFLICT for anything else.
+
+    The canonical request hash (the platform's ``canonical_request_hash``)
+    is written into the transaction's metadata at creation; a retry carrying
+    the same key with a materially different payload is a conflict, exactly
+    as ``idempotency._raise_existing_claim`` treats management mutations.
+    """
     if existing.transaction_type != transaction_type or existing.status != "completed":
         raise V1Error(
             409,
             ErrorCode.IDEMPOTENCY_CONFLICT,
             "Idempotency key was used by another operation",
             {"transaction_id": existing.id, "status": existing.status},
+        )
+    stored_hash = existing.metadata_.get("request_hash")
+    if request_hash is not None and stored_hash is not None and stored_hash != request_hash:
+        raise V1Error(
+            409,
+            ErrorCode.IDEMPOTENCY_CONFLICT,
+            "Idempotency key was used with another payload",
+            {"transaction_id": existing.id},
         )
     raise V1Error(
         409,
@@ -285,11 +304,16 @@ def execute_deposit(
     one's mint is visible.
     """
     amount = q(amount)
+    from ..idempotency import canonical_request_hash
+
+    request_hash = canonical_request_hash(
+        {"type": "deposit", "vault_id": vault_id, "amount": format(amount, "f")}
+    )
 
     existing = _existing_transaction(session, vault_id, user.id, idempotency_key)
     if existing is not None:
         try:
-            _classify_existing(existing, "deposit")
+            _classify_existing(existing, "deposit", request_hash)
         except V1Error as error:
             if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
                 raise
@@ -333,7 +357,7 @@ def execute_deposit(
         share_price=result.share_price,
         status="processing",
         idempotency_key=idempotency_key,
-        metadata_={"paper": True},
+        metadata_={"paper": True, "request_hash": request_hash},
     )
     _ensure_sqlite_outer_transaction(session)
     nested = session.begin_nested()
@@ -351,14 +375,15 @@ def execute_deposit(
         if winner is None:
             raise
         try:
-            _classify_existing(winner, "deposit")
+            _classify_existing(winner, "deposit", request_hash)
         except V1Error as replay_error:
             if replay_error.code != ErrorCode.IDEMPOTENCY_REPLAY:
                 raise
             return winner, True
 
-    # Exactly one debit per completed deposit: the ledger entry shares the
-    # deposit's idempotency key, so even a racing retry cannot debit twice.
+    # Exactly one debit per completed deposit: the ledger entry carries the
+    # deposit's key scoped by vault, so a racing retry cannot debit twice and
+    # the same key reused on another vault is a distinct, valid operation.
     paper_balances.debit(
         session,
         user_id=user.id,
@@ -366,7 +391,7 @@ def execute_deposit(
         entry_type="deposit_debit",
         reference_type="vault_transaction",
         reference_id=transaction.id,
-        idempotency_key=idempotency_key,
+        idempotency_key=f"{vault.id}:{idempotency_key}",
     )
 
     vault.cash_balance = q(add(q(vault.cash_balance), amount))

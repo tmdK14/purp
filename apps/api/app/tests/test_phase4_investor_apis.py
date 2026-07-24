@@ -141,3 +141,55 @@ def test_nav_series_unknown_interval_is_422(world):
         world.get(f"/v1/vaults/{world.ids['vault_id']}/nav?interval=week").status_code
         == 422
     )
+
+
+# --- repair group 4: owner/public response isolation ------------------------
+
+
+OWNER_ADDRESS = "0x" + "c3" * 20
+OWNER_TOKEN = "phase4-isolation-owner"
+
+
+def test_owner_gets_the_full_record_and_non_owners_get_the_card(world):
+    """Must fail if the ownership guard on GET /v1/vaults/{id} is removed."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import UserSession
+    from app.services.auth import _hash
+    from app.v1.schemas import PublicVaultOut
+
+    with Session(world.engine) as session:
+        session.add(
+            UserSession(
+                address=OWNER_ADDRESS,
+                token_hash=_hash(OWNER_TOKEN),
+                scopes="account:read,account:trade",
+                expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            )
+        )
+        session.commit()
+
+    url = f"/v1/vaults/{world.ids['vault_id']}"
+    public_fields = set(PublicVaultOut.model_fields)
+    account_fields = {
+        "share_balance", "total_deposited", "total_withdrawn", "user_id",
+        "accounts", "investors", "paper_balance",
+    }
+
+    owner = world.get(url, headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
+    assert owner.status_code == 200
+    assert "agent_id" in owner.json()          # the full owner record
+    assert "total_shares" in owner.json()
+
+    # An AUTHENTICATED NON-OWNER receives only the public card.
+    stranger = world.get(url, headers=auth())  # the investor is not the owner
+    assert stranger.status_code == 200
+    body = stranger.json()
+    assert set(body) <= public_fields, set(body) - public_fields
+    assert "agent_id" not in body
+    assert account_fields.isdisjoint(body.keys())
+
+    # Anonymous receives the same public card.
+    anonymous = world.get(url)
+    assert anonymous.status_code == 200
+    assert set(anonymous.json()) <= public_fields
