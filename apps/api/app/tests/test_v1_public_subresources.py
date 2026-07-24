@@ -514,6 +514,55 @@ def test_trades_pagination_cursor(client, trades_world):
     assert second["next_cursor"] is None
 
 
+def test_trades_pagination_cursor_ties_stable(client, engine):
+    """Two fills sharing the exact same ``created_at`` -- the keyset tie is
+    broken by ``id DESC`` (`_created_at_keyset_predicate`), so paginating
+    with ``limit=1`` must surface each exactly once, never a repeat or a
+    silent skip."""
+    with Session(engine) as session:
+        agent = _make_agent(session, name="Tie Trade Bot", ticker="TTIE", owner_address="0x" + "bb" * 20)
+        vault = _make_vault(session, agent)
+        version, deployment_id = _deployment_version(session, agent)
+        tied_at = FIXED_NOW - timedelta(hours=1)
+
+        intent_a = _trade_intent(
+            session, agent, vault, version, deployment_id, market="BTC-PERP",
+            created_at=FIXED_NOW - timedelta(hours=2),
+        )
+        order_a = _order(session, agent, vault, intent_a, market="BTC-PERP")
+        fill_a = _fill(session, order_a, filled_at=tied_at)
+
+        intent_b = _trade_intent(
+            session, agent, vault, version, deployment_id, market="ETH-PERP",
+            created_at=FIXED_NOW - timedelta(hours=2),
+        )
+        order_b = _order(session, agent, vault, intent_b, market="ETH-PERP")
+        fill_b = _fill(session, order_b, filled_at=tied_at)
+
+        session.commit()
+        agent_id = agent.id
+        fill_a_id, fill_b_id = fill_a.id, fill_b.id
+
+    seen_markets = []
+    cursor = None
+    for _ in range(3):
+        url = f"/v1/public/agents/{agent_id}/trades?limit=1"
+        if cursor is not None:
+            url += f"&cursor={cursor}"
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        if not body["items"]:
+            break
+        seen_markets.append(body["items"][0]["market"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert fill_b_id > fill_a_id
+    assert seen_markets == ["ETH-PERP", "BTC-PERP"]  # higher id (fill_b) first on the tie
+
+
 # --- decisions ---------------------------------------------------------------------
 
 
