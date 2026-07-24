@@ -47,6 +47,7 @@ class ErrorCode(StrEnum):
     # Phase 5A public marketplace explore.
     CURSOR_INVALID = "CURSOR_INVALID"
     AGENT_NOT_FOUND = "AGENT_NOT_FOUND"
+    DEVELOPER_NOT_FOUND = "DEVELOPER_NOT_FOUND"
 
 
 class V1Error(Exception):

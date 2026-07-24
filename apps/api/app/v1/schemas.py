@@ -1527,3 +1527,88 @@ class PublicVersionOut(BaseModel):
 class PublicVersionPageOut(BaseModel):
     items: list[PublicVersionOut]
     next_cursor: str | None
+
+
+# --- Phase 5A: public developer directory ------------------------------------
+
+
+class DeveloperCardOut(BaseModel):
+    """One developer directory card.
+
+    Aggregated only from the developer's *public* agents (``published_at``
+    set, ``visibility='public'``) -- a private or unpublished agent never
+    contributes to any field here, including the counts. ``agent_count``
+    includes archived public agents; ``active_agent_count`` counts only the
+    non-archived subset that can actually appear in ``/v1/explore/agents``.
+    """
+
+    id: int
+    display_name: str = Field(
+        description="Chosen display name, or a truncated wallet address as a fallback."
+    )
+    agent_count: int = Field(
+        description="Every public agent this developer owns, active and archived."
+    )
+    active_agent_count: int = Field(
+        description="The non-archived subset of agent_count -- eligible for "
+        "/v1/explore/agents today."
+    )
+    combined_paper_aum: str | None = Field(
+        description="Fixed-precision decimal string: the sum of aum across "
+        "active public agents with nav_status='complete'. Null when there is "
+        "no active public agent, or every active agent's NAV is unavailable "
+        "-- never a fabricated zero."
+    )
+    track_record_seconds: int = Field(
+        description="Age, in seconds, of the developer's oldest public "
+        "agent's vault (active or archived)."
+    )
+    simulated_fees_earned: str | None = Field(
+        description="Fixed-precision decimal string: settled (net of "
+        "reversal) developer_fee summed from the fee ledger, across every "
+        "public agent this developer owns. Labeled 'simulated' -- paper-only, "
+        "nothing is ever paid out. Null only when this developer has zero "
+        "public agents (never reachable from a listed card)."
+    )
+
+
+class DeveloperPageOut(BaseModel):
+    items: list[DeveloperCardOut]
+    next_cursor: str | None
+
+
+class DeveloperArchivedAgentOut(BaseModel):
+    id: int
+    name: str
+    ticker: str
+    archived_at: datetime | None
+
+
+class DeveloperProfileOut(BaseModel):
+    """The developer directory card plus the developer's own agent lists.
+
+    ``repository_url`` is always null today: no user or agent field stores a
+    public repository link, so this is never fabricated -- see
+    ``public_routes.py`` for why the field is kept (not omitted) on the
+    contract.
+    """
+
+    id: int
+    display_name: str = Field(
+        description="Chosen display name, or a truncated wallet address as a fallback."
+    )
+    agent_count: int
+    active_agent_count: int
+    combined_paper_aum: str | None = Field(description="Fixed-precision decimal string.")
+    track_record_seconds: int
+    simulated_fees_earned: str | None = Field(description="Fixed-precision decimal string.")
+    agents: list[ExploreAgentCardOut] = Field(
+        description="This developer's active (non-archived) public agents, "
+        "the same card shape as /v1/explore/agents."
+    )
+    archived_agents: list[DeveloperArchivedAgentOut]
+    repository_url: str | None = Field(
+        default=None,
+        description="Always null: no public-repository field exists on the "
+        "user or agent record today.",
+    )

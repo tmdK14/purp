@@ -79,6 +79,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -92,6 +93,7 @@ from ..models import AgentDeployment, AgentProfileVersion, StrategyAgent
 from .errors import ErrorCode, V1Error
 from .models import (
     AgentVersion,
+    FeeAccrual,
     Fill,
     NavSnapshot,
     Order,
@@ -108,6 +110,10 @@ from .models import (
 from .money import add, decimal_to_rank, div, q, qs, sub
 from .public_cursor import decode_cursor, encode_cursor
 from .schemas import (
+    DeveloperArchivedAgentOut,
+    DeveloperCardOut,
+    DeveloperPageOut,
+    DeveloperProfileOut,
     ExploreAgentCardOut,
     ExploreDeveloperOut,
     ExplorePageOut,
@@ -1211,3 +1217,327 @@ def public_vault_performance_series_endpoint(
             )
 
     return NavSeriesOut(vault_id=vault.id, interval=effective_interval, points=points)
+
+
+# --- Task A6: public developer directory -------------------------------------
+#
+# "Public agents" here means published_at set + visibility='public' --
+# identical to explore_agents_endpoint's eligibility, except archived agents
+# are *not* excluded: they still count toward agent_count/track_record and
+# still appear (separately, in the developer profile's archived_agents list),
+# they just cannot appear in /v1/explore/agents or contribute to
+# combined_paper_aum (VaultMarketplaceMetrics has no row for an archived
+# vault -- see marketplace_metrics.py). A private or unpublished agent, and
+# any agent with no owner_user_id, never contributes to any developer's
+# aggregate -- there is no public developer identity behind either.
+#
+# Every aggregate is computed in Python over a handful of narrow, bounded
+# queries -- the same "aggregate SELECT, sum in Python" pattern
+# explore_stats_endpoint (Task A3) uses for total_paper_aum -- rather than
+# one query per developer. `combined_paper_aum` and `simulated_fees_earned`
+# are PreciseNumeric-backed values that must never be summed in SQL on
+# SQLite for the same TEXT-affinity reason documented at the top of this
+# module.
+
+
+@dataclass
+class _DeveloperAgg:
+    id: int
+    agent_ids: list[int] = field(default_factory=list)
+    active_agent_ids: list[int] = field(default_factory=list)
+    archived_count: int = 0
+    oldest_vault_created_at: datetime | None = None
+    combined_paper_aum: Decimal | None = None
+    simulated_fees_earned: Decimal = _ZERO
+
+
+def _developer_aggregates(
+    session: Session, *, owner_user_ids: list[int] | None
+) -> dict[int, _DeveloperAgg]:
+    """Aggregate every public agent, grouped by owning developer.
+
+    Three bounded queries, independent of developer/catalog size: (1) every
+    public agent (active or archived) joined to its vault's created_at, (2)
+    marketplace metrics for the active subset's vaults (for
+    combined_paper_aum), (3) settled/reversal fee-ledger rows for every
+    agent found in (1) (for simulated_fees_earned). Passing
+    ``owner_user_ids`` narrows query (1) to one developer for the profile
+    endpoint; ``None`` aggregates the whole directory for the list endpoint.
+    """
+    statement = (
+        select(
+            StrategyAgent.id,
+            StrategyAgent.owner_user_id,
+            StrategyAgent.status,
+            Vault.id,
+            Vault.created_at,
+        )
+        .join(Vault, Vault.id == StrategyAgent.vault_id)
+        .where(
+            StrategyAgent.owner_user_id.is_not(None),
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.visibility == "public",
+        )
+    )
+    if owner_user_ids is not None:
+        statement = statement.where(StrategyAgent.owner_user_id.in_(owner_user_ids))
+    agent_rows = session.exec(statement).all()
+    if not agent_rows:
+        return {}
+
+    aggs: dict[int, _DeveloperAgg] = {}
+    agent_to_owner: dict[int, int] = {}
+    active_vault_ids: list[int] = []
+    for agent_id, owner_user_id, status, vault_id, vault_created_at in agent_rows:
+        created_at = (
+            vault_created_at if vault_created_at.tzinfo else vault_created_at.replace(tzinfo=timezone.utc)
+        )
+        agg = aggs.get(owner_user_id)
+        if agg is None:
+            agg = _DeveloperAgg(id=owner_user_id, oldest_vault_created_at=created_at)
+            aggs[owner_user_id] = agg
+        agg.agent_ids.append(agent_id)
+        agent_to_owner[agent_id] = owner_user_id
+        if created_at < agg.oldest_vault_created_at:
+            agg.oldest_vault_created_at = created_at
+        if status == "archived":
+            agg.archived_count += 1
+        else:
+            agg.active_agent_ids.append(agent_id)
+            active_vault_ids.append(vault_id)
+
+    if active_vault_ids:
+        metrics_rows = session.exec(
+            select(
+                VaultMarketplaceMetrics.agent_id,
+                VaultMarketplaceMetrics.aum,
+                VaultMarketplaceMetrics.nav_status,
+            ).where(VaultMarketplaceMetrics.vault_id.in_(active_vault_ids))
+        ).all()
+        for agent_id, aum, nav_status in metrics_rows:
+            if nav_status != "complete" or aum is None:
+                continue
+            owner_user_id = agent_to_owner.get(agent_id)
+            if owner_user_id is None:
+                continue
+            agg = aggs[owner_user_id]
+            agg.combined_paper_aum = (
+                q(aum) if agg.combined_paper_aum is None else add(agg.combined_paper_aum, aum)
+            )
+
+    all_agent_ids = list(agent_to_owner)
+    if all_agent_ids:
+        fee_rows = session.exec(
+            select(FeeAccrual.agent_id, FeeAccrual.developer_fee).where(
+                FeeAccrual.agent_id.in_(all_agent_ids),
+                FeeAccrual.status.in_(("settled", "reversal")),  # type: ignore[attr-defined]
+            )
+        ).all()
+        for agent_id, developer_fee in fee_rows:
+            owner_user_id = agent_to_owner.get(agent_id)
+            if owner_user_id is None:
+                continue
+            agg = aggs[owner_user_id]
+            agg.simulated_fees_earned = add(agg.simulated_fees_earned, developer_fee)
+
+    return aggs
+
+
+def _developer_display_name(user: User | None) -> str:
+    """Chosen display name, else a truncated wallet address -- never the full address."""
+    if user is None:
+        return "unknown developer"
+    if user.display_name:
+        return user.display_name
+    return _truncate_address(user.wallet_address)
+
+
+def _developer_card_out(agg: _DeveloperAgg, display_name: str, *, now: datetime) -> DeveloperCardOut:
+    oldest = agg.oldest_vault_created_at or now
+    track_record_seconds = max(int((now - oldest).total_seconds()), 0)
+    return DeveloperCardOut(
+        id=agg.id,
+        display_name=display_name,
+        agent_count=len(agg.agent_ids),
+        active_agent_count=len(agg.active_agent_ids),
+        combined_paper_aum=qs(agg.combined_paper_aum) if agg.combined_paper_aum is not None else None,
+        track_record_seconds=track_record_seconds,
+        simulated_fees_earned=qs(agg.simulated_fees_earned),
+    )
+
+
+def _developer_keyset_after(
+    cursor_value: Decimal | None, cursor_id: int, dev_value: Decimal | None, dev_id: int
+) -> bool:
+    """True iff ``(dev_value, dev_id)`` sorts strictly after the cursor.
+
+    The Python-side mirror of ``_keyset_predicate`` for ``combined_aum desc,
+    id desc`` with NULLs sorting last -- necessary because the value being
+    paginated on is aggregated in Python, not read off an indexed SQL
+    column.
+    """
+    if cursor_value is None:
+        return dev_value is None and dev_id < cursor_id
+    if dev_value is None:
+        return True
+    if dev_value == cursor_value:
+        return dev_id < cursor_id
+    return dev_value < cursor_value
+
+
+@public_router.get(
+    "/developers",
+    response_model=DeveloperPageOut,
+    summary="Browse public developers (cursor-paginated, no auth)",
+    description=(
+        "Aggregated only from each developer's public (published, "
+        "visibility='public') agents -- a private or unpublished agent, and "
+        "any agent with no owner_user_id, never contributes. Ranked by "
+        "combined_paper_aum desc, then id desc; NULLs (no priced active "
+        "agent) sort last."
+    ),
+)
+def developers_endpoint(
+    limit: int = Query(default=24, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    now = datetime.now(timezone.utc)
+    aggs = _developer_aggregates(session, owner_user_ids=None)
+    if not aggs:
+        return DeveloperPageOut(items=[], next_cursor=None)
+
+    user_ids = sorted(aggs.keys())
+    user_rows = session.exec(select(User).where(User.id.in_(user_ids))).all()
+    users_by_id = {user.id: user for user in user_rows}
+
+    ranked = sorted(
+        aggs.values(),
+        key=lambda agg: (
+            0 if agg.combined_paper_aum is not None else 1,
+            -agg.combined_paper_aum if agg.combined_paper_aum is not None else _ZERO,
+            -agg.id,
+        ),
+    )
+
+    if cursor is not None:
+        cursor_raw, cursor_id = decode_cursor(cursor, expected_sort="combined_aum")
+        cursor_value = Decimal(cursor_raw) if cursor_raw is not None else None
+        ranked = [
+            agg
+            for agg in ranked
+            if _developer_keyset_after(cursor_value, cursor_id, agg.combined_paper_aum, agg.id)
+        ]
+
+    has_next = len(ranked) > limit
+    page = ranked[:limit]
+
+    items = [
+        _developer_card_out(agg, _developer_display_name(users_by_id.get(agg.id)), now=now)
+        for agg in page
+    ]
+
+    next_cursor: str | None = None
+    if has_next and page:
+        last = page[-1]
+        value = qs(last.combined_paper_aum) if last.combined_paper_aum is not None else None
+        next_cursor = encode_cursor("combined_aum", value, last.id)
+
+    return DeveloperPageOut(items=items, next_cursor=next_cursor)
+
+
+@public_router.get(
+    "/developers/{developer_id}",
+    response_model=DeveloperProfileOut,
+    summary="Read one public developer's profile (no auth)",
+    description=(
+        "The directory card plus this developer's active public agents (the "
+        "same card shape as /v1/explore/agents) and archived public agents. "
+        "A developer id with zero public agents 404s the same "
+        "indistinguishable way as a nonexistent one -- repository_url is "
+        "always null today (no such field exists on any user/agent record)."
+    ),
+)
+def developer_profile_endpoint(developer_id: int, session: Session = Depends(get_session)):
+    now = datetime.now(timezone.utc)
+    aggs = _developer_aggregates(session, owner_user_ids=[developer_id])
+    agg = aggs.get(developer_id)
+    if agg is None:
+        raise V1Error(404, ErrorCode.DEVELOPER_NOT_FOUND, "Developer not found")
+
+    user = session.get(User, developer_id)
+    display_name = _developer_display_name(user)
+    card = _developer_card_out(agg, display_name, now=now)
+    users_by_id = {developer_id: user} if user is not None else {}
+
+    rows = session.exec(
+        select(VaultMarketplaceMetrics, StrategyAgent, Vault)
+        .join(StrategyAgent, StrategyAgent.id == VaultMarketplaceMetrics.agent_id)
+        .join(Vault, Vault.id == VaultMarketplaceMetrics.vault_id)
+        .where(
+            StrategyAgent.owner_user_id == developer_id,
+            StrategyAgent.status != "archived",
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.visibility == "public",
+        )
+        .order_by(VaultMarketplaceMetrics.vault_id.desc())
+    ).all()
+
+    vault_ids = [metrics.vault_id for metrics, _agent, _vault in rows]
+    sparklines = _batched_daily_closes(session, vault_ids, now=now)
+
+    agents = [
+        ExploreAgentCardOut(
+            agent_id=agent.id,
+            vault_id=metrics.vault_id,
+            name=agent.name,
+            slug=agent.slug,
+            ticker=agent.ticker,
+            avatar_url=agent.avatar_url,
+            developer=_developer_out(agent, users_by_id),
+            mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "paper"),
+            runtime_status=metrics.runtime_status,
+            return_7d=qs(metrics.return_7d) if metrics.return_7d is not None else None,
+            return_30d=qs(metrics.return_30d) if metrics.return_30d is not None else None,
+            max_drawdown=qs(metrics.max_drawdown) if metrics.max_drawdown is not None else None,
+            aum=qs(metrics.aum) if metrics.aum is not None else None,
+            share_price=qs(metrics.share_price) if metrics.share_price is not None else None,
+            vault_age_seconds=metrics.vault_age_seconds,
+            strategy_category=metrics.strategy_category,
+            capacity=qs(vault.capacity),
+            capacity_remaining=_capacity_remaining(q(vault.capacity), metrics.aum),
+            performance_fee_bps=vault.performance_fee_bps,
+            deposits_open=metrics.deposits_open,
+            nav_status=metrics.nav_status,
+            sparkline=sparklines.get(metrics.vault_id, []),
+        )
+        for metrics, agent, vault in rows
+    ]
+
+    archived_rows = session.exec(
+        select(StrategyAgent.id, StrategyAgent.name, StrategyAgent.ticker, StrategyAgent.archived_at)
+        .where(
+            StrategyAgent.owner_user_id == developer_id,
+            StrategyAgent.status == "archived",
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.visibility == "public",
+        )
+        .order_by(StrategyAgent.id.desc())
+    ).all()
+    archived_agents = [
+        DeveloperArchivedAgentOut(id=aid, name=name, ticker=ticker, archived_at=archived_at)
+        for aid, name, ticker, archived_at in archived_rows
+    ]
+
+    return DeveloperProfileOut(
+        id=card.id,
+        display_name=card.display_name,
+        agent_count=card.agent_count,
+        active_agent_count=card.active_agent_count,
+        combined_paper_aum=card.combined_paper_aum,
+        track_record_seconds=card.track_record_seconds,
+        simulated_fees_earned=card.simulated_fees_earned,
+        agents=agents,
+        archived_agents=archived_agents,
+        repository_url=None,
+    )

@@ -2796,6 +2796,106 @@
         "title": "DetailError",
         "type": "object"
       },
+      "DeveloperArchivedAgentOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "ticker",
+          "archived_at"
+        ],
+        "title": "DeveloperArchivedAgentOut",
+        "type": "object"
+      },
+      "DeveloperCardOut": {
+        "description": "One developer directory card.\n\nAggregated only from the developer's *public* agents (``published_at``\nset, ``visibility='public'``) -- a private or unpublished agent never\ncontributes to any field here, including the counts. ``agent_count``\nincludes archived public agents; ``active_agent_count`` counts only the\nnon-archived subset that can actually appear in ``/v1/explore/agents``.",
+        "properties": {
+          "active_agent_count": {
+            "description": "The non-archived subset of agent_count -- eligible for /v1/explore/agents today.",
+            "title": "Active Agent Count",
+            "type": "integer"
+          },
+          "agent_count": {
+            "description": "Every public agent this developer owns, active and archived.",
+            "title": "Agent Count",
+            "type": "integer"
+          },
+          "combined_paper_aum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string: the sum of aum across active public agents with nav_status='complete'. Null when there is no active public agent, or every active agent's NAV is unavailable -- never a fabricated zero.",
+            "title": "Combined Paper Aum"
+          },
+          "display_name": {
+            "description": "Chosen display name, or a truncated wallet address as a fallback.",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "simulated_fees_earned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string: settled (net of reversal) developer_fee summed from the fee ledger, across every public agent this developer owns. Labeled 'simulated' -- paper-only, nothing is ever paid out. Null only when this developer has zero public agents (never reachable from a listed card).",
+            "title": "Simulated Fees Earned"
+          },
+          "track_record_seconds": {
+            "description": "Age, in seconds, of the developer's oldest public agent's vault (active or archived).",
+            "title": "Track Record Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "agent_count",
+          "active_agent_count",
+          "combined_paper_aum",
+          "track_record_seconds",
+          "simulated_fees_earned"
+        ],
+        "title": "DeveloperCardOut",
+        "type": "object"
+      },
       "DeveloperEarningsOut": {
         "properties": {
           "currency": {
@@ -2922,6 +3022,124 @@
         "title": "DeveloperEarningsSplitOut",
         "type": "object"
       },
+      "DeveloperPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeveloperCardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DeveloperPageOut",
+        "type": "object"
+      },
+      "DeveloperProfileOut": {
+        "description": "The developer directory card plus the developer's own agent lists.\n\n``repository_url`` is always null today: no user or agent field stores a\npublic repository link, so this is never fabricated -- see\n``public_routes.py`` for why the field is kept (not omitted) on the\ncontract.",
+        "properties": {
+          "active_agent_count": {
+            "title": "Active Agent Count",
+            "type": "integer"
+          },
+          "agent_count": {
+            "title": "Agent Count",
+            "type": "integer"
+          },
+          "agents": {
+            "description": "This developer's active (non-archived) public agents, the same card shape as /v1/explore/agents.",
+            "items": {
+              "$ref": "#/components/schemas/ExploreAgentCardOut"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "archived_agents": {
+            "items": {
+              "$ref": "#/components/schemas/DeveloperArchivedAgentOut"
+            },
+            "title": "Archived Agents",
+            "type": "array"
+          },
+          "combined_paper_aum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Combined Paper Aum"
+          },
+          "display_name": {
+            "description": "Chosen display name, or a truncated wallet address as a fallback.",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "repository_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always null: no public-repository field exists on the user or agent record today.",
+            "title": "Repository Url"
+          },
+          "simulated_fees_earned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Simulated Fees Earned"
+          },
+          "track_record_seconds": {
+            "title": "Track Record Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "agent_count",
+          "active_agent_count",
+          "combined_paper_aum",
+          "track_record_seconds",
+          "simulated_fees_earned",
+          "agents",
+          "archived_agents"
+        ],
+        "title": "DeveloperProfileOut",
+        "type": "object"
+      },
       "DeveloperRuntimeProjectionOut": {
         "description": "Owner-facing, backend-attested inputs for custom-runtime setup.",
         "properties": {
@@ -3035,7 +3253,8 @@
           "FEE_LOCKED",
           "ACCOUNTING_MISMATCH",
           "CURSOR_INVALID",
-          "AGENT_NOT_FOUND"
+          "AGENT_NOT_FOUND",
+          "DEVELOPER_NOT_FOUND"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -23477,6 +23696,145 @@
         "summary": "Activate an agent version",
         "tags": [
           "v1"
+        ]
+      }
+    },
+    "/v1/developers": {
+      "get": {
+        "description": "Aggregated only from each developer's public (published, visibility='public') agents -- a private or unpublished agent, and any agent with no owner_user_id, never contributes. Ranked by combined_paper_aum desc, then id desc; NULLs (no priced active agent) sort last.",
+        "operationId": "developers_endpoint_v1_developers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeveloperPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Browse public developers (cursor-paginated, no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/developers/{developer_id}": {
+      "get": {
+        "description": "The directory card plus this developer's active public agents (the same card shape as /v1/explore/agents) and archived public agents. A developer id with zero public agents 404s the same indistinguishable way as a nonexistent one -- repository_url is always null today (no such field exists on any user/agent record).",
+        "operationId": "developer_profile_endpoint_v1_developers__developer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "developer_id",
+            "required": true,
+            "schema": {
+              "title": "Developer Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeveloperProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read one public developer's profile (no auth)",
+        "tags": [
+          "v1-public"
         ]
       }
     },
