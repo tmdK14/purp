@@ -429,6 +429,43 @@ def test_max_drawdown_filter_narrows(client, seeded_marketplace):
     assert seeded_marketplace.delta not in _all_vault_ids(filtered)
 
 
+def test_max_drawdown_filter_threshold_pins_boundary(client, engine):
+    """max_drawdown=X keeps rows with drawdown_rank >= rank(X), i.e. no worse than X.
+
+    A shallow (-0.05) and a deep (-0.40) drawdown vault, filtered at -0.20:
+    the deep one is worse than -0.20 (excluded), the shallow one is not
+    (kept). This pins the filter direction independently of sort direction.
+    """
+    with Session(engine) as session:
+        shallow_agent = _make_agent(
+            session, name="Shallow Draw", ticker="SHLW", owner_address="0x" + "20" * 20
+        )
+        shallow_vault = _make_vault(session, shallow_agent, cash="100", shares="100")
+        _snapshot(session, shallow_vault, ts=FIXED_NOW - timedelta(days=2), price="100")
+        _snapshot(session, shallow_vault, ts=FIXED_NOW, price="95")  # 95/100-1 = -0.05
+        _markets(session, shallow_vault, ["BTC-PERP"])
+        _strategy(session, shallow_agent, "momentum")
+
+        deep_agent = _make_agent(
+            session, name="Deep Draw", ticker="DEEP", owner_address="0x" + "21" * 20
+        )
+        deep_vault = _make_vault(session, deep_agent, cash="100", shares="100")
+        _snapshot(session, deep_vault, ts=FIXED_NOW - timedelta(days=2), price="100")
+        _snapshot(session, deep_vault, ts=FIXED_NOW, price="60")  # 60/100-1 = -0.40
+        _markets(session, deep_vault, ["BTC-PERP"])
+        _strategy(session, deep_agent, "momentum")
+
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+        shallow_vault_id, deep_vault_id = shallow_vault.id, deep_vault.id
+
+    body = client.get("/v1/explore/agents?limit=100&max_drawdown=-0.20").json()
+    ids = _all_vault_ids(body)
+    assert shallow_vault_id in ids, "-0.05 drawdown is no worse than -0.20 threshold, must stay"
+    assert deep_vault_id not in ids, "-0.40 drawdown is worse than -0.20 threshold, must be excluded"
+
+
 def test_q_matches_ticker_prefix_case_insensitively(client, seeded_marketplace):
     body = client.get("/v1/explore/agents?limit=100&q=bet").json()
     assert _all_vault_ids(body) == [seeded_marketplace.beta]
@@ -539,7 +576,11 @@ _SORT_SPECS = [
     ("return_7d", "return_7d", "desc"),
     ("return_30d", "return_30d", "desc"),
     ("aum", "aum", "desc"),
-    ("drawdown", "max_drawdown", "asc"),
+    # max_drawdown is always <= 0 (0 = no observed drawdown, more negative =
+    # deeper drawdown), and the product sort is "Lowest drawdown" (least
+    # severe first). Descending on the value/rank puts the value closest to
+    # zero first, e.g. -0.05 before -0.40 -- so this is "desc", not "asc".
+    ("drawdown", "max_drawdown", "desc"),
 ]
 
 

@@ -143,7 +143,7 @@ All financial fields above are fixed-precision decimal strings, never floats or 
 
 ### Cursor format
 
-Every `cursor` value across this surface is an opaque, signed token minted by `app/v1/public_cursor.py`. **Do not parse it** — treat it strictly as an opaque continuation token. A cursor minted for one `sort` is rejected (`422 CURSOR_INVALID`) if replayed against a different `sort`; a tampered cursor is rejected with `422`.
+Every `cursor` value across this surface is an opaque base64url token minted by `app/v1/public_cursor.py` (not signed or encrypted — there is no cryptographic integrity check). **Do not parse it** — treat it strictly as an opaque continuation token. A structurally invalid cursor (bad base64url, bad JSON, wrong shape) or one minted for a different `sort` than the request specifies is rejected with `422 CURSOR_INVALID`. A well-formed cursor with an altered value is not rejected: it simply repositions the keyset scan within the same already-public data, so this has no security impact.
 
 ### Cache headers
 

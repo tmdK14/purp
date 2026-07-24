@@ -44,8 +44,10 @@ not the value itself:
   just sorts as the most extreme value representable.
 
 ``NULL`` metrics keep ``NULL`` ranks and always sort last regardless of sort
-direction (``drawdown`` sorts ascending; every other sort key sorts
-descending), via a ``CASE WHEN rank IS NULL THEN 1 ELSE 0 END`` ordering
+direction (every sort key, including ``drawdown``, sorts descending on its
+rank -- for ``drawdown`` this means closest-to-zero/least-severe first, since
+``max_drawdown`` is always <= 0 and the product sort is "Lowest drawdown"),
+via a ``CASE WHEN rank IS NULL THEN 1 ELSE 0 END`` ordering
 prefix -- portable across SQLite (which has no ``NULLS LAST``) and
 PostgreSQL. ``newest`` is the one sort key that isn't a rank at all: it
 orders directly on ``StrategyAgent.created_at``, which is never NULL and has
@@ -158,15 +160,18 @@ public_router = APIRouter(
 # Each sort key maps to the column it orders by (an int64 `*_rank` column for
 # every Decimal metric, or `StrategyAgent.created_at` for `newest`), its
 # direction, and whether NULLs are possible on that column. Every direction
-# is DESC NULLS LAST except `drawdown`, which is explicitly ascending (lowest
-# drawdown first) per the marketplace contract; NULLs still sort last there.
+# is DESC NULLS LAST, including `drawdown`: `max_drawdown` (and therefore
+# `drawdown_rank`) is always <= 0 -- zero for no observed drawdown, more
+# negative the deeper the drawdown -- so descending on `drawdown_rank` puts
+# the value closest to zero (least severe) first, matching the product sort
+# "Lowest drawdown" per the marketplace contract. NULLs still sort last.
 _SORT_FIELDS: dict[str, tuple[object, Literal["asc", "desc"], bool]] = {
     "trending": (VaultMarketplaceMetrics.trending_rank, "desc", True),
     "risk_adjusted": (VaultMarketplaceMetrics.risk_adjusted_rank, "desc", True),
     "return_7d": (VaultMarketplaceMetrics.return_7d_rank, "desc", True),
     "return_30d": (VaultMarketplaceMetrics.return_30d_rank, "desc", True),
     "aum": (VaultMarketplaceMetrics.aum_rank, "desc", True),
-    "drawdown": (VaultMarketplaceMetrics.drawdown_rank, "asc", True),
+    "drawdown": (VaultMarketplaceMetrics.drawdown_rank, "desc", True),
     "newest": (StrategyAgent.created_at, "desc", False),
 }
 
