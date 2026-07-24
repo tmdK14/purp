@@ -1114,3 +1114,37 @@ class InvariantFindingOut(BaseModel):
 class InvariantReportOut(BaseModel):
     clean: bool
     findings: list[InvariantFindingOut]
+
+
+class VaultFeeConfigRequest(BaseModel):
+    performance_fee_bps: int = Field(ge=0, le=10000)
+    protocol_fee_share_bps: int = Field(ge=0, le=10000)
+
+
+class FeeSettleRequest(BaseModel):
+    period_key: str = Field(min_length=1, max_length=120)
+    period_start: datetime
+    period_end: datetime
+
+
+class FeeReverseRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=512)
+
+
+class FeeAccrualOut(BaseModel):
+    id: int
+    vault_id: int
+    period_key: str
+    period_start: datetime
+    period_end: datetime
+    starting_high_water_mark: str = Field(description="Fixed-precision decimal string.")
+    ending_share_price: str = Field(description="Fixed-precision decimal string.")
+    eligible_profit: str = Field(description="Fixed-precision decimal string.")
+    gross_performance_fee: str = Field(description="Fixed-precision decimal string.")
+    developer_fee: str = Field(description="Fixed-precision decimal string.")
+    protocol_fee: str = Field(description="Fixed-precision decimal string.")
+    new_high_water_mark: str | None = Field(description="Fixed-precision decimal string.")
+    status: str
+    settled_at: datetime | None
+    reversal_of_id: int | None
+    replayed: bool = False

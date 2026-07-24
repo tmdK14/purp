@@ -3455,6 +3455,167 @@
         "title": "FeatureFlagOverrideRequest",
         "type": "object"
       },
+      "FeeAccrualOut": {
+        "properties": {
+          "developer_fee": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Developer Fee",
+            "type": "string"
+          },
+          "eligible_profit": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Eligible Profit",
+            "type": "string"
+          },
+          "ending_share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Ending Share Price",
+            "type": "string"
+          },
+          "gross_performance_fee": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Gross Performance Fee",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "new_high_water_mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "New High Water Mark"
+          },
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_key": {
+            "title": "Period Key",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "protocol_fee": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Protocol Fee",
+            "type": "string"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "reversal_of_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Of Id"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "starting_high_water_mark": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Starting High Water Mark",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "vault_id",
+          "period_key",
+          "period_start",
+          "period_end",
+          "starting_high_water_mark",
+          "ending_share_price",
+          "eligible_profit",
+          "gross_performance_fee",
+          "developer_fee",
+          "protocol_fee",
+          "new_high_water_mark",
+          "status",
+          "settled_at",
+          "reversal_of_id"
+        ],
+        "title": "FeeAccrualOut",
+        "type": "object"
+      },
+      "FeeReverseRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "FeeReverseRequest",
+        "type": "object"
+      },
+      "FeeSettleRequest": {
+        "properties": {
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Period Key",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period_key",
+          "period_start",
+          "period_end"
+        ],
+        "title": "FeeSettleRequest",
+        "type": "object"
+      },
       "FundingEstimate": {
         "properties": {
           "annualized_funding": {
@@ -9236,6 +9397,28 @@
           "capacity"
         ],
         "title": "VaultCreateRequest",
+        "type": "object"
+      },
+      "VaultFeeConfigRequest": {
+        "properties": {
+          "performance_fee_bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Performance Fee Bps",
+            "type": "integer"
+          },
+          "protocol_fee_share_bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Protocol Fee Share Bps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "performance_fee_bps",
+          "protocol_fee_share_bps"
+        ],
+        "title": "VaultFeeConfigRequest",
         "type": "object"
       },
       "VaultOut": {
@@ -17437,6 +17620,128 @@
         ]
       }
     },
+    "/v1/admin/fee-accruals/{accrual_id}/reverse": {
+      "post": {
+        "operationId": "admin_reverse_fee_endpoint_v1_admin_fee_accruals__accrual_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accrual_id",
+            "required": true,
+            "schema": {
+              "title": "Accrual Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeReverseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeAccrualOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Reverse a settled performance fee with compensating entries",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/paper-grants": {
       "post": {
         "description": "Administrative simulated-balance grant. Audited and idempotent.",
@@ -17546,6 +17851,128 @@
           }
         },
         "summary": "Grant paper USDC to a user",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/vaults/{vault_id}/fees/settle": {
+      "post": {
+        "operationId": "admin_settle_fees_endpoint_v1_admin_vaults__vault_id__fees_settle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeSettleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeAccrualOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Settle a vault's performance fee period",
         "tags": [
           "admin"
         ]
@@ -23559,6 +23986,129 @@
         "summary": "Deposit paper USDC into a vault",
         "tags": [
           "v1-investor"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/fees": {
+      "patch": {
+        "description": "Owner-only. Fee terms are locked once investors hold shares -- a developer can never change the fee retroactively for current investors.",
+        "operationId": "configure_vault_fees_endpoint_v1_vaults__vault_id__fees_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaultFeeConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Configure a vault's performance fee terms",
+        "tags": [
+          "v1"
         ]
       }
     },

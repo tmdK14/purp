@@ -102,14 +102,19 @@ from .schemas import (
     OwnerRiskStateOut,
     OwnerTradeIntentOut,
     OwnerTradeIntentPageOut,
+    FeeAccrualOut,
+    FeeReverseRequest,
+    FeeSettleRequest,
     InvariantFindingOut,
     InvariantReportOut,
     PaperBalanceOut,
+    VaultFeeConfigRequest,
     PaperGrantOut,
     PaperGrantRequest,
     ReadinessRunOut,
     StreamTicketOut,
 )
+from .audit import record_audit_event
 from .services import (
     create_agent_identity,
     create_vault,
@@ -1430,6 +1435,146 @@ def set_vault_risk_limits_endpoint(
         idempotency_key=idempotency_key,
     )
     return _risk_limits_out(record)
+
+
+@router.patch(
+    "/vaults/{vault_id}/fees",
+    response_model=VaultOut,
+    summary="Configure a vault's performance fee terms",
+    description=(
+        "Owner-only. Fee terms are locked once investors hold shares -- a "
+        "developer can never change the fee retroactively for current investors."
+    ),
+)
+def configure_vault_fees_endpoint(
+    vault_id: int,
+    request: VaultFeeConfigRequest,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    del idempotency_key  # setting the same terms twice is naturally idempotent
+    require_scope(principal, "account:trade")
+    vault = _owned_vault(session, vault_id, principal)
+    from .vaults import fees as fee_service
+
+    fee_service.validate_fee_config(
+        vault,
+        performance_fee_bps=request.performance_fee_bps,
+        protocol_fee_share_bps=request.protocol_fee_share_bps,
+    )
+    vault.performance_fee_bps = request.performance_fee_bps
+    vault.protocol_fee_share_bps = request.protocol_fee_share_bps
+    vault.updated_at = datetime.now(timezone.utc)
+    session.add(vault)
+    record_audit_event(
+        session,
+        actor_id=principal.address,
+        action="vault.fee_config",
+        resource_type="vault",
+        resource_id=vault.id,
+        after={
+            "performance_fee_bps": request.performance_fee_bps,
+            "protocol_fee_share_bps": request.protocol_fee_share_bps,
+        },
+    )
+    session.commit()
+    session.refresh(vault)
+    return _vault_out(vault)
+
+
+@admin_router.post(
+    "/vaults/{vault_id}/fees/settle",
+    response_model=FeeAccrualOut,
+    summary="Settle a vault's performance fee period",
+)
+def admin_settle_fees_endpoint(
+    vault_id: int,
+    request: FeeSettleRequest,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    del idempotency_key  # the period key itself is the idempotency key
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="admin access required")
+    vault = session.exec(
+        select(Vault).where(Vault.id == vault_id).with_for_update()
+    ).first()
+    if vault is None:
+        raise HTTPException(status_code=404, detail="vault not found")
+    from .vaults import fees as fee_service
+
+    accrual, replayed = fee_service.settle_fees(
+        session,
+        vault=vault,
+        period_start=request.period_start,
+        period_end=request.period_end,
+        period_key=request.period_key,
+        now=datetime.now(timezone.utc),
+        actor=principal.address,
+    )
+    session.commit()
+    session.refresh(accrual)
+    return _fee_accrual_out(accrual, replayed=replayed)
+
+
+@admin_router.post(
+    "/fee-accruals/{accrual_id}/reverse",
+    response_model=FeeAccrualOut,
+    summary="Reverse a settled performance fee with compensating entries",
+)
+def admin_reverse_fee_endpoint(
+    accrual_id: int,
+    request: FeeReverseRequest,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    del idempotency_key  # a second reversal of the same accrual is refused
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="admin access required")
+    from .models import FeeAccrual
+    from .vaults import fees as fee_service
+
+    accrual = session.get(FeeAccrual, accrual_id)
+    if accrual is None:
+        raise HTTPException(status_code=404, detail="fee accrual not found")
+    reversal = fee_service.reverse_settlement(
+        session,
+        accrual=accrual,
+        reason=request.reason,
+        now=datetime.now(timezone.utc),
+        actor=principal.address,
+    )
+    session.commit()
+    session.refresh(reversal)
+    return _fee_accrual_out(reversal)
+
+
+def _fee_accrual_out(accrual, *, replayed: bool = False):
+    return FeeAccrualOut(
+        id=accrual.id,
+        vault_id=accrual.vault_id,
+        period_key=accrual.period_key,
+        period_start=accrual.period_start,
+        period_end=accrual.period_end,
+        starting_high_water_mark=qs(accrual.starting_high_water_mark),
+        ending_share_price=qs(accrual.ending_share_price),
+        eligible_profit=qs(accrual.eligible_profit),
+        gross_performance_fee=qs(accrual.gross_performance_fee),
+        developer_fee=qs(accrual.developer_fee),
+        protocol_fee=qs(accrual.protocol_fee),
+        new_high_water_mark=(
+            qs(accrual.new_high_water_mark)
+            if accrual.new_high_water_mark is not None
+            else None
+        ),
+        status=accrual.status,
+        settled_at=accrual.settled_at,
+        reversal_of_id=accrual.reversal_of_id,
+        replayed=replayed,
+    )
 
 
 @admin_router.get(
