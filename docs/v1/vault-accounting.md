@@ -134,6 +134,21 @@ negated amounts pointing at the settled original, a
 `performance_fee_reversal` transaction crediting cash back, and the mark
 restored. Nothing is ever edited.
 
+**Generation reset.** A fully emptied vault (`total_shares == 0`) begins a
+new economic generation on its next first mint: the share series re-prices at
+1.00 and the high-water mark resets to 1.00 with it. The old generation's due
+fee was crystallized before its final burn, so nothing is forgiven — but the
+old mark never exempts the new generation's first band of profit.
+
+**Reserved key namespace.** Every system-generated
+`vault_transactions.idempotency_key` (settlement, flow crystallization,
+reversal) is built by `vaults/system_keys.py` under the reserved `sys:`
+prefix; client `Idempotency-Key` headers claiming that prefix are rejected
+422 before any mutation, and system inserts are savepoint-guarded into typed
+409 conflicts. Client deposit/withdrawal retries carrying the same key with a
+different payload are `IDEMPOTENCY_CONFLICT` (canonical request hash), and
+paper-ledger entry keys are vault-scoped.
+
 **Config integrity:** `performance_fee_bps ≤ v1_max_performance_fee_bps`
 (default 3000); terms are locked (`FEE_LOCKED`) while `total_shares > 0` — a
 developer can never change the fee retroactively for current investors.

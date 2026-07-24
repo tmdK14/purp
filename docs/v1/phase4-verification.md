@@ -1,87 +1,124 @@
 # Phase 4 Verification — Paper Vaults, Investor Shares, NAV and Performance Fees
 
-Executed evidence for the Phase 4 acceptance criteria. Environment: Windows,
-SQLite, Python 3.14.0 (the same local harness Phases 2–3 were verified on).
-PostgreSQL/Redis release gates remain to be executed on a real service, as
-disclosed for every prior phase; the Phase 4 additions to
-`postgres_release_gate.py` (S7 deposit race, end-of-gate invariant sweep) run
-with that gate.
+Executed evidence for the Phase 4 acceptance criteria, updated for the
+post-review repair wave. Environment for everything below: Windows, SQLite,
+Python 3.14.0 — the same local harness Phases 2–3 were verified on.
+
+## UNVERIFIED environments (explicit ledger)
+
+The following have **not** been executed for Phase 4 and every claim in this
+document excludes them: **PostgreSQL 16** (including real `with_for_update`
+row-lock semantics, the threaded S7 capacity race in
+`postgres_release_gate.py`, partial-index predicate enforcement, and the
+PostgreSQL branch of `is_expected_unique_violation`), **Redis 7**,
+**Ubuntu/POSIX**, **Node 20**, **Python 3.12**, and **any GitHub Actions
+run**. They remain gated on the same clean-runner evidence process as
+Phases 2–3.
+
+## Downstream clients
+
+`purp-agent-kit` and the `purp-app` frontend are **stale** against the Phase 4
+contract (the runtime `/v1/runtime/` surface they consume is unchanged, but
+the whole-OpenAPI generation contract has grown). They are regenerated in
+Phase 4.5, not in this range.
+
+## Baseline, repair wave and heads
+
+- Reviewed baseline (first approval review): `5ec65f8`.
+- The bounded review found two Important and five actionable Minor findings;
+  the repair wave landed as one commit per repair group on top of `5ec65f8`.
+- Migration revisions at the repaired head: `b7e2a9c45d10`
+  (phase 4 schema, money columns now dialect-aware) followed by
+  `c3f1b8d67e22` (SQLite exact-decimal affinity conversion; PostgreSQL
+  no-op; lossy downgrade refused under a forward-fix policy with the
+  explicit `PURP_PHASE4_ALLOW_LOSSY_DOWNGRADE=1` opt-in).
+
+## SQLite exact-decimal storage (corrected claim)
+
+`PreciseNumeric` stores canonical decimal text on SQLite. As originally
+shipped this was true only for schemas built by `create_all` (the test
+harness); **Alembic-migrated SQLite databases kept NUMERIC affinity** and
+therefore still degraded 18-dp values through 64-bit floats (review finding
+I-1). After the repair wave, migrated SQLite databases genuinely carry TEXT
+affinity for every enumerated financial column, `alembic check` is clean on
+both supported paths (fresh, and upgraded from the Phase 3 revision), exact
+round-trips through the *migrated* schema are pinned by
+`test_phase4_migration_affinity.py`, and PostgreSQL DDL still renders
+`NUMERIC(38, 18)`. Values already degraded before the conversion keep their
+current stored value verbatim; exactness applies to all subsequent writes.
 
 ## Contract
 
 - `openapi/openapi.json` regenerated via `scripts/export_openapi.py`;
-  `--check` passes at the final head.
-- SHA-256 `fa959094f1dc7ddea104129e10edf5bc9677a7a81e519addecc41f7efd8b7722`,
-  698,193 bytes.
+  `--check` passes at the repaired head (SHA recorded in the evidence run
+  below).
 - Runtime protocol remains `3.0`; Phase 4 endpoints are management/investor
-  HTTP surface. Quotes are registered as naturally repeatable in the
-  idempotency contract test; every other Phase 4 mutation requires an
-  `Idempotency-Key`.
+  HTTP surface. Quotes are registered as naturally repeatable; every other
+  Phase 4 mutation requires an `Idempotency-Key`, and keys beginning with
+  `sys:` are reserved for the platform.
 
-## Test suites
+## Evidence classes (kept distinct)
 
-- Full backend suite at the final Phase 4 head: **1504 passed, 1 skipped,
-  26 warnings in 670.30s** (`python -m pytest app/tests -q`; SQLite/Windows/
-  Python 3.14.0). Phase 3 closed at 1326 passed + 1 skipped; Phase 4 added
-  178 passing tests.
-- Phase 4 files: `test_phase4_migration.py`, `test_phase4_shares.py`,
-  `test_phase4_paper_balances.py`, `test_phase4_nav.py`,
-  `test_phase4_deposits.py`, `test_phase4_withdrawals.py`,
-  `test_phase4_invariants.py`, `test_phase4_fees.py`,
-  `test_phase4_returns.py`, `test_phase4_investor_apis.py`,
-  `test_phase4_earnings.py`, `test_phase4_jobs.py`,
-  `test_phase4_scenarios.py` (S1–S25), `test_phase4_performance.py`.
+1. **Focused review evidence** (first review, at `5ec65f8`): scenario +
+   performance suites 27 passed; the twelve remaining Phase 4 files
+   147 passed; OpenAPI check passed; `alembic check` FAILED (finding I-1,
+   since repaired).
+2. **Mutation evidence** (run serially after the reviewers, each restored,
+   tree verified clean): rounding-direction, crystallization-removal,
+   HWM-to-pre-fee-price, and capacity-removal mutations each broke their
+   pinned tests; the owner-gate mutation broke nothing, which was itself the
+   finding — the missing test now exists
+   (`test_owner_gets_the_full_record_and_non_owners_get_the_card`) and is
+   mutation-sensitive by construction.
+3. **Repair-wave evidence**: every repair group landed test-first (RED
+   confirmed for the intended reason, then GREEN), with focused suites per
+   group recorded in the commit history.
+4. **Final full-suite evidence** (repaired head): see the counts below.
 
 ## Acceptance criteria → proof
 
 | # | Criterion | Proving test(s) |
 |---|---|---|
 | 1 | User receives paper USDC | `test_phase4_paper_balances::test_initial_grant_applies_exactly_once`, `test_read_endpoint_applies_the_initial_grant` |
-| 2 | Deposit debits it once | S8 (`test_s08_duplicate_deposit_request`), invariant `deposit_debited_once`, `test_duplicate_key_replays_without_a_second_debit` |
+| 2 | Deposit debits it once | S8, invariant `deposit_debited_once`, `test_duplicate_key_replays_without_a_second_debit`, `test_same_key_with_a_different_amount_is_a_conflict` |
 | 3 | Shares are minted correctly | S2–S4, `test_phase4_shares` (24 pure cases), `test_first_deposit_mints_at_one_and_debits_once` |
 | 4 | Vault trades change NAV | S10/S11 (real fill path, model-derived expectations) |
 | 5 | Share price changes correctly | S10/S11 + `test_phase4_nav::test_nav_formula_hand_computed` |
 | 6 | Portfolio value updates | `test_phase4_investor_apis::test_portfolio_shows_balance_and_positions` |
 | 7 | Withdrawal burns shares | S5/S6, `test_partial_withdrawal_at_a_hand_computed_price`, `test_full_withdrawal_empties_the_account_and_resets_the_price` |
-| 8 | Paper USDC credited once | S9, invariant `withdrawal_credited_once` |
-| 9 | Flows do not distort returns | `test_phase4_returns::test_a_deposit_between_snapshots_changes_nothing`, S14–S17 (settlement-timing value-neutrality) |
-| 10 | Fees only above high-water mark | S12/S13, `test_phase4_fees` (hand-computed 20/18/2 split, recovery cases) |
-| 11 | Developer/protocol splits reconcile | invariant `fee_split` (subtraction-exact), `test_phase4_earnings` incl. reversal netting |
-| 12 | Invariant tests pass | `test_phase4_invariants` (10 named checks, corruption drills), per-scenario `assert_vault_invariants` |
-| 13 | Concurrent transaction tests pass | S7 sequential form + `postgres_release_gate::test_postgresql_concurrent_deposits_cannot_overshoot_capacity` (threaded, real locks; runs with the PostgreSQL gate), `test_two_workers_cannot_settle_the_same_period_twice` |
-| 14 | No real money enabled | `execution_mode` CHECK untouched (Phase 3 gates still green); `grep -rn "redis" app/v1/vaults` → 0 hits; `restricted_live/public_live` flags untouched → 0 hits in the vaults package; fee settlement flag defaults off |
-| 15 | All tests pass | full-suite run below |
+| 8 | Paper USDC credited once | S9, invariant `withdrawal_credited_once`, `test_the_same_key_on_another_vault_is_a_fresh_deposit` |
+| 9 | Flows do not distort returns | `test_phase4_returns::test_a_deposit_between_snapshots_changes_nothing`, S14–S17 |
+| 10 | Fees only above high-water mark | S12/S13, `test_phase4_fees` incl. `test_a_new_investor_generation_resets_the_high_water_mark` |
+| 11 | Developer/protocol splits reconcile | invariant `fee_split`, `test_phase4_earnings` incl. reversal netting |
+| 12 | Invariant tests pass | `test_phase4_invariants` (**11** named checks: share_supply, share_nonnegative, paper_balance_nonnegative, paper_balance_ledger, deposit_debited_once, withdrawal_credited_once, investor_value, nav_components, vault_cash_ledger, fee_split, fee_settlement_price), per-scenario `assert_vault_invariants` |
+| 13 | Concurrent transaction tests pass | S7 sequential + `postgres_release_gate::test_postgresql_concurrent_deposits_cannot_overshoot_capacity` (UNVERIFIED at runtime — needs PostgreSQL), `test_two_workers_cannot_settle_the_same_period_twice` |
+| 14 | No real money enabled | `execution_mode` CHECK untouched; zero redis/restricted_live/public_live references in the vaults package; fee settlement flag defaults off |
+| 15 | All tests pass | final full-suite run below |
 
-## Findings the process caught (recorded honestly)
+## Review findings and their dispositions
 
-- **S14 exposed the global-HWM crystallization defect** in the first fee
-  design: a deposit above the mark grew the accrued fee against the
-  depositor's own principal and moved the share price at deposit time. Fixed
-  by crystallizing due fees before every mint/burn (price-neutral, auditable
-  `flow:` settlements); S14–S17 pin the fairness properties.
-- **SQLite silently degraded 18-dp values to 64-bit floats** through NUMERIC
-  affinity — the exact-ledger claim was untestable on the dev database.
-  `PreciseNumeric` now stores canonical decimal text on SQLite (PostgreSQL
-  unchanged); Phase 3's `stored()` test seam became the identity.
-- **The module-level mutation rate-limit window leaked across tests**,
-  starving later fixtures into 429s that surfaced as misleading 409s; Phase 4
-  fixtures now clear it the way the Phase 3 owner-reads fixture always did.
+- **I-1 (alembic drift / migrated-SQLite affinity)** — repaired; see the
+  corrected claim above and `test_phase4_migration_affinity.py`.
+- **I-2 (idempotency namespace collision)** — repaired; `sys:` namespace
+  reserved end-to-end, system inserts savepoint-guarded into typed 409s
+  (`test_phase4_system_keys.py`).
+- **M (HWM survives vault restart)** — repaired; generation reset with a
+  hand-computed test.
+- **M (cache header, payload conflicts, cross-vault keys, owner-gate
+  coverage)** — repaired in one group with per-defect tests.
+- **M (documentation)** — this document.
 
 ## Performance measurements (SQLite, this machine)
 
-- Portfolio service: ≤ 6 SQL statements for balance + positions
-  (`test_portfolio_uses_a_bounded_query_count`, `count_queries`).
-- Activity page: ≤ 2 statements per page of 25.
-- NAV series over 10,000 snapshots: 500-point cap enforced; single request
-  < 2 s including seeding overheads (typically far less).
-- Performance endpoint over 4,000 snapshots: p95 < 1.0 s ceiling asserted;
-  observed well under it on 20 consecutive runs.
+- Portfolio service: ≤ 6 SQL statements for balance + positions; activity
+  ≤ 2 statements per page of 25 (`count_queries`).
+- NAV series over 10,000 snapshots: 500-point cap enforced, request < 2 s.
+- Performance endpoint over 4,000 snapshots: p95 under the asserted 1.0 s
+  ceiling on 20 consecutive runs.
 
-## Suite count (recorded at the final head)
+## Final full-suite evidence (repaired head)
 
-```
-1504 passed, 1 skipped, 26 warnings in 670.30s (0:11:10)
-```
+FINAL_EVIDENCE_PLACEHOLDER
 
 ## Prohibitions still in force
 

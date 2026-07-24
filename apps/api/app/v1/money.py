@@ -19,7 +19,11 @@ from typing import Iterator
 MONEY_SCALE = 18
 _QUANTUM = Decimal(1).scaleb(-MONEY_SCALE)
 
-# Wide enough that a 38-digit x 38-digit product is exact before quantizing.
+# A full 38-digit x 38-digit product would need 76 digits to be exact; 60 is
+# NOT that. It is wide enough for every magnitude this system can reach: with
+# capacity-bounded NAVs (far below 10^23) and 18-decimal quantities, no
+# reachable product carries more than ~45 significant digits, so the single
+# final quantize to 18 dp is unaffected by the working precision.
 _WORK_PRECISION = 60
 # Newton's method on Decimal is exact-to-precision; 28 digits is far more than
 # the 18 the result is quantized to, so the quantized value is stable.
