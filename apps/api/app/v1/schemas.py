@@ -1167,10 +1167,33 @@ class PortfolioVaultRowOut(BaseModel):
     average_entry_share_price: str = Field(description="Fixed-precision decimal string.")
 
 
+class PortfolioSummaryOut(BaseModel):
+    """Server-computed aggregates; see ``vaults/portfolio.py`` for formulas.
+
+    ``current_value``, ``profit``, ``return_fraction`` and ``unrealized_pnl``
+    are null together whenever any currently held vault is unpriced -- a
+    partial sum would understate the truth, so nothing is ever silently
+    treated as zero. ``total_deposited`` and ``realized_pnl`` need no live
+    price. All monetary fields are null when the investor has never held a
+    vault position at all.
+    """
+
+    total_deposited: str | None = Field(description="Fixed-precision decimal string.")
+    current_value: str | None = Field(description="Fixed-precision decimal string.")
+    profit: str | None = Field(description="Fixed-precision decimal string.")
+    return_fraction: str | None = Field(description="Fixed-precision decimal string.")
+    realized_pnl: str | None = Field(description="Fixed-precision decimal string.")
+    unrealized_pnl: str | None = Field(description="Fixed-precision decimal string.")
+    fees_paid: str = Field(description="Fixed-precision decimal string.")
+    active_vault_count: int
+    unpriced_vault_count: int
+
+
 class PortfolioOut(BaseModel):
     paper_balance: str = Field(description="Fixed-precision decimal string.")
     currency: Literal["PAPER_USDC"] = "PAPER_USDC"
     vaults: list[PortfolioVaultRowOut]
+    summary: PortfolioSummaryOut
 
 
 class ActivityItemOut(BaseModel):

@@ -27,6 +27,7 @@ from .schemas import (
     NavPointOut,
     NavSeriesOut,
     PortfolioOut,
+    PortfolioSummaryOut,
     PortfolioVaultDetailOut,
     PortfolioVaultRowOut,
     PublicVaultOut,
@@ -276,12 +277,40 @@ def portfolio_endpoint(
     user = get_or_create_user(session, principal.address)
     rows = portfolio_service.portfolio_rows(session, user.id)
     balance = portfolio_service.portfolio_balance(session, user.id)
+    summary = portfolio_service.portfolio_summary(session, user.id, rows)
     session.commit()
     # An authenticated balance must never be served from a shared cache.
     response.headers["Cache-Control"] = "private, no-store"
     return PortfolioOut(
         paper_balance=qs(balance),
         vaults=[_portfolio_row_out(row) for row in rows],
+        summary=PortfolioSummaryOut(
+            total_deposited=(
+                qs(summary.total_deposited)
+                if summary.total_deposited is not None
+                else None
+            ),
+            current_value=(
+                qs(summary.current_value) if summary.current_value is not None else None
+            ),
+            profit=qs(summary.profit) if summary.profit is not None else None,
+            return_fraction=(
+                qs(summary.return_fraction)
+                if summary.return_fraction is not None
+                else None
+            ),
+            realized_pnl=(
+                qs(summary.realized_pnl) if summary.realized_pnl is not None else None
+            ),
+            unrealized_pnl=(
+                qs(summary.unrealized_pnl)
+                if summary.unrealized_pnl is not None
+                else None
+            ),
+            fees_paid=qs(summary.fees_paid),
+            active_vault_count=summary.active_vault_count,
+            unpriced_vault_count=summary.unpriced_vault_count,
+        ),
     )
 
 

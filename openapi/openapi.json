@@ -7315,6 +7315,9 @@
             "title": "Paper Balance",
             "type": "string"
           },
+          "summary": {
+            "$ref": "#/components/schemas/PortfolioSummaryOut"
+          },
           "vaults": {
             "items": {
               "$ref": "#/components/schemas/PortfolioVaultRowOut"
@@ -7325,9 +7328,113 @@
         },
         "required": [
           "paper_balance",
-          "vaults"
+          "vaults",
+          "summary"
         ],
         "title": "PortfolioOut",
+        "type": "object"
+      },
+      "PortfolioSummaryOut": {
+        "description": "Server-computed aggregates; see ``vaults/portfolio.py`` for formulas.\n\n``current_value``, ``profit``, ``return_fraction`` and ``unrealized_pnl``\nare null together whenever any currently held vault is unpriced -- a\npartial sum would understate the truth, so nothing is ever silently\ntreated as zero. ``total_deposited`` and ``realized_pnl`` need no live\nprice. All monetary fields are null when the investor has never held a\nvault position at all.",
+        "properties": {
+          "active_vault_count": {
+            "title": "Active Vault Count",
+            "type": "integer"
+          },
+          "current_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Current Value"
+          },
+          "fees_paid": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Fees Paid",
+            "type": "string"
+          },
+          "profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Profit"
+          },
+          "realized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Realized Pnl"
+          },
+          "return_fraction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Return Fraction"
+          },
+          "total_deposited": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Total Deposited"
+          },
+          "unpriced_vault_count": {
+            "title": "Unpriced Vault Count",
+            "type": "integer"
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Unrealized Pnl"
+          }
+        },
+        "required": [
+          "total_deposited",
+          "current_value",
+          "profit",
+          "return_fraction",
+          "realized_pnl",
+          "unrealized_pnl",
+          "fees_paid",
+          "active_vault_count",
+          "unpriced_vault_count"
+        ],
+        "title": "PortfolioSummaryOut",
         "type": "object"
       },
       "PortfolioVaultDetailOut": {
