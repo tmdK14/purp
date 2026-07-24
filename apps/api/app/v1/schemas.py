@@ -1268,3 +1268,53 @@ class DeveloperEarningsOut(BaseModel):
 class FeeAccrualPageOut(BaseModel):
     items: list[FeeAccrualOut]
     next_cursor: int | None
+
+
+# --- Phase 5A: public, unauthenticated marketplace explore -------------------
+
+
+class ExploreDeveloperOut(BaseModel):
+    """The public developer identity: never the full wallet address."""
+
+    id: int | None = Field(description="The developer's user id, when one exists yet.")
+    display_name: str = Field(
+        description="Chosen display name, or a truncated wallet address as a fallback."
+    )
+
+
+class ExploreAgentCardOut(BaseModel):
+    """One marketplace card. Sourced entirely from ``VaultMarketplaceMetrics``."""
+
+    agent_id: int
+    vault_id: int
+    name: str
+    slug: str | None
+    ticker: str
+    avatar_url: str
+    developer: ExploreDeveloperOut
+    mode: Literal["paper", "shadow", "live"]
+    runtime_status: Literal["online", "stale", "offline", "none"]
+    return_7d: str | None = Field(description="Fixed-precision decimal string.")
+    return_30d: str | None = Field(description="Fixed-precision decimal string.")
+    max_drawdown: str | None = Field(description="Fixed-precision decimal string.")
+    aum: str | None = Field(description="Fixed-precision decimal string.")
+    share_price: str | None = Field(description="Fixed-precision decimal string.")
+    vault_age_seconds: int
+    strategy_category: str
+    capacity: str = Field(description="Fixed-precision decimal string.")
+    capacity_remaining: str | None = Field(
+        description="Fixed-precision decimal string, or null when capacity is "
+        "unlimited or NAV is unavailable."
+    )
+    performance_fee_bps: int
+    deposits_open: bool
+    nav_status: Literal["complete", "unavailable"]
+    sparkline: list[str] = Field(
+        description="Up to 32 most recent daily share-price closes, ascending, as decimal strings."
+    )
+
+
+class ExplorePageOut(BaseModel):
+    items: list[ExploreAgentCardOut]
+    next_cursor: str | None
+    as_of: datetime

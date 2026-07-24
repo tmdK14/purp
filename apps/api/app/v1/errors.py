@@ -44,6 +44,8 @@ class ErrorCode(StrEnum):
     QUOTE_TOLERANCE_EXCEEDED = "QUOTE_TOLERANCE_EXCEEDED"
     FEE_LOCKED = "FEE_LOCKED"
     ACCOUNTING_MISMATCH = "ACCOUNTING_MISMATCH"
+    # Phase 5A public marketplace explore.
+    CURSOR_INVALID = "CURSOR_INVALID"
 
 
 class V1Error(Exception):

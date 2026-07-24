@@ -34,6 +34,7 @@ from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .jobs.runtime_health import runtime_health_loop
 from .schemas import CollectResult
 from .v1 import investor_routes as v1_investor_routes
+from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
@@ -532,6 +533,7 @@ app.include_router(routes_marketplace.router)
 app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)
 app.include_router(v1_investor_routes.router)
+app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)
 app.include_router(routes_launchpad.router)
 
