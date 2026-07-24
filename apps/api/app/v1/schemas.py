@@ -1102,3 +1102,15 @@ class WithdrawalRequest(BaseModel):
     withdraw_all: bool = Field(
         default=False, description="Withdraw the entire share balance."
     )
+
+
+class InvariantFindingOut(BaseModel):
+    check: str
+    vault_id: int | None
+    message: str
+    details: dict[str, str]
+
+
+class InvariantReportOut(BaseModel):
+    clean: bool
+    findings: list[InvariantFindingOut]

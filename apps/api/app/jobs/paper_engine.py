@@ -590,8 +590,10 @@ def _vault_baseline(session: Session, vault_id: int) -> Decimal | None:
     for transaction_type, amount in rows:
         if transaction_type == "deposit":
             baseline = add(baseline, amount)
-        elif transaction_type == "withdraw":
+        elif transaction_type in ("withdraw", "performance_fee"):
             baseline = add(baseline, neg(amount))
+        elif transaction_type == "performance_fee_reversal":
+            baseline = add(baseline, amount)
     return q(baseline)
 
 

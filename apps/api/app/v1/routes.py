@@ -102,6 +102,8 @@ from .schemas import (
     OwnerRiskStateOut,
     OwnerTradeIntentOut,
     OwnerTradeIntentPageOut,
+    InvariantFindingOut,
+    InvariantReportOut,
     PaperBalanceOut,
     PaperGrantOut,
     PaperGrantRequest,
@@ -1428,6 +1430,45 @@ def set_vault_risk_limits_endpoint(
         idempotency_key=idempotency_key,
     )
     return _risk_limits_out(record)
+
+
+@admin_router.get(
+    "/accounting/invariants",
+    response_model=InvariantReportOut,
+    summary="Run the accounting invariant checks",
+    description=(
+        "Re-derives every balance from the authoritative ledger. Read-only by "
+        "default; pass raise_alerts=true to record findings as critical alerts."
+    ),
+)
+def accounting_invariants_endpoint(
+    vault_id: int | None = Query(default=None),
+    raise_alerts: bool = Query(default=False),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="admin access required")
+    from .vaults import invariants as invariant_service
+
+    findings = invariant_service.run_invariant_checks(
+        session, vault_id=vault_id, now=datetime.now(timezone.utc)
+    )
+    if raise_alerts and findings:
+        invariant_service.raise_alerts(session, findings)
+        session.commit()
+    return InvariantReportOut(
+        clean=not findings,
+        findings=[
+            InvariantFindingOut(
+                check=finding.check,
+                vault_id=finding.vault_id,
+                message=finding.message,
+                details=finding.details,
+            )
+            for finding in findings
+        ],
+    )
 
 
 @admin_router.put(

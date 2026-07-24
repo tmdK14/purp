@@ -3676,6 +3676,65 @@
         "title": "InitialAgentVersionCreate",
         "type": "object"
       },
+      "InvariantFindingOut": {
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "vault_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Id"
+          }
+        },
+        "required": [
+          "check",
+          "vault_id",
+          "message",
+          "details"
+        ],
+        "title": "InvariantFindingOut",
+        "type": "object"
+      },
+      "InvariantReportOut": {
+        "properties": {
+          "clean": {
+            "title": "Clean",
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/InvariantFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "clean",
+          "findings"
+        ],
+        "title": "InvariantReportOut",
+        "type": "object"
+      },
       "KillSwitchRequest": {
         "properties": {
           "enabled": {
@@ -17152,6 +17211,115 @@
         "summary": "Trade Link",
         "tags": [
           "markets"
+        ]
+      }
+    },
+    "/v1/admin/accounting/invariants": {
+      "get": {
+        "description": "Re-derives every balance from the authoritative ledger. Read-only by default; pass raise_alerts=true to record findings as critical alerts.",
+        "operationId": "accounting_invariants_endpoint_v1_admin_accounting_invariants_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vault_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vault Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "raise_alerts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Raise Alerts",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvariantReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Run the accounting invariant checks",
+        "tags": [
+          "admin"
         ]
       }
     },

@@ -41,3 +41,19 @@ def count_queries(session: Session) -> Iterator[QueryCounter]:
         yield counter
     finally:
         event.remove(engine, "before_cursor_execute", _record)
+
+
+def assert_vault_invariants(session: Session, *, vault_id: int | None = None) -> None:
+    """Fail the calling test if any Phase 4 accounting invariant is violated.
+
+    Called after every scenario step so a corrupted ledger is caught at the
+    transaction that corrupted it, not in a NAV number three days later.
+    """
+    from datetime import datetime, timezone
+
+    from app.v1.vaults import invariants
+
+    findings = invariants.run_invariant_checks(
+        session, vault_id=vault_id, now=datetime.now(timezone.utc)
+    )
+    assert not findings, [f"{f.check}: {f.message} {f.details}" for f in findings]

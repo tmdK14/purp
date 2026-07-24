@@ -512,3 +512,23 @@ def test_postgresql_readiness_finalizers_have_one_guarded_winner():
         assert len(claims) == 1
         assert claims[0].status == "completed"
         assert len(events) == 1
+
+
+def test_postgresql_accounting_invariants_are_clean_at_gate_end():
+    """Launch smoke: after everything the gate exercised, the books balance.
+
+    An all-vault invariant sweep must return zero findings on the real
+    PostgreSQL database at the end of the gate run. Any finding here is a
+    release blocker, not a warning.
+    """
+    from datetime import datetime, timezone
+
+    from app.v1.vaults import invariants
+
+    with Session(ENGINE) as session:
+        findings = invariants.run_invariant_checks(
+            session, now=datetime.now(timezone.utc)
+        )
+    assert not findings, [
+        f"{finding.check}: {finding.message} {finding.details}" for finding in findings
+    ]
