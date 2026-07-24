@@ -30,7 +30,10 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
-NUMERIC = sa.Numeric(38, 18)
+# Money columns: native NUMERIC(38, 18) everywhere except SQLite, whose
+# NUMERIC affinity coerces decimal text to 64-bit floats. TEXT affinity is
+# the only exact SQLite storage, matching the ORM's PreciseNumeric.
+NUMERIC = sa.Numeric(38, 18).with_variant(sa.String(), "sqlite")
 
 
 def _money(name: str, *, nullable: bool = False) -> sa.Column:

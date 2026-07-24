@@ -60,6 +60,23 @@ class PreciseNumeric(TypeDecorator):
             return value
         return Decimal(str(value))
 
+    def compare_against_backend(self, dialect, conn_type):
+        """Alembic type comparison: dialect-aware equivalence, not suppression.
+
+        On SQLite the intended storage is TEXT affinity (String); anywhere
+        else it is the native ``NUMERIC(38, 18)``. Anything different is real
+        drift and must be flagged.
+        """
+        from sqlalchemy import String as _String, Text as _Text
+
+        if dialect.name == "sqlite":
+            return isinstance(conn_type, (_String, _Text))
+        return (
+            isinstance(conn_type, Numeric)
+            and conn_type.precision == DECIMAL_PRECISION
+            and conn_type.scale == DECIMAL_SCALE
+        )
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)

@@ -403,7 +403,12 @@ def test_downgrade_maps_the_widened_status_back_to_cancelled(tmp_path):
         database, "orders", side="long", action="open", status="expired",
         time_in_force="gtc", execution_mode="paper", order_type="limit",
     )
-    alembic(database, "downgrade", PHASE2_REVISION)
+    # Downgrading a populated database below Phase 4 crosses the exact-decimal
+    # conversion, which is lossy by design and requires the explicit opt-in.
+    alembic(
+        database, "downgrade", PHASE2_REVISION,
+        extra_env={"PURP_PHASE4_ALLOW_LOSSY_DOWNGRADE": "1"},
+    )
     assert scalar(database, "SELECT status FROM trade_intents") == "cancelled"
     assert scalar(database, "SELECT status FROM orders") == "cancelled"
 
