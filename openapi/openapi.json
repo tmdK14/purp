@@ -3033,7 +3033,8 @@
           "VAULT_INSOLVENT",
           "QUOTE_TOLERANCE_EXCEEDED",
           "FEE_LOCKED",
-          "ACCOUNTING_MISMATCH"
+          "ACCOUNTING_MISMATCH",
+          "CURSOR_INVALID"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -3439,6 +3440,199 @@
         "title": "ExplainOut",
         "type": "object"
       },
+      "ExploreAgentCardOut": {
+        "description": "One marketplace card. Sourced entirely from ``VaultMarketplaceMetrics``.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "aum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Aum"
+          },
+          "avatar_url": {
+            "title": "Avatar Url",
+            "type": "string"
+          },
+          "capacity": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Capacity",
+            "type": "string"
+          },
+          "capacity_remaining": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string, or null when capacity is unlimited or NAV is unavailable.",
+            "title": "Capacity Remaining"
+          },
+          "deposits_open": {
+            "title": "Deposits Open",
+            "type": "boolean"
+          },
+          "developer": {
+            "$ref": "#/components/schemas/ExploreDeveloperOut"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Max Drawdown"
+          },
+          "mode": {
+            "enum": [
+              "paper",
+              "shadow",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nav_status": {
+            "enum": [
+              "complete",
+              "unavailable"
+            ],
+            "title": "Nav Status",
+            "type": "string"
+          },
+          "performance_fee_bps": {
+            "title": "Performance Fee Bps",
+            "type": "integer"
+          },
+          "return_30d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Return 30D"
+          },
+          "return_7d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Return 7D"
+          },
+          "runtime_status": {
+            "enum": [
+              "online",
+              "stale",
+              "offline",
+              "none"
+            ],
+            "title": "Runtime Status",
+            "type": "string"
+          },
+          "share_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Price"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "sparkline": {
+            "description": "Up to 32 most recent daily share-price closes, ascending, as decimal strings.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sparkline",
+            "type": "array"
+          },
+          "strategy_category": {
+            "title": "Strategy Category",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "vault_age_seconds": {
+            "title": "Vault Age Seconds",
+            "type": "integer"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "vault_id",
+          "name",
+          "slug",
+          "ticker",
+          "avatar_url",
+          "developer",
+          "mode",
+          "runtime_status",
+          "return_7d",
+          "return_30d",
+          "max_drawdown",
+          "aum",
+          "share_price",
+          "vault_age_seconds",
+          "strategy_category",
+          "capacity",
+          "capacity_remaining",
+          "performance_fee_bps",
+          "deposits_open",
+          "nav_status",
+          "sparkline"
+        ],
+        "title": "ExploreAgentCardOut",
+        "type": "object"
+      },
       "ExploreAgentOut": {
         "description": "Public, read-only launch row for a running community agent.\n\nThis is intentionally a market-style summary rather than the private\nworkspace payload: it exposes performance and the strategy's public face,\nnever conversation history, sources, controls, or a full owner address.",
         "properties": {
@@ -3574,6 +3768,68 @@
           "created_at"
         ],
         "title": "ExploreAgentOut",
+        "type": "object"
+      },
+      "ExploreDeveloperOut": {
+        "description": "The public developer identity: never the full wallet address.",
+        "properties": {
+          "display_name": {
+            "description": "Chosen display name, or a truncated wallet address as a fallback.",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The developer's user id, when one exists yet.",
+            "title": "Id"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "ExploreDeveloperOut",
+        "type": "object"
+      },
+      "ExplorePageOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreAgentCardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "as_of"
+        ],
+        "title": "ExplorePageOut",
         "type": "object"
       },
       "FeatureFlag": {
@@ -22477,6 +22733,223 @@
         "summary": "Activate an agent version",
         "tags": [
           "v1"
+        ]
+      }
+    },
+    "/v1/explore/agents": {
+      "get": {
+        "description": "Reads only the precomputed VaultMarketplaceMetrics snapshot; never recomputes NAV per request. Default ranking mixes return, adoption, and freshness so it is never pure raw-return chasing.",
+        "operationId": "explore_agents_endpoint_v1_explore_agents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "trending",
+              "enum": [
+                "trending",
+                "risk_adjusted",
+                "return_7d",
+                "return_30d",
+                "aum",
+                "drawdown",
+                "newest"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "paper",
+                    "shadow",
+                    "live"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strategy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_track_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Track Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_drawdown",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Drawdown"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deposits_open",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deposits Open"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Browse published public agents/vaults (cursor-paginated, no auth)",
+        "tags": [
+          "v1-public"
         ]
       }
     },
