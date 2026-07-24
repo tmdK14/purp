@@ -2796,6 +2796,132 @@
         "title": "DetailError",
         "type": "object"
       },
+      "DeveloperEarningsOut": {
+        "properties": {
+          "currency": {
+            "const": "PAPER_USDC",
+            "default": "PAPER_USDC",
+            "title": "Currency",
+            "type": "string"
+          },
+          "current_share_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Share Price"
+          },
+          "eligible_profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible Profit"
+          },
+          "gross_vault_profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Vault Profit"
+          },
+          "high_water_mark": {
+            "title": "High Water Mark",
+            "type": "string"
+          },
+          "nav_available": {
+            "title": "Nav Available",
+            "type": "boolean"
+          },
+          "pending_accrual": {
+            "$ref": "#/components/schemas/DeveloperEarningsSplitOut"
+          },
+          "settled": {
+            "$ref": "#/components/schemas/DeveloperEarningsSplitOut"
+          },
+          "simulated": {
+            "const": true,
+            "default": true,
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vault_id",
+          "nav_available",
+          "gross_vault_profit",
+          "high_water_mark",
+          "current_share_price",
+          "eligible_profit",
+          "pending_accrual",
+          "settled"
+        ],
+        "title": "DeveloperEarningsOut",
+        "type": "object"
+      },
+      "DeveloperEarningsSplitOut": {
+        "properties": {
+          "developer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Developer"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Gross"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string.",
+            "title": "Protocol"
+          }
+        },
+        "required": [
+          "gross",
+          "developer",
+          "protocol"
+        ],
+        "title": "DeveloperEarningsSplitOut",
+        "type": "object"
+      },
       "DeveloperRuntimeProjectionOut": {
         "description": "Owner-facing, backend-attested inputs for custom-runtime setup.",
         "properties": {
@@ -3665,6 +3791,34 @@
           "reversal_of_id"
         ],
         "title": "FeeAccrualOut",
+        "type": "object"
+      },
+      "FeeAccrualPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeeAccrualOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FeeAccrualPageOut",
         "type": "object"
       },
       "FeeReverseRequest": {
@@ -19624,6 +19778,218 @@
           }
         },
         "summary": "Read the backend-attested custom-runtime setup projection",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/earnings": {
+      "get": {
+        "description": "Public paper V1: every amount is simulated and never paid out.",
+        "operationId": "developer_earnings_endpoint_v1_agents__agent_id__earnings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeveloperEarningsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read an agent's simulated developer earnings",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/earnings/periods": {
+      "get": {
+        "operationId": "developer_earnings_periods_endpoint_v1_agents__agent_id__earnings_periods_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeAccrualPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read an agent's fee-accrual history",
         "tags": [
           "v1"
         ]

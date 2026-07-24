@@ -1244,3 +1244,27 @@ class NavSeriesOut(BaseModel):
     vault_id: int
     interval: Literal["raw", "hour", "day"]
     points: list[NavPointOut]
+
+
+class DeveloperEarningsSplitOut(BaseModel):
+    gross: str | None = Field(description="Fixed-precision decimal string.")
+    developer: str | None = Field(description="Fixed-precision decimal string.")
+    protocol: str | None = Field(description="Fixed-precision decimal string.")
+
+
+class DeveloperEarningsOut(BaseModel):
+    simulated: Literal[True] = True
+    vault_id: int
+    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
+    nav_available: bool
+    gross_vault_profit: str | None
+    high_water_mark: str
+    current_share_price: str | None
+    eligible_profit: str | None
+    pending_accrual: DeveloperEarningsSplitOut
+    settled: DeveloperEarningsSplitOut
+
+
+class FeeAccrualPageOut(BaseModel):
+    items: list[FeeAccrualOut]
+    next_cursor: int | None

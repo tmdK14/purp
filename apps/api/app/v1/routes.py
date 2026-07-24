@@ -102,7 +102,10 @@ from .schemas import (
     OwnerRiskStateOut,
     OwnerTradeIntentOut,
     OwnerTradeIntentPageOut,
+    DeveloperEarningsOut,
+    DeveloperEarningsSplitOut,
     FeeAccrualOut,
+    FeeAccrualPageOut,
     FeeReverseRequest,
     FeeSettleRequest,
     InvariantFindingOut,
@@ -1458,6 +1461,82 @@ def set_vault_risk_limits_endpoint(
         idempotency_key=idempotency_key,
     )
     return _risk_limits_out(record)
+
+
+@router.get(
+    "/agents/{agent_id}/earnings",
+    response_model=DeveloperEarningsOut,
+    summary="Read an agent's simulated developer earnings",
+    description="Public paper V1: every amount is simulated and never paid out.",
+)
+def developer_earnings_endpoint(
+    agent_id: int,
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    if agent.vault_id is None:
+        raise HTTPException(status_code=404, detail="agent has no vault")
+    vault = session.get(Vault, agent.vault_id)
+    if vault is None:
+        raise HTTPException(status_code=404, detail="agent has no vault")
+    from .vaults import earnings as earnings_service
+
+    summary = earnings_service.earnings_summary(
+        session, vault, now=datetime.now(timezone.utc)
+    )
+
+    def _opt(value):
+        return qs(value) if value is not None else None
+
+    return DeveloperEarningsOut(
+        simulated=True,
+        vault_id=summary.vault_id,
+        currency="PAPER_USDC",
+        nav_available=summary.nav_available,
+        gross_vault_profit=_opt(summary.gross_vault_profit),
+        high_water_mark=qs(summary.high_water_mark),
+        current_share_price=_opt(summary.current_share_price),
+        eligible_profit=_opt(summary.eligible_profit),
+        pending_accrual=DeveloperEarningsSplitOut(
+            gross=_opt(summary.pending_gross),
+            developer=_opt(summary.pending_developer),
+            protocol=_opt(summary.pending_protocol),
+        ),
+        settled=DeveloperEarningsSplitOut(
+            gross=qs(summary.settled_gross),
+            developer=qs(summary.settled_developer),
+            protocol=qs(summary.settled_protocol),
+        ),
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/earnings/periods",
+    response_model=FeeAccrualPageOut,
+    summary="Read an agent's fee-accrual history",
+)
+def developer_earnings_periods_endpoint(
+    agent_id: int,
+    cursor: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=25, ge=1, le=100),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    if agent.vault_id is None:
+        raise HTTPException(status_code=404, detail="agent has no vault")
+    from .vaults import earnings as earnings_service
+
+    rows, next_cursor = earnings_service.earnings_periods(
+        session, agent.vault_id, cursor=cursor, limit=limit
+    )
+    return FeeAccrualPageOut(
+        items=[_fee_accrual_out(row) for row in rows],
+        next_cursor=next_cursor,
+    )
 
 
 @router.patch(
