@@ -45,7 +45,12 @@ class PreciseNumeric(TypeDecorator):
         if isinstance(value, float):
             raise ValueError("financial values must never be floats")
         if dialect.name == "sqlite":
-            return format(Decimal(value), "f")
+            # Coerce to storage scale exactly as PostgreSQL's NUMERIC(38, 18)
+            # does on insert, so both databases return the same canonical
+            # 18-decimal value for the same write.
+            from .money import q as _quantize
+
+            return format(_quantize(Decimal(value)), "f")
         return value
 
     def process_result_value(self, value, dialect):

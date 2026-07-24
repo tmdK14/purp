@@ -1,0 +1,367 @@
+"""Deposit quote and the transactional deposit.
+
+A quote validates everything and changes nothing. A deposit runs one database
+transaction that recomputes NAV under the vault row lock, debits the paper
+balance exactly once, mints by the exact share ratio, and records a
+``deposit`` NAV snapshot. Two concurrent deposits cannot overshoot capacity
+because both must hold the vault lock through their capacity check and their
+``total_shares`` write.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from ...config import settings
+from ...models import StrategyAgent
+from ..audit import record_audit_event
+from ..errors import ErrorCode, V1Error
+from ..feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
+from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
+from ..money import add, div, mul, neg, q, sub
+from ..models import User, Vault, VaultAccount, VaultTransaction
+from .nav import NavResult, compute_nav, record_snapshot, require_available
+from .shares import shares_for_deposit
+from . import paper_balances
+
+
+RISK_ACK_TEXT = (
+    "Paper trading only. Simulated balances have no monetary value. "
+    "Agent performance is simulated and is not investment advice."
+)
+
+# Agent states that may accept investor deposits: the agent must be live on
+# the paper track. Draft, failed and archived agents never take new money.
+_ELIGIBLE_AGENT_STATUSES = frozenset({
+    "profiling", "routing", "testing", "ready", "paper", "shadow", "paused",
+})
+
+_TXN_CONSTRAINT = "uq_vault_transaction_idempotency"
+_TXN_SQLITE_COLUMNS = (
+    "vault_transactions.vault_id",
+    "vault_transactions.user_id",
+    "vault_transactions.idempotency_key",
+)
+
+
+@dataclass(frozen=True)
+class DepositQuote:
+    amount: Decimal
+    share_price: Decimal
+    estimated_shares: Decimal
+    performance_fee_bps: int
+    protocol_fee_share_bps: int
+    vault_mode: str
+    quote_expires_at: datetime
+    risk_acknowledgement: str
+
+
+def _disabled(message: str) -> V1Error:
+    return V1Error(409, ErrorCode.DEPOSITS_DISABLED, message)
+
+
+def _validate_deposit(
+    session: Session,
+    *,
+    vault: Vault,
+    user: User,
+    amount: Decimal,
+    result: NavResult,
+    account: VaultAccount | None,
+) -> None:
+    """The full validation list, in its documented order."""
+    context = FeatureContext(user_id=user.id, agent_id=vault.agent_id)
+    if not is_feature_enabled(FeatureFlag.PAPER_DEPOSITS, context, config=settings):
+        raise _disabled("Paper deposits are disabled")
+    if not vault.deposits_enabled:
+        raise _disabled("This vault is not accepting deposits")
+    if vault.status != "active" or vault.mode != "paper":
+        raise _disabled("Vault is not open for paper deposits")
+    agent = session.get(StrategyAgent, vault.agent_id)
+    if agent is None or agent.status not in _ELIGIBLE_AGENT_STATUSES:
+        raise _disabled("Vault's agent is not eligible for deposits")
+
+    if amount <= 0:
+        raise V1Error(409, ErrorCode.VALIDATION_ERROR, "Deposit amount must be positive")
+    minimum = q(vault.minimum_deposit)
+    if minimum > 0 and amount < minimum:
+        raise V1Error(
+            409,
+            ErrorCode.VALIDATION_ERROR,
+            "Deposit is below the vault minimum",
+            {"minimum_deposit": format(minimum, "f")},
+        )
+    maximum = q(vault.maximum_deposit_per_user)
+    if maximum > 0:
+        deposited = q(account.total_deposited) if account is not None else q(Decimal(0))
+        withdrawn = q(account.total_withdrawn) if account is not None else q(Decimal(0))
+        net_after = q(add(q(sub(deposited, withdrawn)), amount))
+        if net_after > maximum:
+            raise V1Error(
+                409,
+                ErrorCode.VALIDATION_ERROR,
+                "Deposit exceeds the per-user maximum",
+                {"maximum_deposit_per_user": format(maximum, "f")},
+            )
+
+    require_available(result)
+    if q(result.total_shares) > 0 and q(result.net_asset_value) <= 0:
+        raise V1Error(
+            409,
+            ErrorCode.VAULT_INSOLVENT,
+            "Vault has no positive net asset value; shares cannot be priced",
+        )
+
+    capacity = q(vault.capacity)
+    if capacity > 0 and q(add(q(result.net_asset_value), amount)) > capacity:
+        raise V1Error(
+            409,
+            ErrorCode.CAPACITY_EXCEEDED,
+            "Deposit would exceed the vault's capacity",
+            {
+                "capacity": format(capacity, "f"),
+                "net_asset_value": format(q(result.net_asset_value), "f"),
+            },
+        )
+
+    balance = paper_balances.get_balance(session, user.id)
+    if q(balance.balance) < amount:
+        raise V1Error(
+            409,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            "Insufficient paper balance for this deposit",
+            {"balance": format(q(balance.balance), "f")},
+        )
+
+
+def _account_for(session: Session, vault_id: int, user_id: int) -> VaultAccount | None:
+    return session.exec(
+        select(VaultAccount).where(
+            VaultAccount.vault_id == vault_id, VaultAccount.user_id == user_id
+        )
+    ).first()
+
+
+def _locked_account(session: Session, vault_id: int, user_id: int) -> VaultAccount:
+    account = session.exec(
+        select(VaultAccount)
+        .where(VaultAccount.vault_id == vault_id, VaultAccount.user_id == user_id)
+        .with_for_update()
+    ).first()
+    if account is not None:
+        return account
+    account = VaultAccount(vault_id=vault_id, user_id=user_id)
+    session.add(account)
+    session.flush()
+    return account
+
+
+def quote_deposit(
+    session: Session,
+    *,
+    vault: Vault,
+    user: User,
+    amount: Decimal,
+    now: datetime,
+) -> DepositQuote:
+    """Validate everything a deposit would validate; change nothing."""
+    amount = q(amount)
+    result = compute_nav(session, vault, now=now)
+    account = _account_for(session, vault.id, user.id)
+    _validate_deposit(
+        session, vault=vault, user=user, amount=amount, result=result, account=account
+    )
+    minted = shares_for_deposit(amount, result.net_asset_value, result.total_shares)
+    return DepositQuote(
+        amount=amount,
+        share_price=result.share_price,
+        estimated_shares=minted,
+        performance_fee_bps=vault.performance_fee_bps,
+        protocol_fee_share_bps=vault.protocol_fee_share_bps,
+        vault_mode=vault.mode,
+        quote_expires_at=now + timedelta(seconds=settings.v1_quote_ttl_seconds),
+        risk_acknowledgement=RISK_ACK_TEXT,
+    )
+
+
+def _existing_transaction(
+    session: Session, vault_id: int, user_id: int, idempotency_key: str
+) -> VaultTransaction | None:
+    return session.exec(
+        select(VaultTransaction).where(
+            VaultTransaction.vault_id == vault_id,
+            VaultTransaction.user_id == user_id,
+            VaultTransaction.idempotency_key == idempotency_key,
+        )
+    ).first()
+
+
+def _classify_existing(existing: VaultTransaction, transaction_type: str) -> VaultTransaction:
+    if existing.transaction_type != transaction_type or existing.status != "completed":
+        raise V1Error(
+            409,
+            ErrorCode.IDEMPOTENCY_CONFLICT,
+            "Idempotency key was used by another operation",
+            {"transaction_id": existing.id, "status": existing.status},
+        )
+    raise V1Error(
+        409,
+        ErrorCode.IDEMPOTENCY_REPLAY,
+        "Deposit already completed",
+        {"transaction_id": existing.id},
+    )
+
+
+def _check_tolerance(result: NavResult, quoted_share_price: Decimal | None) -> None:
+    if quoted_share_price is None:
+        return
+    quoted = q(quoted_share_price)
+    if quoted <= 0:
+        raise V1Error(409, ErrorCode.VALIDATION_ERROR, "Quoted share price must be positive")
+    difference = q(sub(result.share_price, quoted))
+    if difference < 0:
+        difference = q(neg(difference))
+    drift = q(div(difference, quoted))
+    tolerance = q(div(Decimal(settings.v1_deposit_quote_tolerance_bps), Decimal(10000)))
+    if drift > tolerance:
+        raise V1Error(
+            409,
+            ErrorCode.QUOTE_TOLERANCE_EXCEEDED,
+            "Share price moved beyond the quote tolerance; request a fresh quote",
+            {
+                "current_share_price": format(result.share_price, "f"),
+                "quoted_share_price": format(quoted, "f"),
+                "tolerance_bps": settings.v1_deposit_quote_tolerance_bps,
+            },
+        )
+
+
+def execute_deposit(
+    session: Session,
+    *,
+    vault_id: int,
+    user: User,
+    amount: Decimal,
+    idempotency_key: str,
+    quoted_share_price: Decimal | None,
+    now: datetime,
+) -> tuple[VaultTransaction, bool]:
+    """Run the deposit transaction. Returns ``(transaction, replayed)``.
+
+    The caller owns the commit. Everything here happens under the vault row
+    lock so a concurrent deposit re-reads NAV and capacity only after this
+    one's mint is visible.
+    """
+    amount = q(amount)
+
+    existing = _existing_transaction(session, vault_id, user.id, idempotency_key)
+    if existing is not None:
+        try:
+            _classify_existing(existing, "deposit")
+        except V1Error as error:
+            if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
+                raise
+            return existing, True
+
+    vault = session.exec(
+        select(Vault).where(Vault.id == vault_id).with_for_update()
+    ).first()
+    if vault is None:
+        raise V1Error(404, ErrorCode.VALIDATION_ERROR, "Vault not found")
+    account = _locked_account(session, vault.id, user.id)
+
+    result = require_available(compute_nav(session, vault, now=now))
+    _validate_deposit(
+        session, vault=vault, user=user, amount=amount, result=result, account=account
+    )
+    _check_tolerance(result, quoted_share_price)
+
+    minted = shares_for_deposit(amount, result.net_asset_value, result.total_shares)
+
+    transaction = VaultTransaction(
+        vault_id=vault.id,
+        user_id=user.id,
+        transaction_type="deposit",
+        asset="USDC",
+        asset_amount=amount,
+        share_amount=q(Decimal(0)),
+        share_price=result.share_price,
+        status="processing",
+        idempotency_key=idempotency_key,
+        metadata_={"paper": True},
+    )
+    _ensure_sqlite_outer_transaction(session)
+    nested = session.begin_nested()
+    session.add(transaction)
+    try:
+        session.flush()
+        nested.commit()
+    except IntegrityError as error:
+        nested.rollback()
+        if not is_expected_unique_violation(
+            error, constraint=_TXN_CONSTRAINT, sqlite_columns=_TXN_SQLITE_COLUMNS
+        ):
+            raise
+        winner = _existing_transaction(session, vault_id, user.id, idempotency_key)
+        if winner is None:
+            raise
+        try:
+            _classify_existing(winner, "deposit")
+        except V1Error as replay_error:
+            if replay_error.code != ErrorCode.IDEMPOTENCY_REPLAY:
+                raise
+            return winner, True
+
+    # Exactly one debit per completed deposit: the ledger entry shares the
+    # deposit's idempotency key, so even a racing retry cannot debit twice.
+    paper_balances.debit(
+        session,
+        user_id=user.id,
+        amount=amount,
+        entry_type="deposit_debit",
+        reference_type="vault_transaction",
+        reference_id=transaction.id,
+        idempotency_key=idempotency_key,
+    )
+
+    vault.cash_balance = q(add(q(vault.cash_balance), amount))
+    vault.total_shares = q(add(q(vault.total_shares), minted))
+    vault.updated_at = datetime.now(timezone.utc)
+    session.add(vault)
+
+    previous_shares = q(account.share_balance)
+    account.share_balance = q(add(previous_shares, minted))
+    account.total_deposited = q(add(q(account.total_deposited), amount))
+    total_cost = q(
+        add(q(mul(q(account.average_entry_share_price), previous_shares)), amount)
+    )
+    if q(account.share_balance) > 0:
+        account.average_entry_share_price = q(div(total_cost, q(account.share_balance)))
+    account.updated_at = datetime.now(timezone.utc)
+    session.add(account)
+
+    transaction.share_amount = minted
+    transaction.status = "completed"
+    transaction.completed_at = datetime.now(timezone.utc)
+    session.add(transaction)
+    session.flush()
+
+    record_snapshot(session, vault, now=now, trigger="deposit")
+    record_audit_event(
+        session,
+        actor_id=user.wallet_address,
+        action="vault.deposit",
+        resource_type="vault_transaction",
+        resource_id=transaction.id or 0,
+        after={
+            "vault_id": vault.id,
+            "amount": format(amount, "f"),
+            "shares_minted": format(minted, "f"),
+            "share_price": format(result.share_price, "f"),
+        },
+    )
+    return transaction, False

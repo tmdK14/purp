@@ -60,9 +60,18 @@ FINANCIAL_FIELDS = {
     list(FINANCIAL_FIELDS.items()),
 )
 def test_financial_fields_use_fixed_precision_numeric(model, fields):
+    from app.v1.models import PreciseNumeric
+
     table = model.__table__
     for field in fields:
-        assert isinstance(table.c[field].type, Numeric), f"{table.name}.{field} must use NUMERIC"
+        column_type = table.c[field].type
+        assert isinstance(
+            column_type, (Numeric, PreciseNumeric)
+        ), f"{table.name}.{field} must use NUMERIC"
+        if isinstance(column_type, PreciseNumeric):
+            # The decorator must still carry the canonical fixed precision.
+            assert column_type.impl.precision == 38, f"{table.name}.{field}"
+            assert column_type.impl.scale == 18, f"{table.name}.{field}"
 
 
 def test_agent_identity_is_extended_with_v1_publication_fields():

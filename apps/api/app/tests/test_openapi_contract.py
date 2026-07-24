@@ -67,7 +67,13 @@ def test_openapi_contract_has_v1_enums_tags_decimal_strings_and_idempotency(tmp_
     ]
     assert document["components"]["schemas"]["VaultOut"]["properties"]["capacity"]["type"] == "string"
 
-    naturally_repeatable = {("post", "/v1/runtime/heartbeat")}
+    naturally_repeatable = {
+        ("post", "/v1/runtime/heartbeat"),
+        # Quotes validate and price; they change nothing, so a retry is safe
+        # by construction and an idempotency key would be a false promise.
+        ("post", "/v1/vaults/{vault_id}/deposit/quote"),
+        ("post", "/v1/vaults/{vault_id}/withdrawal/quote"),
+    }
     for path, operations in document["paths"].items():
         if not path.startswith("/v1/"):
             continue

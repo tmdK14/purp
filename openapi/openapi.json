@@ -2596,6 +2596,98 @@
         "title": "DeploymentCreateRequest",
         "type": "object"
       },
+      "DepositQuoteOut": {
+        "properties": {
+          "amount": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "estimated_shares": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Estimated Shares",
+            "type": "string"
+          },
+          "performance_fee_bps": {
+            "title": "Performance Fee Bps",
+            "type": "integer"
+          },
+          "protocol_fee_share_bps": {
+            "title": "Protocol Fee Share Bps",
+            "type": "integer"
+          },
+          "quote_expires_at": {
+            "format": "date-time",
+            "title": "Quote Expires At",
+            "type": "string"
+          },
+          "risk_acknowledgement": {
+            "title": "Risk Acknowledgement",
+            "type": "string"
+          },
+          "share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Price",
+            "type": "string"
+          },
+          "vault_mode": {
+            "title": "Vault Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "share_price",
+          "estimated_shares",
+          "performance_fee_bps",
+          "protocol_fee_share_bps",
+          "vault_mode",
+          "quote_expires_at",
+          "risk_acknowledgement"
+        ],
+        "title": "DepositQuoteOut",
+        "type": "object"
+      },
+      "DepositQuoteRequest": {
+        "properties": {
+          "amount": {
+            "description": "Positive fixed-precision decimal string.",
+            "title": "Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "DepositQuoteRequest",
+        "type": "object"
+      },
+      "DepositRequest": {
+        "properties": {
+          "amount": {
+            "description": "Positive fixed-precision decimal string.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "quoted_share_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share price this deposit was quoted at. When present, the deposit is rejected if the live price drifted beyond the configured tolerance.",
+            "title": "Quoted Share Price"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "DepositRequest",
+        "type": "object"
+      },
       "DetailError": {
         "description": "FastAPI's default error body, returned wherever no V1 handler applies.\n\n`app.v1.routes` and `app.v1.sse` raise `HTTPException`, and no\n`HTTPException` handler is registered, so those failures serialize as\n`{\"detail\": ...}`. The process-level mutation rate limiter (429) and the\nunhandled-exception handler (500) return the same shape everywhere.",
         "properties": {
@@ -2712,7 +2804,17 @@
           "READINESS_RESTRICTED",
           "EXECUTION_DISABLED",
           "EXECUTION_FAILED",
-          "RISK_REJECTED"
+          "RISK_REJECTED",
+          "NAV_UNAVAILABLE",
+          "INSUFFICIENT_BALANCE",
+          "INSUFFICIENT_SHARES",
+          "CAPACITY_EXCEEDED",
+          "DEPOSITS_DISABLED",
+          "WITHDRAWALS_DISABLED",
+          "VAULT_INSOLVENT",
+          "QUOTE_TOLERANCE_EXCEEDED",
+          "FEE_LOCKED",
+          "ACCOUNTING_MISMATCH"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -5901,6 +6003,92 @@
           "items"
         ],
         "title": "OwnerTradeIntentPageOut",
+        "type": "object"
+      },
+      "PaperBalanceOut": {
+        "properties": {
+          "balance": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Balance",
+            "type": "string"
+          },
+          "currency": {
+            "const": "PAPER_USDC",
+            "default": "PAPER_USDC",
+            "title": "Currency",
+            "type": "string"
+          },
+          "initial_granted": {
+            "description": "Whether the one-time initial paper grant has been applied.",
+            "title": "Initial Granted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "balance",
+          "initial_granted"
+        ],
+        "title": "PaperBalanceOut",
+        "type": "object"
+      },
+      "PaperGrantOut": {
+        "properties": {
+          "amount": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "balance_after": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Balance After",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "user_id",
+          "amount",
+          "balance_after"
+        ],
+        "title": "PaperGrantOut",
+        "type": "object"
+      },
+      "PaperGrantRequest": {
+        "properties": {
+          "amount": {
+            "description": "Positive fixed-precision decimal string.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Note",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "amount"
+        ],
+        "title": "PaperGrantRequest",
         "type": "object"
       },
       "PaperVaultCreate": {
@@ -9359,6 +9547,81 @@
         ],
         "title": "VaultStatus",
         "type": "string"
+      },
+      "VaultTransactionOut": {
+        "properties": {
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "asset_amount": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Asset Amount",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "share_amount": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Amount",
+            "type": "string"
+          },
+          "share_price": {
+            "description": "Fixed-precision decimal string.",
+            "title": "Share Price",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_type": {
+            "title": "Transaction Type",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "vault_id",
+          "transaction_type",
+          "asset",
+          "asset_amount",
+          "share_amount",
+          "share_price",
+          "status",
+          "created_at",
+          "completed_at"
+        ],
+        "title": "VaultTransactionOut",
+        "type": "object"
       },
       "VenueComparisonResponse": {
         "properties": {
@@ -16914,6 +17177,120 @@
         ]
       }
     },
+    "/v1/admin/paper-grants": {
+      "post": {
+        "description": "Administrative simulated-balance grant. Audited and idempotent.",
+        "operationId": "admin_paper_grant_endpoint_v1_admin_paper_grants_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperGrantOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Grant paper USDC to a user",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/agents": {
       "post": {
         "description": "Creates a paper-first V1 agent identity. No runtime or capital permission is granted.",
@@ -20383,6 +20760,89 @@
         ]
       }
     },
+    "/v1/paper-balance": {
+      "get": {
+        "description": "Simulated balance only; it has no monetary value. While paper deposits are enabled, the first read applies the one-time initial grant.",
+        "operationId": "get_paper_balance_endpoint_v1_paper_balance_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBalanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Read the caller's paper USDC balance",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/runtime/capabilities": {
       "get": {
         "description": "Authenticated paper-only runtime compatibility and scope metadata.",
@@ -22605,6 +23065,240 @@
         "summary": "Read a V1 paper vault",
         "tags": [
           "v1"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/deposit/quote": {
+      "post": {
+        "description": "Validates everything a deposit would validate; changes nothing.",
+        "operationId": "deposit_quote_endpoint_v1_vaults__vault_id__deposit_quote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepositQuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepositQuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Quote a paper deposit",
+        "tags": [
+          "v1-investor"
+        ]
+      }
+    },
+    "/v1/vaults/{vault_id}/deposits": {
+      "post": {
+        "operationId": "deposit_endpoint_v1_vaults__vault_id__deposits_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepositRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultTransactionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Deposit paper USDC into a vault",
+        "tags": [
+          "v1-investor"
         ]
       }
     },

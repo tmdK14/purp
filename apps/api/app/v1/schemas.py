@@ -1026,3 +1026,47 @@ class PaperGrantOut(BaseModel):
     amount: str = Field(description="Fixed-precision decimal string.")
     balance_after: str = Field(description="Fixed-precision decimal string.")
     replayed: bool = False
+
+
+# --- Phase 4: deposits and withdrawals --------------------------------------
+
+
+class DepositQuoteRequest(BaseModel):
+    amount: str = Field(description="Positive fixed-precision decimal string.")
+
+
+class DepositQuoteOut(BaseModel):
+    amount: str = Field(description="Fixed-precision decimal string.")
+    share_price: str = Field(description="Fixed-precision decimal string.")
+    estimated_shares: str = Field(description="Fixed-precision decimal string.")
+    performance_fee_bps: int
+    protocol_fee_share_bps: int
+    vault_mode: str
+    quote_expires_at: datetime
+    risk_acknowledgement: str
+
+
+class DepositRequest(BaseModel):
+    amount: str = Field(description="Positive fixed-precision decimal string.")
+    quoted_share_price: str | None = Field(
+        default=None,
+        description=(
+            "The share price this deposit was quoted at. When present, the "
+            "deposit is rejected if the live price drifted beyond the "
+            "configured tolerance."
+        ),
+    )
+
+
+class VaultTransactionOut(BaseModel):
+    id: int
+    vault_id: int
+    transaction_type: str
+    asset: str
+    asset_amount: str = Field(description="Fixed-precision decimal string.")
+    share_amount: str = Field(description="Fixed-precision decimal string.")
+    share_price: str = Field(description="Fixed-precision decimal string.")
+    status: str
+    created_at: datetime
+    completed_at: datetime | None
+    replayed: bool = False
