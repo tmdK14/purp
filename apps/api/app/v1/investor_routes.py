@@ -53,6 +53,14 @@ def _idempotency_key(
         raise V1Error(
             422, ErrorCode.VALIDATION_ERROR, "Idempotency key contains secret-shaped data"
         )
+    from .vaults.system_keys import is_system_key
+
+    if is_system_key(value):
+        raise V1Error(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            "Idempotency keys beginning with 'sys:' are reserved for the platform",
+        )
     return value
 
 

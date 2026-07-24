@@ -33,9 +33,44 @@ from ..money import add, div, mul, neg, q, q_down, sub
 from ..models import FeeAccrual, Vault, VaultTransaction
 from .nav import NavResult, compute_nav, record_snapshot, require_available
 from .shares import share_price as _share_price
+from .system_keys import fee_reversal_key, fee_settlement_key
 
 
 ZERO = q(Decimal(0))
+
+_TXN_CONSTRAINT = "uq_vault_transaction_idempotency"
+_TXN_SQLITE_COLUMNS = (
+    "vault_transactions.vault_id",
+    "vault_transactions.user_id",
+    "vault_transactions.idempotency_key",
+)
+
+
+def _guarded_system_insert(session: Session, transaction: VaultTransaction) -> None:
+    """Flush one system transaction inside a savepoint.
+
+    A collision on the idempotency index — however it arose — must surface as
+    a typed conflict, never an unhandled 500, and must roll back only the
+    savepoint, leaving the caller's outer transaction intact.
+    """
+    _ensure_sqlite_outer_transaction(session)
+    nested = session.begin_nested()
+    session.add(transaction)
+    try:
+        session.flush()
+        nested.commit()
+    except IntegrityError as error:
+        nested.rollback()
+        if not is_expected_unique_violation(
+            error, constraint=_TXN_CONSTRAINT, sqlite_columns=_TXN_SQLITE_COLUMNS
+        ):
+            raise
+        raise V1Error(
+            409,
+            ErrorCode.IDEMPOTENCY_CONFLICT,
+            "System transaction key is already claimed",
+            {"idempotency_key": transaction.idempotency_key},
+        ) from error
 
 
 @dataclass(frozen=True)
@@ -207,7 +242,7 @@ def settle_fees(
             share_amount=ZERO,
             share_price=preview.pre_fee_share_price,
             status="completed",
-            idempotency_key=period_key,
+            idempotency_key=fee_settlement_key(period_key),
             completed_at=now,
             metadata_={
                 "paper": True,
@@ -215,8 +250,7 @@ def settle_fees(
                 "protocol_fee": format(preview.protocol_fee, "f"),
             },
         )
-        session.add(transaction)
-        session.flush()
+        _guarded_system_insert(session, transaction)
         accrual.settlement_transaction_id = transaction.id
 
         vault.cash_balance = q(sub(q(vault.cash_balance), preview.gross_fee))
@@ -326,11 +360,11 @@ def reverse_settlement(
             share_amount=ZERO,
             share_price=q(accrual.ending_share_price),
             status="completed",
-            idempotency_key=f"{accrual.period_key}:reversal",
+            idempotency_key=fee_reversal_key(accrual.id or 0),
             completed_at=now,
             metadata_={"paper": True, "reason": reason[:256]},
         )
-        session.add(transaction)
+        _guarded_system_insert(session, transaction)
         vault.cash_balance = q(add(q(vault.cash_balance), gross))
     vault.high_water_mark = q(accrual.starting_high_water_mark)
     vault.updated_at = datetime.now(timezone.utc)
