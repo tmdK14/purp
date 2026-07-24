@@ -9,12 +9,51 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, ForeignKey, Index, Numeric, text
+from sqlalchemy import JSON, CheckConstraint, Column, ForeignKey, Index, Numeric, String, text
+from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel
 
 
 DECIMAL_PRECISION = 38
 DECIMAL_SCALE = 18
+
+
+class PreciseNumeric(TypeDecorator):
+    """``Numeric(38, 18)`` that stays exact on SQLite.
+
+    SQLite's NUMERIC affinity coerces any well-formed real literal to a
+    64-bit float on storage, silently corrupting the 18-decimal ledger values
+    this schema exists to keep exact. On SQLite this type therefore declares
+    TEXT affinity and binds canonical decimal strings; PostgreSQL keeps the
+    native ``NUMERIC(38, 18)`` column. No V1 query compares or aggregates
+    these columns in SQL -- all financial arithmetic happens in Python through
+    ``money`` helpers -- so the SQLite affinity change is invisible above the
+    storage layer.
+    """
+
+    impl = Numeric(DECIMAL_PRECISION, DECIMAL_SCALE)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "sqlite":
+            return dialect.type_descriptor(String())
+        return dialect.type_descriptor(Numeric(DECIMAL_PRECISION, DECIMAL_SCALE))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, float):
+            raise ValueError("financial values must never be floats")
+        if dialect.name == "sqlite":
+            return format(Decimal(value), "f")
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, Decimal):
+            return value
+        return Decimal(str(value))
 
 
 def utcnow() -> datetime:
@@ -24,14 +63,14 @@ def utcnow() -> datetime:
 def decimal_field(default: str = "0", *, nullable: bool = False):
     return Field(
         default=None if nullable else Decimal(default),
-        sa_column=Column(Numeric(DECIMAL_PRECISION, DECIMAL_SCALE), nullable=nullable),
+        sa_column=Column(PreciseNumeric(), nullable=nullable),
     )
 
 
 def optional_decimal_field():
     return Field(
         default=None,
-        sa_column=Column(Numeric(DECIMAL_PRECISION, DECIMAL_SCALE), nullable=True),
+        sa_column=Column(PreciseNumeric(), nullable=True),
     )
 
 

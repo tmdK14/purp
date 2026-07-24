@@ -37,15 +37,18 @@ from .models import (
     AgentVersion,
     Fill,
     Order,
+    PaperBalanceEntry,
     Position,
     RiskDecision,
     TradeIntent,
+    User,
     Vault,
     VaultRiskLimits,
     VaultRiskState,
 )
 from .models import ReadinessRun
-from .money import qs
+from .money import parse_money, qs
+from .vaults import paper_balances
 from .readiness import readiness_run_out
 from .redaction import contains_secret
 from .runtime_telemetry import public_trade_intents_statement
@@ -99,12 +102,16 @@ from .schemas import (
     OwnerRiskStateOut,
     OwnerTradeIntentOut,
     OwnerTradeIntentPageOut,
+    PaperBalanceOut,
+    PaperGrantOut,
+    PaperGrantRequest,
     ReadinessRunOut,
     StreamTicketOut,
 )
 from .services import (
     create_agent_identity,
     create_vault,
+    get_or_create_user,
     transition_vault,
     set_vault_risk_limits,
 )
@@ -950,6 +957,90 @@ def get_owner_risk_state_endpoint(
         )
     state = session.get(VaultRiskState, vault.id)
     return _owner_risk_state_out(vault.id, state)
+
+
+@router.get(
+    "/paper-balance",
+    response_model=PaperBalanceOut,
+    summary="Read the caller's paper USDC balance",
+    description=(
+        "Simulated balance only; it has no monetary value. While paper deposits "
+        "are enabled, the first read applies the one-time initial grant."
+    ),
+)
+def get_paper_balance_endpoint(
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    user = get_or_create_user(session, principal.address)
+    balance = paper_balances.ensure_initial_grant(session, user.id)
+    granted = (
+        session.exec(
+            select(PaperBalanceEntry).where(
+                PaperBalanceEntry.user_id == user.id,
+                PaperBalanceEntry.entry_type == "initial_grant",
+            )
+        ).first()
+        is not None
+    )
+    session.commit()
+    return PaperBalanceOut(
+        balance=qs(balance.balance),
+        initial_granted=granted,
+    )
+
+
+@admin_router.post(
+    "/paper-grants",
+    response_model=PaperGrantOut,
+    summary="Grant paper USDC to a user",
+    description="Administrative simulated-balance grant. Audited and idempotent.",
+)
+def admin_paper_grant_endpoint(
+    request: PaperGrantRequest,
+    principal: Principal = Depends(require_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+):
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="admin access required")
+    if session.get(User, request.user_id) is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    try:
+        amount = parse_money(request.amount)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        entry = paper_balances.admin_grant(
+            session,
+            user_id=request.user_id,
+            amount=amount,
+            idempotency_key=idempotency_key,
+            note=request.note,
+            actor=principal.address,
+        )
+    except V1Error as error:
+        if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
+            raise
+        entry_id = error.details.get("entry_id")
+        entry = session.get(PaperBalanceEntry, int(entry_id)) if entry_id else None
+        if entry is None:
+            raise
+        return PaperGrantOut(
+            entry_id=entry.id,
+            user_id=entry.user_id,
+            amount=qs(entry.amount),
+            balance_after=qs(entry.balance_after),
+            replayed=True,
+        )
+    session.commit()
+    return PaperGrantOut(
+        entry_id=entry.id,
+        user_id=entry.user_id,
+        amount=qs(entry.amount),
+        balance_after=qs(entry.balance_after),
+    )
 
 
 @router.post(

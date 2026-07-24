@@ -1001,3 +1001,28 @@ class FeatureFlagOverrideOut(BaseModel):
     created_by: str
     created_at: datetime
     updated_at: datetime
+
+
+# --- Phase 4: paper balances ------------------------------------------------
+
+
+class PaperBalanceOut(BaseModel):
+    balance: str = Field(description="Fixed-precision decimal string.")
+    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
+    initial_granted: bool = Field(
+        description="Whether the one-time initial paper grant has been applied."
+    )
+
+
+class PaperGrantRequest(BaseModel):
+    user_id: int
+    amount: str = Field(description="Positive fixed-precision decimal string.")
+    note: str = Field(default="", max_length=512)
+
+
+class PaperGrantOut(BaseModel):
+    entry_id: int
+    user_id: int
+    amount: str = Field(description="Fixed-precision decimal string.")
+    balance_after: str = Field(description="Fixed-precision decimal string.")
+    replayed: bool = False

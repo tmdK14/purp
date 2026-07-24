@@ -134,13 +134,13 @@ def seed_position(session: Session, subject: Vault, *, market="BTC-PERP", side="
 
 
 def stored(value: Decimal) -> Decimal:
-    """``value`` as this suite's SQLite ``Numeric(38, 18)`` column returns it.
+    """``value`` as the ``Numeric(38, 18)`` column returns it.
 
-    ``Numeric(38, 18)`` has no SQLite representation, so a value read back from a
-    weakly-referenced identity-map row round-trips through a float. Production is
-    PostgreSQL, where this is the identity. Mirrors the execution-adapter suite.
+    Since Phase 4's ``PreciseNumeric`` the SQLite round trip is exact, so this
+    is the identity on every supported database. Mirrors the execution-adapter
+    suite's seam of the same name.
     """
-    return q(Decimal("%.18f" % float(value)))
+    return q(value)
 
 
 def snapshot(session: Session, model) -> list[tuple]:

@@ -66,20 +66,15 @@ def vault(session: Session, *, mode: str = "paper", cash: str = "100000",
 
 
 def stored(value: Decimal) -> Decimal:
-    """``value`` as this suite's SQLite ``Numeric(38, 18)`` column returns it.
+    """``value`` as the ``Numeric(38, 18)`` column returns it.
 
-    ``Numeric(38, 18)`` has no SQLite representation, so SQLAlchemy binds it
-    through a float and reads it back by formatting that float to 18 decimal
-    places; a price the pricing model derives through a square root therefore
-    comes back a few ulps away. Production is PostgreSQL, where the round trip
-    is exact and this function is the identity.
-
-    Modelling the harness explicitly keeps these assertions exact. The
-    alternative -- a tolerance -- would also accept a genuinely wrong price,
-    and the whole point of asserting against ``price_market_order`` is that the
-    adapter must have no pricing opinion of its own.
+    Since Phase 4's ``PreciseNumeric`` the SQLite round trip is exact -- values
+    bind as canonical decimal text -- so this is now the identity on every
+    supported database. It is kept as a named seam because the assertions below
+    mean "exactly what storage returns", not "exactly what the model computed",
+    and those are different claims even when their values coincide.
     """
-    return q(Decimal("%.18f" % float(value)))
+    return q(value)
 
 
 def utc(value: datetime) -> datetime:
