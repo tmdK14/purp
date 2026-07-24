@@ -532,3 +532,117 @@ def test_postgresql_accounting_invariants_are_clean_at_gate_end():
     assert not findings, [
         f"{finding.check}: {finding.message} {finding.details}" for finding in findings
     ]
+
+
+def test_postgresql_concurrent_deposits_cannot_overshoot_capacity():
+    """Scenario S7 under real row locks: two racing deposits, capacity 1500.
+
+    Exactly one 800-deposit may complete; the loser must see
+    ``CAPACITY_EXCEEDED`` after the winner's mint is visible, and the vault
+    may never exceed its capacity. This is the property the vault row lock
+    exists to provide, so it must be proven on PostgreSQL, not SQLite's
+    single writer.
+    """
+    import threading
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from app.models import StrategyAgent
+    from app.v1.errors import ErrorCode, V1Error
+    from app.v1.models import User, Vault
+    from app.v1.money import q
+    from app.v1.vaults import paper_balances
+    from app.v1.vaults.deposits import execute_deposit
+    from app.v1.vaults.invariants import run_invariant_checks
+    from app.config import settings as app_settings
+
+    tag = uuid4().hex[:10]
+    original_flag = app_settings.paper_deposits_enabled
+    app_settings.paper_deposits_enabled = True
+    try:
+        with Session(ENGINE) as session:
+            agent = StrategyAgent(
+                owner_address=f"0xrace{tag}",
+                owner_wallet_address=f"0xrace{tag}",
+                name=f"race-{tag}",
+                slug=f"race-{tag}",
+                status="paper",
+            )
+            session.add(agent)
+            session.flush()
+            vault = Vault(
+                agent_id=agent.id,
+                name=f"race-vault-{tag}",
+                mode="paper",
+                status="active",
+                deposits_enabled=True,
+                withdrawals_enabled=True,
+                capacity=q(Decimal("1500")),
+            )
+            session.add(vault)
+            session.flush()
+            agent.vault_id = vault.id
+            session.add(agent)
+            users = []
+            for index in range(2):
+                user = User(wallet_address=f"0xdep{tag}{index}")
+                session.add(user)
+                session.flush()
+                paper_balances.credit(
+                    session,
+                    user_id=user.id,
+                    amount=Decimal("10000"),
+                    entry_type="admin_grant",
+                    idempotency_key=f"race-seed-{tag}-{index}",
+                )
+                users.append(user.id)
+            vault_id = vault.id
+            session.commit()
+
+        outcomes: list[str] = []
+        failures: list[str] = []
+        barrier = threading.Barrier(2)
+
+        def deposit_once(user_id: int, label: str) -> None:
+            try:
+                with Session(ENGINE) as session:
+                    user = session.get(User, user_id)
+                    barrier.wait(timeout=10)
+                    try:
+                        execute_deposit(
+                            session,
+                            vault_id=vault_id,
+                            user=user,
+                            amount=Decimal("800"),
+                            idempotency_key=f"race-{tag}-{label}",
+                            quoted_share_price=None,
+                            now=datetime.now(timezone.utc),
+                        )
+                        session.commit()
+                        outcomes.append("completed")
+                    except V1Error as error:
+                        session.rollback()
+                        outcomes.append(str(error.code))
+            except Exception as error:  # noqa: BLE001
+                failures.append(f"{label}: {error!r}")
+
+        workers = [
+            threading.Thread(target=deposit_once, args=(users[0], "alpha")),
+            threading.Thread(target=deposit_once, args=(users[1], "beta")),
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=30)
+
+        assert not failures, failures
+        assert sorted(outcomes) == ["CAPACITY_EXCEEDED", "completed"], outcomes
+        with Session(ENGINE) as session:
+            subject = session.get(Vault, vault_id)
+            assert q(subject.net_asset_value) <= q(Decimal("1500"))
+            findings = run_invariant_checks(
+                session, vault_id=vault_id, now=datetime.now(timezone.utc)
+            )
+            assert not findings, [f"{f.check}: {f.message}" for f in findings]
+    finally:
+        app_settings.paper_deposits_enabled = original_flag

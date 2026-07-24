@@ -216,6 +216,34 @@ def _classify_existing(existing: VaultTransaction, transaction_type: str) -> Vau
     )
 
 
+def crystallize_due_fees(
+    session: Session, vault: Vault, result: NavResult, *, now: datetime, flow_key: str
+) -> NavResult:
+    """Settle any accrued performance fee before a mint or burn.
+
+    Without this, an investor entering above the high-water mark would grow
+    the accrued fee against their own principal and move the share price at
+    deposit time -- the classic global-HWM crystallization defect (caught by
+    scenario S14). Settling first is price-neutral (the accrual was already
+    inside NAV), leaves an auditable ``flow:`` fee record, and resets the mark
+    so the flow prices at exactly the post-fee value.
+    """
+    if q(result.accrued_performance_fees) <= 0:
+        return result
+    from .fees import settle_fees
+
+    settle_fees(
+        session,
+        vault=vault,
+        period_start=now,
+        period_end=now,
+        period_key=f"flow:{flow_key}",
+        now=now,
+        actor="flow-crystallization",
+    )
+    return require_available(compute_nav(session, vault, now=now))
+
+
 def _check_tolerance(result: NavResult, quoted_share_price: Decimal | None) -> None:
     if quoted_share_price is None:
         return
@@ -279,6 +307,9 @@ def execute_deposit(
         session, vault=vault, user=user, amount=amount, result=result, account=account
     )
     _check_tolerance(result, quoted_share_price)
+    result = crystallize_due_fees(
+        session, vault, result, now=now, flow_key=f"{user.id}:{idempotency_key}"
+    )
 
     minted = shares_for_deposit(amount, result.net_asset_value, result.total_shares)
 

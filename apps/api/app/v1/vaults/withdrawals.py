@@ -158,6 +158,11 @@ def execute_withdrawal(
         account=account, shares_requested=shares_requested, withdraw_all=withdraw_all
     )
     _validate_withdrawal(session, vault=vault, user=user, result=result)
+    from .deposits import crystallize_due_fees
+
+    result = crystallize_due_fees(
+        session, vault, result, now=now, flow_key=f"{user.id}:{idempotency_key}"
+    )
 
     payout = payout_for_shares(shares, result.net_asset_value, result.total_shares)
 
