@@ -185,6 +185,11 @@ def refresh_marketplace_metrics(session: Session, *, now: datetime) -> int:
         ).all()
         profiles_by_id = {row.id: row for row in profile_rows}
 
+    existing_rows = session.exec(
+        select(VaultMarketplaceMetrics).where(VaultMarketplaceMetrics.vault_id.in_(vault_ids))
+    ).all()
+    existing_rows_by_vault = {row.vault_id: row for row in existing_rows}
+
     written = 0
     for vault, agent in pairs:
         nav_result = compute_nav(session, vault, now=now)
@@ -219,7 +224,7 @@ def refresh_marketplace_metrics(session: Session, *, now: datetime) -> int:
             vault.deposits_enabled and vault.status == "active" and vault.mode == "paper"
         )
 
-        row = session.get(VaultMarketplaceMetrics, vault.id)
+        row = existing_rows_by_vault.get(vault.id)
         if row is None:
             row = VaultMarketplaceMetrics(vault_id=vault.id)
 

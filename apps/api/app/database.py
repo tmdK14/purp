@@ -285,6 +285,29 @@ def _existing_objects(inspector) -> set[str]:
     return objects
 
 
+def _full_model_schema_present(existing: set[str]) -> bool:
+    """Whether every table and column in today's models.py already exists.
+
+    The only positive, terminal-case evidence available that a create-less
+    (data-only) revision is safe to stamp past rather than run: a database
+    that already has *every* table and column today's SQLModel metadata
+    declares can only have gotten that way via a `create_all` bootstrap run
+    against the current models — which, for the SQLite exact-decimal case,
+    already uses the post-migration column types (``PreciseNumeric`` declares
+    TEXT affinity on SQLite directly). A database that is genuinely mid-chain
+    (e.g. incrementally migrated up to the revision right before a data-only
+    migration) will be missing at least the tables/columns later revisions
+    add, so this check correctly returns False for it.
+    """
+    for table in SQLModel.metadata.tables.values():
+        if table.name not in existing:
+            return False
+        for column in table.columns:
+            if f"{table.name}.{column.name}" not in existing:
+                return False
+    return True
+
+
 def diagnose_migration_state() -> dict:
     """Report where the database actually is, without changing anything.
 
@@ -317,20 +340,43 @@ def diagnose_migration_state() -> dict:
                 "doc": (script.doc or "").strip(),
                 "creates": sorted(creates),
                 "already_present": sorted(present),
-                # fully_applied: everything it adds already exists, so running it
-                # would fail and stamping past it is correct. A revision with no
-                # detectable creates (e.g. c3f1b8d67e22, a data-only affinity
-                # conversion with no create_table/add_column) has nothing to be
-                # partially applied and must count as vacuously fully applied —
-                # otherwise it wrongly halts the stamp-forward run and strands
-                # later revisions (like a table-creating one that genuinely is
-                # already present) behind it.
-                "fully_applied": not creates or present == creates,
                 # partial: the dangerous middle. Some objects exist and some do
                 # not, so neither running nor skipping is safe.
                 "partial": bool(present) and present != creates,
             })
         pending.reverse()  # oldest first, the order they would apply
+
+        # fully_applied: for a revision that creates objects, everything it adds
+        # already existing means running it would fail and stamping past it is
+        # correct. A revision with no detectable creates (e.g. c3f1b8d67e22, a
+        # data-only affinity conversion with no create_table/add_column) is the
+        # dangerous case: `_objects_created_by` cannot tell "nothing to detect
+        # because this is a pure ALTER with no schema-shape signature" from
+        # "nothing detected yet because this genuinely hasn't run." Treating
+        # every create-less revision as vacuously applied would silently skip a
+        # data-only migration that is genuinely still pending on a perfectly
+        # ordinary, non-anomalous database.
+        #
+        # So a create-less revision only counts as fully_applied when there is
+        # positive evidence the schema is already ahead of it:
+        #   - a LATER revision (closer to head) whose creates are themselves
+        #     fully present — the create_all-ahead scenario this doctor exists
+        #     for always leaves that trail, because create_all makes every
+        #     table at once, not just the ones up to some data-only revision; or
+        #   - for a create-less revision with no later revision to look ahead to
+        #     (it is the terminal segment of the pending chain), the live schema
+        #     matching today's full model set — the only positive signal left
+        #     when there is nothing downstream to point at.
+        later_evidence = False
+        for entry in reversed(pending):
+            creates = set(entry["creates"])
+            present = set(entry["already_present"])
+            if creates:
+                entry["fully_applied"] = present == creates
+                if entry["fully_applied"]:
+                    later_evidence = True
+            else:
+                entry["fully_applied"] = later_evidence or _full_model_schema_present(existing)
 
     return {
         "current_revision": current,

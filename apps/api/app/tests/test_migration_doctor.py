@@ -132,6 +132,65 @@ def test_genuinely_partial_state_refuses_rather_than_guessing(db):
     assert "missing" in message, "and what it did not find"
 
 
+def test_create_all_database_stamps_past_data_only_and_later_revisions(db):
+    """The exact create_all-ahead scenario a data-only revision must not block.
+
+    ``create_all`` produces every table and column at today's shape,
+    including the ones a later, table-creating revision would add -- but the
+    database is stamped one revision behind a create-less, data-only
+    revision (c3f1b8d67e22, the phase4 SQLite exact-decimal affinity
+    conversion) that sits directly in front of it (14ba17f09785, vault
+    marketplace metrics). ``migrate()`` must stamp past both and reach head
+    without trying to re-create anything that already exists.
+    """
+    SQLModel.metadata.create_all(db)
+    _stamp(db, "b7e2a9c45d10")
+
+    database.migrate()
+
+    state = database.diagnose_migration_state()
+    assert state["current_revision"] == state["head_revision"]
+
+
+def test_incrementally_migrated_database_runs_data_only_migration_once(db):
+    """A database genuinely one revision behind a data-only migration -- built
+    by real incremental `alembic upgrade`, not `create_all` -- must have that
+    migration's `upgrade()` actually execute exactly once, not get silently
+    stamped past it.
+
+    Before the fix, a create-less revision counted as vacuously
+    "fully_applied" unconditionally, so this genuinely-pending SQLite
+    exact-decimal affinity conversion (c3f1b8d67e22) executed zero times on
+    every ordinary startup that reached this state -- leaving `vaults`'
+    decimal columns on SQLite's float-coercing NUMERIC affinity forever.
+    """
+    import sqlalchemy as sa
+
+    cfg = database._alembic_config()
+    with db.begin() as connection:
+        cfg.attributes["connection"] = connection
+        command.upgrade(cfg, "b7e2a9c45d10")
+
+    def _share_price_type() -> str:
+        columns = sa.inspect(db).get_columns("vaults")
+        return str(next(c for c in columns if c["name"] == "share_price")["type"])
+
+    before = _share_price_type()
+    assert "NUMERIC" in before.upper(), "expected the un-migrated SQLite affinity"
+
+    database.migrate()
+
+    state = database.diagnose_migration_state()
+    assert state["current_revision"] == state["head_revision"]
+
+    after = _share_price_type()
+    assert after != before
+    assert "NUMERIC" not in after.upper(), (
+        "c3f1b8d67e22's upgrade() must have converted this column to TEXT "
+        "affinity -- it did not run"
+    )
+
+
 def test_diagnose_changes_nothing(db):
     """It runs against production databases; it must be read-only."""
     SQLModel.metadata.create_all(db)

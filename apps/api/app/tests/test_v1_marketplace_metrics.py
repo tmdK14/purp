@@ -17,7 +17,7 @@ from sqlmodel import Session, SQLModel, select
 from app.models import StrategyAgent
 from app.services import queries
 from app.v1.models import NavSnapshot, Position, Vault, VaultAccount, VaultMarketplaceMetrics
-from app.v1.money import q
+from app.v1.money import add, div, dln, mul, q
 from app.v1.vaults.marketplace_metrics import refresh_marketplace_metrics
 
 from app.tests.conftest import count_queries
@@ -314,3 +314,139 @@ def test_job_cycle_runs_marketplace_metrics_idempotently(session, monkeypatch):
     assert second == first
     rows = session.exec(select(VaultMarketplaceMetrics)).all()
     assert len({r.vault_id for r in rows}) == len(rows)
+
+
+# --- boundary constants: clamp, volatility floor, freshness cutoff ----------
+#
+# These pin the exact numeric constants the formula module documents. Each
+# expected value is derived independently with the generic `q`/`mul`/`add`/
+# `dln` primitives from `app.v1.money` -- never by importing the formula's own
+# constants or private helpers -- so a wrong constant in the implementation
+# (a different clamp bound, floor, or cutoff) fails the assertion instead of
+# silently agreeing with itself.
+
+
+def test_return_7d_clamps_to_positive_bound_exactly(session, monkeypatch):
+    install_market(monkeypatch, market_row())
+
+    over = make_agent_and_vault(session, cash="1000", shares="1000")
+    add_snapshot(session, over, ts=FIXED_NOW - timedelta(days=8), price="100")
+    add_snapshot(session, over, ts=FIXED_NOW, price="160")  # +60% 7d -> clamps
+
+    at_bound = make_agent_and_vault(session, cash="1000", shares="1000")
+    add_snapshot(session, at_bound, ts=FIXED_NOW - timedelta(days=8), price="100")
+    add_snapshot(session, at_bound, ts=FIXED_NOW, price="150")  # +50% 7d -> at bound
+
+    refresh_marketplace_metrics(session, now=FIXED_NOW)
+
+    row_over = fetch(session, over)
+    row_at_bound = fetch(session, at_bound)
+    assert row_over.return_7d == Decimal("0.6")
+    assert row_at_bound.return_7d == Decimal("0.5")
+    # A wrong clamp bound (or an inverted comparison) would make these differ.
+    assert row_over.trending_score == row_at_bound.trending_score
+
+
+def test_return_7d_clamps_to_negative_bound_exactly(session, monkeypatch):
+    install_market(monkeypatch, market_row())
+
+    under = make_agent_and_vault(session, cash="1000", shares="1000")
+    add_snapshot(session, under, ts=FIXED_NOW - timedelta(days=8), price="100")
+    add_snapshot(session, under, ts=FIXED_NOW, price="40")  # -60% 7d -> clamps
+
+    at_bound = make_agent_and_vault(session, cash="1000", shares="1000")
+    add_snapshot(session, at_bound, ts=FIXED_NOW - timedelta(days=8), price="100")
+    add_snapshot(session, at_bound, ts=FIXED_NOW, price="50")  # -50% 7d -> at bound
+
+    refresh_marketplace_metrics(session, now=FIXED_NOW)
+
+    row_under = fetch(session, under)
+    row_at_bound = fetch(session, at_bound)
+    assert row_under.return_7d == Decimal("-0.6")
+    assert row_at_bound.return_7d == Decimal("-0.5")
+    assert row_under.trending_score == row_at_bound.trending_score
+
+
+def test_volatility_floor_engages_below_0_005(session, monkeypatch):
+    """A near-zero-variance price series must use the 0.005 floor, not the
+    (much smaller) actual volatility, as the risk-adjusted-score divisor."""
+    install_market(monkeypatch, market_row())
+    vault = make_agent_and_vault(session, vault_created_at=FIXED_NOW - timedelta(days=60))
+    # Anchor for return_30d, 31 days back.
+    add_snapshot(session, vault, ts=FIXED_NOW - timedelta(days=31), price="100")
+    # Two more days with a near-flat price: daily returns are both ~0.0001,
+    # so sample stdev annualized by sqrt(365) is far below the 0.005 floor.
+    add_snapshot(session, vault, ts=FIXED_NOW - timedelta(days=1), price="100.01")
+    add_snapshot(session, vault, ts=FIXED_NOW, price="100.02")
+
+    refresh_marketplace_metrics(session, now=FIXED_NOW)
+
+    row = fetch(session, vault)
+    assert row.volatility_30d is not None
+    assert row.volatility_30d < Decimal("0.005")
+    assert row.risk_adjusted_score is not None
+    # A wrong floor constant would change this divisor and fail the equality.
+    assert row.risk_adjusted_score == q(div(row.return_30d, Decimal("0.005")))
+
+
+def test_freshness_is_full_under_two_hour_cutoff(session, monkeypatch):
+    install_market(monkeypatch, market_row())
+    vault = make_agent_and_vault(session)
+    latest_ts = FIXED_NOW - timedelta(minutes=119)
+    add_snapshot(session, vault, ts=latest_ts - timedelta(days=7), price="100")
+    add_snapshot(session, vault, ts=latest_ts, price="140")  # +40% 7d, well inside clamp
+
+    refresh_marketplace_metrics(session, now=FIXED_NOW)
+
+    row = fetch(session, vault)
+    assert row.return_7d == Decimal("0.4")
+    assert row.aum is not None
+    log_term = dln(q(add(Decimal(1), row.aum)))
+    expected = q(mul(mul(Decimal("0.4"), log_term), Decimal("1")))
+    assert row.trending_score == expected
+
+
+def test_freshness_is_stale_at_two_hour_one_minute(session, monkeypatch):
+    install_market(monkeypatch, market_row())
+    vault = make_agent_and_vault(session)
+    latest_ts = FIXED_NOW - timedelta(minutes=121)
+    add_snapshot(session, vault, ts=latest_ts - timedelta(days=7), price="100")
+    add_snapshot(session, vault, ts=latest_ts, price="140")  # +40% 7d, well inside clamp
+
+    refresh_marketplace_metrics(session, now=FIXED_NOW)
+
+    row = fetch(session, vault)
+    assert row.return_7d == Decimal("0.4")
+    assert row.aum is not None
+    log_term = dln(q(add(Decimal(1), row.aum)))
+    expected = q(mul(mul(Decimal("0.4"), log_term), Decimal("0.5")))
+    assert row.trending_score == expected
+
+
+# --- trending_score NULL conditions -------------------------------------------
+
+
+def test_trending_score_is_null_when_nav_unavailable(session, monkeypatch):
+    """Brief: NULL when return_7d is NULL. aum being None (NAV unavailable, e.g.
+    a stale mark) also NULLs it -- documented in the module docstring next to
+    the formula -- because the formula needs `ln(1 + aum)` and aum must never
+    be zero-substituted just to keep the score defined."""
+    install_market(monkeypatch)  # no rows: every market is unpriced
+    vault = make_agent_and_vault(session)
+    add_snapshot(session, vault, ts=FIXED_NOW - timedelta(days=8), price="100")
+    add_snapshot(session, vault, ts=FIXED_NOW, price="140")
+    session.add(
+        Position(
+            vault_id=vault.id, agent_id=vault.agent_id, market="BTC-PERP", side="long",
+            quantity=q(Decimal("1")), entry_price=q(Decimal("100")), status="open",
+        )
+    )
+    session.flush()
+
+    refresh_marketplace_metrics(session, now=FIXED_NOW)
+
+    row = fetch(session, vault)
+    assert row.return_7d == Decimal("0.4"), "return_7d must be available for this to test aum, not return_7d"
+    assert row.nav_status == "unavailable"
+    assert row.aum is None
+    assert row.trending_score is None
