@@ -415,6 +415,41 @@ def test_positions_pagination_cursor(client, positions_world):
     assert second["next_cursor"] is None
 
 
+def test_positions_pagination_cursor_ties_stable(client, engine):
+    """Two positions sharing the exact same ``opened_at`` -- the keyset tie
+    is broken by ``id DESC`` (`_created_at_keyset_predicate`), so paginating
+    with ``limit=1`` must surface each exactly once, never a repeat or a
+    silent skip."""
+    with Session(engine) as session:
+        agent = _make_agent(session, name="Tie Bot", ticker="TIEB", owner_address="0x" + "aa" * 20)
+        vault = _make_vault(session, agent)
+        tied_at = FIXED_NOW - timedelta(hours=1)
+        first_row = _position(session, vault, agent, market="BTC-PERP", opened_at=tied_at)
+        second_row = _position(session, vault, agent, market="ETH-PERP", opened_at=tied_at)
+        session.commit()
+        agent_id = agent.id
+        first_id, second_id = first_row.id, second_row.id
+
+    seen_markets = []
+    cursor = None
+    for _ in range(3):
+        url = f"/v1/public/agents/{agent_id}/positions?limit=1"
+        if cursor is not None:
+            url += f"&cursor={cursor}"
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        if not body["items"]:
+            break
+        seen_markets.append(body["items"][0]["market"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert seen_markets == ["ETH-PERP", "BTC-PERP"]  # higher id (second_row) first on the tie
+    assert second_id > first_id
+
+
 def test_positions_limit_bounds(client, positions_world):
     assert client.get(f"/v1/public/agents/{positions_world}/positions?limit=0").status_code == 422
     assert client.get(f"/v1/public/agents/{positions_world}/positions?limit=101").status_code == 422
@@ -661,21 +696,104 @@ def test_performance_series_all_range_hard_caps_at_400(client, engine):
 
 
 def test_performance_series_never_interpolates(client, engine):
-    """A bucket with no snapshot is 'unavailable', never the neighboring value."""
+    """A real NAV gap bucket stays 'unavailable' at zero, never forward-filled.
+
+    The middle hour gets a snapshot recorded exactly the way
+    ``record_snapshot`` (``apps/api/app/v1/vaults/nav.py``) persists a real
+    unavailable NAV computation -- ``status="unavailable"``, share_price and
+    net_assets pinned to zero -- sandwiched between two ordinary complete
+    snapshots with distinct, easily-confused prices. A forward-fill bug has
+    two possible failure shapes and this test must catch both:
+
+    1. the gap keeps ``status="unavailable"`` but reports a neighbor's price
+       (the narrow case the previous version of this test caught), and
+    2. the gap gets relabeled ``status="complete"`` with a neighbor's price
+       (silent interpolation with a swapped status -- what the docstring on
+       the endpoint actually promises never happens, and what the previous
+       assertion could not detect at all: an empty ``unavailable_prices`` set
+       satisfied it).
+    """
     with Session(engine) as session:
         agent = _make_agent(session, name="Gap Bot", ticker="GAPB", owner_address="0x" + "17" * 20)
         vault = _make_vault(session, agent, created_at=FIXED_NOW - timedelta(days=5))
-        _snapshot(session, vault, ts=FIXED_NOW - timedelta(days=4), price="2.00")
-        _snapshot(session, vault, ts=FIXED_NOW, price="1.00")
+        _snapshot(session, vault, ts=FIXED_NOW - timedelta(hours=2), price="2.00")
+        _snapshot(session, vault, ts=FIXED_NOW - timedelta(hours=1), price="0", status="unavailable")
+        _snapshot(session, vault, ts=FIXED_NOW, price="3.00")
         session.commit()
         vault_id = vault.id
 
     body = client.get(
-        f"/v1/public/vaults/{vault_id}/performance-series?range=7d&interval=day"
+        f"/v1/public/vaults/{vault_id}/performance-series?range=7d&interval=hour"
     ).json()
-    by_status = [(p["status"], p["share_price"]) for p in body["points"]]
-    unavailable_prices = {price for status, price in by_status if status == "unavailable"}
-    assert unavailable_prices == {"0.000000000000000000"} or unavailable_prices == set()
+
+    complete = [p for p in body["points"] if p["status"] == "complete"]
+    unavailable = [p for p in body["points"] if p["status"] == "unavailable"]
+
+    # Both recorded complete snapshots survive untouched, with their exact
+    # original prices -- no relabeling, no substitution.
+    complete_prices = {p["share_price"] for p in complete}
+    assert complete_prices == {"2.000000000000000000", "3.000000000000000000"}
+    assert len(complete) == 2
+
+    # Every gap point -- the one real unavailable snapshot plus the true
+    # empty hours elsewhere in the 7d window -- reports the zero sentinel,
+    # never 2.00 or 3.00 carried forward from a neighbor.
+    assert len(unavailable) > 0
+    unavailable_prices = {p["share_price"] for p in unavailable}
+    assert unavailable_prices == {"0.000000000000000000"}
+    unavailable_net_assets = {p["net_assets"] for p in unavailable}
+    assert unavailable_net_assets == {"0.000000000000000000"}
+
+
+def test_performance_series_cap_boundary_exact(client, engine, monkeypatch):
+    """Exactly 400 hourly buckets keeps hour interval; 401 forces day.
+
+    Confirms the `> _PERFORMANCE_SERIES_CAP` comparison (not `>=`) at the
+    downsample cap is inclusive of exactly 400 points. ``range=all`` lets the
+    fixture control the bucket count via ``vault.created_at`` directly;
+    ``datetime.now`` inside the endpoint is frozen so the boundary math is
+    exact regardless of wall-clock time.
+    """
+    import app.v1.public_routes as public_routes_module
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return FIXED_NOW if tz is None else FIXED_NOW.astimezone(tz)
+
+    monkeypatch.setattr(public_routes_module, "datetime", _FixedDatetime)
+
+    with Session(engine) as session:
+        agent_400 = _make_agent(session, name="Cap Bot 400", ticker="CAP4", owner_address="0x" + "c4" * 20)
+        # 399 hours between (floored) start and (floored) now is 400
+        # inclusive buckets -- the fencepost the cap comparison must allow.
+        vault_400 = _make_vault(session, agent_400, created_at=FIXED_NOW - timedelta(hours=399))
+        agent_401 = _make_agent(session, name="Cap Bot 401", ticker="CAP5", owner_address="0x" + "d5" * 20)
+        vault_401 = _make_vault(session, agent_401, created_at=FIXED_NOW - timedelta(hours=400))
+        session.commit()
+        vault_400_id, vault_401_id = vault_400.id, vault_401.id
+
+    at_cap = client.get(f"/v1/public/vaults/{vault_400_id}/performance-series?range=all&interval=hour")
+    assert at_cap.status_code == 200, at_cap.text
+    at_cap_body = at_cap.json()
+    assert at_cap_body["interval"] == "hour"
+    assert len(at_cap_body["points"]) == 400
+
+    over_cap = client.get(f"/v1/public/vaults/{vault_401_id}/performance-series?range=all&interval=hour")
+    assert over_cap.status_code == 200, over_cap.text
+    over_cap_body = over_cap.json()
+    assert over_cap_body["interval"] == "day"
+    assert len(over_cap_body["points"]) <= 400
+
+
+def test_performance_series_query_count_is_bounded(client, series_world, engine):
+    with Session(engine) as probe:
+        with count_queries(probe) as counter:
+            response = client.get(
+                f"/v1/public/vaults/{series_world}/performance-series?range=7d&interval=hour"
+            )
+    assert response.status_code == 200
+    assert counter.total <= 3
 
 
 def test_performance_series_bad_query_params_reject(client, series_world):
