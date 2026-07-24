@@ -118,7 +118,23 @@ current stored value verbatim; exactness applies to all subsequent writes.
 
 ## Final full-suite evidence (repaired head)
 
-FINAL_EVIDENCE_PLACEHOLDER
+Executed once at the repaired tree (this commit's parent state; Windows/
+SQLite/Python 3.14.0), after all focused suites, both alembic paths and the
+OpenAPI check:
+
+```
+python -m pytest -q
+1538 passed, 1 skipped, 26 warnings in 783.86s (0:13:03)
+```
+
+- Focused Phase 4 selection at the same tree: 208 passed.
+- `alembic upgrade head` + `alembic check`: clean on a fresh SQLite database
+  AND on a database upgraded from the Phase 3 revision (`a1c4f7e93b20`).
+- `scripts/export_openapi.py --check`: `OpenAPI is current` — SHA-256
+  `fa959094f1dc7ddea104129e10edf5bc9677a7a81e519addecc41f7efd8b7722`,
+  698,193 bytes (unchanged by the repair wave: no contract surface changed).
+- Pre-repair baseline for comparison: 1504 passed / 1 skipped at `5ec65f8`;
+  the repair wave added 34 passing tests.
 
 ## Prohibitions still in force
 
