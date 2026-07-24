@@ -7337,10 +7337,6 @@
       "PortfolioSummaryOut": {
         "description": "Server-computed aggregates; see ``vaults/portfolio.py`` for formulas.\n\n``current_value``, ``profit``, ``return_fraction`` and ``unrealized_pnl``\nare null together whenever any currently held vault is unpriced -- a\npartial sum would understate the truth, so nothing is ever silently\ntreated as zero. ``total_deposited`` and ``realized_pnl`` need no live\nprice. All monetary fields are null when the investor has never held a\nvault position at all.",
         "properties": {
-          "active_vault_count": {
-            "title": "Active Vault Count",
-            "type": "integer"
-          },
           "current_value": {
             "anyOf": [
               {
@@ -7353,10 +7349,14 @@
             "description": "Fixed-precision decimal string.",
             "title": "Current Value"
           },
-          "fees_paid": {
-            "description": "Fixed-precision decimal string.",
-            "title": "Fees Paid",
+          "fees_paid_estimate": {
+            "description": "Fixed-precision decimal string. Settled performance fees pro-rated by the investor's current share balance against each accrual's snapshotted total shares -- an estimate, exact only when that balance is unchanged since settlement.",
+            "title": "Fees Paid Estimate",
             "type": "string"
+          },
+          "held_vault_count": {
+            "title": "Held Vault Count",
+            "type": "integer"
           },
           "profit": {
             "anyOf": [
@@ -7430,8 +7430,8 @@
           "return_fraction",
           "realized_pnl",
           "unrealized_pnl",
-          "fees_paid",
-          "active_vault_count",
+          "fees_paid_estimate",
+          "held_vault_count",
           "unpriced_vault_count"
         ],
         "title": "PortfolioSummaryOut",

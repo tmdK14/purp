@@ -307,8 +307,8 @@ def portfolio_endpoint(
                 if summary.unrealized_pnl is not None
                 else None
             ),
-            fees_paid=qs(summary.fees_paid),
-            active_vault_count=summary.active_vault_count,
+            fees_paid_estimate=qs(summary.fees_paid_estimate),
+            held_vault_count=summary.held_vault_count,
             unpriced_vault_count=summary.unpriced_vault_count,
         ),
     )

@@ -1184,8 +1184,15 @@ class PortfolioSummaryOut(BaseModel):
     return_fraction: str | None = Field(description="Fixed-precision decimal string.")
     realized_pnl: str | None = Field(description="Fixed-precision decimal string.")
     unrealized_pnl: str | None = Field(description="Fixed-precision decimal string.")
-    fees_paid: str = Field(description="Fixed-precision decimal string.")
-    active_vault_count: int
+    fees_paid_estimate: str = Field(
+        description=(
+            "Fixed-precision decimal string. Settled performance fees pro-rated by "
+            "the investor's current share balance against each accrual's "
+            "snapshotted total shares -- an estimate, exact only when that balance "
+            "is unchanged since settlement."
+        )
+    )
+    held_vault_count: int
     unpriced_vault_count: int
 
 

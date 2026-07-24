@@ -57,22 +57,22 @@ but is guarded regardless).
 
 If the investor has never held a position in any vault, every monetary field
 above is ``null`` (there is nothing to report, which is not the same as
-"zero"); ``fees_paid`` is ``"0.000000000000000000"`` and both counts are
-``0``.
+"zero"); ``fees_paid_estimate`` is ``"0.000000000000000000"`` and both counts
+are ``0``.
 
-**fees_paid** attributes each *settled* (or reversed) ``FeeAccrual`` on a
-vault the investor has a row in, pro-rata by the investor's *current* share
-balance against the accrual's own snapshotted ``total_shares`` (the vault's
-total shares outstanding at the moment that fee was settled -- performance
-fees debit vault cash without changing share counts, so this is the correct
-denominator). This is exact whenever the investor's holdings in that vault
-are unchanged since the settlement, which is the common case; if shares
-moved between settlement and now the *current* balance is used as the best
-available stand-in, which this module records as a documented approximation
-rather than a promise of retroactive precision -- there is no per-investor
-historical share-balance ledger to attribute it more exactly, and this
-module does not add one. Reversal accruals carry negated amounts, so an
-included reversal nets its original settlement back out automatically.
+**fees_paid_estimate** attributes each *settled* (or reversed) ``FeeAccrual``
+on a vault the investor has a row in, pro-rata by the investor's *current*
+share balance against the accrual's own snapshotted ``total_shares`` (the
+vault's total shares outstanding at the moment that fee was settled --
+performance fees debit vault cash without changing share counts, so this is
+the correct denominator). This is exact whenever the investor's holdings in
+that vault are unchanged since the settlement, which is the common case; if
+shares moved between settlement and now the *current* balance is used as the
+best available stand-in. There is no per-investor historical share-balance
+ledger to attribute it more exactly, and this module does not add one --
+which is why the field is named and documented as an estimate rather than a
+promise of retroactive precision. Reversal accruals carry negated amounts, so
+an included reversal nets its original settlement back out automatically.
 """
 from __future__ import annotations
 
@@ -203,12 +203,12 @@ class PortfolioSummary:
     return_fraction: Decimal | None
     realized_pnl: Decimal | None
     unrealized_pnl: Decimal | None
-    fees_paid: Decimal
-    active_vault_count: int
+    fees_paid_estimate: Decimal
+    held_vault_count: int
     unpriced_vault_count: int
 
 
-def _fees_paid(session: Session, rows: list[PortfolioVaultRow]) -> Decimal:
+def _fees_paid_estimate(session: Session, rows: list[PortfolioVaultRow]) -> Decimal:
     """Pro-rata investor share of every settled/reversed fee on these vaults.
 
     See the module docstring for the exact attribution rule and its one
@@ -252,13 +252,13 @@ def portfolio_summary(
             return_fraction=None,
             realized_pnl=None,
             unrealized_pnl=None,
-            fees_paid=ZERO,
-            active_vault_count=0,
+            fees_paid_estimate=ZERO,
+            held_vault_count=0,
             unpriced_vault_count=0,
         )
 
     held = [row for row in rows if row.shares > 0]
-    active_vault_count = len(held)
+    held_vault_count = len(held)
     unpriced_vault_count = sum(1 for row in held if row.nav_status != "complete")
 
     total_deposited = ZERO
@@ -291,7 +291,7 @@ def portfolio_summary(
         profit = None
         return_fraction = None
 
-    fees_paid = _fees_paid(session, rows)
+    fees_paid_estimate = _fees_paid_estimate(session, rows)
 
     return PortfolioSummary(
         total_deposited=total_deposited,
@@ -300,8 +300,8 @@ def portfolio_summary(
         return_fraction=return_fraction,
         realized_pnl=realized_pnl,
         unrealized_pnl=unrealized_pnl,
-        fees_paid=fees_paid,
-        active_vault_count=active_vault_count,
+        fees_paid_estimate=fees_paid_estimate,
+        held_vault_count=held_vault_count,
         unpriced_vault_count=unpriced_vault_count,
     )
 

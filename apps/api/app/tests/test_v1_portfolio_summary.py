@@ -167,7 +167,7 @@ def _fee_accrual(
 #   value                = 800 * 1.5             = 1200
 #   unrealized_pnl       = 1200 - 800             = 400
 # A settled performance fee of 50 landed after the withdrawal, when 800
-# shares (all the investor's) were outstanding -- fees_paid = 50.
+# shares (all the investor's) were outstanding -- fees_paid_estimate = 50.
 #
 # Vault B (priced, held): two deposits, no withdrawal.
 #   deposit 600 @ 1.0 -> 600 shares, avg 1.0
@@ -183,10 +183,10 @@ def _fee_accrual(
 # Portfolio-level:
 #   total_deposited = 1000 + 1200 + 500 = 2700          (always known)
 #   realized_pnl    = 100 + 0 + 0       = 100            (always known)
-#   active_vault_count = 3, unpriced_vault_count = 1 (vault C is HELD and
+#   held_vault_count = 3, unpriced_vault_count = 1 (vault C is HELD and
 #   unpriced) -> current_value / profit / return_fraction / unrealized_pnl
 #   are all null, never a partial (understating) sum.
-#   fees_paid = 50 (vault A only)
+#   fees_paid_estimate = 50 (vault A only)
 
 
 def _seed_three_vault_scenario(session: Session) -> dict:
@@ -241,8 +241,8 @@ def test_summary_nulls_the_value_side_when_any_held_vault_is_unpriced(client):
 
     assert summary["total_deposited"] == "2700.000000000000000000"
     assert summary["realized_pnl"] == "100.000000000000000000"
-    assert summary["fees_paid"] == "50.000000000000000000"
-    assert summary["active_vault_count"] == 3
+    assert summary["fees_paid_estimate"] == "50.000000000000000000"
+    assert summary["held_vault_count"] == 3
     assert summary["unpriced_vault_count"] == 1
 
     # unavailable is never zero: nothing that depends on a live price is
@@ -300,8 +300,8 @@ def test_summary_computes_the_value_side_when_every_held_vault_is_priced(client)
     # return_fraction = profit / total_deposited = 1100 / 2200 = 0.5
     assert summary["return_fraction"] == "0.500000000000000000"
     assert summary["total_deposited"] == "2200.000000000000000000"
-    assert summary["fees_paid"] == "50.000000000000000000"
-    assert summary["active_vault_count"] == 2
+    assert summary["fees_paid_estimate"] == "50.000000000000000000"
+    assert summary["held_vault_count"] == 2
     assert summary["unpriced_vault_count"] == 0
 
 
@@ -325,8 +325,8 @@ def test_summary_is_all_null_with_no_positions(client):
         "unrealized_pnl",
     ):
         assert summary[field] is None, field
-    assert summary["fees_paid"] == "0.000000000000000000"
-    assert summary["active_vault_count"] == 0
+    assert summary["fees_paid_estimate"] == "0.000000000000000000"
+    assert summary["held_vault_count"] == 0
     assert summary["unpriced_vault_count"] == 0
 
 
@@ -365,7 +365,7 @@ def test_summary_ignores_a_fully_exited_vault_for_unpriced_gating(client):
     assert response.status_code == 200
     summary = response.json()["summary"]
 
-    assert summary["active_vault_count"] == 1
+    assert summary["held_vault_count"] == 1
     assert summary["unpriced_vault_count"] == 0
     assert summary["current_value"] == "1200.000000000000000000"
     # exited vault realized_pnl = 600 + 0*1 - 500 = 100; vault A = 100
