@@ -55,25 +55,32 @@ No authentication, no owner wallet, no investor data: every card exposes only
 what a logged-out visitor is meant to see. The public developer identity is a
 truncated wallet address with an optional display name, never the address
 itself.
+
+``GET /v1/explore/stats`` is the sibling aggregate endpoint: four
+marketplace-wide numbers (eligible agent count, total priced AUM, distinct
+investor count, 24h trade count) computed from a bounded, fixed number of
+queries -- never a per-vault loop -- regardless of catalog size. See
+``explore_stats_endpoint`` for the exact query shape and why each of the
+three queries is necessary.
 """
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import String, and_, case, cast, or_
+from sqlalchemy import String, and_, case, cast, func, or_
 from sqlmodel import Session, select
 
 from ..database import get_session
 from ..models import StrategyAgent
 from .errors import ErrorCode, V1Error
-from .models import NavSnapshot, User, Vault, VaultMarketplaceMetrics
-from .money import decimal_to_rank, q, qs
+from .models import Fill, NavSnapshot, Order, User, Vault, VaultAccount, VaultMarketplaceMetrics
+from .money import add, decimal_to_rank, q, qs
 from .public_cursor import decode_cursor, encode_cursor
-from .schemas import ExploreAgentCardOut, ExploreDeveloperOut, ExplorePageOut
+from .schemas import ExploreAgentCardOut, ExploreDeveloperOut, ExplorePageOut, ExploreStatsOut
 
 
 public_router = APIRouter(prefix="/v1", tags=["v1-public"])
@@ -383,4 +390,93 @@ def explore_agents_endpoint(
 
     return ExplorePageOut(
         items=items, next_cursor=next_cursor, as_of=datetime.now(timezone.utc)
+    )
+
+
+@public_router.get(
+    "/explore/stats",
+    response_model=ExploreStatsOut,
+    summary="Aggregate marketplace statistics across every eligible public agent (no auth)",
+    description=(
+        "Reads VaultMarketplaceMetrics for the eligible catalog, plus one "
+        "distinct-investor query and one 24h-fill-count query -- three bounded "
+        "queries total, never a per-vault loop."
+    ),
+)
+def explore_stats_endpoint(session: Session = Depends(get_session)):
+    now = datetime.now(timezone.utc)
+
+    # Query 1: a narrow projection over the eligible catalog -- only the
+    # columns this endpoint actually aggregates, not full ORM rows. Eligibility
+    # mirrors marketplace_metrics.refresh_marketplace_metrics and
+    # explore_agents_endpoint exactly: not archived, published, public.
+    # `aum`/`computed_at` are PreciseNumeric/plain columns respectively; the
+    # sum below happens in Python over exact Decimals, never in SQL, for the
+    # same reason explore_agents_endpoint never orders/compares aum in SQL
+    # (see the module docstring): aum is TEXT-affinity on SQLite and a SQL
+    # SUM would be a lexicographic, not numeric, aggregation there. This is
+    # bounded only by catalog size for a narrow projection (a handful of
+    # columns per eligible vault) -- acceptable, and no different in kind from
+    # PreciseNumeric's existing "read into Python, never aggregate in SQL"
+    # rule.
+    rows = session.exec(
+        select(
+            VaultMarketplaceMetrics.vault_id,
+            VaultMarketplaceMetrics.aum,
+            VaultMarketplaceMetrics.nav_status,
+            VaultMarketplaceMetrics.computed_at,
+        )
+        .join(StrategyAgent, StrategyAgent.id == VaultMarketplaceMetrics.agent_id)
+        .where(
+            StrategyAgent.status != "archived",
+            StrategyAgent.published_at.is_not(None),
+            StrategyAgent.visibility == "public",
+        )
+    ).all()
+
+    agent_count = len(rows)
+    vault_ids = [vault_id for vault_id, _aum, _nav_status, _computed_at in rows]
+
+    priced_aums = [
+        aum for _vault_id, aum, nav_status, _computed_at in rows
+        if nav_status == "complete" and aum is not None
+    ]
+    unpriced_vault_count = sum(
+        1 for _vault_id, _aum, nav_status, _computed_at in rows if nav_status == "unavailable"
+    )
+    total_aum: Decimal | None = None
+    for aum in priced_aums:
+        total_aum = aum if total_aum is None else add(total_aum, aum)
+
+    computed_ats = [computed_at for _vault_id, _aum, _nav_status, computed_at in rows]
+    as_of = max(computed_ats) if computed_ats else now
+    if as_of.tzinfo is None:
+        as_of = as_of.replace(tzinfo=timezone.utc)
+
+    # Query 2: distinct investors across the whole eligible catalog. The
+    # per-vault `investor_count` on VaultMarketplaceMetrics cannot answer this
+    # -- summing it would double-count a user holding shares in more than one
+    # vault -- so a second, still-bounded (one round trip, no loop) query over
+    # VaultAccount is necessary and allowed.
+    investor_count = session.exec(
+        select(func.count(func.distinct(VaultAccount.user_id))).where(
+            VaultAccount.vault_id.in_(vault_ids), VaultAccount.share_balance > 0
+        )
+    ).one()
+
+    # Query 3: 24h fill count, batched across every eligible vault's orders in
+    # one query rather than one query per vault.
+    trades_24h = session.exec(
+        select(func.count(Fill.id))
+        .join(Order, Order.id == Fill.order_id)
+        .where(Order.vault_id.in_(vault_ids), Fill.created_at >= now - timedelta(hours=24))
+    ).one()
+
+    return ExploreStatsOut(
+        agent_count=agent_count,
+        total_paper_aum=qs(total_aum) if total_aum is not None else None,
+        investor_count=int(investor_count),
+        trades_24h=int(trades_24h),
+        unpriced_vault_count=unpriced_vault_count,
+        as_of=as_of,
     )

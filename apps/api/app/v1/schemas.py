@@ -1318,3 +1318,23 @@ class ExplorePageOut(BaseModel):
     items: list[ExploreAgentCardOut]
     next_cursor: str | None
     as_of: datetime
+
+
+class ExploreStatsOut(BaseModel):
+    """Aggregate marketplace statistics across every eligible public agent."""
+
+    agent_count: int
+    total_paper_aum: str | None = Field(
+        description="Fixed-precision decimal string summed only over "
+        "nav_status='complete' vaults; null when every eligible vault is unavailable."
+    )
+    investor_count: int = Field(
+        description="Distinct users holding a positive share balance in any "
+        "eligible vault -- never double-counted across vaults."
+    )
+    trades_24h: int
+    unpriced_vault_count: int = Field(
+        description="Count of eligible vaults with nav_status='unavailable', "
+        "excluded from total_paper_aum."
+    )
+    as_of: datetime

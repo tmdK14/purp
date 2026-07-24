@@ -3832,6 +3832,56 @@
         "title": "ExplorePageOut",
         "type": "object"
       },
+      "ExploreStatsOut": {
+        "description": "Aggregate marketplace statistics across every eligible public agent.",
+        "properties": {
+          "agent_count": {
+            "title": "Agent Count",
+            "type": "integer"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "investor_count": {
+            "description": "Distinct users holding a positive share balance in any eligible vault -- never double-counted across vaults.",
+            "title": "Investor Count",
+            "type": "integer"
+          },
+          "total_paper_aum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string summed only over nav_status='complete' vaults; null when every eligible vault is unavailable.",
+            "title": "Total Paper Aum"
+          },
+          "trades_24h": {
+            "title": "Trades 24H",
+            "type": "integer"
+          },
+          "unpriced_vault_count": {
+            "description": "Count of eligible vaults with nav_status='unavailable', excluded from total_paper_aum.",
+            "title": "Unpriced Vault Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_count",
+          "total_paper_aum",
+          "investor_count",
+          "trades_24h",
+          "unpriced_vault_count",
+          "as_of"
+        ],
+        "title": "ExploreStatsOut",
+        "type": "object"
+      },
       "FeatureFlag": {
         "enum": [
           "agent_creation_enabled",
@@ -22948,6 +22998,38 @@
           }
         },
         "summary": "Browse published public agents/vaults (cursor-paginated, no auth)",
+        "tags": [
+          "v1-public"
+        ]
+      }
+    },
+    "/v1/explore/stats": {
+      "get": {
+        "description": "Reads VaultMarketplaceMetrics for the eligible catalog, plus one distinct-investor query and one 24h-fill-count query -- three bounded queries total, never a per-vault loop.",
+        "operationId": "explore_stats_endpoint_v1_explore_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreStatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Aggregate marketplace statistics across every eligible public agent (no auth)",
         "tags": [
           "v1-public"
         ]
