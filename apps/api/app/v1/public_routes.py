@@ -108,6 +108,7 @@ from .models import (
     VaultRiskState,
 )
 from .money import add, decimal_to_rank, div, q, qs, sub
+from .public_cache import public_cache_headers
 from .public_cursor import decode_cursor, encode_cursor
 from .schemas import (
     DeveloperArchivedAgentOut,
@@ -142,7 +143,14 @@ from .vaults.returns import compute_performance
 from .vaults.runtime_status import latest_deployment, runtime_status_from_deployment
 
 
-public_router = APIRouter(prefix="/v1", tags=["v1-public"])
+# Task A7: every route on this router is an unauthenticated marketplace GET,
+# so the standard short-TTL public cache headers apply router-wide -- a new
+# route added below inherits it automatically, it can't be forgotten
+# per-endpoint. See app/v1/public_cache.py for what it sets and why error
+# responses (raised via V1Error) are deliberately left uncached.
+public_router = APIRouter(
+    prefix="/v1", tags=["v1-public"], dependencies=[Depends(public_cache_headers())]
+)
 
 
 # --- sort keys -------------------------------------------------------------
