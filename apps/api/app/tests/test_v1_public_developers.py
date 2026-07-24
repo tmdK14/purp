@@ -19,13 +19,21 @@ from itertools import count
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.database import get_session
 from app.main import app
 from app.models import AgentProfileVersion, StrategyAgent
 from app.services import queries
-from app.v1.models import FeeAccrual, NavSnapshot, Position, User, Vault, VaultRiskLimits
+from app.v1.models import (
+    FeeAccrual,
+    NavSnapshot,
+    Position,
+    User,
+    Vault,
+    VaultMarketplaceMetrics,
+    VaultRiskLimits,
+)
 from app.v1.money import q
 from app.v1.public_cursor import decode_cursor, encode_cursor
 from app.v1.vaults.marketplace_metrics import refresh_marketplace_metrics
@@ -486,3 +494,249 @@ def test_directory_profile_query_budget_is_bounded(client, seeded_directory, eng
             response = client.get(f"/v1/developers/{seeded_directory.dana_id}")
     assert response.status_code == 200
     assert counter.total <= 8, counter.statements
+
+
+# --- tied combined_paper_aum: id-desc tiebreak --------------------------
+
+
+@pytest.fixture()
+def tied_directory(engine, monkeypatch) -> tuple[int, int]:
+    """Two developers with an *identical* ``combined_paper_aum`` (750 each).
+
+    Isolated from ``seeded_directory`` so the tie is the only variable --
+    every other developer/agent in that larger fixture has a distinct AUM.
+    Returns ``(low_id, high_id)`` where ``high_id > low_id`` (creation order),
+    so ``id desc`` tie-break must place ``high_id`` first.
+    """
+    monkeypatch.setattr(
+        queries, "get_rows_snapshot", lambda session: queries.RowsCacheSnapshot(rows=[], age_seconds=0.0, generation=1)
+    )
+    with Session(engine) as session:
+        low = _make_user(session, wallet_address="0x" + "aa" * 20, display_name="Low Id Dev")
+        low_agent = _make_agent(
+            session, name="Low Agent", ticker="LOWA", owner_address=low.wallet_address, owner_user_id=low.id
+        )
+        low_vault = _make_vault(session, low_agent, cash="750", shares="750")
+        _snapshot(session, low_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, low_vault, ["BTC-PERP"])
+        _strategy(session, low_agent)
+
+        high = _make_user(session, wallet_address="0x" + "bb" * 20, display_name="High Id Dev")
+        high_agent = _make_agent(
+            session, name="High Agent", ticker="HIGA", owner_address=high.wallet_address, owner_user_id=high.id
+        )
+        high_vault = _make_vault(session, high_agent, cash="750", shares="750")
+        _snapshot(session, high_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, high_vault, ["ETH-PERP"])
+        _strategy(session, high_agent)
+
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+
+        assert high.id > low.id
+        return low.id, high.id
+
+
+def test_tied_aum_developers_break_ties_by_id_desc_across_pages(client, tied_directory):
+    """Equal ``combined_paper_aum`` (750 == 750) must fall through to the
+    ``id desc`` tie-break documented on ``developers_endpoint`` and exercised
+    by ``_developer_keyset_after``/the ``sorted()`` key in
+    ``_developer_aggregates`` -- previously untested because every developer
+    in ``seeded_directory`` has a distinct AUM (1500 / 10 / null).
+    """
+    low_id, high_id = tied_directory
+
+    p1 = client.get("/v1/developers?limit=1").json()
+    assert [item["id"] for item in p1["items"]] == [high_id]
+    assert p1["next_cursor"]
+
+    p2 = client.get(f"/v1/developers?limit=1&cursor={p1['next_cursor']}").json()
+    assert [item["id"] for item in p2["items"]] == [low_id]
+    assert p2["next_cursor"] is None
+
+    # Deterministic order, and each developer appears exactly once across
+    # the full paginated walk.
+    seen = [item["id"] for item in p1["items"]] + [item["id"] for item in p2["items"]]
+    assert seen == [high_id, low_id]
+    assert len(seen) == len(set(seen))
+
+
+# --- pagination drift: AUM changes between page fetches ---------------------
+
+
+@pytest.fixture()
+def drift_directory(engine, monkeypatch) -> dict:
+    """Three developers with distinct, well-separated AUMs (900 / 500 / 100)
+    so a request-time mutation of one developer's underlying
+    ``VaultMarketplaceMetrics.aum`` row can deterministically re-rank the
+    directory between two page fetches.
+    """
+    monkeypatch.setattr(
+        queries, "get_rows_snapshot", lambda session: queries.RowsCacheSnapshot(rows=[], age_seconds=0.0, generation=1)
+    )
+    with Session(engine) as session:
+        top = _make_user(session, wallet_address="0x" + "c1" * 20, display_name="Top Dev")
+        top_agent = _make_agent(
+            session, name="Top Agent", ticker="TOPA", owner_address=top.wallet_address, owner_user_id=top.id
+        )
+        top_vault = _make_vault(session, top_agent, cash="900", shares="900")
+        _snapshot(session, top_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, top_vault, ["BTC-PERP"])
+        _strategy(session, top_agent)
+
+        mid = _make_user(session, wallet_address="0x" + "c2" * 20, display_name="Mid Dev")
+        mid_agent = _make_agent(
+            session, name="Mid Agent", ticker="MIDA", owner_address=mid.wallet_address, owner_user_id=mid.id
+        )
+        mid_vault = _make_vault(session, mid_agent, cash="500", shares="500")
+        _snapshot(session, mid_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, mid_vault, ["ETH-PERP"])
+        _strategy(session, mid_agent)
+
+        bottom = _make_user(session, wallet_address="0x" + "c3" * 20, display_name="Bottom Dev")
+        bottom_agent = _make_agent(
+            session, name="Bottom Agent", ticker="BOTA", owner_address=bottom.wallet_address, owner_user_id=bottom.id
+        )
+        bottom_vault = _make_vault(session, bottom_agent, cash="100", shares="100")
+        _snapshot(session, bottom_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, bottom_vault, ["SOL-PERP"])
+        _strategy(session, bottom_agent)
+
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+
+        return {
+            "top_id": top.id,
+            "mid_id": mid.id,
+            "bottom_id": bottom.id,
+            "bottom_vault_id": bottom_vault.id,
+        }
+
+
+def test_pagination_drift_when_aum_changes_between_page_fetches(client, drift_directory, engine):
+    """``developers_endpoint`` recomputes the ranked directory fresh on every
+    request (see the comment on ``developers_endpoint`` in
+    ``app/v1/public_routes.py``): there is no snapshot/materialized ordering,
+    only a cursor encoding ``(value, id)`` from the page-1 response. If a
+    developer's underlying ``combined_paper_aum`` changes between a page-1 and
+    page-2 fetch (e.g. a metrics refresh runs in between), the endpoint must
+    still respond 200 with a well-formed, internally-consistent page -- it is
+    explicitly allowed to skip or duplicate an entry across the page boundary
+    under concurrent re-ranking (a pre-existing, accepted risk shared with
+    ``explore_agents_endpoint``'s live-ranked keyset pagination); it must
+    never error and must never return the same developer twice within one
+    page.
+
+    Here: page 1 (limit=1) returns the top-ranked developer (aum=900). Before
+    fetching page 2 with that cursor, ``bottom`` (aum=100) is bumped to 5000
+    directly on its ``VaultMarketplaceMetrics`` row, simulating a metrics
+    refresh landing between the two requests. Page 2, re-ranked fresh, now
+    has ``bottom`` in first place -- which the stale cursor (anchored to the
+    old top's value/id) correctly filters out as "not after" the cursor, so
+    ``bottom`` is skipped for this page rather than duplicated or crashing.
+    """
+    d = drift_directory
+
+    p1 = client.get("/v1/developers?limit=1").json()
+    assert [item["id"] for item in p1["items"]] == [d["top_id"]]
+    old_cursor = p1["next_cursor"]
+    assert old_cursor
+
+    # Simulate a metrics refresh landing between the two page fetches by
+    # mutating the underlying live aggregate input directly -- no snapshot
+    # mechanism, matching the endpoint's live-recompute contract.
+    with Session(engine) as session:
+        metrics = session.exec(
+            select(VaultMarketplaceMetrics).where(VaultMarketplaceMetrics.vault_id == d["bottom_vault_id"])
+        ).one()
+        metrics.aum = q(Decimal("5000"))
+        session.add(metrics)
+        session.commit()
+
+    response = client.get(f"/v1/developers?limit=1&cursor={old_cursor}")
+    assert response.status_code == 200
+    p2 = response.json()
+
+    # Well-formed page: correct shape, bounded to the requested limit.
+    assert "items" in p2 and isinstance(p2["items"], list)
+    assert len(p2["items"]) <= 1
+    assert "next_cursor" in p2
+
+    # No duplicate within this single page (trivially true here, but the
+    # invariant the docstring/comment promises).
+    page_ids = [item["id"] for item in p2["items"]]
+    assert len(page_ids) == len(set(page_ids))
+
+    # Documented skip: bottom (now the highest-AUM developer) is filtered out
+    # by the stale cursor rather than reappearing or duplicating top.
+    assert d["top_id"] not in page_ids
+    assert d["bottom_id"] not in page_ids
+    assert page_ids == [d["mid_id"]]
+
+
+# --- mixed private + public agents: aggregates scope to public only --------
+
+
+@pytest.fixture()
+def mixed_visibility_directory(engine, monkeypatch) -> int:
+    """One developer owning both a public agent and a private agent.
+
+    The private agent has a much larger cash balance and fee accrual than
+    the public one, so if either ever leaked into the aggregate the
+    assertions below would fail loudly rather than by omission.
+    """
+    monkeypatch.setattr(
+        queries, "get_rows_snapshot", lambda session: queries.RowsCacheSnapshot(rows=[], age_seconds=0.0, generation=1)
+    )
+    with Session(engine) as session:
+        gina = _make_user(session, wallet_address="0x" + "9a" * 20, display_name="Gina Mixed")
+
+        public_agent = _make_agent(
+            session, name="Gina Public", ticker="GPUB", owner_address=gina.wallet_address, owner_user_id=gina.id
+        )
+        public_vault = _make_vault(session, public_agent, cash="400", shares="400")
+        _snapshot(session, public_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, public_vault, ["BTC-PERP"])
+        _strategy(session, public_agent)
+        _fee_accrual(session, public_vault, public_agent, developer_fee="3.0")
+
+        private_agent = _make_agent(
+            session,
+            name="Gina Private",
+            ticker="GPRIV",
+            owner_address=gina.wallet_address,
+            owner_user_id=gina.id,
+            visibility="private",
+        )
+        private_vault = _make_vault(session, private_agent, cash="10000", shares="10000")
+        _snapshot(session, private_vault, ts=FIXED_NOW, price="1.0")
+        _markets(session, private_vault, ["ETH-PERP"])
+        _strategy(session, private_agent)
+        _fee_accrual(session, private_vault, private_agent, developer_fee="999")
+
+        session.commit()
+        refresh_marketplace_metrics(session, now=FIXED_NOW)
+        session.commit()
+
+        return gina.id
+
+
+def test_mixed_private_and_public_agents_aggregate_only_public(client, mixed_visibility_directory):
+    gina_id = mixed_visibility_directory
+
+    body = client.get("/v1/developers?limit=100").json()
+    gina = _by_id(body, gina_id)
+    assert gina["agent_count"] == 1
+    assert gina["active_agent_count"] == 1
+    # 400 (public only) -- if the private agent's 10000-cash vault leaked in,
+    # this would read 10400.
+    assert Decimal(gina["combined_paper_aum"]) == Decimal("400")
+    # 3.0 (public only) -- if the private agent's 999 fee accrual leaked in,
+    # this would read 1002.0.
+    assert Decimal(gina["simulated_fees_earned"]) == Decimal("3.0")
+
+    profile = client.get(f"/v1/developers/{gina_id}").json()
+    assert {a["ticker"] for a in profile["agents"]} == {"GPUB"}
+    assert profile["archived_agents"] == []

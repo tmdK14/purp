@@ -1421,6 +1421,24 @@ def developers_endpoint(
     cursor: str | None = Query(default=None),
     session: Session = Depends(get_session),
 ):
+    # Keyset pagination over a live-recomputed aggregate, not a snapshot: every
+    # request re-derives combined_paper_aum from current VaultMarketplaceMetrics
+    # rows (see _developer_aggregates), so a metrics refresh landing between a
+    # page-1 and page-2 fetch can re-rank a developer between the two requests.
+    # The cursor only encodes (value, id) from the page-1 response, not a
+    # frozen ordering, so this is the same shape of risk explore_agents_endpoint
+    # already has for its live-ranked keyset pagination -- accepted rather than
+    # solved with a snapshot/materialized ordering. The guarantee this endpoint
+    # actually holds under concurrent re-ranking: no error (always 200 with a
+    # well-formed page), no duplicate *within* a single page (aggs is a dict
+    # keyed by owner_user_id, so one request's ranked list can never contain
+    # the same developer twice), and deterministic ordering *per request*
+    # (combined_paper_aum desc, NULLs last, id desc is a total order, applied
+    # fresh each call). What it does NOT guarantee across two separate
+    # requests whose live values drifted in between: a developer can be
+    # skipped (its old rank position no longer satisfies the stale cursor
+    # predicate) or, less commonly, re-shown. See
+    # test_pagination_drift_when_aum_changes_between_page_fetches.
     now = datetime.now(timezone.utc)
     aggs = _developer_aggregates(session, owner_user_ids=None)
     if not aggs:
