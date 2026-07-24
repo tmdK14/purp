@@ -64,8 +64,101 @@ full withdrawal (shares_burned == total_shares):
 | Negative NAV | Price clamps to `0` for reporting; deposits rejected; a critical reconciliation alert is raised. |
 | NAV unavailable (stale/missing mark) | Deposits **and** withdrawals rejected (`NAV_UNAVAILABLE`) — nothing is ever priced against a zero or stale substitute. |
 
-## NAV formula *(completed with Task 4)*
+## NAV formula (calculation version 1, `vaults/nav.py`)
 
-## High-water-mark performance fee *(completed with Task 8)*
+Phase 3 established: `vault.cash_balance = Σ completed deposits − Σ completed
+withdrawals − Σ performance fees + Σ fee reversals + settled realized PnL
+(fill PnL net of trading fees)`, and funding accrues on positions but never
+moves cash. Per vault:
 
-## Endpoints *(completed with Task 14)*
+```
+cash                     = vault.cash_balance
+position_value           = Σ over OPEN positions of unrealized PnL at fresh marks
+funding_net              = Σ over ALL positions of funding_paid          # signed
+receivables              = max(funding_net, 0)
+liabilities              = max(-funding_net, 0)
+accrued_trading_fees     = 0    # trading fees settle into cash at fill time in V1
+nav_pre_fee              = cash + position_value + receivables − liabilities
+                           − accrued_trading_fees
+
+pre_fee_share_price      = q(nav_pre_fee / total_shares)      # 1.00 when shares == 0
+accrued_performance_fees = q_down(max(0, pre_fee_share_price − high_water_mark)
+                                  × total_shares × performance_fee_bps / 10000)
+
+net_asset_value          = nav_pre_fee − accrued_performance_fees
+share_price              = q(net_asset_value / total_shares)  # 1.00 when shares == 0
+```
+
+**Unavailable, never zero.** Every open position needs a mark from the shared
+normalized market cache that is fresh by the cache's own classification and no
+older than `v1_nav_max_mark_age_seconds` (default 300). A stale or missing
+mark makes the whole calculation *unavailable*, naming the offending markets;
+deposits, withdrawals, quotes and settlement all refuse rather than price
+against a substitute. An unavailable snapshot is recorded with
+`status='unavailable'` and the reason in its `reconciliation` JSON, and never
+refreshes the vault's cached price.
+
+**Snapshot triggers:** `deposit`, `withdrawal`, `fill`, `position_close`,
+`funding`, `interval`, `day_boundary`, `fee_settlement_before`,
+`fee_settlement_after`, `manual`. Periodic triggers carry a `period_key`
+under a partial unique index, so a job running twice cannot double-write.
+
+## High-water-mark performance fee (`vaults/fees.py`)
+
+The high-water mark is a per-share price on the vault row. Fees are computed
+per settlement period, never per trade:
+
+```
+eligible_per_share = max(0, pre_fee_share_price − high_water_mark)
+eligible_profit    = q(eligible_per_share × total_shares)
+gross_fee          = q_down(eligible_profit × performance_fee_bps / 10000)
+developer_fee      = q_down(gross_fee × (10000 − protocol_fee_share_bps) / 10000)
+protocol_fee       = gross_fee − developer_fee        # subtraction, exact
+```
+
+Because the *accrued* fee is already deducted inside NAV, settlement converts
+accrual into a cash debit plus earnings records **without moving the share
+price** — the `fee_settlement_before`/`fee_settlement_after` snapshots carry
+identical prices (engine tripwire + invariant check). The new high-water mark
+is the (unchanged) post-fee share price.
+
+**Crystallization at flows.** Before any mint or burn, a due accrual is
+settled first (`period_key = flow:<user>:<idempotency key>`). Without this, a
+deposit above the mark would grow the accrued fee against the depositor's own
+principal and move the share price at deposit time — the classic global-HWM
+defect. Crystallizing first is price-neutral, auditable, and makes settlement
+timing value-neutral for every investor (scenarios S14–S17 pin this).
+
+**Reversal** is a compensating pair: a `status='reversal'` accrual with
+negated amounts pointing at the settled original, a
+`performance_fee_reversal` transaction crediting cash back, and the mark
+restored. Nothing is ever edited.
+
+**Config integrity:** `performance_fee_bps ≤ v1_max_performance_fee_bps`
+(default 3000); terms are locked (`FEE_LOCKED`) while `total_shares > 0` — a
+developer can never change the fee retroactively for current investors.
+Earnings stay simulated ledger records; nothing is paid out in paper V1.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/paper-balance` | Caller's paper USDC (applies the one-time initial grant) |
+| POST | `/v1/admin/paper-grants` | Admin grant, audited, idempotent |
+| POST | `/v1/vaults/{id}/deposit/quote` | Deposit quote (changes nothing) |
+| POST | `/v1/vaults/{id}/deposits` | Transactional deposit |
+| POST | `/v1/vaults/{id}/withdrawal/quote` | Withdrawal quote (changes nothing) |
+| POST | `/v1/vaults/{id}/withdrawals` | Transactional withdrawal |
+| GET | `/v1/portfolio` | Balance + per-vault positions (private, no-store) |
+| GET | `/v1/portfolio/activity` | Cursor-paginated ledger activity |
+| GET | `/v1/portfolio/vaults/{id}` | Caller's position in one vault |
+| GET | `/v1/vaults/{id}` | Owner: full record; public: card without account data |
+| GET | `/v1/vaults/{id}/performance` | Metrics, `null` when unavailable, 30s public cache |
+| GET | `/v1/vaults/{id}/nav` | Downsampled series, ≤500 points, `raw/hour/day` |
+| PATCH | `/v1/vaults/{id}/fees` | Owner fee config; `FEE_LOCKED` with investors |
+| GET | `/v1/agents/{id}/earnings` | Simulated developer earnings summary |
+| GET | `/v1/agents/{id}/earnings/periods` | Accrual history incl. reversals |
+| POST | `/v1/admin/vaults/{id}/fees/settle` | Settle a period (idempotent by period key) |
+| POST | `/v1/admin/fee-accruals/{id}/reverse` | Compensating reversal |
+| GET | `/v1/admin/accounting/invariants` | Ledger-derived invariant diagnostics |
+| POST | `/v1/admin/jobs/vault-accounting/run` | One idempotent job cycle |
