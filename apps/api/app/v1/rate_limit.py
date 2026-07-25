@@ -19,12 +19,13 @@ from .errors import ErrorCode, V1Error
 # limiter key prefix outside this set collapses to "other" so a new call site
 # can never introduce an unbounded label value before it is triaged here.
 _RATE_LIMIT_SCOPES: frozenset[str] = frozenset(
-    {"runtime_preauth", "runtime_credential", "mutation", "other"}
+    {"runtime_preauth", "runtime_credential", "mutation", "admin_login", "other"}
 )
 
 _KEY_PREFIX_SCOPES = {
     "preauth": "runtime_preauth",
     "credential": "runtime_credential",
+    "admin-approve": "admin_login",
 }
 
 

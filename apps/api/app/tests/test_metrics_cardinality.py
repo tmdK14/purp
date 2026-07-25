@@ -184,7 +184,7 @@ _BOUNDED_VALUE_SETS: dict[str, frozenset[str]] = {
     "principal_type": frozenset({"wallet", "runtime", "human_admin", "machine_admin", "none"}),
     "kind": frozenset({"wallet", "runtime", "session"}),
     "scope": frozenset(
-        {"runtime", "runtime_preauth", "runtime_credential", "mutation", "admin_login", "other"}
+        {"runtime_preauth", "runtime_credential", "mutation", "admin_login", "other"}
     ),
     "op": frozenset({"read", "write", "migrate", "connect"}),
     "fill_status": frozenset({"filled", "partial", "unfilled"}),
@@ -222,15 +222,16 @@ def _drive_the_app_to_exercise_labels(client: TestClient) -> None:
     obs_metrics.AUTH_FAILURES_TOTAL.labels(kind="session").inc()
     obs_metrics.ADMIN_AUTH_FAILURES_TOTAL.labels(principal_type="none").inc()
     obs_metrics.ADMIN_AUTH_FAILURES_TOTAL.labels(principal_type="human_admin").inc()
-    obs_metrics.RATE_LIMIT_REJECTIONS_TOTAL.labels(scope="runtime").inc()
+    # `mutation` is emitted as a direct literal by the mutation-rate-limit
+    # middleware (main.py); every other scope comes from `_scope_for_key`.
     obs_metrics.RATE_LIMIT_REJECTIONS_TOTAL.labels(scope="mutation").inc()
-    obs_metrics.RATE_LIMIT_REJECTIONS_TOTAL.labels(scope="admin_login").inc()
     # Route the prefix-derived scopes through the REAL emission logic so the
-    # finite-value guard observes what production actually emits (runtime_preauth
-    # / runtime_credential / other), not just hand-picked literals.
+    # finite-value guard observes exactly what production emits
+    # (runtime_preauth / runtime_credential / admin_login / other), not
+    # hand-picked literals. Keys mirror the real limiter call sites.
     from app.v1.rate_limit import _scope_for_key
 
-    for _key in ("preauth:abc", "credential:abc", "unknown-prefix:abc"):
+    for _key in ("preauth:abc", "credential:abc", "admin-approve:abc", "active:abc"):
         obs_metrics.RATE_LIMIT_REJECTIONS_TOTAL.labels(scope=_scope_for_key(_key)).inc()
     obs_metrics.RUNTIME_HEARTBEATS_TOTAL.labels(result="success").inc()
     obs_metrics.RUNTIME_HEARTBEATS_TOTAL.labels(result="failure").inc()
