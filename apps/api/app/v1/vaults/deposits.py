@@ -24,6 +24,7 @@ from ..feature_flags import FeatureFlag, emergency_flag_state
 from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
 from ..money import add, div, mul, neg, q, sub
 from ..models import User, Vault, VaultAccount, VaultTransaction
+from ..observability.metrics import DEPOSITS_TOTAL
 from .nav import NavResult, compute_nav, record_snapshot, require_available
 from .shares import shares_for_deposit
 from . import paper_balances
@@ -303,8 +304,36 @@ def execute_deposit(
 
     The caller owns the commit. Everything here happens under the vault row
     lock so a concurrent deposit re-reads NAV and capacity only after this
-    one's mint is visible.
+    one's mint is visible. Instrumentation only -- no commit happens here on
+    the metrics path; the caller still owns and issues the real commit.
     """
+    try:
+        transaction, replayed = _execute_deposit(
+            session,
+            vault_id=vault_id,
+            user=user,
+            amount=amount,
+            idempotency_key=idempotency_key,
+            quoted_share_price=quoted_share_price,
+            now=now,
+        )
+    except Exception:
+        DEPOSITS_TOTAL.labels(result="failure").inc()
+        raise
+    DEPOSITS_TOTAL.labels(result="success").inc()
+    return transaction, replayed
+
+
+def _execute_deposit(
+    session: Session,
+    *,
+    vault_id: int,
+    user: User,
+    amount: Decimal,
+    idempotency_key: str,
+    quoted_share_price: Decimal | None,
+    now: datetime,
+) -> tuple[VaultTransaction, bool]:
     amount = q(amount)
     from ..idempotency import canonical_request_hash
 

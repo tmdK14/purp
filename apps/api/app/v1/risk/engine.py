@@ -141,7 +141,7 @@ def evaluate(context: RiskContext, plan: IntentPlan) -> RiskEvaluation:
     # modules are fully initialized by the time any request calls `evaluate`,
     # so resolving the import at call time (cheap: Python caches the module
     # after the first real import) sidesteps the cycle entirely.
-    from ..observability.metrics import observe_risk_rule
+    from ..observability.metrics import INTENT_REJECTIONS_TOTAL, INTENTS_TOTAL, observe_risk_rule
 
     timer = StageTimer(namespace=_METRICS_NAMESPACE, aggregate=True)
     outcomes: list[bool] = []
@@ -170,6 +170,7 @@ def evaluate(context: RiskContext, plan: IntentPlan) -> RiskEvaluation:
     evaluation_ms = timer.total_ms()
 
     if rejection is None:
+        INTENTS_TOTAL.labels(result="approved").inc()
         return RiskEvaluation(
             approved=True,
             code=None,
@@ -182,6 +183,8 @@ def evaluate(context: RiskContext, plan: IntentPlan) -> RiskEvaluation:
         )
 
     name, result = rejection
+    INTENTS_TOTAL.labels(result="rejected").inc()
+    INTENT_REJECTIONS_TOTAL.labels(error_code=result.code.value).inc()
     return RiskEvaluation(
         approved=False,
         code=result.code,

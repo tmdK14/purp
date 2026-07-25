@@ -8,6 +8,31 @@ from typing import Any
 
 from .errors import ErrorCode, V1Error
 
+# `observability.metrics` is imported lazily where used (inside
+# `_raise_if_limited`) rather than at module level: this module is imported
+# by `runtime_auth.py`, and `observability.metrics` transitively imports
+# `risk.rules` -> `risk.context` -> `runtime_auth` -- a module-level import
+# here would form an import cycle.
+
+
+# D4 bounded `scope` label values for `purp_rate_limit_rejections_total`. Any
+# limiter key prefix outside this set collapses to "other" so a new call site
+# can never introduce an unbounded label value before it is triaged here.
+_RATE_LIMIT_SCOPES: frozenset[str] = frozenset(
+    {"runtime_preauth", "runtime_credential", "mutation", "other"}
+)
+
+_KEY_PREFIX_SCOPES = {
+    "preauth": "runtime_preauth",
+    "credential": "runtime_credential",
+}
+
+
+def _scope_for_key(key: str) -> str:
+    prefix = key.split(":", 1)[0]
+    scope = _KEY_PREFIX_SCOPES.get(prefix, "other")
+    return scope if scope in _RATE_LIMIT_SCOPES else "other"
+
 
 _REDIS_FIXED_WINDOW_HIT = """
 local count = redis.call('INCR', KEYS[1])
@@ -108,7 +133,7 @@ class RuntimeRateLimiter:
                     ) from exc
                 self._redis = None
             else:
-                self._raise_if_limited(count, limit, window_seconds, now)
+                self._raise_if_limited(count, limit, window_seconds, now, key=key)
                 return
 
         local_key = (key, window_seconds, window)
@@ -120,17 +145,20 @@ class RuntimeRateLimiter:
                     if (item_key[2] + 1) * item_key[1] > now
                 }
                 if len(self._local) >= _MAX_LOCAL_KEYS:
-                    self._raise_if_limited(limit + 1, limit, window_seconds, now)
+                    self._raise_if_limited(limit + 1, limit, window_seconds, now, key=key)
             count = self._local.get(local_key, 0) + 1
             self._local[local_key] = count
-        self._raise_if_limited(count, limit, window_seconds, now)
+        self._raise_if_limited(count, limit, window_seconds, now, key=key)
 
     @staticmethod
     def _raise_if_limited(
-        count: int, limit: int, window_seconds: int, now: float
+        count: int, limit: int, window_seconds: int, now: float, *, key: str
     ) -> None:
         if count <= limit:
             return
+        from .observability.metrics import RATE_LIMIT_REJECTIONS_TOTAL
+
+        RATE_LIMIT_REJECTIONS_TOTAL.labels(scope=_scope_for_key(key)).inc()
         retry_after = window_seconds - int(now % window_seconds)
         raise V1Error(
             429,

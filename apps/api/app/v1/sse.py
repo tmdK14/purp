@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 from ..models import StreamTicket, utcnow
 from ..services.auth import Principal, _hash
 from .models import RuntimeEvent
+from .observability.metrics import SSE_CONNECTIONS, SSE_ERRORS_TOTAL
 from .redaction import redact_bounded_details
 
 
@@ -154,14 +155,21 @@ async def stream_agent_events(
     """Stream an authorized, bounded slice and rotate the connection safely."""
     cursor = last_event_id
     started = time.monotonic()
-    while True:
-        if await request.is_disconnected():
-            return
-        events = await asyncio.to_thread(_poll_events, engine, agent_id, cursor)
-        for event in events:
-            cursor = event.id
-            yield _encode_event(event)
-        if time.monotonic() - started >= V1_STREAM_MAX_SECONDS:
-            return
-        yield ": keep-alive\n\n"
-        await asyncio.sleep(V1_STREAM_POLL_SECONDS)
+    SSE_CONNECTIONS.inc()
+    try:
+        while True:
+            if await request.is_disconnected():
+                return
+            events = await asyncio.to_thread(_poll_events, engine, agent_id, cursor)
+            for event in events:
+                cursor = event.id
+                yield _encode_event(event)
+            if time.monotonic() - started >= V1_STREAM_MAX_SECONDS:
+                return
+            yield ": keep-alive\n\n"
+            await asyncio.sleep(V1_STREAM_POLL_SECONDS)
+    except Exception:
+        SSE_ERRORS_TOTAL.inc()
+        raise
+    finally:
+        SSE_CONNECTIONS.dec()

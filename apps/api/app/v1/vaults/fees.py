@@ -31,6 +31,7 @@ from ..errors import ErrorCode, V1Error
 from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
 from ..money import add, div, mul, neg, q, q_down, sub
 from ..models import FeeAccrual, Vault, VaultTransaction
+from ..observability.metrics import FEE_FAILURES_TOTAL
 from .nav import NavResult, compute_nav, record_snapshot, require_available
 from .shares import share_price as _share_price
 from .system_keys import fee_reversal_key, fee_settlement_key
@@ -154,6 +155,36 @@ def validate_fee_config(
 
 
 def settle_fees(
+    session: Session,
+    *,
+    vault: Vault,
+    period_start: datetime,
+    period_end: datetime,
+    period_key: str,
+    now: datetime,
+    actor: str = "system",
+) -> tuple[FeeAccrual, bool]:
+    """Settle one fee period. Returns ``(accrual, replayed)``.
+
+    Instrumentation-only wrapper around ``_settle_fees``: increments
+    ``purp_fee_failures_total`` on any exception, then re-raises unchanged.
+    """
+    try:
+        return _settle_fees(
+            session,
+            vault=vault,
+            period_start=period_start,
+            period_end=period_end,
+            period_key=period_key,
+            now=now,
+            actor=actor,
+        )
+    except Exception:
+        FEE_FAILURES_TOTAL.inc()
+        raise
+
+
+def _settle_fees(
     session: Session,
     *,
     vault: Vault,

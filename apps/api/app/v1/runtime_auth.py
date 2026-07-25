@@ -26,6 +26,19 @@ from .errors import ErrorCode, V1Error
 from .rate_limit import client_ip_of
 from .models import AgentApiKey, AgentVersion
 
+# `observability.metrics` is imported lazily inside each function below rather
+# than at module level: it transitively imports `risk.rules` -> `risk.context`,
+# and `risk.context` imports `RuntimePrincipal` from this very module -- a
+# module-level import here would form an import cycle. Both modules are fully
+# initialized by the time any of these functions actually run (mirrors the
+# same deferred-import pattern in `risk/engine.py::evaluate`).
+
+
+def _record_auth_failure() -> None:
+    from .observability.metrics import AUTH_FAILURES_TOTAL
+
+    AUTH_FAILURES_TOTAL.labels(kind="runtime").inc()
+
 
 RUNTIME_RATE_LIMIT = 120
 RUNTIME_RATE_WINDOW_SECONDS = 60
@@ -120,6 +133,7 @@ def _required_version_headers(
 
 
 def _invalid_credential(message: str = "Runtime credential is invalid") -> V1Error:
+    _record_auth_failure()
     return V1Error(401, ErrorCode.INVALID_CREDENTIAL, message)
 
 
@@ -298,8 +312,10 @@ def _validate_binding(
 
 def _validate_credential_lifetime(credential: AgentApiKey, now: datetime) -> None:
     if credential.revoked_at is not None:
+        _record_auth_failure()
         raise V1Error(401, ErrorCode.CREDENTIAL_REVOKED, "Runtime credential is revoked")
     if credential.expires_at is not None and _as_utc(credential.expires_at) <= now:
+        _record_auth_failure()
         raise V1Error(401, ErrorCode.CREDENTIAL_EXPIRED, "Runtime credential is expired")
 
 
@@ -360,6 +376,7 @@ def require_runtime_principal(
         window_seconds=PREAUTH_RATE_WINDOW_SECONDS,
     )
     if not authorization:
+        _record_auth_failure()
         raise V1Error(
             401,
             ErrorCode.RUNTIME_AUTH_REQUIRED,
@@ -469,6 +486,7 @@ def require_runtime_scope(scope: str) -> Callable[[RuntimePrincipal], RuntimePri
         session: Session = Depends(get_session),
     ) -> RuntimePrincipal:
         if scope not in principal.scopes:
+            _record_auth_failure()
             raise V1Error(
                 403,
                 ErrorCode.SCOPE_DENIED,

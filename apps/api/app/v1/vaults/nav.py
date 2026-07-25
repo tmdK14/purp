@@ -41,6 +41,7 @@ from ..errors import ErrorCode, V1Error
 from ..idempotency import _ensure_sqlite_outer_transaction
 from ..money import add, div, mul, neg, q, q_down, sub
 from ..models import NavSnapshot, Position, Vault
+from ..observability.metrics import NAV_UNAVAILABLE_TOTAL
 from ..runtime_market_data import _cached_market, _classify_freshness, _decimal
 from .shares import share_price as _share_price
 
@@ -217,6 +218,7 @@ def compute_nav(session: Session, vault: Vault, *, now: datetime) -> NavResult:
 def require_available(result: NavResult) -> NavResult:
     """Refuse to let an unavailable NAV price anything."""
     if not result.available:
+        NAV_UNAVAILABLE_TOTAL.inc()
         raise V1Error(
             409,
             ErrorCode.NAV_UNAVAILABLE,

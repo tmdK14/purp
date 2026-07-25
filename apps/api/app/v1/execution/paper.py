@@ -21,6 +21,11 @@ from ..accounting import apply_delta, apply_fill, assert_invariants
 from ..errors import ErrorCode, V1Error
 from ..models import Fill, Order, Position, TradeIntent, Vault, utcnow
 from ..money import add, mul, q, qs
+from ..observability.metrics import (
+    EXECUTION_FAILURES_TOTAL,
+    PAPER_FILLS_TOTAL,
+    PAPER_ORDERS_TOTAL,
+)
 from ..orders import TERMINAL_STATUSES, create_order, record_fill, transition
 from .interface import Balance, FillResult, OrderRequest, OrderResult
 from .model import BookQuote, PriceQuote, price_limit_order, price_market_order
@@ -193,53 +198,62 @@ class PaperExecutionAdapter:
         if quantity <= 0:
             raise _invalid("order quantity must be positive")
 
-        order = create_order(
-            self.session,
-            intent=intent,
-            venue=request.venue or self.venue,
-            execution_mode=self.execution_mode,
-            side=intent.side if side is None else side,
-            quantity=quantity,
-            notional=q(mul(quantity, book.mark)),
-            client_order_id=request.client_order_id,
-        )
-        transition(self.session, order, "submitted")
+        try:
+            order = create_order(
+                self.session,
+                intent=intent,
+                venue=request.venue or self.venue,
+                execution_mode=self.execution_mode,
+                side=intent.side if side is None else side,
+                quantity=quantity,
+                notional=q(mul(quantity, book.mark)),
+                client_order_id=request.client_order_id,
+            )
+            transition(self.session, order, "submitted")
 
-        direction = fill_direction(order.action, order.side)
-        quote = self._price(book, order=order, direction=direction, quantity=quantity)
-        filled = q(quote.fillable_quantity) if quote is not None else ZERO
+            direction = fill_direction(order.action, order.side)
+            quote = self._price(book, order=order, direction=direction, quantity=quantity)
+            filled = q(quote.fillable_quantity) if quote is not None else ZERO
 
-        # Fill-or-kill is all or nothing: a partial fill is not a smaller
-        # version of the order the agent asked for, it is a different order.
-        if quote is None or filled <= 0 or (order.time_in_force == "fok" and filled < quantity):
-            self._retire_unfilled(order)
+            # Fill-or-kill is all or nothing: a partial fill is not a smaller
+            # version of the order the agent asked for, it is a different order.
+            if quote is None or filled <= 0 or (order.time_in_force == "fok" and filled < quantity):
+                self._retire_unfilled(order)
+                self.session.flush()
+                PAPER_ORDERS_TOTAL.labels(result="unfilled").inc()
+                return self._result(order)
+
+            record_fill(
+                self.session,
+                order,
+                venue_fill_id=f"sim-{order.id}-{FILL_SEQUENCE}",
+                quantity=filled,
+                price=quote.fill_price,
+                fee=quote.fee,
+                is_maker=quote.is_maker,
+                filled_at=request.filled_at or utcnow(),
+                sequence=FILL_SEQUENCE,
+            )
+            PAPER_FILLS_TOTAL.labels(result="success").inc()
+            self._settle(order, direction=direction, quote=quote, book=book)
+
+            # Immediate-or-cancel keeps what filled and kills the rest; anything
+            # else rests, which for this one-window simulator means it simply
+            # stays open until a later window or an explicit cancel.
+            if (
+                order.time_in_force == "ioc"
+                and order.status not in TERMINAL_STATUSES
+                and q(order.remaining_quantity) > 0
+            ):
+                transition(self.session, order, "cancelled")
+
             self.session.flush()
-            return self._result(order)
-
-        record_fill(
-            self.session,
-            order,
-            venue_fill_id=f"sim-{order.id}-{FILL_SEQUENCE}",
-            quantity=filled,
-            price=quote.fill_price,
-            fee=quote.fee,
-            is_maker=quote.is_maker,
-            filled_at=request.filled_at or utcnow(),
-            sequence=FILL_SEQUENCE,
-        )
-        self._settle(order, direction=direction, quote=quote, book=book)
-
-        # Immediate-or-cancel keeps what filled and kills the rest; anything
-        # else rests, which for this one-window simulator means it simply
-        # stays open until a later window or an explicit cancel.
-        if (
-            order.time_in_force == "ioc"
-            and order.status not in TERMINAL_STATUSES
-            and q(order.remaining_quantity) > 0
-        ):
-            transition(self.session, order, "cancelled")
-
-        self.session.flush()
+        except Exception:
+            EXECUTION_FAILURES_TOTAL.labels(result="failure").inc()
+            raise
+        PAPER_ORDERS_TOTAL.labels(
+            result="partial" if filled < quantity else "filled"
+        ).inc()
         return self._result(order)
 
     def cancel_order(self, order_id: int) -> OrderResult:

@@ -25,6 +25,7 @@ from sqlmodel import Session, select
 
 from ..errors import ErrorCode, V1Error
 from ..money import add, mul, neg, q, q_down, sub
+from ..observability.metrics import ACCOUNTING_INVARIANT_FAILURES_TOTAL
 from ..models import (
     FeeAccrual,
     NavSnapshot,
@@ -369,6 +370,7 @@ def raise_alerts(
         session.add(alert)
         alerts.append(alert)
         _emit_alert_event(session, finding)
+        ACCOUNTING_INVARIANT_FAILURES_TOTAL.inc()
     session.flush()
     return alerts
 

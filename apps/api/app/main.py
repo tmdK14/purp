@@ -60,6 +60,36 @@ runtime_rate_limiter = RuntimeRateLimiter(
 )
 
 
+# D4 bounded `job` catalog for `purp_job_runs_total`/`purp_job_duration_seconds`/
+# `purp_job_last_success_timestamp` -- API-process background loops only.
+# Deliberately excludes `agent_worker`/`reconcile`/`sources`: those loops are
+# defined here (and reused by `start_worker.py`) but are the dedicated
+# worker process's responsibility per deployment convention (see
+# `start_worker.py`'s module docstring); recording them under this API
+# process's counters would misattribute a worker-process execution to the
+# API, so those three stay structured-log-only, exactly as before this task.
+_JOB_CATALOG: frozenset[str] = frozenset(
+    {"collect", "janitor", "wallets", "wallet_discovery", "execution"}
+)
+
+
+def _record_job_result(job: str, *, result: str, duration_seconds: float) -> None:
+    """Record one bounded API-process job execution's outcome.
+
+    Additive observability only: never touches a domain transaction or
+    changes what the caller returns/raises. `job` must be one of
+    `_JOB_CATALOG`'s fixed names (asserted here rather than silently
+    normalized, since every call site in this module is hand-written and a
+    typo should fail loudly in tests rather than silently collapse a new job
+    name into an existing bucket).
+    """
+    assert job in _JOB_CATALOG, f"job name {job!r} is not in the bounded catalog"
+    obs_metrics.JOB_RUNS_TOTAL.labels(job=job, result=result).inc()
+    obs_metrics.JOB_DURATION_SECONDS.labels(job=job).observe(duration_seconds)
+    if result == "success":
+        obs_metrics.JOB_LAST_SUCCESS_TIMESTAMP.labels(job=job).set(time.time())
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Phase 6 WS3 Task 2: install structured JSON logging before anything else
@@ -449,6 +479,7 @@ async def mutation_rate_limit(request, call_next):  # noqa: ANN001
             window.popleft()
         if len(window) >= settings.mutation_rate_limit_per_minute:
             from fastapi.responses import JSONResponse
+            obs_metrics.RATE_LIMIT_REJECTIONS_TOTAL.labels(scope="mutation").inc()
             return JSONResponse(status_code=429, content={"detail": "mutation rate limit exceeded"})
         window.append(now)
     return await call_next(request)
@@ -962,6 +993,8 @@ def _log_venue_status(result: dict, include_orderbook: bool) -> None:
 
 
 async def _run_collection(include_orderbook: bool = True) -> None:
+    job_started = time.perf_counter()
+    job_result = "failure"
     try:
         result = await collect_once(include_orderbook=include_orderbook)
         _collect_state["last"] = result
@@ -1008,6 +1041,7 @@ async def _run_collection(include_orderbook: bool = True) -> None:
                 str(exc), job="collect", result="warning",
                 error_code=type(exc).__name__,
             )
+        job_result = "success"
     except Exception as exc:  # noqa: BLE001
         _collect_state["last"] = {"ok": False, "errors": [f"collect: {exc}"]}
         log_event(
@@ -1017,6 +1051,9 @@ async def _run_collection(include_orderbook: bool = True) -> None:
     finally:
         _collect_state["running"] = False
         _collect_state["finished_at"] = time.time()
+        _record_job_result(
+            "collect", result=job_result, duration_seconds=time.perf_counter() - job_started
+        )
 
 
 async def _auto_collect_loop() -> None:
@@ -1128,8 +1165,11 @@ async def _janitor_loop() -> None:
     failing collector must never be able to stop retention.
     """
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             await _run_janitor_once()
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.janitor.loop_warning", str(exc),
@@ -1139,6 +1179,9 @@ async def _janitor_loop() -> None:
             # Release the collector even if the pass failed: a broken janitor must
             # not also mean a frozen feed.
             _janitor_ready.set()
+            _record_job_result(
+                "janitor", result=job_result, duration_seconds=time.perf_counter() - job_started
+            )
         await asyncio.sleep(settings.retention_interval_seconds)
 
 
@@ -1153,6 +1196,8 @@ async def _wallet_intelligence_loop() -> None:
                 job="wallets", result="warning",
             )
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             result = await collect_wallet_intelligence_once()
             if result["vaults_ticked"]:
@@ -1167,10 +1212,15 @@ async def _wallet_intelligence_loop() -> None:
                 fills=result["fills_recorded"],
                 vault_ticks=result["vaults_ticked"],
             )
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.wallets.loop_warning", str(exc),
                 job="wallets", result="failure", error_code=type(exc).__name__,
+            )
+        finally:
+            _record_job_result(
+                "wallets", result=job_result, duration_seconds=time.perf_counter() - job_started
             )
         await asyncio.sleep(settings.wallet_collect_interval_seconds)
 
@@ -1178,6 +1228,8 @@ async def _wallet_intelligence_loop() -> None:
 async def _wallet_discovery_loop() -> None:
     """Refresh the active Hyperliquid/Lighter roster, then repeat every six hours."""
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             result = await discover_wallets_once()
             log_event(
@@ -1189,6 +1241,7 @@ async def _wallet_discovery_loop() -> None:
                 shortlisted=result["shortlisted"], venues=result["venues"],
                 errors=len(result["errors"]),
             )
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             # A failed/partial discovery never mutates the last known-good roster.
             log_event(
@@ -1198,6 +1251,10 @@ async def _wallet_discovery_loop() -> None:
             )
         finally:
             _wallet_discovery_ready.set()
+            _record_job_result(
+                "wallet_discovery", result=job_result,
+                duration_seconds=time.perf_counter() - job_started,
+            )
         await asyncio.sleep(settings.wallet_discovery_interval_seconds)
 
 
@@ -1230,6 +1287,8 @@ def _refresh_marketplace_read_cache() -> None:
 
 async def _execution_sync_loop() -> None:
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             result = await sync_open_execution_intents_once()
             if result["synced"] or result["failed"]:
@@ -1239,10 +1298,15 @@ async def _execution_sync_loop() -> None:
                     job="execution", result="success",
                     synced=result["synced"], failed=result["failed"],
                 )
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.execution.loop_warning", str(exc),
                 job="execution", result="failure", error_code=type(exc).__name__,
+            )
+        finally:
+            _record_job_result(
+                "execution", result=job_result, duration_seconds=time.perf_counter() - job_started
             )
         await asyncio.sleep(settings.execution_sync_interval_seconds)
 

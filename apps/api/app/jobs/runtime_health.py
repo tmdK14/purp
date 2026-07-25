@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import timedelta
 
 from sqlalchemy import and_, or_
@@ -16,6 +17,12 @@ from ..v1.heartbeat import (
     database_now,
 )
 from ..v1.observability.logging import get_logger, log_event
+from ..v1.observability.metrics import (
+    JOB_DURATION_SECONDS,
+    JOB_LAST_SUCCESS_TIMESTAMP,
+    JOB_RUNS_TOTAL,
+    RUNTIME_HEARTBEAT_STALE_AGENTS,
+)
 from ..v1.risk.state import on_runtime_disconnected
 
 _log = get_logger(__name__)
@@ -48,6 +55,10 @@ def transition_stale_deployments_once(session: Session, limit: int = 100) -> int
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         query = query.with_for_update(skip_locked=True)
     candidates = list(session.exec(query).all())
+    # Current count of agents observed stale by this pass. Set before the
+    # transition loop runs (rather than after) so the gauge reflects what this
+    # scan actually found, whether or not every candidate's edge commits.
+    RUNTIME_HEARTBEAT_STALE_AGENTS.set(len(candidates))
     changed = 0
     try:
         for deployment in candidates:
@@ -99,13 +110,22 @@ def _run_health_pass() -> int:
 async def runtime_health_loop() -> None:
     """Run one bounded pass per tick, using a fresh session each time."""
     while True:
+        job_started = time.perf_counter()
         try:
             await asyncio.to_thread(_run_health_pass)
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 - the next bounded pass retries
+            JOB_RUNS_TOTAL.labels(job="runtime_health", result="failure").inc()
             log_event(
                 _log, "ERROR", "job.runtime_health.loop_warning", str(error),
                 job="runtime_health", result="failure", error_code=type(error).__name__,
+            )
+        else:
+            JOB_RUNS_TOTAL.labels(job="runtime_health", result="success").inc()
+            JOB_LAST_SUCCESS_TIMESTAMP.labels(job="runtime_health").set(time.time())
+        finally:
+            JOB_DURATION_SECONDS.labels(job="runtime_health").observe(
+                time.perf_counter() - job_started
             )
         await asyncio.sleep(settings.runtime_monitor_seconds)

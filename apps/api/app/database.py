@@ -16,6 +16,13 @@ from sqlmodel import Session, SQLModel, create_engine
 from .config import settings
 from .v1.observability.logging import get_logger, log_event
 
+# `DB_ERRORS_TOTAL` is imported lazily inside the functions that use it rather
+# than at module level: `v1.observability.metrics` transitively imports
+# `v1.risk.rules` -> `v1.risk.context` -> `v1.runtime_auth`, and
+# `runtime_auth` imports `get_session` from this module -- a module-level
+# import here would form an import cycle. Both modules are fully initialized
+# by the time either `get_session` or `init_db` actually runs.
+
 _log = get_logger(__name__)
 
 _is_sqlite = settings.database_url.startswith("sqlite")
@@ -510,6 +517,7 @@ def migrate() -> None:
 def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
     # Import models so they are registered on SQLModel.metadata before migrating.
     from . import models  # noqa: F401
+    from .v1.observability.metrics import DB_ERRORS_TOTAL
 
     # A managed Postgres can still be booting when the API starts (or briefly
     # unreachable). Retry transient connection failures instead of crash-looping
@@ -521,6 +529,7 @@ def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
             return
         except OperationalError as exc:
             last = exc
+            DB_ERRORS_TOTAL.labels(op="migration").inc()
             log_event(
                 _log, "WARNING", "db.migration.not_ready",
                 "database not ready; retrying",
@@ -532,5 +541,11 @@ def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
 
 
 def get_session() -> Iterator[Session]:
+    from .v1.observability.metrics import DB_ERRORS_TOTAL
+
     with Session(engine) as session:
-        yield session
+        try:
+            yield session
+        except OperationalError:
+            DB_ERRORS_TOTAL.labels(op="session").inc()
+            raise

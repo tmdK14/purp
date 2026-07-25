@@ -13,6 +13,7 @@ from .errors import ErrorCode, V1Error
 from .feature_flags import FeatureFlag, emergency_flag_state
 from .heartbeat import accept_heartbeat
 from .models import RuntimeEvent
+from .observability.metrics import RUNTIME_HEARTBEATS_TOTAL
 from .readiness import (
     attest_readiness_result,
     finalize_readiness_run,
@@ -195,12 +196,17 @@ def runtime_heartbeat(
     record_readiness = readiness_run_id is not None and not paused
     if record_readiness:
         validate_readiness_run(session, principal, readiness_run_id)
-    output = accept_heartbeat(
-        session,
-        principal,
-        request,
-        commit=not record_readiness,
-    )
+    try:
+        output = accept_heartbeat(
+            session,
+            principal,
+            request,
+            commit=not record_readiness,
+        )
+    except Exception:
+        RUNTIME_HEARTBEATS_TOTAL.labels(result="failure").inc()
+        raise
+    RUNTIME_HEARTBEATS_TOTAL.labels(result="success").inc()
     if record_readiness:
         event = RuntimeEvent(
             agent_id=principal.agent_id,

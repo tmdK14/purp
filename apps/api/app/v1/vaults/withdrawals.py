@@ -24,6 +24,7 @@ from ..feature_flags import FeatureFlag, emergency_flag_state
 from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
 from ..money import add, q, sub
 from ..models import User, Vault, VaultAccount, VaultTransaction
+from ..observability.metrics import WITHDRAWALS_TOTAL
 from .deposits import _classify_existing, _existing_transaction, _locked_account
 from .nav import NavResult, compute_nav, record_snapshot, require_available
 from .shares import payout_for_shares
@@ -138,6 +139,33 @@ def execute_withdrawal(
     now: datetime,
 ) -> tuple[VaultTransaction, bool]:
     """Run the withdrawal transaction. Returns ``(transaction, replayed)``."""
+    try:
+        transaction, replayed = _execute_withdrawal(
+            session,
+            vault_id=vault_id,
+            user=user,
+            shares_requested=shares_requested,
+            withdraw_all=withdraw_all,
+            idempotency_key=idempotency_key,
+            now=now,
+        )
+    except Exception:
+        WITHDRAWALS_TOTAL.labels(result="failure").inc()
+        raise
+    WITHDRAWALS_TOTAL.labels(result="success").inc()
+    return transaction, replayed
+
+
+def _execute_withdrawal(
+    session: Session,
+    *,
+    vault_id: int,
+    user: User,
+    shares_requested: Decimal | None,
+    withdraw_all: bool,
+    idempotency_key: str,
+    now: datetime,
+) -> tuple[VaultTransaction, bool]:
     from ..idempotency import canonical_request_hash
 
     request_hash = canonical_request_hash(

@@ -30,6 +30,7 @@ from ..collectors.hyperliquid import HyperliquidAdapter
 from ..collectors.lighter import LighterAdapter
 from ..config import settings
 from ..models import AgentTradingAccount, PositionReconciliation, utcnow
+from ..v1.observability.metrics import RECONCILIATION_MISMATCH_TOTAL
 
 SUPPORTED_VENUES = ("hyperliquid", "lighter")
 
@@ -95,6 +96,8 @@ def record_reconciliation(
 
     breached = loss >= account.max_daily_loss_usd
     drift_status = "daily_loss_breached" if breached else "within_policy"
+    if breached:
+        RECONCILIATION_MISMATCH_TOTAL.inc()
     if breached and not account.kill_switch:
         # Engaged here rather than left to the caller: a breach detected by a
         # scheduled pass must stop trading even though no human is watching.

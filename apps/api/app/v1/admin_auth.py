@@ -35,6 +35,7 @@ from ..config import settings
 from ..database import get_session
 from .admin_credentials import resolve_admin_session
 from .errors import V1Error
+from .observability.metrics import ADMIN_AUTH_FAILURES_TOTAL
 
 # Never the raw token -- a bounded, fixed label identifying the credential
 # *kind*, safe to log or surface in an audit trail.
@@ -43,14 +44,18 @@ MACHINE_ADMIN_LABEL = "machine_admin"
 _ADMIN_DENIED_DETAIL = "admin authentication failed"
 
 
-def _admin_denied() -> HTTPException:
+def _admin_denied(principal_type: str = "unknown") -> HTTPException:
     """One identical denial for every admin-auth failure, of any kind.
 
     A fresh exception is constructed each call, but the status code and
     detail are always exactly this -- callers cannot distinguish "wrong
     machine token" from "expired admin session" from "wallet not
-    allowlisted" from "no credential at all".
+    allowlisted" from "no credential at all". The metric label is internal
+    observability only, never surfaced on the response, so recording which
+    credential *kind* was attempted (bounded to "machine_admin"/"human_admin"/
+    "unknown") does not weaken the non-revealing response contract.
     """
+    ADMIN_AUTH_FAILURES_TOTAL.labels(principal_type=principal_type).inc()
     return HTTPException(status_code=401, detail=_ADMIN_DENIED_DETAIL)
 
 
@@ -78,7 +83,7 @@ def require_machine_admin(
     if not settings.admin_token:
         raise HTTPException(status_code=503, detail="admin endpoint disabled (no token configured)")
     if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
-        raise _admin_denied()
+        raise _admin_denied(MACHINE_ADMIN_LABEL)
     return AdminPrincipal(
         principal_type="machine_admin",
         actor_id=MACHINE_ADMIN_LABEL,
@@ -100,21 +105,21 @@ def require_human_admin(
     ``admin_addresses`` loses authority immediately, even mid-session.
     """
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise _admin_denied()
+        raise _admin_denied("human_admin")
     raw = authorization.split(" ", 1)[1].strip()
     if not raw:
-        raise _admin_denied()
+        raise _admin_denied("human_admin")
     try:
         record = resolve_admin_session(session, raw)
     except V1Error:
         # Malformed token shape (fails the purp_adm_ pattern) or an
         # unavailable pepper -- both are the same non-revealing denial here.
-        raise _admin_denied()
+        raise _admin_denied("human_admin")
     if record is None:
-        raise _admin_denied()
+        raise _admin_denied("human_admin")
     wallet = record.wallet_address.lower()
     if wallet not in settings.admin_address_list:
-        raise _admin_denied()
+        raise _admin_denied("human_admin")
     return AdminPrincipal(
         principal_type="human_admin",
         actor_id=wallet,
