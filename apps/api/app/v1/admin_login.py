@@ -38,7 +38,9 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Response
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import update
 from sqlmodel import Session, select
@@ -54,6 +56,8 @@ from .admin_credentials import (
 )
 from .admin_models import AdminLoginRequest
 from .errors import ErrorCode, V1Error
+from .rate_limit import client_ip_of
+from .runtime_auth import get_runtime_rate_limiter
 
 router = APIRouter(prefix="/auth/admin", tags=["admin-auth"])
 
@@ -87,10 +91,15 @@ def validate_loopback_redirect(uri: str) -> str:
     """Accept only ``http://127.0.0.1:<port>/<settings.admin_callback_path>``.
 
     Everything else -- ``localhost``, ``0.0.0.0``, ``[::1]``, any other host
-    or IP, ``https``, a wildcard/omitted port, a fragment, embedded
-    user-info, or the wrong path -- is rejected. This is deliberately
-    stricter than a general redirect-URI allowlist: the admin CLI's loopback
-    listener is the *only* legitimate destination, ever.
+    or IP, ``https``, a wildcard/omitted port, a fragment, a query string,
+    embedded user-info, or the wrong path -- is rejected. This is
+    deliberately stricter than a general redirect-URI allowlist: the admin
+    CLI's loopback listener is the *only* legitimate destination, ever. A
+    query string is rejected outright (not merely ignored) because the
+    ``?code=`` exchange-code query parameter is appended to this exact URI
+    later in ``approve_login_request`` -- an accepted incoming query string
+    would produce a malformed, ambiguous redirect target (e.g.
+    ``...callback?x=1?code=...``).
     """
     parsed = urlsplit(uri or "")
     if parsed.scheme != "http":
@@ -98,6 +107,8 @@ def validate_loopback_redirect(uri: str) -> str:
     if parsed.username is not None or parsed.password is not None:
         raise _invalid_redirect()
     if parsed.fragment:
+        raise _invalid_redirect()
+    if parsed.query:
         raise _invalid_redirect()
     if parsed.hostname != "127.0.0.1":
         raise _invalid_redirect()
@@ -157,9 +168,11 @@ def create_login_request(
 
 @router.post("/login-requests/{request_id}/approve")
 def approve_login_request(
+    request: Request,
     request_id: str,
     principal: Principal = Depends(require_wallet_principal),
     session: Session = Depends(get_session),
+    limiter: Any = Depends(get_runtime_rate_limiter),
 ) -> dict:
     """Approve a pending login request from the browser's wallet session.
 
@@ -167,7 +180,19 @@ def approve_login_request(
     carrying the one-use exchange code. Every rejection path (unknown
     request, wrong status, expired, or a wallet that is not on the live
     allowlist) returns the exact same generic denial.
+
+    The global `mutation_rate_limit` middleware keys on `ip:path`; because
+    this path embeds `request_id`, every distinct pending request would
+    otherwise get its own budget, defeating a strict per-IP limit on
+    approve. This explicit limiter is keyed on the caller's IP alone
+    (`admin-approve:{ip}`), so it stays strict across any number of distinct
+    request_ids from the same caller.
     """
+    limiter.hit(
+        f"admin-approve:{client_ip_of(request)}",
+        limit=settings.admin_login_rate_limit_per_minute,
+        window_seconds=60,
+    )
     now = _now()
     record = session.get(AdminLoginRequest, request_id)
     wallet = principal.address.lower()

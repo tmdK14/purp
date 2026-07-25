@@ -71,12 +71,14 @@ def client(monkeypatch):
     monkeypatch.setattr(settings, "admin_login_request_ttl_seconds", 300)
     monkeypatch.setattr(settings, "admin_exchange_code_ttl_seconds", 60)
     monkeypatch.setattr(settings, "mutation_rate_limit_per_minute", 30)
+    monkeypatch.setattr(settings, "admin_login_rate_limit_per_minute", 10)
 
     def override():
         with Session(engine) as session:
             yield session
 
     main_module._mutation_windows.clear()
+    main_module.runtime_rate_limiter._local.clear()
     app.dependency_overrides[get_session] = override
     value = TestClient(app)
     value.engine = engine
@@ -186,6 +188,27 @@ def test_validate_loopback_redirect_accepts_the_exact_target(client):
 def test_validate_loopback_redirect_rejects_bad_uri_directly():
     with pytest.raises(V1Error):
         validate_loopback_redirect("http://localhost:5000" + CALLBACK_PATH)
+
+
+def test_rejects_redirect_with_query_string(client):
+    """A query string must be rejected outright, not silently ignored.
+
+    Accepting it would let `approve_login_request`'s `?code=` append produce
+    a malformed, ambiguous redirect target (e.g. `...callback?x=1?code=...`).
+    """
+    with pytest.raises(V1Error):
+        validate_loopback_redirect(f"http://127.0.0.1:5000{CALLBACK_PATH}?x=1")
+
+    resp = client.post(
+        "/auth/admin/login-requests",
+        json={
+            "redirect_uri": f"http://127.0.0.1:5000{CALLBACK_PATH}?x=1",
+            "state_hash": _sha256_hex("state"),
+            "pkce_challenge": "challenge",
+            "pkce_method": "S256",
+        },
+    )
+    assert resp.status_code == 400, resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +471,39 @@ def test_rate_limits_on_create_approve_exchange(client, monkeypatch, path_kind):
             json={"request_id": "x", "code": "y", "code_verifier": "z", "state": "s"},
         )
         assert second.status_code == 429, second.text
+
+
+def test_approve_is_rate_limited_per_ip_across_different_request_ids(client, monkeypatch):
+    """The global `ip:path` mutation limiter can't strictly limit `approve`:
+
+    each distinct `request_id` is a different path, so it gets its own
+    bucket. The explicit `admin-approve:{ip}` limiter must still cap the
+    caller regardless of how many distinct pending requests they spread
+    their calls across.
+    """
+    monkeypatch.setattr(settings, "admin_login_rate_limit_per_minute", 3)
+    monkeypatch.setattr(settings, "mutation_rate_limit_per_minute", 1000)
+    main_module._mutation_windows.clear()
+    main_module.runtime_rate_limiter._local.clear()
+
+    wallet_token = _wallet_bearer(client.engine)
+    request_ids = []
+    for _ in range(5):
+        created, _state, _verifier = _create_login_request(client)
+        request_ids.append(created["request_id"])
+
+    statuses = []
+    for request_id in request_ids:
+        resp = client.post(
+            f"/auth/admin/login-requests/{request_id}/approve",
+            headers={"Authorization": f"Bearer {wallet_token}"},
+        )
+        statuses.append(resp.status_code)
+
+    assert 429 in statuses, statuses
+    # The limit is enforced strictly per-IP, not reset by using a fresh
+    # request_id -- at least one call beyond the configured limit is denied.
+    assert statuses.count(429) >= len(request_ids) - 3
 
 
 # ---------------------------------------------------------------------------

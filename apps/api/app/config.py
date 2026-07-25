@@ -133,6 +133,13 @@ class Settings(BaseSettings):
     admin_callback_path: str = "/purp-admin/callback"
     admin_login_request_ttl_seconds: int = 300
     admin_exchange_code_ttl_seconds: int = 60
+    # `create` and `exchange` live at fixed paths, so the global
+    # `mutation_rate_limit` middleware (keyed on `ip:path`) already limits
+    # them strictly per-IP. `approve` embeds `request_id` in its path, which
+    # would otherwise give every distinct request_id its own bucket -- this
+    # explicit limit, keyed on IP alone, closes that gap (see
+    # `approve_login_request`).
+    admin_login_rate_limit_per_minute: int = 10
     runtime_redis_url: str = "redis://localhost:6379/0"
     runtime_require_redis: bool = False
     runtime_protocol_supported: str = "3.0"

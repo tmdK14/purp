@@ -13463,7 +13463,7 @@
     },
     "/auth/admin/login-requests/{request_id}/approve": {
       "post": {
-        "description": "Approve a pending login request from the browser's wallet session.\n\nNever returns an admin bearer token -- only the loopback redirect target\ncarrying the one-use exchange code. Every rejection path (unknown\nrequest, wrong status, expired, or a wallet that is not on the live\nallowlist) returns the exact same generic denial.",
+        "description": "Approve a pending login request from the browser's wallet session.\n\nNever returns an admin bearer token -- only the loopback redirect target\ncarrying the one-use exchange code. Every rejection path (unknown\nrequest, wrong status, expired, or a wallet that is not on the live\nallowlist) returns the exact same generic denial.\n\nThe global `mutation_rate_limit` middleware keys on `ip:path`; because\nthis path embeds `request_id`, every distinct pending request would\notherwise get its own budget, defeating a strict per-IP limit on\napprove. This explicit limiter is keyed on the caller's IP alone\n(`admin-approve:{ip}`), so it stays strict across any number of distinct\nrequest_ids from the same caller.",
         "operationId": "approve_login_request_auth_admin_login_requests__request_id__approve_post",
         "parameters": [
           {
