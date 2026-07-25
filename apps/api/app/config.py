@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from pydantic import model_validator
@@ -112,6 +113,18 @@ class Settings(BaseSettings):
     agent_key_pepper: str = ""
     agent_key_pepper_version: int = 1
     agent_key_previous_peppers_json: str = "{}"
+
+    # Phase 6 WS2 admin controls. The admin-session pepper is deliberately
+    # separate from `agent_key_pepper` -- a human operator's bearer session and
+    # a deployed agent's runtime credential must not share hashing material,
+    # so rotating one can never silently affect the other. Comma-separated
+    # `admin_addresses` is the login allowlist; empty means nobody, so a
+    # forgotten config denies rather than admits (see `admin_address_list`).
+    admin_addresses: str = ""
+    admin_session_pepper: str = ""
+    admin_session_pepper_version: int = 1
+    admin_session_previous_peppers_json: str = "{}"
+    admin_session_ttl_minutes: int = 15
     runtime_redis_url: str = "redis://localhost:6379/0"
     runtime_require_redis: bool = False
     runtime_protocol_supported: str = "3.0"
@@ -466,6 +479,44 @@ class Settings(BaseSettings):
             current_version=self.agent_key_pepper_version,
             secrets=secrets,
         )
+
+    @property
+    def admin_pepper_registry(self):
+        """Build the versioned admin-session pepper registry (never the agent-key one)."""
+        from .v1.admin_credentials import AdminPepperRegistry
+
+        try:
+            raw_previous = json.loads(self.admin_session_previous_peppers_json or "{}")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("admin_session_previous_peppers_json must be a JSON object") from exc
+        if not isinstance(raw_previous, dict) or len(raw_previous) > 8:
+            raise ValueError("admin session previous peppers must be an object with at most 8 entries")
+        secrets = {int(version): str(secret).encode() for version, secret in raw_previous.items()}
+        secrets[self.admin_session_pepper_version] = self.admin_session_pepper.encode()
+        return AdminPepperRegistry(
+            current_version=self.admin_session_pepper_version,
+            secrets=secrets,
+        )
+
+    @property
+    def admin_address_list(self) -> list[str]:
+        """Normalized (lowercased, deduped) admin login allowlist.
+
+        Fails closed: a malformed entry raises rather than being silently
+        dropped, so a typo in the allowlist cannot quietly admit -- or quietly
+        exclude -- an address relative to what the operator intended.
+        """
+        candidates = [a.strip() for a in self.admin_addresses.split(",") if a.strip()]
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            if not re.fullmatch(r"0x[0-9a-fA-F]{40}", candidate):
+                raise ValueError(f"admin_addresses contains a malformed address: {candidate!r}")
+            lowered = candidate.lower()
+            if lowered not in seen:
+                seen.add(lowered)
+                normalized.append(lowered)
+        return normalized
 
     @property
     def cors_origin_list(self) -> list[str]:
