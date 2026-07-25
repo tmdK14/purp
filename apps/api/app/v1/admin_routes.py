@@ -435,12 +435,38 @@ def _lock_risk_state(session: Session, vault: Vault) -> VaultRiskState:
 
 
 def _any_deployment(session: Session, vault: Vault) -> AgentDeployment | None:
-    """One deployment of the vault's agent, for the risk event's FK columns
-    and for reconstructing a live ``disconnected`` condition on clear."""
+    """One deployment of the vault's agent, for the risk event's FK columns.
+
+    Any deployment row works here: it is only used to populate the
+    ``RuntimeEvent`` FK columns (``agent_id``/``deployment_id``) on the
+    ``manual`` risk event this control emits, not to determine live runtime
+    state -- see ``_any_disconnected_deployment`` for that.
+    """
     return session.exec(
         select(AgentDeployment)
         .where(AgentDeployment.agent_id == vault.agent_id)
         .order_by(AgentDeployment.id)
+    ).first()
+
+
+def _any_disconnected_deployment(session: Session, vault: Vault) -> AgentDeployment | None:
+    """Whether *any* deployment of the vault's agent is currently disconnected.
+
+    Disconnect is recorded per-deployment (``on_runtime_disconnected`` in
+    ``risk/state.py`` acts on a single ``AgentDeployment``), and an agent
+    accumulates many deployment rows over redeploys. Reconstructing the
+    ``disconnected`` condition from a single (e.g. oldest) deployment would
+    both miss a still-disconnected *current* deployment (a safety false-
+    release) and could wrongly report disconnected from a stale row that has
+    long since redeployed. The correct reconstruction is therefore an
+    EXISTS-any check across every deployment belonging to the agent, not a
+    single row.
+    """
+    return session.exec(
+        select(AgentDeployment).where(
+            AgentDeployment.agent_id == vault.agent_id,
+            AgentDeployment.status == DeploymentStatus.DISCONNECTED.value,
+        )
     ).first()
 
 
@@ -489,8 +515,7 @@ def _reconstruct_non_manual_reason(
     ``manual`` and would already have taken over ``close_only_reason``
     itself, which the caller checks before ever reaching this function.
     """
-    deployment = _any_deployment(session, vault)
-    if deployment is not None and deployment.status == DeploymentStatus.DISCONNECTED.value:
+    if _any_disconnected_deployment(session, vault) is not None:
         return "disconnected", False
 
     limits = session.get(VaultRiskLimits, vault.id)
@@ -519,6 +544,12 @@ def _close_only_set_apply(
     `drawdown`) -- in that case the manual provenance is still recorded (an
     admin's manual lock intent is never lost), but `close_only_reason`
     correctly stays at the stronger reason.
+
+    A second precondition: the vault's agent must have at least one
+    deployment. `enter_close_only` emits a `RuntimeEvent` row that carries
+    `deployment_id` as a real foreign key -- there is no such thing as a
+    valid `deployment_id=0`, and inserting one 500s on Postgres. An agent
+    with zero deployments is rejected up front with a clean 409 instead.
     """
     state = _lock_risk_state(session, vault)
     if state.close_only_manual_set_at is not None:
@@ -526,16 +557,23 @@ def _close_only_set_apply(
             409, ErrorCode.IDEMPOTENCY_CONFLICT, "vault manual close-only is already set"
         )
 
+    deployment = _any_deployment(session, vault)
+    if deployment is None:
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "vault's agent has no deployment; close-only cannot be set",
+        )
+
     before = _close_only_dump(state)
 
-    deployment = _any_deployment(session, vault)
     enter_close_only(
         session,
         state,
         reason=_MANUAL_CLOSE_ONLY_REASON,
         requires_manual_reset=True,
         agent_id=vault.agent_id,
-        deployment_id=deployment.id if deployment is not None else 0,
+        deployment_id=deployment.id,
         detail={"actor": admin.actor_id},
     )
 

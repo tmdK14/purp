@@ -279,6 +279,126 @@ def test_clear_manual_does_not_clear_disconnect_lock(client):
     assert state.close_only_manual_actor is None
 
 
+def _seed_vault_two_deployments(
+    engine, *, old_status: str, current_status: str,
+) -> tuple[int, int, int, int]:
+    """Seed an agent with TWO deployments (an old one and a newer/current one)
+    plus a vault. Returns (vault_id, agent_id, old_deployment_id, current_deployment_id).
+    """
+    with Session(engine) as session:
+        user = _get_or_create_user(session, WALLET)
+        agent = StrategyAgent(
+            owner_address=WALLET, owner_wallet_address=WALLET, owner_user_id=user.id,
+            name="Task8 Multi-Deployment Agent",
+            slug=f"task8-multi-agent-{secrets.token_hex(4)}",
+            status="paper",
+        )
+        session.add(agent)
+        session.flush()
+        version = AgentVersion(agent_id=agent.id, version_number=1)
+        session.add(version)
+        session.flush()
+
+        old_deployment = AgentDeployment(
+            agent_id=agent.id, route_version_id=None, agent_version_id=version.id,
+            spec_hash="task8-old-spec", owner_address=WALLET,
+            idempotency_key=f"task8-old-deploy-{secrets.token_hex(4)}", mode="paper",
+            environment="paper", status=old_status,
+        )
+        session.add(old_deployment)
+        session.flush()
+
+        current_deployment = AgentDeployment(
+            agent_id=agent.id, route_version_id=None, agent_version_id=version.id,
+            spec_hash="task8-current-spec", owner_address=WALLET,
+            idempotency_key=f"task8-current-deploy-{secrets.token_hex(4)}", mode="paper",
+            environment="paper", status=current_status,
+        )
+        session.add(current_deployment)
+        session.flush()
+
+        vault = Vault(
+            agent_id=agent.id, name="Task8 Multi-Deployment Vault", mode="paper", status="active",
+            deposits_enabled=True, withdrawals_enabled=True,
+            minimum_deposit=q(Decimal("10")),
+            maximum_deposit_per_user=q(Decimal("5000")),
+            capacity=q(Decimal("100000")),
+            net_asset_value=q(Decimal("1000")),
+        )
+        session.add(vault)
+        session.flush()
+        agent.vault_id = vault.id
+        session.add(agent)
+        session.commit()
+        assert old_deployment.id < current_deployment.id
+        return vault.id, agent.id, old_deployment.id, current_deployment.id
+
+
+def test_clear_manual_does_not_clear_disconnect_lock_with_multiple_deployments(client):
+    """Regression: reconstructing `disconnected` on clear must check ALL of
+    the agent's deployments, not just the oldest one. The agent here has an
+    OLD deployment that is *not* disconnected and a CURRENT (newest)
+    deployment that *is* disconnected -- an oldest-first reconstruction would
+    wrongly conclude nothing is disconnected and falsely release the vault.
+    """
+    vault_id, agent_id, old_deployment_id, current_deployment_id = _seed_vault_two_deployments(
+        client.engine, old_status="stopped", current_status="disconnected",
+    )
+
+    set_resp = _set_manual(client, vault_id, key="task8-multi-disconnect-set")
+    assert set_resp.status_code == 200, set_resp.text
+
+    clear_resp = _clear_manual(client, vault_id, key="task8-multi-disconnect-clear")
+    assert clear_resp.status_code == 200, clear_resp.text
+    body = clear_resp.json()
+    assert body["close_only"] is True
+    assert body["close_only_reason"] == "disconnected"
+    assert body["requires_manual_reset"] is False
+
+    state = _get_state(client.engine, vault_id)
+    assert state.close_only is True
+    assert state.close_only_reason == "disconnected"
+    assert state.requires_manual_reset is False
+    assert state.close_only_manual_set_at is None
+    assert state.close_only_manual_actor is None
+
+
+def test_set_manual_close_only_rejects_agent_with_no_deployment(client):
+    """Precondition: a vault whose agent has zero deployments must not reach
+    `enter_close_only` with a fabricated `deployment_id=0` -- that is not a
+    valid foreign key and would 500 on Postgres. It must be rejected with a
+    clean 4xx instead.
+    """
+    with Session(client.engine) as session:
+        user = _get_or_create_user(session, WALLET)
+        agent = StrategyAgent(
+            owner_address=WALLET, owner_wallet_address=WALLET, owner_user_id=user.id,
+            name="Task8 No-Deployment Agent",
+            slug=f"task8-no-deploy-agent-{secrets.token_hex(4)}",
+            status="paper",
+        )
+        session.add(agent)
+        session.flush()
+        vault = Vault(
+            agent_id=agent.id, name="Task8 No-Deployment Vault", mode="paper", status="active",
+            deposits_enabled=True, withdrawals_enabled=True,
+            minimum_deposit=q(Decimal("10")),
+            maximum_deposit_per_user=q(Decimal("5000")),
+            capacity=q(Decimal("100000")),
+            net_asset_value=q(Decimal("1000")),
+        )
+        session.add(vault)
+        session.flush()
+        agent.vault_id = vault.id
+        session.add(agent)
+        session.commit()
+        vault_id = vault.id
+
+    resp = _set_manual(client, vault_id, key="task8-no-deployment-set")
+    assert resp.status_code < 500, resp.text
+    assert 400 <= resp.status_code < 500, resp.text
+
+
 def test_clear_manual_does_not_clear_daily_loss_lock(client):
     vault_id, agent_id, deployment_id = _seed_vault(client.engine)
 
