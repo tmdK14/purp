@@ -2,7 +2,8 @@
 
 - **Date:** 2026-07-26
 - **Scope:** local build + verify, no deploy. Evidence categories: IMPLEMENTED / LOCALLY EXECUTED / SYNTAX-VALIDATED / DOCUMENTED / UNVERIFIED.
-- **Heads (WS3 candidate):** backend `7c78f69` → **`b637c86`** (branch `codex/v2-runtime-sdk-impl`); frontend `3f1a5d3` → **`5eb7925`** (branch `codex/v2-developer-onboarding`).
+- **Heads (WS3 freeze):** backend `7c78f69` → **`aa010f9`** (branch `codex/v2-runtime-sdk-impl`); frontend `3f1a5d3` → **`5eb7925`** (branch `codex/v2-developer-onboarding`).
+- **Whole-workstream review (opus, real reviewer — not controller-substituted):** *Ready to freeze — With fixes.* All security surfaces sound (auth, process guard, logging privacy, cardinality guard, frontend fail-closed). One **Important** (`database.py` emitted `op="migration"/"session"` outside the D4 set, cardinality guard blind to it) + a surfaced scope-set mismatch (`runtime_preauth`/`runtime_credential` undeclared; admin-login rejections mislabeled `other`) — **both fixed and re-reviewed clean**: `op`→`migrate`/`connect` with a real-emission-path test; scope reconciled to the true emitted set `{runtime_preauth, runtime_credential, mutation, admin_login, other}`, admin-login rejections now labeled `admin_login`, and the cardinality guard exercises the real `_scope_for_key` emissions (non-vacuous). Plus two Minors (log canonical-field shadow; job log-field drift) fixed. All carried Minors accepted into freeze.
 - **Method:** subagent-driven — fresh implementer per task, independent task review per task, scoped fix + re-review, bounded verification (one backend full suite at workstream end). Frontend Task 8 was controller-implemented (worker worktree isolation cannot reach the separate `purp-app` repo) with an independent read-only reviewer.
 
 ## Required honest evidence sentence
@@ -24,7 +25,7 @@
 
 ## Workstream verification (Task 9)
 
-- **Backend full suite** (`python -m pytest -q` from `apps/api`, at `b637c86`): **2211 passed, 2 skipped, 0 failed** in 1072.34s ≈ 17m52s — **directly observed in one complete run**. LOCALLY EXECUTED. (The 2 skips: the promtool alert-rules test — promtool not on PATH; plus the one pre-existing skip carried since Phase 5.) The metrics-test cross-file isolation fix (Task 6) held: no accumulation-driven failures in the full suite.
+- **Backend full suite** (`python -m pytest -q` from `apps/api`, at the freeze head `aa010f9`, after the whole-workstream-review fixes): **2213 passed, 2 skipped, 0 failed** in 990.86s ≈ 16m30s — **directly observed in one complete run**. LOCALLY EXECUTED. (An earlier complete run at `b637c86`, before the review fixes, was 2211 passed / 2 skipped / 0 failed.) The 2 skips: the promtool alert-rules test — promtool not on PATH; plus the one pre-existing skip carried since Phase 5. The metrics-test cross-file isolation fix (Task 6) held: no accumulation-driven failures in the full suite.
 - **`/metrics` auth + OpenAPI exclusion:** token-gated, constant-time, dev-loopback exemption requires all three conditions and uses the direct peer (XFF-spoof-safe); `/metrics` confirmed **absent** from `openapi/openapi.json`. LOCALLY EXECUTED.
 - **Cardinality guard:** every registered metric's labels ⊆ the D4 finite sets; no id-shaped/secret-shaped names or values; 500-input bounded-series test proves ids/unknowns collapse; duplicate-registry safe. LOCALLY EXECUTED.
 - **Backend OpenAPI:** `export_openapi.py --check` current. **Frontend:** `api:check` synchronized; full unit suite **601 passed**; build green; default `out/_headers` `connect-src` has **no analytics origin** (emission disabled by default). LOCALLY EXECUTED.
