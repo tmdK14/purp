@@ -1453,6 +1453,16 @@ class PublicAgentDetailOut(BaseModel):
         description="'normal', or the vault risk state's close_only_reason "
         "('daily_loss'|'drawdown'|'disconnected'|'paused'|'manual') when close-only."
     )
+    performance_under_review: bool = Field(
+        description="True while an admin has flagged this agent's performance "
+        "under review (admin control 12a/12b). Read-only; excludes the agent "
+        "from the ranked/explore marketplace set while true. The private "
+        "incident reason is never exposed here -- only on the audit event."
+    )
+    performance_under_review_since: datetime | None = Field(
+        description="Timestamp the agent was marked under review; null when "
+        "`performance_under_review` is false."
+    )
 
 
 # --- Phase 5A: public agent sub-resources + downsampled performance series ---

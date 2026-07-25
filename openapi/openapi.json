@@ -7746,6 +7746,24 @@
             ],
             "description": "Null when nav_status is 'unavailable' -- an unpriced vault must never render fabricated returns."
           },
+          "performance_under_review": {
+            "description": "True while an admin has flagged this agent's performance under review (admin control 12a/12b). Read-only; excludes the agent from the ranked/explore marketplace set while true. The private incident reason is never exposed here -- only on the audit event.",
+            "title": "Performance Under Review",
+            "type": "boolean"
+          },
+          "performance_under_review_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp the agent was marked under review; null when `performance_under_review` is false.",
+            "title": "Performance Under Review Since"
+          },
           "risk": {
             "$ref": "#/components/schemas/PublicRiskSummaryOut"
           },
@@ -7780,7 +7798,9 @@
           "capacity_remaining",
           "data_freshness",
           "close_only",
-          "risk_state"
+          "risk_state",
+          "performance_under_review",
+          "performance_under_review_since"
         ],
         "title": "PublicAgentDetailOut",
         "type": "object"
@@ -19512,6 +19532,256 @@
           }
         },
         "summary": "Pause every runtime-capable deployment of an agent",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/agents/{agent_id}/performance/under-review/clear": {
+      "post": {
+        "description": "Sets `strategy_agents.performance_under_review_at = NULL`, restoring the agent's eligibility for the ranked/explore marketplace set. The private `reason` is recorded ONLY on the audit event, never in this response. Rejected with 409 if the agent is not currently marked.",
+        "operationId": "adminAgentPerformanceUnderReviewClear",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminagentperformanceunderreviewclear",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Clear an agent's performance-under-review status",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/agents/{agent_id}/performance/under-review/mark": {
+      "post": {
+        "description": "Sets `strategy_agents.performance_under_review_at = now`. The public agent projection then exposes `performance_under_review=true` and the timestamp -- but never the private `reason`, which is recorded ONLY on the audit event. A marked agent is excluded from the ranked/explore marketplace set (historical marketplace-metrics rows are never deleted or skipped). Rejected with 409 if already marked.",
+        "operationId": "adminAgentPerformanceUnderReviewMark",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminagentperformanceunderreviewmark",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Mark an agent's performance as under review",
         "tags": [
           "admin-controls"
         ]

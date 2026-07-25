@@ -374,8 +374,14 @@ def explore_agents_endpoint(
         except InvalidOperation as error:
             raise V1Error(422, ErrorCode.VALIDATION_ERROR, "max_drawdown is not a valid decimal") from error
 
-    # Eligibility mirrors marketplace_metrics.refresh_marketplace_metrics
-    # exactly: not archived, published, public.
+    # Eligibility mirrors marketplace_metrics.refresh_marketplace_metrics,
+    # PLUS one ranking-only exclusion `refresh_marketplace_metrics` does NOT
+    # apply: an agent an admin has marked "performance under review" (Task
+    # 12, `StrategyAgent.performance_under_review_at`) is excluded from this
+    # ranked/explore set at query time only. `VaultMarketplaceMetrics` keeps
+    # being computed/upserted for it exactly as before -- no historical row
+    # is ever deleted or skipped -- it just never appears in a ranked page
+    # while under review.
     statement = (
         select(VaultMarketplaceMetrics, StrategyAgent, Vault)
         .join(StrategyAgent, StrategyAgent.id == VaultMarketplaceMetrics.agent_id)
@@ -384,6 +390,7 @@ def explore_agents_endpoint(
             StrategyAgent.status != "archived",
             StrategyAgent.published_at.is_not(None),
             StrategyAgent.visibility == "public",
+            StrategyAgent.performance_under_review_at.is_(None),
         )
     )
 
@@ -768,6 +775,8 @@ def public_agent_detail_endpoint(agent_id: int, session: Session = Depends(get_s
         ),
         close_only=close_only,
         risk_state=risk_state_label,
+        performance_under_review=agent.performance_under_review_at is not None,
+        performance_under_review_since=agent.performance_under_review_at,
     )
 
 

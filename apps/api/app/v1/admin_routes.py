@@ -1382,3 +1382,146 @@ def admin_flag_paper_withdrawals_enable_endpoint(
         idempotency_key=idempotency_key,
         session=session,
     )
+
+
+# ---------------------------------------------------------------------------
+# Controls 12a-12b (Task 12): mark / clear "performance under review" on an
+# agent (``StrategyAgent.performance_under_review_at``, added by Task 1).
+#
+# Privacy split (spec Sec 6, BINDING): the admin-supplied ``reason`` (the
+# private incident reason) is written ONLY into the audit event's ``after``
+# payload -- never into the endpoint's own response body, and never into any
+# public projection. The public projection (``public_routes.py``) only ever
+# reads ``performance_under_review_at`` itself to derive a boolean status +
+# timestamp; it has no access to -- and therefore can never leak -- the
+# reason text.
+#
+# Ranking/leaderboard exclusion is enforced at query time in
+# ``public_routes.py::explore_agents_endpoint`` (an extra
+# ``StrategyAgent.performance_under_review_at.is_(None)`` predicate), not
+# here and not in the marketplace-metrics refresh job: `VaultMarketplaceMetrics`
+# keeps being computed/upserted for a marked agent exactly as before, so no
+# historical row is ever deleted or skipped -- only the ranked/explore *query*
+# excludes it while it stays under review.
+# ---------------------------------------------------------------------------
+
+
+def _performance_under_review_mark_apply(
+    session: Session, agent: StrategyAgent, *, reason: str
+) -> tuple[dict, dict, dict]:
+    if agent.performance_under_review_at is not None:
+        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, "agent is already under performance review")
+
+    before = {"performance_under_review_at": None}
+    now = _now()
+    agent.performance_under_review_at = now
+    session.add(agent)
+    # `reason` is folded into the audit `after` payload ONLY -- the private
+    # incident reason must never be echoed back in the HTTP response body.
+    after = {"performance_under_review_at": now.isoformat(), "reason": reason}
+
+    response_body = {
+        "agent_id": agent.id,
+        "action": "performance_under_review_mark",
+        "performance_under_review": True,
+        "performance_under_review_since": now.isoformat(),
+    }
+    return before, after, response_body
+
+
+def _performance_under_review_clear_apply(
+    session: Session, agent: StrategyAgent, *, reason: str
+) -> tuple[dict, dict, dict]:
+    if agent.performance_under_review_at is None:
+        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, "agent is not under performance review")
+
+    before = {"performance_under_review_at": agent.performance_under_review_at.isoformat()}
+    agent.performance_under_review_at = None
+    session.add(agent)
+    after = {"performance_under_review_at": None, "reason": reason}
+
+    response_body = {
+        "agent_id": agent.id,
+        "action": "performance_under_review_clear",
+        "performance_under_review": False,
+        "performance_under_review_since": None,
+    }
+    return before, after, response_body
+
+
+@admin_controls_router.post(
+    "/agents/{agent_id}/performance/under-review/mark",
+    operation_id="adminAgentPerformanceUnderReviewMark",
+    summary="Mark an agent's performance as under review",
+    description=(
+        "Sets `strategy_agents.performance_under_review_at = now`. The public "
+        "agent projection then exposes `performance_under_review=true` and "
+        "the timestamp -- but never the private `reason`, which is recorded "
+        "ONLY on the audit event. A marked agent is excluded from the "
+        "ranked/explore marketplace set (historical marketplace-metrics rows "
+        "are never deleted or skipped). Rejected with 409 if already marked."
+    ),
+)
+def admin_agent_performance_under_review_mark_endpoint(
+    agent_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_agent(session, agent_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/agents/{agent_id}/performance/under-review/mark",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_agent(db, agent_id),
+        apply=lambda db, locked_agent: _performance_under_review_mark_apply(
+            db, locked_agent, reason=body.reason
+        ),
+        audit_action="admin.agent.performance_under_review.mark",
+        resource_type="agent",
+        resource_id=str(agent_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+@admin_controls_router.post(
+    "/agents/{agent_id}/performance/under-review/clear",
+    operation_id="adminAgentPerformanceUnderReviewClear",
+    summary="Clear an agent's performance-under-review status",
+    description=(
+        "Sets `strategy_agents.performance_under_review_at = NULL`, restoring "
+        "the agent's eligibility for the ranked/explore marketplace set. The "
+        "private `reason` is recorded ONLY on the audit event, never in this "
+        "response. Rejected with 409 if the agent is not currently marked."
+    ),
+)
+def admin_agent_performance_under_review_clear_endpoint(
+    agent_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_agent(session, agent_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/agents/{agent_id}/performance/under-review/clear",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_agent(db, agent_id),
+        apply=lambda db, locked_agent: _performance_under_review_clear_apply(
+            db, locked_agent, reason=body.reason
+        ),
+        audit_action="admin.agent.performance_under_review.clear",
+        resource_type="agent",
+        resource_id=str(agent_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
