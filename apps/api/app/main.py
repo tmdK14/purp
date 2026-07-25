@@ -387,12 +387,31 @@ async def handle_request_validation_error(  # noqa: ANN201
 
 @app.exception_handler(Exception)
 async def handle_unexpected_error(request: Request, _error: Exception):  # noqa: ANN201
-    """Keep correlation IDs on ServerErrorMiddleware's generic 500 response."""
+    """Keep correlation IDs on ServerErrorMiddleware's generic 500 response.
+
+    This handler IS Starlette's `error_handler` for `ServerErrorMiddleware`
+    (registering on the bare `Exception` class does that -- see
+    `Starlette.build_middleware_stack`), which sits *outside* every
+    `@app.middleware("http")` handler. A truly unhandled exception therefore
+    never reaches `security_response_headers` below, so the same fixed
+    security headers (audit item 23) are set here directly rather than relying
+    on that middleware to cover this one response shape.
+    """
     current_request_id = request_id(request)
+    headers = {
+        "x-request-id": current_request_id,
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": _API_CSP,
+    }
+    if settings.security_hsts_enabled:
+        headers["Strict-Transport-Security"] = _HSTS_VALUE
     return JSONResponse(
         status_code=500,
         content={"detail": "internal server error"},
-        headers={"x-request-id": current_request_id},
+        headers=headers,
     )
 
 
@@ -587,6 +606,47 @@ async def universal_request_id_header(request: Request, call_next):  # noqa: ANN
     current_request_id = request_id(request)
     response = await call_next(request)
     response.headers["x-request-id"] = current_request_id
+    return response
+
+
+# FastAPI's default docs UI (Swagger UI / ReDoc) loads its JS/CSS from a CDN
+# and fetches the schema via XHR. A restrictive `default-src 'none'` CSP
+# would block all of that and render the docs page blank, so those paths are
+# exempted from the CSP directive only -- the other four headers still apply.
+_CSP_EXEMPT_PATHS = frozenset(
+    {app.openapi_url, app.docs_url, app.redoc_url, "/docs/oauth2-redirect"}
+) - {None}
+
+# Conservative CSP for a JSON API: nothing should ever be fetched, framed, or
+# executed in the context of an API response. The browser SPA's own CSP
+# (permitting its scripts/styles/connections) lives in the frontend's
+# `_headers` file, not here.
+_API_CSP = "default-src 'none'; frame-ancestors 'none'"
+_HSTS_VALUE = "max-age=63072000; includeSubDomains"
+
+
+@app.middleware("http")
+async def security_response_headers(request: Request, call_next):  # noqa: ANN001,ANN201
+    """Stamp fixed security headers on every response, including errors.
+
+    Audit item 23. Set on the *returned* response object (not injected into
+    request state) so 4xx/5xx responses -- produced by exception handlers or
+    by short-circuiting middleware below this one -- carry them too, not just
+    200s. Placed as the last-registered `@app.middleware("http")` handler,
+    which Starlette makes the outermost user middleware (see
+    `universal_request_id_header` above), so nothing downstream can bypass it.
+    """
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = (
+        "geolocation=(), microphone=(), camera=()"
+    )
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path not in _CSP_EXEMPT_PATHS:
+        response.headers["Content-Security-Policy"] = _API_CSP
+    if settings.security_hsts_enabled:
+        response.headers["Strict-Transport-Security"] = _HSTS_VALUE
     return response
 
 

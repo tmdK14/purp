@@ -246,3 +246,73 @@ def test_normal_body_accepted_globally(client):
     later validation/business logic; it just must not be 413)."""
     resp = client.post("/auth/nonce", json={"address": "0x" + "a" * 40})
     assert resp.status_code != 413, resp.text
+
+
+# ---------------------------------------------------------------------------
+# Task 4 (audit item 23): security-response headers on every response
+# ---------------------------------------------------------------------------
+
+
+def test_security_headers_on_success(client):
+    """A normal 200 response carries the full fixed header set with the
+    exact values the audit requires. /health needs no auth and always 200s."""
+    r = client.get("/health")
+    assert r.status_code == 200, r.text
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["permissions-policy"] == (
+        "geolocation=(), microphone=(), camera=()"
+    )
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["content-security-policy"] == (
+        "default-src 'none'; frame-ancestors 'none'"
+    )
+
+
+def test_security_headers_on_error(client):
+    """The same headers must appear on error responses, not just 200s --
+    a nonexistent agent id (int-typed path param) is a clean 404."""
+    r = client.get("/v1/agents/999999999")
+    assert r.status_code == 404, r.text
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["permissions-policy"] == (
+        "geolocation=(), microphone=(), camera=()"
+    )
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["content-security-policy"] == (
+        "default-src 'none'; frame-ancestors 'none'"
+    )
+
+
+def test_hsts_absent_by_default(client):
+    """Local dev and any deployment that hasn't opted in must never assert
+    HSTS -- it is only true once TLS termination is guaranteed."""
+    r = client.get("/health")
+    assert "strict-transport-security" not in r.headers
+
+
+def test_hsts_present_when_enabled(client, monkeypatch):
+    monkeypatch.setattr(settings, "security_hsts_enabled", True)
+    r = client.get("/health")
+    assert r.headers["strict-transport-security"] == (
+        "max-age=63072000; includeSubDomains"
+    )
+
+
+def test_security_headers_present_on_docs(client):
+    """The other four headers still apply to the Swagger UI page..."""
+    r = client.get("/docs")
+    assert r.status_code == 200, r.text
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_csp_exempted_on_docs(client):
+    """...but the restrictive API CSP is NOT applied to /docs, /redoc, or
+    /openapi.json: `default-src 'none'` would block the CDN-hosted Swagger UI
+    JS/CSS and its XHR fetch of the schema, breaking the docs page entirely."""
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        r = client.get(path)
+        assert r.status_code == 200, (path, r.text)
+        assert "content-security-policy" not in r.headers, path

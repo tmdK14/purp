@@ -410,6 +410,13 @@ class Settings(BaseSettings):
         r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev|purp-app\.pages\.dev)"
     )
 
+    # Response security headers (audit item 23). HSTS asserts the browser must
+    # only ever speak HTTPS to this host, which is only true once TLS is
+    # terminated in front of the API -- local dev and plain-HTTP deployments
+    # must not send it, so this defaults off and is an explicit deployment
+    # opt-in (set once the host is served exclusively over HTTPS).
+    security_hsts_enabled: bool = False
+
     @model_validator(mode="after")
     def _resolve_database_url(self) -> "Settings":
         url = (self.database_url or "").strip()
