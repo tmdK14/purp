@@ -73,6 +73,33 @@ def test_require_principal_invalid_token_still_raises_the_original_exception(ses
     assert raised.value.detail == "invalid or expired session"
 
 
+# --- Admin auth failures (v1/admin_auth.py) ---------------------------------
+
+
+def test_require_admin_principal_neither_credential_increments_principal_type_none():
+    from app.v1.admin_auth import require_admin_principal
+
+    before = _count(obs_metrics.ADMIN_AUTH_FAILURES_TOTAL, principal_type="none")
+    with pytest.raises(HTTPException) as raised:
+        require_admin_principal(authorization=None, x_admin_token=None, session=None)
+    assert raised.value.status_code == 401
+    after = _count(obs_metrics.ADMIN_AUTH_FAILURES_TOTAL, principal_type="none")
+    assert after == before + 1
+
+
+def test_require_admin_principal_both_credentials_increments_principal_type_none():
+    from app.v1.admin_auth import require_admin_principal
+
+    before = _count(obs_metrics.ADMIN_AUTH_FAILURES_TOTAL, principal_type="none")
+    with pytest.raises(HTTPException) as raised:
+        require_admin_principal(
+            authorization="Bearer whatever", x_admin_token="whatever", session=None
+        )
+    assert raised.value.status_code == 401
+    after = _count(obs_metrics.ADMIN_AUTH_FAILURES_TOTAL, principal_type="none")
+    assert after == before + 1
+
+
 # --- Rate limit rejections ---------------------------------------------------
 
 
@@ -300,13 +327,13 @@ def test_submit_order_fill_increments_paper_orders_and_fills(session):
     subject = _paper_vault(session)
     adapter = adapter_for(session, subject)
 
-    before_orders = _count(obs_metrics.PAPER_ORDERS_TOTAL, result="filled")
+    before_orders = _count(obs_metrics.PAPER_ORDERS_TOTAL, fill_status="filled")
     before_fills = _count(obs_metrics.PAPER_FILLS_TOTAL, result="success")
     adapter.submit_order(OrderRequest(
         intent=_paper_intent(session, subject),
         book=_paper_book(), quantity=Decimal("10"), venue="paper", client_order_id="",
     ))
-    after_orders = _count(obs_metrics.PAPER_ORDERS_TOTAL, result="filled")
+    after_orders = _count(obs_metrics.PAPER_ORDERS_TOTAL, fill_status="filled")
     after_fills = _count(obs_metrics.PAPER_FILLS_TOTAL, result="success")
     assert after_orders == before_orders + 1
     assert after_fills == before_fills + 1
@@ -547,6 +574,81 @@ def test_record_job_result_rejects_a_job_name_outside_the_bounded_catalog():
 
     with pytest.raises(AssertionError):
         _record_job_result("not_a_real_job", result="success", duration_seconds=0.0)
+
+
+# --- API-process job loops that call `_record_job_result`/direct metrics
+# (agent_worker, source_refresh, reconcile) -- these run in-process (gated by
+# settings) and were previously blind on this API's /metrics. Each test drives
+# exactly one loop iteration (a patched `asyncio.sleep` raises
+# `CancelledError` at the tick boundary to stop the otherwise-infinite loop)
+# and asserts `purp_job_runs_total{job=...}` incremented.
+
+
+def test_agent_worker_loop_one_iteration_increments_job_runs(monkeypatch):
+    import app.jobs.agent_worker as agent_worker_module
+
+    async def _fake_run_due_deployments_once():
+        return {"claimed": 0, "evaluated": 0, "skipped": 0, "failed": 0, "errors": []}
+
+    monkeypatch.setattr(
+        agent_worker_module.asyncio, "to_thread",
+        lambda fn, *a, **kw: _fake_run_due_deployments_once(),
+    )
+
+    async def _boom_sleep(_seconds):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(agent_worker_module.asyncio, "sleep", _boom_sleep)
+
+    before = _count(obs_metrics.JOB_RUNS_TOTAL, job="agent_worker", result="success")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(agent_worker_module.agent_worker_loop())
+    after = _count(obs_metrics.JOB_RUNS_TOTAL, job="agent_worker", result="success")
+    assert after == before + 1
+
+
+def test_source_refresh_loop_one_iteration_increments_job_runs(monkeypatch):
+    import app.main as main_module
+    from app.services import source_ingestion
+
+    async def _fake_refresh_due_sources(*a, **kw):
+        return {"due": 0, "refreshed": 0, "changed": 0, "failed": 0}
+
+    monkeypatch.setattr(source_ingestion, "refresh_due_sources", _fake_refresh_due_sources)
+
+    async def _boom_sleep(_seconds):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(main_module.asyncio, "sleep", _boom_sleep)
+
+    before = _count(obs_metrics.JOB_RUNS_TOTAL, job="source_refresh", result="success")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main_module._source_refresh_loop())
+    after = _count(obs_metrics.JOB_RUNS_TOTAL, job="source_refresh", result="success")
+    assert after == before + 1
+
+
+def test_reconciliation_loop_one_iteration_increments_job_runs(monkeypatch):
+    import app.main as main_module
+    from app.services import reconciliation
+
+    async def _fake_reconcile_due_accounts(*a, **kw):
+        return {"due": 0, "reconciled": 0, "failures": []}
+
+    monkeypatch.setattr(
+        reconciliation, "reconcile_due_accounts", _fake_reconcile_due_accounts
+    )
+
+    async def _boom_sleep(_seconds):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(main_module.asyncio, "sleep", _boom_sleep)
+
+    before = _count(obs_metrics.JOB_RUNS_TOTAL, job="reconcile", result="success")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main_module._reconciliation_loop())
+    after = _count(obs_metrics.JOB_RUNS_TOTAL, job="reconcile", result="success")
+    assert after == before + 1
 
 
 # --- SSE connections (v1/sse.py) --------------------------------------------

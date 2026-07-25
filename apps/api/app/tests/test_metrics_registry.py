@@ -125,7 +125,14 @@ def test_no_id_shaped_label_names_anywhere_in_the_registry():
                 "rule",
                 "op",
                 "execution_mode",
+                "fill_status",
             }, f"unexpected/unbounded label name {label!r} on {collector}"
+            if label == "fill_status":
+                # A deliberate exception to the substring scan below: this is a
+                # D4 bounded enum (filled/partial/unfilled), not an id-shaped
+                # `fill_id`/`order_id` value -- it just happens to contain the
+                # substring "fill" that the scan otherwise bans.
+                continue
             for banned in prohibited_substrings:
                 assert banned not in label, f"label {label!r} looks id-shaped ({banned!r})"
 

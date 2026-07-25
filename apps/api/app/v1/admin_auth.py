@@ -44,7 +44,7 @@ MACHINE_ADMIN_LABEL = "machine_admin"
 _ADMIN_DENIED_DETAIL = "admin authentication failed"
 
 
-def _admin_denied(principal_type: str = "unknown") -> HTTPException:
+def _admin_denied(principal_type: str = "none") -> HTTPException:
     """One identical denial for every admin-auth failure, of any kind.
 
     A fresh exception is constructed each call, but the status code and
@@ -52,8 +52,11 @@ def _admin_denied(principal_type: str = "unknown") -> HTTPException:
     machine token" from "expired admin session" from "wallet not
     allowlisted" from "no credential at all". The metric label is internal
     observability only, never surfaced on the response, so recording which
-    credential *kind* was attempted (bounded to "machine_admin"/"human_admin"/
-    "unknown") does not weaken the non-revealing response contract.
+    credential *kind* was attempted (bounded to the D4 `principal_type` set
+    {"machine_admin", "human_admin", "none"} -- "none" covering both "no
+    credential presented" and "both credentials presented at once", since
+    neither resolves to a distinguishable admin identity) does not weaken
+    the non-revealing response contract.
     """
     ADMIN_AUTH_FAILURES_TOTAL.labels(principal_type=principal_type).inc()
     return HTTPException(status_code=401, detail=_ADMIN_DENIED_DETAIL)

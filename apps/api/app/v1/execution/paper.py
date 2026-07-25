@@ -220,7 +220,7 @@ class PaperExecutionAdapter:
             if quote is None or filled <= 0 or (order.time_in_force == "fok" and filled < quantity):
                 self._retire_unfilled(order)
                 self.session.flush()
-                PAPER_ORDERS_TOTAL.labels(result="unfilled").inc()
+                PAPER_ORDERS_TOTAL.labels(fill_status="unfilled").inc()
                 return self._result(order)
 
             record_fill(
@@ -252,7 +252,7 @@ class PaperExecutionAdapter:
             EXECUTION_FAILURES_TOTAL.labels(result="failure").inc()
             raise
         PAPER_ORDERS_TOTAL.labels(
-            result="partial" if filled < quantity else "filled"
+            fill_status="partial" if filled < quantity else "filled"
         ).inc()
         return self._result(order)
 

@@ -161,8 +161,8 @@ INTENT_REJECTIONS_TOTAL = _get_or_create(
 PAPER_ORDERS_TOTAL = _get_or_create(
     Counter,
     "purp_paper_orders_total",
-    "Paper orders placed, by result.",
-    ("result",),
+    "Paper orders placed, by fill outcome.",
+    ("fill_status",),
 )
 
 PAPER_FILLS_TOTAL = _get_or_create(

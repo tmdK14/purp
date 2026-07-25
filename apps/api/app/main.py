@@ -62,14 +62,20 @@ runtime_rate_limiter = RuntimeRateLimiter(
 
 # D4 bounded `job` catalog for `purp_job_runs_total`/`purp_job_duration_seconds`/
 # `purp_job_last_success_timestamp` -- API-process background loops only.
-# Deliberately excludes `agent_worker`/`reconcile`/`sources`: those loops are
-# defined here (and reused by `start_worker.py`) but are the dedicated
-# worker process's responsibility per deployment convention (see
-# `start_worker.py`'s module docstring); recording them under this API
-# process's counters would misattribute a worker-process execution to the
-# API, so those three stay structured-log-only, exactly as before this task.
+# `agent_worker`/`source_refresh`/`reconcile` ARE included: these loops are
+# started directly in THIS process's `lifespan` (gated by settings, and
+# `agent_worker`/`source_refresh` are on by default), so they are just as
+# blind without instrumentation as the other five API-process jobs below.
+# `start_worker.py` runs its own copies of these same loops in a separate
+# process; the counters recorded here reflect API-process executions ONLY --
+# they are not a substitute for scraping the worker process, which remains
+# out of scope (see the `purp_risk_rule_duration_seconds` docstring in
+# `observability/metrics.py` for the identical caveat on that metric).
 _JOB_CATALOG: frozenset[str] = frozenset(
-    {"collect", "janitor", "wallets", "wallet_discovery", "execution"}
+    {
+        "collect", "janitor", "wallets", "wallet_discovery", "execution",
+        "agent_worker", "source_refresh", "reconcile",
+    }
 )
 
 
@@ -1326,6 +1332,8 @@ async def _source_refresh_loop() -> None:
     from .services import source_ingestion
 
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             with Session(engine) as session:
                 result = await source_ingestion.refresh_due_sources(
@@ -1341,10 +1349,16 @@ async def _source_refresh_loop() -> None:
                     due=result["due"], refreshed=result["refreshed"],
                     changed=result["changed"], failed=result["failed"],
                 )
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.sources.loop_warning", str(exc),
                 job="sources", result="failure", error_code=type(exc).__name__,
+            )
+        finally:
+            _record_job_result(
+                "source_refresh", result=job_result,
+                duration_seconds=time.perf_counter() - job_started,
             )
         await asyncio.sleep(settings.agent_source_refresh_interval_seconds)
 
@@ -1369,6 +1383,8 @@ async def _reconciliation_loop() -> None:
     max_age = settings.agent_live_max_reconciliation_age_seconds
     interval = max(30, max_age // 4) if max_age > 0 else 300
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             # Awaited directly rather than pushed to a thread: the venue calls are
             # async httpx and the surrounding queries are small, matching
@@ -1388,10 +1404,16 @@ async def _reconciliation_loop() -> None:
                     # this list; it may otherwise carry venue/account error text.
                     failures=result["failures"][:5],
                 )
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.reconcile.loop_warning", str(exc),
                 job="reconcile", result="failure", error_code=type(exc).__name__,
+            )
+        finally:
+            _record_job_result(
+                "reconcile", result=job_result,
+                duration_seconds=time.perf_counter() - job_started,
             )
         await asyncio.sleep(interval)
 

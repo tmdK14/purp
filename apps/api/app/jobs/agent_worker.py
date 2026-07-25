@@ -13,6 +13,7 @@ evaluating the same slot twice and doubling the agent's positions.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session, select
@@ -22,6 +23,11 @@ from ..database import engine
 from ..models import AgentDeployment
 from ..services.agent_runtime import run_once
 from ..v1.observability.logging import get_logger, log_event
+from ..v1.observability.metrics import (
+    JOB_DURATION_SECONDS,
+    JOB_LAST_SUCCESS_TIMESTAMP,
+    JOB_RUNS_TOTAL,
+)
 
 _log = get_logger(__name__)
 
@@ -107,8 +113,17 @@ def run_due_deployments_once(limit: int = 25) -> dict:
 
 
 async def agent_worker_loop() -> None:
-    """Poll for due deployments forever, off the event loop."""
+    """Poll for due deployments forever, off the event loop.
+
+    Records `purp_job_runs_total{job="agent_worker"}` (and its duration/
+    last-success companions) for THIS process's executions only. This loop is
+    also reused verbatim by the separate `start_worker.py` process; that
+    process's executions are not covered by this API's `/metrics` (see
+    `main.py::_JOB_CATALOG`'s docstring).
+    """
     while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
         try:
             result = await asyncio.to_thread(run_due_deployments_once)
             if result["claimed"]:
@@ -121,10 +136,18 @@ async def agent_worker_loop() -> None:
                     # this list; it may otherwise carry per-deployment error text.
                     errors=result["errors"],
                 )
+            job_result = "success"
         except Exception as exc:  # noqa: BLE001
             # A broken pass must not kill the loop; the next tick retries.
             log_event(
                 _log, "ERROR", "job.agents.loop_warning", str(exc),
                 job="agents", result="failure", error_code=type(exc).__name__,
             )
+        finally:
+            JOB_RUNS_TOTAL.labels(job="agent_worker", result=job_result).inc()
+            JOB_DURATION_SECONDS.labels(job="agent_worker").observe(
+                time.perf_counter() - job_started
+            )
+            if job_result == "success":
+                JOB_LAST_SUCCESS_TIMESTAMP.labels(job="agent_worker").set(time.time())
         await asyncio.sleep(settings.agent_worker_interval_seconds)
