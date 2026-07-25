@@ -26,7 +26,7 @@ from .admin_auth import AdminPrincipal, require_admin_principal
 from .admin_controls import AdminControlRequest, execute_admin_control
 from .domain import DeploymentStatus, InvalidStateTransition, validate_transition
 from .errors import ErrorCode, V1Error, request_id
-from .feature_flags import FeatureContext, FeatureFlag, resolve_feature_flag
+from .feature_flags import EmergencyFlagState, FeatureFlag, emergency_flag_state
 from .models import Vault
 from .routes import _idempotency_key
 
@@ -229,19 +229,16 @@ def _lock_vault(session: Session, vault_id: int) -> Vault:
     ).one()
 
 
-def _effective_deposits_available(session: Session, vault: Vault) -> bool:
+def _effective_deposits_available(session: Session, vault: Vault) -> EmergencyFlagState:
     """A vault only actually accepts deposits when BOTH the vault's own
-    `deposits_enabled` flag AND the global `paper_deposits_enabled` feature
-    flag (agent/user allowlists included) are on -- see
-    `vaults/deposits.py::_validate_deposit`, which enforces exactly this pair
-    of gates. Opening a single vault must never look like it bypasses a
-    global deposits-disabled flag.
+    `deposits_enabled` flag AND the global `paper_deposits_enabled` emergency
+    flag are on. Uses `emergency_flag_state`, the SAME resolver enforced by
+    the real gate (`vaults/deposits.py::_validate_deposit`), so this admin
+    display can never diverge from what a real deposit attempt would do.
+    Opening a single vault must never look like it bypasses a global
+    deposits-disabled flag.
     """
-    context = FeatureContext(agent_id=vault.agent_id)
-    global_enabled = resolve_feature_flag(
-        session, FeatureFlag.PAPER_DEPOSITS, context, config=settings
-    )
-    return bool(vault.deposits_enabled) and global_enabled
+    return emergency_flag_state(session, FeatureFlag.PAPER_DEPOSITS, config=settings)
 
 
 def _deposits_close_apply(session: Session, vault: Vault) -> tuple[dict, dict, dict]:
@@ -277,16 +274,20 @@ def _deposits_open_apply(session: Session, vault: Vault) -> tuple[dict, dict, di
     after = {"deposits_enabled": vault.deposits_enabled}
 
     # Opening the vault never bypasses the global `paper_deposits_enabled`
-    # feature flag: the response surfaces both the vault-local flag this
-    # control just set and the effective (both-gates) availability so a
-    # caller can never mistake "vault-open" for "actually accepting
-    # deposits" while the global flag is off.
-    effective = _effective_deposits_available(session, vault)
+    # emergency flag: the response surfaces both the vault-local flag this
+    # control just set and the effective (both-gates) availability -- computed
+    # with the SAME `emergency_flag_state` resolver the real deposit gate
+    # enforces -- so a caller can never mistake "vault-open" for "actually
+    # accepting deposits" while the global flag is off, and this display can
+    # never diverge from real enforcement.
+    flag_state = _effective_deposits_available(session, vault)
     response_body = {
         "vault_id": vault.id,
         "action": "deposits_open",
         "deposits_enabled": vault.deposits_enabled,
-        "effective_deposits_available": effective,
+        "effective_deposits_available": bool(vault.deposits_enabled) and flag_state.effective,
+        "paper_deposits_env_baseline": flag_state.env_baseline,
+        "paper_deposits_global_override": flag_state.global_override,
     }
     return before, after, response_body
 
@@ -335,8 +336,13 @@ def admin_vault_deposits_close_endpoint(
         "Sets the vault's `deposits_enabled` flag to true. The response "
         "reports both the vault-local `deposits_enabled` value this control "
         "just set and `effective_deposits_available`, which additionally "
-        "requires the global `paper_deposits_enabled` feature flag -- "
-        "opening one vault never overrides a global deposits-disabled flag."
+        "requires the global `paper_deposits_enabled` emergency flag (resolved "
+        "with the same `emergency_flag_state` the real deposit gate enforces) "
+        "-- opening one vault never overrides a global deposits-disabled flag, "
+        "and this display can never diverge from real enforcement. "
+        "`paper_deposits_env_baseline` and `paper_deposits_global_override` "
+        "are also surfaced so an operator can see why deposits are "
+        "unavailable when they are."
     ),
 )
 def admin_vault_deposits_open_endpoint(

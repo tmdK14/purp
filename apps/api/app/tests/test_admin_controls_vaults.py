@@ -25,7 +25,7 @@ from app.services.auth import _hash
 from app.v1 import admin_routes
 from app.v1.admin_credentials import mint_admin_session
 from app.v1.credentials import generate_agent_key
-from app.v1.feature_flags import FeatureFlag, set_feature_override
+from app.v1.feature_flags import FeatureFlag, set_emergency_flag_disabled, set_feature_override
 from app.v1.models import AgentApiKey, AgentVersion, IdempotencyRecord, User, Vault
 from app.v1.money import q
 
@@ -260,15 +260,15 @@ def test_open_does_not_override_global_deposits_disabled(client):
     vault_id = _seed_vault(client.engine, deposits_enabled=False)
 
     with Session(client.engine) as session:
-        set_feature_override(
+        state = set_emergency_flag_disabled(
             session,
-            flag=FeatureFlag.PAPER_DEPOSITS,
-            subject_type="global",
-            subject_id="*",
-            enabled=False,
+            FeatureFlag.PAPER_DEPOSITS,
+            disabled=True,
             actor_id="test-setup",
             idempotency_key="task7-global-off",
+            config=settings,
         )
+        assert state.effective is False
 
     resp = client.post(
         f"/v1/admin/vaults/{vault_id}/deposits/open",
@@ -283,6 +283,88 @@ def test_open_does_not_override_global_deposits_disabled(client):
     with Session(client.engine) as session:
         vault = session.get(Vault, vault_id)
         assert vault.deposits_enabled is True
+
+
+def test_open_effective_availability_matches_real_deposit_gate(client):
+    """Reproduction test for the High finding: the admin `open` response's
+    `effective_deposits_available` must be computed with the SAME resolver
+    (`emergency_flag_state`) the real deposit gate enforces, so the admin
+    display can never diverge from real enforcement.
+
+    Before this fix, `_effective_deposits_available` used
+    `resolve_feature_flag` with an agent-scoped `FeatureContext`, which honors
+    a PER-AGENT database override. The real gate (`_validate_deposit`) uses
+    `emergency_flag_state`, which enforces ONLY the env baseline and the
+    GLOBAL override -- it does not consult per-agent overrides at all. So a
+    per-agent override disabling PAPER_DEPOSITS made the admin display say
+    "unavailable" while a real deposit on that same vault still succeeded --
+    exactly the High finding. This test disables PAPER_DEPOSITS for the
+    vault's agent only (not globally), opens the vault via the admin
+    control, and asserts the admin display and a real deposit attempt now
+    agree (both available, matching the emergency-flag-only real gate).
+    """
+    vault_id = _seed_vault(client.engine, deposits_enabled=False)
+
+    with Session(client.engine) as session:
+        vault = session.get(Vault, vault_id)
+        agent_id = vault.agent_id
+        set_feature_override(
+            session,
+            flag=FeatureFlag.PAPER_DEPOSITS,
+            subject_type="agent",
+            subject_id=str(agent_id),
+            enabled=False,
+            actor_id="test-setup",
+            idempotency_key="task7-repro-agent-override-off",
+        )
+
+    resp = client.post(
+        f"/v1/admin/vaults/{vault_id}/deposits/open",
+        headers=_headers(admin_token=ADMIN_TOKEN, key="task7-repro-open"),
+        json=_body(),
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["deposits_enabled"] is True
+    # The real gate ignores per-agent overrides, so a real deposit succeeds --
+    # the admin display must agree, not report "unavailable".
+    assert body["effective_deposits_available"] is True
+
+    deposit_resp = _investor_deposit_attempt(client, vault_id, key="task7-repro-deposit")
+    assert deposit_resp.status_code == 201, deposit_resp.text
+
+
+def test_open_reports_unavailable_when_global_emergency_override_disabled(client):
+    """Companion coverage: a GLOBAL emergency override (the one the real gate
+    DOES enforce) must still make the admin display report unavailable, and a
+    real deposit attempt must still be rejected.
+    """
+    vault_id = _seed_vault(client.engine, deposits_enabled=False)
+
+    with Session(client.engine) as session:
+        state = set_emergency_flag_disabled(
+            session,
+            FeatureFlag.PAPER_DEPOSITS,
+            disabled=True,
+            actor_id="test-setup",
+            idempotency_key="task7-global-off",
+            config=settings,
+        )
+        assert state.effective is False
+
+    resp = client.post(
+        f"/v1/admin/vaults/{vault_id}/deposits/open",
+        headers=_headers(admin_token=ADMIN_TOKEN, key="task7-open-global-off-2"),
+        json=_body(),
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["deposits_enabled"] is True
+    assert body["effective_deposits_available"] is False
+
+    deposit_resp = _investor_deposit_attempt(client, vault_id, key="task7-global-off-deposit")
+    assert deposit_resp.status_code == 409, deposit_resp.text
+    assert deposit_resp.json()["code"] == "DEPOSITS_DISABLED"
 
 
 def test_close_is_idempotent(client):

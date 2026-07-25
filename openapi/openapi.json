@@ -19951,7 +19951,7 @@
     },
     "/v1/admin/vaults/{vault_id}/deposits/open": {
       "post": {
-        "description": "Sets the vault's `deposits_enabled` flag to true. The response reports both the vault-local `deposits_enabled` value this control just set and `effective_deposits_available`, which additionally requires the global `paper_deposits_enabled` feature flag -- opening one vault never overrides a global deposits-disabled flag.",
+        "description": "Sets the vault's `deposits_enabled` flag to true. The response reports both the vault-local `deposits_enabled` value this control just set and `effective_deposits_available`, which additionally requires the global `paper_deposits_enabled` emergency flag (resolved with the same `emergency_flag_state` the real deposit gate enforces) -- opening one vault never overrides a global deposits-disabled flag, and this display can never diverge from real enforcement. `paper_deposits_env_baseline` and `paper_deposits_global_override` are also surfaced so an operator can see why deposits are unavailable when they are.",
         "operationId": "adminVaultDepositsOpen",
         "parameters": [
           {
