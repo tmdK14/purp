@@ -24,7 +24,7 @@ from ..database import get_session
 from ..models import AgentDeployment, StrategyAgent
 from .admin_auth import AdminPrincipal, require_admin_principal
 from .admin_controls import AdminControlRequest, execute_admin_control
-from .credentials import revoke_credential
+from .credentials import revoke_credential_in_transaction
 from .domain import DeploymentStatus, InvalidStateTransition, validate_transition
 from .errors import ErrorCode, V1Error, request_id
 from .feature_flags import EmergencyFlagState, FeatureFlag, emergency_flag_state
@@ -742,23 +742,23 @@ def _lock_key(session: Session, agent_id: int, key_id: int) -> AgentApiKey:
 def _key_revoke_apply(
     session: Session, key: AgentApiKey, *, agent: StrategyAgent, admin: AdminPrincipal
 ) -> tuple[dict, dict, dict]:
-    """Revoke exactly one key, reusing `revoke_credential`'s hashing/revocation
-    semantics unchanged -- this control only adds the precondition, audit
-    action, and response shaping the framework requires.
+    """Revoke exactly one key, reusing `revoke_credential_in_transaction`'s
+    hashing/revocation semantics unchanged -- this control only adds the
+    precondition, audit action, and response shaping the framework requires.
 
     Precondition: the key must not already be revoked (mirrors every other
-    control's already-applied 409). `revoke_credential` itself commits and
-    writes its own `api_key.revoke` audit event as a side effect of being
-    reused as-is; `execute_admin_control` additionally writes the
-    `admin.key.revoke` audit event and completes the idempotency record in
-    its own commit right after, so the control's audit trail and idempotency
-    guarantee are still fully intact once this returns.
+    control's already-applied 409). `revoke_credential_in_transaction` stages
+    the mutation and its own `api_key.revoke` audit event but does NOT
+    commit; `execute_admin_control` writes the `admin.key.revoke` audit
+    event, completes the idempotency record, and commits exactly once, so
+    the revocation, both audit events, and the idempotency completion land
+    atomically -- all or nothing.
     """
     if key.revoked_at is not None:
         raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, "credential is already revoked")
 
     before = {"revoked_at": None}
-    revoked = revoke_credential(session, agent=agent, key=key, actor_id=admin.actor_id)
+    revoked = revoke_credential_in_transaction(session, agent=agent, key=key, actor_id=admin.actor_id)
     after = {"revoked_at": revoked.revoked_at.isoformat() if revoked.revoked_at else None}
 
     response_body = {
@@ -775,8 +775,12 @@ def _keys_revoke_all_apply(
     session: Session, agent: StrategyAgent, *, admin: AdminPrincipal
 ) -> tuple[dict, dict, dict]:
     """Revoke every currently non-revoked key of `agent`, one at a time via
-    `revoke_credential` -- the exact same per-key semantics the single-key
-    control above uses, so hashing/revocation is never reimplemented.
+    `revoke_credential_in_transaction` -- the exact same per-key semantics
+    the single-key control above uses, so hashing/revocation is never
+    reimplemented. None of the per-key mutations commit here; they land in
+    the framework's single commit together with the `admin.key.revoke_all`
+    audit event and the idempotency completion, so a crash mid-loop rolls
+    back every key in the batch, not just the tail.
 
     Unlike the single-key control, an empty eligible set is never an error:
     replaying (or freshly calling) this after every key is already revoked
@@ -793,7 +797,7 @@ def _keys_revoke_all_apply(
     before = {"pending_key_ids": [key.id for key in keys]}
     revoked_ids: list[int] = []
     for key in keys:
-        revoke_credential(session, agent=agent, key=key, actor_id=admin.actor_id)
+        revoke_credential_in_transaction(session, agent=agent, key=key, actor_id=admin.actor_id)
         revoked_ids.append(key.id)
     after = {"revoked_key_ids": revoked_ids}
 
@@ -815,8 +819,8 @@ def _keys_revoke_all_apply(
         "Revokes a single runtime API key belonging to the agent. "
         "IRREVERSIBLE: once revoked, the credential can never again "
         "authenticate a runtime request -- issue a new credential if the "
-        "runtime still needs one. Wraps the same `revoke_credential` helper "
-        "the owner-facing revoke endpoint uses, so hashing and revocation "
+        "runtime still needs one. Wraps the same revocation helper the "
+        "owner-facing revoke endpoint uses, so hashing and revocation "
         "semantics are identical. Rejected with 409 if the key is already "
         "revoked."
     ),
@@ -855,8 +859,9 @@ def admin_key_revoke_endpoint(
         "Revokes every currently non-revoked runtime API key belonging to "
         "the agent, all at once. IRREVERSIBLE: once revoked, none of these "
         "credentials can ever again authenticate a runtime request. Reuses "
-        "`revoke_credential` once per key -- the exact same helper the "
-        "single-key revoke control and the owner-facing endpoint use. "
+        "the same per-key revocation helper once per key -- the same "
+        "underlying semantics the single-key revoke control and the "
+        "owner-facing endpoint use. "
         "Unlike the single-key control, calling this with no eligible keys "
         "left is not an error: it reports `revoked_key_count: 0`."
     ),

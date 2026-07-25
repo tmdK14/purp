@@ -478,13 +478,19 @@ def rotate_credential(
     return IssuedCredential(record=replacement, plaintext=generated.plaintext)
 
 
-def revoke_credential(
+def revoke_credential_in_transaction(
     session: Session,
     *,
     agent: StrategyAgent,
     key: AgentApiKey,
     actor_id: str,
 ) -> AgentApiKey:
+    """Perform the revoke mutation + `api_key.revoke` audit staging WITHOUT
+    committing. Callers that need the mutation, audit event, and any further
+    work (e.g. an idempotency completion) to land in one atomic commit --
+    such as the admin revoke controls -- must call this instead of
+    `revoke_credential` and commit themselves exactly once.
+    """
     if key.agent_id != agent.id:
         raise V1Error(404, ErrorCode.INVALID_CREDENTIAL, "Credential is unavailable")
     if key.revoked_at is not None:
@@ -501,6 +507,17 @@ def revoke_credential(
         before=before,
         after=_safe_metadata(key),
     )
+    return key
+
+
+def revoke_credential(
+    session: Session,
+    *,
+    agent: StrategyAgent,
+    key: AgentApiKey,
+    actor_id: str,
+) -> AgentApiKey:
+    key = revoke_credential_in_transaction(session, agent=agent, key=key, actor_id=actor_id)
     session.commit()
     session.refresh(key)
     return key

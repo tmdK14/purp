@@ -308,6 +308,78 @@ def test_revoke_all_reports_count_and_replay_returns_zero(client):
 
 
 # ---------------------------------------------------------------------------
+# Atomicity: mutation + audit + idempotency completion must commit as ONE
+# transaction (WS2 Task 5 guarantee). Simulate a crash after `apply()` has
+# already performed the revocation(s) but before the framework's single
+# commit, and assert everything -- the revocation(s) AND the `admin.key.
+# revoke[_all]` audit event -- rolls back together (both-or-neither).
+# ---------------------------------------------------------------------------
+
+
+def test_revoke_one_crash_after_apply_rolls_back_atomically(client, monkeypatch):
+    seeded = _seed_agent_with_keys(client.engine, key_count=1)
+    agent_id = seeded["agent_id"]
+    key_id = seeded["keys"][0]["id"]
+
+    import app.v1.admin_controls as admin_controls_module
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("simulated crash between apply() and commit")
+
+    monkeypatch.setattr(admin_controls_module, "record_audit_event", boom)
+
+    resp = client.post(
+        f"/v1/admin/agents/{agent_id}/keys/{key_id}/revoke",
+        headers=_headers(admin_token=ADMIN_TOKEN, key="task9-crash-one"),
+        json=_body(),
+    )
+    assert resp.status_code == 500, resp.text
+
+    with Session(client.engine) as session:
+        key = session.get(AgentApiKey, key_id)
+        assert key.revoked_at is None, "revocation must not survive an aborted commit"
+
+        events = session.exec(
+            select(AuditEvent).where(
+                AuditEvent.action.in_(["admin.key.revoke", "api_key.revoke"])
+            )
+        ).all()
+        assert events == [], "no audit event may be persisted without the matching mutation"
+
+
+def test_revoke_all_crash_after_apply_rolls_back_atomically(client, monkeypatch):
+    seeded = _seed_agent_with_keys(client.engine, key_count=3)
+    agent_id = seeded["agent_id"]
+    keys = seeded["keys"]
+
+    import app.v1.admin_controls as admin_controls_module
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("simulated crash between apply() and commit")
+
+    monkeypatch.setattr(admin_controls_module, "record_audit_event", boom)
+
+    resp = client.post(
+        f"/v1/admin/agents/{agent_id}/keys/revoke-all",
+        headers=_headers(admin_token=ADMIN_TOKEN, key="task9-crash-all"),
+        json=_body(),
+    )
+    assert resp.status_code == 500, resp.text
+
+    with Session(client.engine) as session:
+        for key in keys:
+            row = session.get(AgentApiKey, key["id"])
+            assert row.revoked_at is None, "no key in the batch may be partially revoked"
+
+        events = session.exec(
+            select(AuditEvent).where(
+                AuditEvent.action.in_(["admin.key.revoke_all", "api_key.revoke"])
+            )
+        ).all()
+        assert events == [], "no audit event may be persisted without the matching mutations"
+
+
+# ---------------------------------------------------------------------------
 # Shared control cases
 # ---------------------------------------------------------------------------
 
