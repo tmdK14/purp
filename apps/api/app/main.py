@@ -41,8 +41,17 @@ from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
+from .v1.observability.logging import (
+    REQUEST_ID,
+    configure_logging,
+    get_logger,
+    log_event,
+    resolve_request_id,
+)
 from .v1.observability.process_guard import assert_single_process
 from .v1.rate_limit import RuntimeRateLimiter, client_ip_of
+
+_log = get_logger(__name__)
 
 
 runtime_rate_limiter = RuntimeRateLimiter(
@@ -53,6 +62,11 @@ runtime_rate_limiter = RuntimeRateLimiter(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Phase 6 WS3 Task 2: install structured JSON logging before anything else
+    # touches the root logger, so every subsequent startup line (and every
+    # request/job log for the rest of the process) comes out as one JSON
+    # object on stdout rather than plain text.
+    configure_logging(service="purp-api", environment=settings.environment)
     # Phase 6 WS3 Task 1: fail fast, before serving any traffic. A misconfigured
     # environment/metrics-token combo or an accidental multi-worker launch must
     # abort startup rather than silently serve unauthenticated metrics or emit
@@ -611,9 +625,26 @@ app.add_middleware(
 
 @app.middleware("http")
 async def universal_request_id_header(request: Request, call_next):  # noqa: ANN001,ANN201
-    """Wrap short-circuiting middleware such as CORS with request correlation."""
+    """Wrap short-circuiting middleware such as CORS with request correlation.
+
+    The trusted, externally visible `x-request-id` (also embedded in every
+    `V1Error` envelope) stays server-minted-only via `errors.py::request_id`,
+    per the existing hardened contract: a client can never inject or replay
+    an arbitrary value into it. `REQUEST_ID` -- used only to correlate this
+    request's structured log lines -- is a separate, narrower trust
+    decision: an inbound `x-request-id` is accepted for log correlation only
+    when it matches a tightly bounded safe shape (`resolve_request_id`),
+    otherwise a fresh one is minted in the same format. It is always reset
+    in `finally` so a value can never leak into a later request handled by
+    the same worker.
+    """
     current_request_id = request_id(request)
-    response = await call_next(request)
+    log_request_id = resolve_request_id(request.headers.get("x-request-id"))
+    token = REQUEST_ID.set(log_request_id)
+    try:
+        response = await call_next(request)
+    finally:
+        REQUEST_ID.reset(token)
     response.headers["x-request-id"] = current_request_id
     return response
 
@@ -807,9 +838,10 @@ async def vacuum_full_endpoint():
     from .services.retention import vacuum_full
 
     result = await asyncio.to_thread(vacuum_full, engine)
-    print(
-        f"[vacuum-full] reclaimed {result.get('reclaimed_bytes', 0) / 1e9:.2f} GB "
-        f"({result.get('before_bytes')} -> {result.get('after_bytes')})"
+    log_event(
+        _log, "INFO", "job.vacuum_full.completed", "reclaimed disk space",
+        job="vacuum_full", result="success",
+        reclaimed_gb=round(result.get("reclaimed_bytes", 0) / 1e9, 2),
     )
     return result
 
@@ -860,11 +892,12 @@ def _log_venue_status(result: dict, include_orderbook: bool) -> None:
     live = [f"{v}={s.get('markets')}" for v, s in sorted(vs.items()) if s.get("ok")]
     degraded = [v for v, s in sorted(vs.items()) if not s.get("ok")]
     kind = "full" if include_orderbook else "fast"
-    summary = " ".join(live) if live else "none"
-    tail = f" | DEGRADED: {', '.join(degraded)}" if degraded else ""
-    print(
-        f"[collect] {kind} pass {result.get('duration_seconds')}s | "
-        f"{result.get('markets_seen')} markets | live: {summary}{tail}"
+    log_event(
+        _log, "INFO", "job.collect.completed", "collection pass completed",
+        job="collect", result="success", pass_kind=kind,
+        duration_seconds=result.get("duration_seconds"),
+        markets_seen=result.get("markets_seen"),
+        live_venues=live, degraded_venues=degraded,
     )
 
 
@@ -901,14 +934,26 @@ async def _run_collection(include_orderbook: bool = True) -> None:
                             s, settings.inactive_market_after_hours * 3600
                         )
                         if n:
-                            print(f"[collect] deactivated {n} stale market(s)")
+                            log_event(
+                                _log, "INFO", "job.collect.deactivated_stale",
+                                "deactivated stale market(s)",
+                                job="collect", result="success", deactivated=n,
+                            )
                     refresh_rows_cache(s)
 
             await asyncio.to_thread(_post_process)
         except Exception as exc:  # noqa: BLE001
-            print(f"[collect] post-process warning: {exc}")
+            log_event(
+                _log, "WARNING", "job.collect.post_process_failed",
+                str(exc), job="collect", result="warning",
+                error_code=type(exc).__name__,
+            )
     except Exception as exc:  # noqa: BLE001
         _collect_state["last"] = {"ok": False, "errors": [f"collect: {exc}"]}
+        log_event(
+            _log, "ERROR", "job.collect.failed", str(exc),
+            job="collect", result="failure", error_code=type(exc).__name__,
+        )
     finally:
         _collect_state["running"] = False
         _collect_state["finished_at"] = time.time()
@@ -928,7 +973,11 @@ async def _auto_collect_loop() -> None:
         try:
             await asyncio.wait_for(_janitor_ready.wait(), timeout=_JANITOR_WAIT_TIMEOUT)
         except asyncio.TimeoutError:
-            print("[collect] janitor still running; starting collection anyway")
+            log_event(
+                _log, "WARNING", "job.collect.janitor_wait_timeout",
+                "janitor still running; starting collection anyway",
+                job="collect", result="warning",
+            )
 
     fast = settings.fast_collect_interval_seconds
     full = settings.collect_interval_seconds
@@ -990,13 +1039,22 @@ async def _run_janitor_once() -> dict:
         + stats["wallet_history"] + stats.get("agent_runtime", 0)
     )
     if total or stats["errors"]:
-        tail = f" | ERRORS: {'; '.join(stats['errors'])}" if stats["errors"] else ""
-        print(
-            f"[janitor] pruned {total} row(s) "
-            f"(alerts={stats['alerts']} aged={stats['aged']} capped={stats['capped']} "
-            f"wallet_scores={stats['wallet_scores']} wallet_history={stats['wallet_history']} "
-            f"agent_runtime={stats.get('agent_runtime', 0)}) "
-            f"vacuumed={stats['vacuumed']}{tail}"
+        log_event(
+            _log,
+            "ERROR" if stats["errors"] else "INFO",
+            "job.janitor.completed",
+            "retention pass completed",
+            job="janitor",
+            result="failure" if stats["errors"] else "success",
+            pruned_total=total,
+            alerts=stats["alerts"],
+            aged=stats["aged"],
+            capped=stats["capped"],
+            wallet_scores=stats["wallet_scores"],
+            wallet_history=stats["wallet_history"],
+            agent_runtime=stats.get("agent_runtime", 0),
+            vacuumed=stats["vacuumed"],
+            errors=stats["errors"][:5],
         )
     return stats
 
@@ -1013,7 +1071,10 @@ async def _janitor_loop() -> None:
         try:
             await _run_janitor_once()
         except Exception as exc:  # noqa: BLE001
-            print(f"[janitor] loop warning: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.janitor.loop_warning", str(exc),
+                job="janitor", result="failure", error_code=type(exc).__name__,
+            )
         finally:
             # Release the collector even if the pass failed: a broken janitor must
             # not also mean a frozen feed.
@@ -1026,7 +1087,11 @@ async def _wallet_intelligence_loop() -> None:
         try:
             await asyncio.wait_for(_wallet_discovery_ready.wait(), timeout=180)
         except asyncio.TimeoutError:
-            print("[wallets] discovery still running; reconciling the prior roster")
+            log_event(
+                _log, "WARNING", "job.wallets.discovery_wait_timeout",
+                "discovery still running; reconciling the prior roster",
+                job="wallets", result="warning",
+            )
     while True:
         try:
             result = await collect_wallet_intelligence_once()
@@ -1034,13 +1099,19 @@ async def _wallet_intelligence_loop() -> None:
                 # Build the next snapshot in a worker thread. The old complete
                 # snapshot remains available to readers until the atomic swap.
                 await asyncio.to_thread(_refresh_marketplace_read_cache)
-            print(
-                f"[wallets] observed={result['wallets_observed']} "
-                f"cashflows={result['cashflows_recorded']} fills={result['fills_recorded']} "
-                f"vault_ticks={result['vaults_ticked']}"
+            log_event(
+                _log, "INFO", "job.wallets.completed", "wallet intelligence pass completed",
+                job="wallets", result="success",
+                observed=result["wallets_observed"],
+                cashflows=result["cashflows_recorded"],
+                fills=result["fills_recorded"],
+                vault_ticks=result["vaults_ticked"],
             )
         except Exception as exc:  # noqa: BLE001
-            print(f"[wallets] loop warning: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.wallets.loop_warning", str(exc),
+                job="wallets", result="failure", error_code=type(exc).__name__,
+            )
         await asyncio.sleep(settings.wallet_collect_interval_seconds)
 
 
@@ -1049,15 +1120,22 @@ async def _wallet_discovery_loop() -> None:
     while True:
         try:
             result = await discover_wallets_once()
-            print(
-                f"[wallet-discovery] active={result['active']} "
-                f"created={result['created']} reactivated={result['reactivated']} "
-                f"retired={result['retired']} shortlisted={result['shortlisted']} "
-                f"venues={','.join(result['venues'])} errors={len(result['errors'])}"
+            log_event(
+                _log, "INFO", "job.wallet_discovery.completed",
+                "wallet discovery pass completed",
+                job="wallet_discovery", result="success",
+                active=result["active"], created=result["created"],
+                reactivated=result["reactivated"], retired=result["retired"],
+                shortlisted=result["shortlisted"], venues=result["venues"],
+                errors=len(result["errors"]),
             )
         except Exception as exc:  # noqa: BLE001
             # A failed/partial discovery never mutates the last known-good roster.
-            print(f"[wallet-discovery] keeping prior roster: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.wallet_discovery.loop_warning",
+                f"keeping prior roster: {exc}",
+                job="wallet_discovery", result="failure", error_code=type(exc).__name__,
+            )
         finally:
             _wallet_discovery_ready.set()
         await asyncio.sleep(settings.wallet_discovery_interval_seconds)
@@ -1068,7 +1146,11 @@ async def _wallet_event_stream_after_discovery() -> None:
         try:
             await asyncio.wait_for(_wallet_discovery_ready.wait(), timeout=180)
         except asyncio.TimeoutError:
-            print("[wallet-events] discovery still running; using the prior roster")
+            log_event(
+                _log, "WARNING", "job.wallet_events.discovery_wait_timeout",
+                "discovery still running; using the prior roster",
+                job="wallet_events", result="warning",
+            )
     await wallet_event_stream_loop()
 
 
@@ -1080,7 +1162,10 @@ def _refresh_marketplace_read_cache() -> None:
 
     with Session(engine) as session:
         rows = refresh_strategy_metrics_cache(session)
-    print(f"[marketplace] cached {len(rows)} vault(s)")
+    log_event(
+        _log, "INFO", "job.marketplace.cache_refreshed", "marketplace read cache refreshed",
+        job="marketplace", result="success", cached_vaults=len(rows),
+    )
 
 
 async def _execution_sync_loop() -> None:
@@ -1088,9 +1173,17 @@ async def _execution_sync_loop() -> None:
         try:
             result = await sync_open_execution_intents_once()
             if result["synced"] or result["failed"]:
-                print(f"[execution] synced={result['synced']} failed={result['failed']}")
+                log_event(
+                    _log, "INFO", "job.execution.sync_completed",
+                    "execution intent sync completed",
+                    job="execution", result="success",
+                    synced=result["synced"], failed=result["failed"],
+                )
         except Exception as exc:  # noqa: BLE001
-            print(f"[execution] loop warning: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.execution.loop_warning", str(exc),
+                job="execution", result="failure", error_code=type(exc).__name__,
+            )
         await asyncio.sleep(settings.execution_sync_interval_seconds)
 
 
@@ -1117,12 +1210,18 @@ async def _source_refresh_loop() -> None:
                     limit=settings.agent_source_refresh_batch,
                 )
             if result["refreshed"] or result["failed"]:
-                print(
-                    f"[sources] due={result['due']} refreshed={result['refreshed']} "
-                    f"changed={result['changed']} failed={result['failed']}"
+                log_event(
+                    _log, "INFO", "job.sources.refresh_completed",
+                    "source refresh pass completed",
+                    job="sources", result="success",
+                    due=result["due"], refreshed=result["refreshed"],
+                    changed=result["changed"], failed=result["failed"],
                 )
         except Exception as exc:  # noqa: BLE001
-            print(f"[sources] loop warning: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.sources.loop_warning", str(exc),
+                job="sources", result="failure", error_code=type(exc).__name__,
+            )
         await asyncio.sleep(settings.agent_source_refresh_interval_seconds)
 
 
@@ -1156,14 +1255,20 @@ async def _reconciliation_loop() -> None:
                     session, max_age_seconds=max_age or 900
                 )
             if result["reconciled"] or result["failures"]:
-                print(
-                    f"[reconcile] due={result['due']} reconciled={result['reconciled']} "
-                    f"failures={len(result['failures'])}"
+                log_event(
+                    _log, "INFO", "job.reconcile.completed",
+                    "position reconciliation pass completed",
+                    job="reconcile", result="success",
+                    due=result["due"], reconciled=result["reconciled"],
+                    # `redact_bounded_details` (via `log_event`) redacts and bounds
+                    # this list; it may otherwise carry venue/account error text.
+                    failures=result["failures"][:5],
                 )
-                for failure in result["failures"][:5]:
-                    print(f"[reconcile] {failure}")
         except Exception as exc:  # noqa: BLE001
-            print(f"[reconcile] loop warning: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.reconcile.loop_warning", str(exc),
+                job="reconcile", result="failure", error_code=type(exc).__name__,
+            )
         await asyncio.sleep(interval)
 
 

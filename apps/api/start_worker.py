@@ -27,6 +27,9 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.database import engine
+from app.v1.observability.logging import configure_logging, get_logger, log_event
+
+_log = get_logger("app.worker")
 
 
 def wait_for_database(max_attempts: int = 24, delay: float = 2.5) -> None:
@@ -43,9 +46,11 @@ def wait_for_database(max_attempts: int = 24, delay: float = 2.5) -> None:
                 connection.execute(text("SELECT 1"))
             return
         except OperationalError as exc:
-            print(
-                f"[worker] database not ready (attempt {attempt}/{max_attempts}): "
-                f"{type(exc).__name__}; retrying in {delay}s"
+            log_event(
+                _log, "WARNING", "worker.database.not_ready",
+                "database not ready; retrying",
+                attempt=attempt, max_attempts=max_attempts,
+                error_code=type(exc).__name__, retry_delay_seconds=delay,
             )
             time.sleep(delay)
     raise RuntimeError("database did not become reachable")
@@ -60,40 +65,53 @@ async def _run() -> None:
     tasks: list[asyncio.Task] = []
 
     if settings.launchpad_enabled and settings.agent_worker_interval_seconds > 0:
-        print(
-            f"[worker] agent loop every {settings.agent_worker_interval_seconds}s"
+        log_event(
+            _log, "INFO", "worker.startup.agent_loop_enabled",
+            "agent loop enabled",
+            interval_seconds=settings.agent_worker_interval_seconds,
         )
         tasks.append(asyncio.create_task(agent_worker_loop()))
     else:
-        print("[worker] agent loop disabled by configuration")
+        log_event(
+            _log, "INFO", "worker.startup.agent_loop_disabled",
+            "agent loop disabled by configuration",
+        )
 
     if (
         settings.agent_live_trading_enabled
         and settings.agent_live_max_reconciliation_age_seconds > 0
     ):
-        print(
-            "[worker] reconciliation loop enabled "
-            f"(max age {settings.agent_live_max_reconciliation_age_seconds}s)"
+        log_event(
+            _log, "INFO", "worker.startup.reconciliation_loop_enabled",
+            "reconciliation loop enabled",
+            max_age_seconds=settings.agent_live_max_reconciliation_age_seconds,
         )
         tasks.append(asyncio.create_task(_reconciliation_loop()))
     else:
         # Expected for a paper-only deployment: there is no venue to compare
         # against, and `agent_live` refuses live orders regardless.
-        print("[worker] reconciliation loop disabled (live agent trading is off)")
+        log_event(
+            _log, "INFO", "worker.startup.reconciliation_loop_disabled",
+            "reconciliation loop disabled (live agent trading is off)",
+        )
 
     if (
         settings.launchpad_enabled
         and settings.agent_source_refresh_enabled
         and settings.agent_source_refresh_interval_seconds > 0
     ):
-        print(
-            "[worker] source refresh every "
-            f"{settings.agent_source_refresh_interval_seconds}s"
+        log_event(
+            _log, "INFO", "worker.startup.source_refresh_enabled",
+            "source refresh loop enabled",
+            interval_seconds=settings.agent_source_refresh_interval_seconds,
         )
         tasks.append(asyncio.create_task(_source_refresh_loop()))
 
     if not tasks:
-        print("[worker] nothing to run; exiting rather than idling forever")
+        log_event(
+            _log, "WARNING", "worker.startup.nothing_to_run",
+            "nothing to run; exiting rather than idling forever",
+        )
         return
 
     stop = asyncio.Event()
@@ -110,13 +128,14 @@ async def _run() -> None:
             pass
 
     await stop.wait()
-    print("[worker] shutting down")
+    log_event(_log, "INFO", "worker.shutdown", "shutting down")
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
 if __name__ == "__main__":
+    configure_logging(service="purp-worker", environment=settings.environment)
     # Wait for the database — but do not migrate it. Starting the worker and the
     # API together must not have them racing to apply the same revision.
     wait_for_database()

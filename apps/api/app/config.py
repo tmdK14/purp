@@ -489,10 +489,21 @@ class Settings(BaseSettings):
         # crash-loop the app. Fall back to local sqlite and log loudly so the
         # misconfiguration is visible without taking the API down.
         if not url or "${" in url:
-            print(
-                f"[config] WARNING: database_url empty/unresolved ({url!r}); "
-                "falling back to ephemeral sqlite. Fix PURP_DATABASE_URL / the "
-                "Postgres reference to persist data."
+            # Lazy import: this validator runs during `Settings()` construction,
+            # which happens at import time before `configure_logging` has
+            # necessarily run -- `log_event` degrades gracefully either way
+            # (stdlib logging's last-resort handler still surfaces it), but the
+            # import itself must not create a cycle with the rest of app.config.
+            from .v1.observability.logging import get_logger, log_event
+
+            # Never log the raw value -- a Postgres URL commonly embeds
+            # `user:password@host`, and that shape doesn't match the
+            # field-name-based secret detector (the key here is "url", not
+            # "password"/"token"). Only the coarse reason is safe to log.
+            log_event(
+                get_logger("app.config"), "WARNING", "config.database_url.unresolved",
+                "database_url empty/unresolved; falling back to ephemeral sqlite",
+                reason="empty" if not url else "unresolved_reference",
             )
             url = "sqlite:///./purp.db"
         # SQLAlchemy requires the modern scheme; some providers still emit the

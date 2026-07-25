@@ -15,7 +15,10 @@ from ..v1.heartbeat import (
     _transition_statement,
     database_now,
 )
+from ..v1.observability.logging import get_logger, log_event
 from ..v1.risk.state import on_runtime_disconnected
+
+_log = get_logger(__name__)
 
 
 def transition_stale_deployments_once(session: Session, limit: int = 100) -> int:
@@ -101,5 +104,8 @@ async def runtime_health_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 - the next bounded pass retries
-            print(f"[runtime-health] loop warning: {type(error).__name__}")
+            log_event(
+                _log, "ERROR", "job.runtime_health.loop_warning", str(error),
+                job="runtime_health", result="failure", error_code=type(error).__name__,
+            )
         await asyncio.sleep(settings.runtime_monitor_seconds)

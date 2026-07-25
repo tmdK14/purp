@@ -21,6 +21,9 @@ from ..config import settings
 from ..database import engine
 from ..models import AgentDeployment
 from ..services.agent_runtime import run_once
+from ..v1.observability.logging import get_logger, log_event
+
+_log = get_logger(__name__)
 
 
 def _aware(value: datetime) -> datetime:
@@ -109,13 +112,19 @@ async def agent_worker_loop() -> None:
         try:
             result = await asyncio.to_thread(run_due_deployments_once)
             if result["claimed"]:
-                print(
-                    f"[agents] claimed={result['claimed']} evaluated={result['evaluated']} "
-                    f"skipped={result['skipped']} failed={result['failed']}"
+                log_event(
+                    _log, "INFO", "job.agents.completed", "agent worker pass completed",
+                    job="agents", result="success",
+                    claimed=result["claimed"], evaluated=result["evaluated"],
+                    skipped=result["skipped"], failed=result["failed"],
+                    # `redact_bounded_details` (via `log_event`) redacts and bounds
+                    # this list; it may otherwise carry per-deployment error text.
+                    errors=result["errors"],
                 )
-                for error in result["errors"]:
-                    print(f"[agents] {error}")
         except Exception as exc:  # noqa: BLE001
             # A broken pass must not kill the loop; the next tick retries.
-            print(f"[agents] loop warning: {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.agents.loop_warning", str(exc),
+                job="agents", result="failure", error_code=type(exc).__name__,
+            )
         await asyncio.sleep(settings.agent_worker_interval_seconds)

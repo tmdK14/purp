@@ -8,6 +8,9 @@ from ..collectors.hyperliquid import HyperliquidAdapter
 from ..database import engine
 from ..models import AgentTradingAccount, ExecutionIntent
 from ..services.execution import sync_hyperliquid_intent, sync_lighter_intent
+from ..v1.observability.logging import get_logger, log_event
+
+_log = get_logger(__name__)
 
 
 async def sync_open_execution_intents_once() -> dict:
@@ -29,5 +32,10 @@ async def sync_open_execution_intents_once() -> dict:
                     synced += 1
                 except Exception as exc:  # noqa: BLE001
                     failed += 1
-                    print(f"[execution] sync intent={intent.id} failed: {type(exc).__name__}")
+                    log_event(
+                        _log, "ERROR", "job.execution.sync_intent_failed",
+                        "execution intent sync failed",
+                        job="execution", result="failure",
+                        intent_id=intent.id, error_code=type(exc).__name__,
+                    )
     return {"synced": synced, "failed": failed}

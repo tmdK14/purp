@@ -14,6 +14,9 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel, create_engine
 
 from .config import settings
+from .v1.observability.logging import get_logger, log_event
+
+_log = get_logger(__name__)
 
 _is_sqlite = settings.database_url.startswith("sqlite")
 connect_args = {"check_same_thread": False} if _is_sqlite else {}
@@ -448,9 +451,11 @@ def _repair_stamped_but_ahead(cfg) -> None:
         stamped_to = entry["revision"]
 
     if stamped_to is not None:
-        print(
-            f"[db] schema already contains tables through {stamped_to}; "
-            f"stamping past it rather than re-creating them"
+        log_event(
+            _log, "INFO", "db.migration.stamped_ahead",
+            "schema already contains tables through the given revision; "
+            "stamping past it rather than re-creating them",
+            stamped_to=stamped_to,
         )
         with engine.begin() as connection:
             cfg.attributes["connection"] = connection
@@ -480,7 +485,10 @@ def migrate() -> None:
         # leaving `upgrade` with nothing to do and the schema empty.
         _create_baseline_tables(engine)
         ensure_schema()
-        print("[db] adopting pre-Alembic database; stamping baseline")
+        log_event(
+            _log, "INFO", "db.migration.adopting_baseline",
+            "adopting pre-Alembic database; stamping baseline",
+        )
     # Hand Alembic this engine's connection rather than letting env.py construct
     # one from the URL, so the migration provably runs against the same database
     # the application just inspected.
@@ -513,9 +521,11 @@ def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
             return
         except OperationalError as exc:
             last = exc
-            print(
-                f"[db] not ready (attempt {attempt}/{max_attempts}): "
-                f"{type(exc).__name__}; retrying in {delay}s"
+            log_event(
+                _log, "WARNING", "db.migration.not_ready",
+                "database not ready; retrying",
+                attempt=attempt, max_attempts=max_attempts,
+                error_code=type(exc).__name__, retry_delay_seconds=delay,
             )
             time.sleep(delay)
     raise last  # type: ignore[misc]
