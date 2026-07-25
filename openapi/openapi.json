@@ -19862,6 +19862,702 @@
         ]
       }
     },
+    "/v1/admin/flags/paper-deposits/disable": {
+      "post": {
+        "description": "Narrows the global `paper_deposits_enabled` emergency flag to disabled, blocking new deposits at the real deposit gate (`vaults/deposits.py`). The response reports `env_baseline`, `global_override`, and the final `effective` state. Rejected with 409 if already disabled.",
+        "operationId": "adminFlagPaperDepositsDisable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminflagpaperdepositsdisable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Disable paper deposits (emergency kill switch)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/flags/paper-deposits/enable": {
+      "post": {
+        "description": "Clears the global `paper_deposits_enabled` override, restoring the environment baseline. Can NEVER force-enable deposits if the environment itself has them disabled. The response reports `env_baseline`, `global_override`, and the final `effective` state. Rejected with 409 if there is no override to clear.",
+        "operationId": "adminFlagPaperDepositsEnable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminflagpaperdepositsenable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Re-enable paper deposits (clear the emergency override)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/flags/paper-trading/disable": {
+      "post": {
+        "description": "Narrows the global `paper_trading_enabled` emergency flag to disabled, blocking new `open`/`increase` runtime trade intents at the chokepoint (`runtime_routes.py`). The response reports `env_baseline`, `global_override`, and the final `effective` state, computed with the same `emergency_flag_state` resolver the real gate enforces. Rejected with 409 if already disabled.",
+        "operationId": "adminFlagPaperTradingDisable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminflagpapertradingdisable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Disable paper trading (emergency kill switch)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/flags/paper-trading/enable": {
+      "post": {
+        "description": "Clears the global `paper_trading_enabled` override, restoring the environment baseline. Can NEVER force-enable trading if the environment itself has it disabled -- only the override is cleared, never forced to `true`. The response reports `env_baseline`, `global_override`, and the final `effective` state. Rejected with 409 if there is no override to clear.",
+        "operationId": "adminFlagPaperTradingEnable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminflagpapertradingenable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Re-enable paper trading (clear the emergency override)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/flags/paper-withdrawals/disable": {
+      "post": {
+        "description": "Narrows the global `paper_withdrawals_enabled` emergency flag to disabled, blocking new withdrawals at the real withdrawal gate (`vaults/withdrawals.py`). The response reports `env_baseline`, `global_override`, and the final `effective` state. Rejected with 409 if already disabled.",
+        "operationId": "adminFlagPaperWithdrawalsDisable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminflagpaperwithdrawalsdisable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Disable paper withdrawals (emergency kill switch)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/flags/paper-withdrawals/enable": {
+      "post": {
+        "description": "Clears the global `paper_withdrawals_enabled` override, restoring the environment baseline. Can NEVER force-enable withdrawals if the environment itself has them disabled. The response reports `env_baseline`, `global_override`, and the final `effective` state. Rejected with 409 if there is no override to clear.",
+        "operationId": "adminFlagPaperWithdrawalsEnable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminflagpaperwithdrawalsenable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Re-enable paper withdrawals (clear the emergency override)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
     "/v1/admin/jobs/vault-accounting/run": {
       "post": {
         "description": "Snapshots, aggregation, fee settlement (when enabled) and invariant checks. Every step is idempotent; running twice changes nothing.",
