@@ -171,6 +171,7 @@ def _create_baseline_tables(target_engine) -> None:
     Index("ix_audit_events_timestamp", audit_events.c.timestamp)
     historical.create_all(target_engine, checkfirst=True)
 
+    markets_pre_existing = "markets" in set(inspect(target_engine).get_table_names())
     SQLModel.metadata.create_all(
         target_engine,
         tables=[
@@ -179,6 +180,19 @@ def _create_baseline_tables(target_engine) -> None:
             if name in _BASELINE_TABLES and name != "audit_events"
         ],
     )
+    # ws2admin0001 (Phase 6 WS2) adds ``markets.admin_disabled``. The pre-Alembic
+    # baseline predates that revision, but ``markets`` is a baseline table built
+    # from today's live model above, so a *freshly created* baseline ``markets``
+    # would wrongly carry the column and make the migration doctor correctly
+    # report ws2admin0001 as a partial revision (column present, its tables
+    # absent). Strip it so the synthetic baseline matches the true historical
+    # shape — but only from a ``markets`` table we just created here, never from a
+    # pre-existing one (a real adopted DB keeps whatever columns it already has).
+    if not markets_pre_existing:
+        markets_columns = {c["name"] for c in inspect(target_engine).get_columns("markets")}
+        if "admin_disabled" in markets_columns:
+            with target_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE markets DROP COLUMN admin_disabled"))
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
