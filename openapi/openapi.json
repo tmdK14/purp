@@ -3313,7 +3313,8 @@
           "ACCOUNTING_MISMATCH",
           "CURSOR_INVALID",
           "AGENT_NOT_FOUND",
-          "DEVELOPER_NOT_FOUND"
+          "DEVELOPER_NOT_FOUND",
+          "MARKET_DISABLED"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -19966,6 +19967,256 @@
         "summary": "Run one vault-accounting job cycle",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/v1/admin/markets/{market_id}/disable": {
+      "post": {
+        "description": "Sets `markets.admin_disabled = true`, independent of `is_active` (the venue-listing signal the stale-market job manages). The runtime trade-intent chokepoint rejects new `open`/`increase` intents on this market with `MARKET_DISABLED`; `reduce`/`close` keep flowing so a vault can still de-risk out of it. Rejected with 409 if the market is already disabled.",
+        "operationId": "adminMarketDisable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "market_id",
+            "required": true,
+            "schema": {
+              "title": "Market Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminmarketdisable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Disable a market (admin kill switch)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/markets/{market_id}/enable": {
+      "post": {
+        "description": "Clears ONLY `markets.admin_disabled` back to false. Never forces `is_active` true -- that remains whatever the stale-market job's own venue-freshness judgment last set; a re-enabled market can still read `is_active=false` if it is stale. Rejected with 409 if the market is not currently disabled.",
+        "operationId": "adminMarketEnable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "market_id",
+            "required": true,
+            "schema": {
+              "title": "Market Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminmarketenable",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Re-enable a market (clear the admin kill switch)",
+        "tags": [
+          "admin-controls"
         ]
       }
     },

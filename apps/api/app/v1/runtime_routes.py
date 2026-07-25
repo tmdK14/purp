@@ -2,11 +2,11 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from ..config import settings
 from ..database import get_session
-from ..models import AgentDeployment
+from ..models import AgentDeployment, Market
 from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
@@ -58,6 +58,24 @@ from .schemas import (
 
 
 router = APIRouter(prefix="/v1/runtime", tags=["runtime"])
+
+
+def _market_admin_disabled(session: Session, symbol: str) -> bool:
+    """Whether any ``markets`` row for ``symbol`` carries the admin kill switch.
+
+    Symbol matching is case-insensitive, mirroring the normalized-cache lookup
+    in ``risk/context.py::_market_book`` -- a trade intent's `market` field is
+    a free-form symbol string, not a market ID, and this must agree with
+    whatever row the admin control's `/markets/{market_id}/disable` most
+    recently flipped. If more than one venue lists the same symbol, the
+    intent is blocked if *any* of them is admin-disabled: this is a safety
+    gate, and it must never look past a disabled row to find a permissive one.
+    """
+    return session.exec(
+        select(Market).where(
+            Market.symbol.ilike(symbol), Market.admin_disabled.is_(True)
+        )
+    ).first() is not None
 
 
 def optional_readiness_run(
@@ -446,6 +464,19 @@ def runtime_trade_intent(
                     409,
                     ErrorCode.PAPER_TRADING_DISABLED,
                     "Paper trading is disabled",
+                )
+            # Per-market admin kill switch (Phase 6 WS2 Task 10, control 8a):
+            # additional to -- never a replacement for -- the global paper-
+            # trading chokepoint above. Only open/increase is blocked here;
+            # reduce/close on a disabled market must keep flowing so a vault
+            # can still de-risk out of a market an operator just disabled,
+            # exactly like the global gate's reduce/close carve-out.
+            if _market_admin_disabled(session, request.market):
+                raise V1Error(
+                    409,
+                    ErrorCode.MARKET_DISABLED,
+                    "Market is disabled by an administrator",
+                    {"market": request.market},
                 )
         # Live path: full risk -> execution orchestration, which owns its commit.
         # A readiness intent identified by either the header or the payload keeps

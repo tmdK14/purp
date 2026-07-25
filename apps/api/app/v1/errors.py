@@ -49,6 +49,8 @@ class ErrorCode(StrEnum):
     CURSOR_INVALID = "CURSOR_INVALID"
     AGENT_NOT_FOUND = "AGENT_NOT_FOUND"
     DEVELOPER_NOT_FOUND = "DEVELOPER_NOT_FOUND"
+    # Phase 6 WS2 admin controls.
+    MARKET_DISABLED = "MARKET_DISABLED"
 
 
 class V1Error(Exception):

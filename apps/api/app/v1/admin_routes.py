@@ -21,7 +21,7 @@ from sqlmodel import Session, select
 
 from ..config import settings
 from ..database import get_session
-from ..models import AgentDeployment, StrategyAgent
+from ..models import AgentDeployment, Market, StrategyAgent
 from .admin_auth import AdminPrincipal, require_admin_principal
 from .admin_controls import AdminControlRequest, execute_admin_control
 from .credentials import revoke_credential_in_transaction
@@ -886,6 +886,161 @@ def admin_key_revoke_all_endpoint(
         audit_action="admin.key.revoke_all",
         resource_type="agent",
         resource_id=str(agent_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+# ---------------------------------------------------------------------------
+# Controls 8a-8b (Task 10): per-market disable / enable, distinct from
+# ``Market.is_active`` (venue-reported listing status, managed by the
+# stale-market job -- see ``deactivate_stale_markets`` in
+# ``services/queries.py``, which only ever touches ``is_active`` and must
+# never clear ``admin_disabled``: the operator's kill switch is sticky).
+# ---------------------------------------------------------------------------
+
+
+def _load_market(session: Session, market_id: int) -> Market:
+    market = session.get(Market, market_id)
+    if market is None:
+        raise HTTPException(status_code=404, detail="market not found")
+    return market
+
+
+def _lock_market(session: Session, market_id: int) -> Market:
+    return session.exec(
+        select(Market).where(Market.id == market_id).with_for_update()
+    ).one()
+
+
+def _market_disable_apply(session: Session, market: Market) -> tuple[dict, dict, dict]:
+    """Set the admin kill switch, blocking new open/increase intents on this
+    market at the runtime chokepoint (``runtime_routes.py::runtime_trade_intent``).
+
+    Existing non-terminal exposure-increasing paper orders are not cancelled
+    here: the current paper-execution architecture (``execution/paper.py``)
+    has no order-cancellation primitive at all (no `/cancel` endpoint, no
+    background matcher that revisits resting orders) for ANY actor, admin or
+    otherwise -- market orders settle synchronously within the same request
+    that submitted them, so there is never a non-terminal *market* order left
+    over once this control returns. A resting ``gtc`` *limit* order that
+    missed its fill can stay ``submitted``, but cancelling it would require
+    inventing a wholly new cancellation primitive, which is out of scope for
+    this control and would touch shared execution architecture Task 10 is not
+    authorised to change. Reduce/close intents are deliberately left able to
+    flow (checked in the runtime chokepoint, not here) so a vault can still
+    de-risk out of a market an operator just disabled.
+    """
+    if market.admin_disabled:
+        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, "market is already disabled")
+
+    before = {"admin_disabled": market.admin_disabled}
+    market.admin_disabled = True
+    session.add(market)
+    after = {"admin_disabled": market.admin_disabled}
+
+    response_body = {
+        "market_id": market.id,
+        "action": "market_disable",
+        "admin_disabled": market.admin_disabled,
+        "is_active": market.is_active,
+    }
+    return before, after, response_body
+
+
+def _market_enable_apply(session: Session, market: Market) -> tuple[dict, dict, dict]:
+    """Clear ONLY the admin kill switch. `is_active` is never forced true here
+    -- it stays whatever the stale-market job last decided (a market can be
+    admin-enabled yet still `is_active=False` if it has gone stale, and this
+    control never overrides that independent judgment).
+    """
+    if not market.admin_disabled:
+        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, "market is not disabled")
+
+    before = {"admin_disabled": market.admin_disabled}
+    market.admin_disabled = False
+    session.add(market)
+    after = {"admin_disabled": market.admin_disabled}
+
+    response_body = {
+        "market_id": market.id,
+        "action": "market_enable",
+        "admin_disabled": market.admin_disabled,
+        "is_active": market.is_active,
+    }
+    return before, after, response_body
+
+
+@admin_controls_router.post(
+    "/markets/{market_id}/disable",
+    operation_id="adminMarketDisable",
+    summary="Disable a market (admin kill switch)",
+    description=(
+        "Sets `markets.admin_disabled = true`, independent of `is_active` "
+        "(the venue-listing signal the stale-market job manages). The "
+        "runtime trade-intent chokepoint rejects new `open`/`increase` "
+        "intents on this market with `MARKET_DISABLED`; `reduce`/`close` "
+        "keep flowing so a vault can still de-risk out of it. Rejected with "
+        "409 if the market is already disabled."
+    ),
+)
+def admin_market_disable_endpoint(
+    market_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_market(session, market_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/markets/{market_id}/disable",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_market(db, market_id),
+        apply=_market_disable_apply,
+        audit_action="admin.market.disable",
+        resource_type="market",
+        resource_id=str(market_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+@admin_controls_router.post(
+    "/markets/{market_id}/enable",
+    operation_id="adminMarketEnable",
+    summary="Re-enable a market (clear the admin kill switch)",
+    description=(
+        "Clears ONLY `markets.admin_disabled` back to false. Never forces "
+        "`is_active` true -- that remains whatever the stale-market job's "
+        "own venue-freshness judgment last set; a re-enabled market can "
+        "still read `is_active=false` if it is stale. Rejected with 409 if "
+        "the market is not currently disabled."
+    ),
+)
+def admin_market_enable_endpoint(
+    market_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_market(session, market_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/markets/{market_id}/enable",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_market(db, market_id),
+        apply=_market_enable_apply,
+        audit_action="admin.market.enable",
+        resource_type="market",
+        resource_id=str(market_id),
         request_id=request_id(http_request),
     )
     return {**result.response_body, "replayed": result.replayed}
