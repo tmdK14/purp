@@ -325,13 +325,18 @@ frontend operational signals:
   is specified to fail the build or disable emission safely, never to
   produce malformed CSP.
 
-**As of this backend snapshot (`7c78f69`), the frontend implementation of
-D6 has not landed.** No `analytics.ts` operational-event allowlist and no
-CSP-origin change to the frontend header generator exist yet in this
-repository. This section documents the approved design contract those
-files are specified to satisfy; the frontend build task itself (and, once
-built, wiring the allowlisted events to their trigger call sites in the
-product UI) is a documented follow-up, not yet exercised or verified.
+**Implementation status:** the D6 contract above is **implemented in the
+separate `purp-app` frontend repository** (`lib/analytics.ts` operational-event
++ property allowlists with drop-unknown/oversized/shape-redaction, and
+`scripts/generate-headers.mjs` `deriveAnalyticsOrigin` parse/validate that emits
+only a normalized `scheme://host[:port]` into CSP `connect-src`, failing the
+build on an invalid receiver). It is not present in *this* backend repository
+because it is a frontend concern. Emission stays disabled by default (no
+receiver ⇒ no request), so no ingestion is claimed. The remaining follow-up
+(not part of WS3) is **wiring the allowlisted events to their trigger call
+sites** in the product UI (error boundaries, API-timeout handlers, wallet-connect
+failure, deposit/create-agent flows) — the transport, allowlist, and CSP
+contract are in place; the emission call sites are the deferred piece.
 
 ---
 
@@ -346,9 +351,11 @@ product UI) is a documented follow-up, not yet exercised or verified.
 - **External metrics scraper / Alertmanager / paging** -- alert rules
   validated locally only; no external delivery, evaluation, or production
   alerting exercised -- **UNVERIFIED**.
-- **Live analytics ingestion** -- no receiver configured, emission stays
-  disabled by default, and the frontend D6 implementation itself has not
-  yet landed in this repository -- **UNVERIFIED/DISABLED**.
+- **Live analytics ingestion** -- the frontend D6 transport/allowlist/CSP
+  contract is implemented in `purp-app`, but emission stays disabled by
+  default (no receiver ⇒ no request), and no receiver/ingestion is
+  configured or exercised -- **UNVERIFIED/DISABLED**. The event-to-call-site
+  wiring in the product UI is a deferred frontend follow-up.
 - Carried from prior workstreams (unchanged): PostgreSQL migration
   execution -- UNVERIFIED; live `purp-admin` login -- UNVERIFIED;
   cross-platform OS keychain -- UNVERIFIED; CI runners -- UNVERIFIED;
