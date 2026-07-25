@@ -1,7 +1,7 @@
 # Phase 6 WS2 — Admin Controls & Emergency Ops (Design Specification)
 
 - **Date:** 2026-07-25
-- **Status:** Design — awaiting owner review before the WS2 implementation plan is written.
+- **Status:** Design — owner design decisions incorporated (2026-07-25, §9). Awaiting final owner sign-off on this spec before the WS2 implementation plan is written.
 - **Depends on:** WS1 frozen (backend `6d8808f`, frontend `3ddf647`). Master design `e0e1d59`.
 - **Scope:** local build + verify, no deploy. Nothing pushed/published/deployed/merged/tagged. Paper-only; `restricted_live`/`public_live` stay off and impossible at the DB layer.
 - **Evidence categories:** IMPLEMENTED / LOCALLY EXECUTED / SYNTAX-VALIDATED / DOCUMENTED / UNVERIFIED.
@@ -27,14 +27,29 @@ Today `is_admin` is granted **only** by a matching `X-Admin-Token` (`services/au
 - Constant-time compare (already done in WS1). **The raw token is never written to audit logs** — audit records a *bounded machine principal identifier* (e.g. `machine_admin` + a configured key label), never the secret.
 - Used by CI, smoke tests, and emergency automation.
 
-### 2.2 Human admin (new — audience-scoped, short-lived)
+### 2.2 Human admin (new — separate AdminSession, short-lived)
 - New config `PURP_ADMIN_ADDRESSES` (comma-separated, normalized). **Validated at startup; fail closed on malformed values.** Default empty ⇒ no wallet admins.
-- A human admin obtains a **short-lived, admin-audience token** only via the loopback-nonce login (§3). That token, when presented, yields `Principal(is_admin=True, principal_type="human_admin", address=<allowlisted wallet>)`.
-- **Audience scoping (binding):** the admin-audience token authenticates **only** admin endpoints; it **cannot** authenticate normal runtime/app operations. Conversely, a normal app/wallet session (even from an allowlisted address) is **not** admin — admin authority requires the dedicated admin-audience token. This prevents an ordinary wallet session from silently carrying admin power and keeps blast radius bounded.
-- Wallet address is derived only from the verified session, never a header/body. Normalized exact compare.
+- A human admin obtains a **short-lived admin bearer token** (backed by a dedicated `AdminSession`, §2.3) only via the loopback-nonce login (§3). Presented on an admin endpoint, it yields `Principal(is_admin=True, principal_type="human_admin", address=<allowlisted wallet>)`.
+- **Strict separation (binding):** a normal `UserSession` token must **never** authenticate an admin endpoint; an `AdminSession` token must **never** authenticate ordinary app/investor/runtime/wallet-session endpoints. Admin auth uses a **dedicated `require_human_admin` dependency** (distinct from `require_principal`/`require_wallet_principal`).
+- **Allowlist re-checked on EVERY request** — not only at session creation. Removing a wallet from `PURP_ADMIN_ADDRESSES` (or restarting with it removed) immediately revokes that session's authority, even before expiry.
+- Wallet address derived only from the verified session; normalized exact compare.
 
-### 2.3 Token model (design choice for the plan to finalize)
-Least-invasive: add an `audience` column to `UserSession` (default `"app"`; admin login mints `audience="admin"` with a short TTL, e.g. `PURP_ADMIN_SESSION_TTL_MINUTES` default 15). `require_principal` resolves an `audience="admin"` session whose address ∈ `PURP_ADMIN_ADDRESSES` to a human-admin principal, and **rejects** `audience="admin"` tokens on non-admin routes (and `audience="app"` tokens on admin routes). Human-admin tokens support explicit logout/revocation (reuse WS1 `revoke_session`/`revoke_all_sessions`). Alternative (separate `AdminSession` model) is heavier; the plan picks one.
+### 2.3 Token model — separate `AdminSession` (owner decision 2026-07-25)
+Structural separation is chosen over an audience flag on `UserSession`: a future missed audience check must never be able to turn an ordinary wallet session into an admin-auth path. Flow:
+
+```text
+wallet authentication → allowlist check → one-time CLI exchange code → short-lived AdminSession → admin-only bearer token
+```
+
+**`AdminSession` model (new table + reversible migration):** `id`, `token_hash` (hash only — **no raw token stored**), `wallet_address`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `purpose="human_admin_cli"`, `exchange_request_id`, optional bounded client/machine metadata.
+
+**Boundaries (binding):**
+- Short-lived: **10–15 min** TTL (`PURP_ADMIN_SESSION_TTL_MINUTES`, default 15).
+- Exchange codes expire within **~60s**, single-use, bound to the CLI request (state/PKCE).
+- Explicit CLI **logout** and **revoke-all-human-admin-sessions** (set `revoked_at`).
+- Store only a hash of the token; validate via `hmac`/constant-time hash compare.
+- Audit the **session id** and **wallet address**, never the raw token.
+- Machine administration stays entirely on the separate `X-Admin-Token` path — no `AdminSession` involved.
 
 ### 2.4 Audit fields (every admin request)
 `principal_type` (human_admin | machine_admin), wallet address **or** bounded machine-key identifier, endpoint, action, target, result, `request_id`, timestamp — via `record_audit_event` (`v1/audit.py:11`, which already carries `actor_type`, `before`, `after`, `request_id`, `outcome`).
@@ -71,8 +86,9 @@ purp-admin login
 
 **New backend surface for the flow (indicative; plan finalizes):**
 - `POST /auth/admin/challenge` — mint a one-time admin-login challenge bound to a CLI-supplied `state` (and PKCE `code_challenge`); short TTL.
-- Reuse `POST /auth/verify`-style signature verification, but gated on `address ∈ PURP_ADMIN_ADDRESSES`, minting an `audience="admin"` session and returning a **one-time exchange code** to the loopback callback.
-- `POST /auth/admin/exchange` — CLI exchanges `{code, code_verifier, state}` for the short-lived admin token. Single-use; bound to the original request.
+- Reuse `POST /auth/verify`-style EIP-191 signature verification, but gated on `address ∈ PURP_ADMIN_ADDRESSES`, then issue a **one-time exchange code** (single-use, **~60s TTL**, bound to `state`/`exchange_request_id`) to the loopback callback.
+- `POST /auth/admin/exchange` — CLI exchanges `{code, code_verifier, state}` for the short-lived admin bearer token, which mints the **`AdminSession`** (§2.3). Single-use; the code cannot be replayed.
+- `POST /auth/admin/logout` and `POST /auth/admin/logout-all` — revoke the current / all human-admin sessions (set `revoked_at`).
 
 The wallet-auth primitives to build on: `issue_nonce` (`services/auth.py:41`), `verify_signature` (`:58`), session minting (`:76-87`), `AuthNonce`/`UserSession` models.
 
@@ -103,8 +119,10 @@ Backing status: **E**=exists, **W**=function/field exists but unwired, **G**=gap
 
 Notes:
 - **Reversible=no** controls (6, 7) must state that plainly in the CLI confirmation preview.
-- Controls **13/14** are *actions*; "idempotency" means a repeated `Idempotency-Key` returns the prior run's stored result rather than re-running.
-- **New state/migrations required:** control 12 (`StrategyAgent.performance_under_review` + reversible migration), control 8 (sticky admin-disable so the stale-market job can't re-enable an admin-disabled market), controls 3/4 (a setter path for `Vault.deposits_enabled`, which currently has no writer).
+- **Controls 9–11 get paired `disable` AND `enable` endpoints** (owner decision): `POST /v1/admin/flags/{paper-trading|paper-deposits|paper-withdrawals}/{disable|enable}`. Each is a thin wrapper over the existing `set_feature_override` (`feature_flags.py:102`) — **no duplicated flag state machinery**. Each request requires non-empty reason, explicit confirm, idempotency key, and (where useful) an *expected current state / revision*; the response returns the **final effective flag state**. Precise audit events `admin.flag.paper_trading.disable` / `.enable`, etc. The generic `PUT /v1/admin/feature-flags` stays for internal compatibility (candidate to restrict to machine-admin later) but is **not** the operator interface.
+- **Control 13 (NAV recalc) — targeted, owner-specified:** `POST /v1/admin/vaults/{vault_id}/nav/recalculate` must lock/serialize work for that vault; recompute **one** authoritative NAV snapshot with fresh marks and the existing Phase 4 accounting logic; **refuse when required marks are unavailable**; **never alter historical ledger entries**; record trigger `admin_manual_recalculation`; return previous state, new state, snapshot id, request id, audit-event id; idempotent per (vault, idempotency key). Wraps `compute_nav`/`record_snapshot` — no duplicated accounting logic.
+- **Control 14 (reconciliation) — scoped diagnostics, owner-specified:** `POST /v1/admin/reconciliation/run` takes an explicit **scope object** — `scope ∈ {vault, agent, market, accounting-period, global}`, a target id, and a bounded `checks[]` (cash, positions, orders_fills, shares, nav, fees, …). **`global` only when explicitly requested — an omitted target never silently becomes global.** **Defaults to diagnostics (dry-run), not automatic repair;** returns structured mismatches with stable codes; **never "fixes" by deleting or editing ledger history** — any remediation is a *separate explicit compensating action*. Audit records scope, checks, mismatch count, duration, result. Wraps `reconcile_due_accounts`/`sync_open_execution_intents_once` — no duplicated logic.
+- **New state/migrations required:** control 12 (`StrategyAgent.performance_under_review` + reversible migration), control 8 (explicit `admin_disabled` marker distinct from `is_active`, so `deactivate_stale_markets`/collector can't auto-re-enable an admin-disabled market), controls 3/4 (a setter path for `Vault.deposits_enabled`, which currently has no writer), and the `AdminSession` table (§2.3).
 
 ---
 
@@ -129,6 +147,19 @@ Notes:
 - Returns `request_id`, `audit_event_id`, and final state; `--json` for CI.
 - Never prints tokens or secrets.
 
+Representative commands (explicit, no raw flag names):
+```bash
+purp-admin login
+purp-admin agent pause --agent-id <id> --reason "Market data integrity incident" --confirm
+purp-admin paper-trading disable --reason "Execution incident" --confirm
+purp-admin deposits close --vault-id <id> --reason "Accounting reconciliation" --confirm
+purp-admin withdrawals close --reason "NAV unavailable" --confirm
+purp-admin key revoke-all --agent-id <id> --reason "Suspected key compromise" --confirm
+purp-admin vault nav-recalculate --vault-id <id> --reason "NAV stale after market recovery" --confirm
+purp-admin reconcile --scope vault --vault-id <id> --checks cash,shares,nav,fees --reason "Investigating mismatch" --confirm
+purp-admin logout
+```
+
 ## 7. Acceptance criteria (WS2)
 
 1. All 14 controls implemented with role-based authz, mandatory reason, confirmation, idempotency, audit event, safe error — matched by tests.
@@ -147,10 +178,12 @@ Notes:
 
 ---
 
-## 9. Open questions for owner review
+## 9. Resolved design decisions (owner, 2026-07-25)
 
-1. **Token model (§2.3):** add `audience` to `UserSession` (recommended, least-invasive) vs a separate `AdminSession` model?
-2. **Control 8 stickiness (§4):** confirm an admin-disabled market must NOT be auto-re-enabled by `deactivate_stale_markets`/collector — introduce an explicit `admin_disabled` marker distinct from `is_active`?
-3. **Controls 9–11 surface:** dedicated per-flag endpoints (as tabled) vs reuse the existing generic `PUT /v1/admin/feature-flags`? Dedicated endpoints give clearer audit/CLI ergonomics; the generic one already exists.
-4. **NAV/reconciliation scope (13/14):** per-vault NAV recalc + per-scope reconciliation (as tabled), or reuse the existing global `POST /v1/admin/jobs/vault-accounting/run` and `/jobs/execution-sync-once`?
-5. **Admin session TTL** default (proposed 15 min) and whether `purp-admin login` should auto-refresh or require re-login.
+1. **Token model:** **separate `AdminSession` model** (§2.3), not an audience flag on `UserSession`. Dedicated `require_human_admin`; allowlist re-checked every request; hash-only storage.
+2. **Control 8 stickiness:** **yes** — explicit `admin_disabled` marker distinct from `is_active`; the stale-market job must not auto-re-enable an admin-disabled market.
+3. **Controls 9–11 surface:** **dedicated per-flag `disable`/`enable` endpoints** wrapping `set_feature_override`; generic `PUT /v1/admin/feature-flags` retained for internal compatibility only.
+4. **NAV/reconciliation scope:** **targeted per-vault NAV recalc + scoped reconciliation** (`vault|agent|market|accounting-period|global`, `global` only when explicit); diagnostics/dry-run default; never alter ledger history; wrap existing services.
+5. **Admin session TTL:** **10–15 min** (default 15); `purp-admin login` re-authenticates (no silent long-lived refresh); explicit logout + revoke-all supported.
+
+All five resolved — no open questions remain for the implementation plan.
