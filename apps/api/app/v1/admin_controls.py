@@ -154,9 +154,15 @@ def execute_admin_control(
     # Step 5: apply the mutation.
     before, after, response_body = apply(session, target)
 
-    # Step 6: write the audit event in the same transaction. If this raises
-    # (e.g. a monkeypatched failure, or a real DB error), the exception
-    # propagates without a commit -- the mutation above is never persisted.
+    # Step 6: write the audit event in the same transaction. `before`/`after`
+    # are redacted and bounded here -- at the framework level -- so that no
+    # downstream control's `apply()` can ever land a secret in the
+    # append-only, permanent AuditEvent table. `None` is passed through
+    # untouched (no prior/new state to redact). If this raises (e.g. a
+    # monkeypatched failure, or a real DB error), the exception propagates
+    # without a commit -- the mutation above is never persisted.
+    redacted_before = redact_bounded_details(before) if before is not None else None
+    redacted_after = redact_bounded_details(after) if after is not None else None
     audit_event = record_audit_event(
         session,
         actor_id=principal.actor_id,
@@ -164,8 +170,8 @@ def execute_admin_control(
         action=audit_action,
         resource_type=resource_type,
         resource_id=resource_id,
-        before=before,
-        after=after,
+        before=redacted_before,
+        after=redacted_after,
         request_id=request_id,
     )
 

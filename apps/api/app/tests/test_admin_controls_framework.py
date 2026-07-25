@@ -271,6 +271,57 @@ def test_stored_replay_response_is_bounded_and_secret_free(session):
     assert "sk-" not in str(stored.response_body)
 
 
+def test_same_key_different_action_returns_idempotency_conflict(session):
+    target = _make_target(session)
+    _run(session, target, audit_action="flag.disable")
+    with pytest.raises(V1Error) as exc:
+        _run(session, target, audit_action="flag.enable")
+    assert exc.value.code == ErrorCode.IDEMPOTENCY_CONFLICT
+
+
+def test_reason_boundary_values_accepted():
+    validate_reason("x" * 8)  # exactly 8 chars, must not raise
+    validate_reason("x" * 500)  # exactly 500 chars, must not raise
+
+    with pytest.raises(V1Error):
+        validate_reason("x" * 7)
+    with pytest.raises(V1Error):
+        validate_reason("x" * 501)
+
+
+def test_audit_before_after_are_redacted(session):
+    target = _make_target(session)
+
+    def _apply_with_secret(session: Session, target: FeatureFlagOverride):
+        before = {"enabled": target.enabled, "api_key": "sk-" + "a" * 40}
+        target.enabled = False
+        session.add(target)
+        session.flush()
+        after = {"enabled": target.enabled, "api_key": "sk-" + "b" * 40}
+        return before, after, {"flag_id": target.id, "enabled": target.enabled}
+
+    result = execute_admin_control(
+        session,
+        principal=HUMAN_PRINCIPAL,
+        endpoint="/v1/admin/flags/disable",
+        idempotency_key="audit-secret-key",
+        request_payload={"reason": VALID_REASON, "confirm": True, "expected_state": None},
+        target_lock=_target_lock_for(target.id),
+        apply=_apply_with_secret,
+        audit_action="flag.disable",
+        resource_type="feature_flag_override",
+        resource_id=str(target.id),
+        request_id="req_test",
+    )
+
+    event = session.get(AuditEvent, result.audit_event_id)
+    assert event is not None
+    assert "sk-" not in str(event.before)
+    assert "sk-" not in str(event.after)
+    assert "[REDACTED]" in event.before["api_key"]
+    assert "[REDACTED]" in event.after["api_key"]
+
+
 def test_target_is_locked_before_mutation(session):
     target = _make_target(session)
     call_order: list[str] = []
