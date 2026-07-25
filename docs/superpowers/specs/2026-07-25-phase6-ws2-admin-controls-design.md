@@ -1,189 +1,253 @@
 # Phase 6 WS2 — Admin Controls & Emergency Ops (Design Specification)
 
 - **Date:** 2026-07-25
-- **Status:** Design — owner design decisions incorporated (2026-07-25, §9). Awaiting final owner sign-off on this spec before the WS2 implementation plan is written.
+- **Status:** **Design approved. Ready for WS2 implementation planning.** (Owner amendments 1–8 of 2026-07-25 incorporated. No further design round unless implementation discovery contradicts a decision here.)
 - **Depends on:** WS1 frozen (backend `6d8808f`, frontend `3ddf647`). Master design `e0e1d59`.
 - **Scope:** local build + verify, no deploy. Nothing pushed/published/deployed/merged/tagged. Paper-only; `restricted_live`/`public_live` stay off and impossible at the DB layer.
 - **Evidence categories:** IMPLEMENTED / LOCALLY EXECUTED / SYNTAX-VALIDATED / DOCUMENTED / UNVERIFIED.
+- **Bounded verification (carried from WS1):** focused tests per task; **one** backend full suite at workstream end; no full suite while a Critical/Important finding is open; one whole-workstream review before freeze.
 
 ---
 
 ## 1. Goal & boundaries
 
-Deliver a protected admin surface exposing the **14 emergency-ops controls** from the Phase 6 prompt, each with role-based authorization, mandatory reason, confirmation, idempotency, an audit event, and a safe error response — driven by a typed internal `purp-admin` CLI. **No casual button that silently edits financial records.**
+Deliver a protected admin surface exposing the **14 emergency-ops controls**, each with role-based authorization, mandatory reason, confirmation, idempotency, an audit event, and a safe error response — driven by a typed internal `purp-admin` CLI. **No casual button that silently edits financial records.**
 
-This spec is grounded in an inventory of the existing backend (`apps/api/app`). **8 of 14 controls already have backing operations; 6 are gaps** requiring new endpoints (and, for two, new state).
+Grounded in a verified inventory of `apps/api/app`: **8 of 14 controls have backing operations; 6 are gaps** needing new endpoints and (for three) new state.
 
-**Out of scope (deferred):** the DB role/permission system (operator/support/finance/security roles) and any browser admin page — both explicitly deferred by the master design.
+**Out of scope (deferred):** the DB role/permission system (operator/support/finance/security roles); any browser admin page; **reconciliation remediation / compensating entries** (WS2 reconciliation is diagnostics-only, §7).
 
 ---
 
-## 2. Admin authorization model (D1 — two principal types)
+## 2. Admin authorization — three explicit dependencies (Amendment 1)
 
-Today `is_admin` is granted **only** by a matching `X-Admin-Token` (`services/auth.py:98-107`); no wallet address is ever admin, and `UserSession` has no audience/role field. WS2 adds a **second, audience-scoped** admin principal for humans, without a role table.
-
-### 2.1 Machine admin (unchanged surface, hardened auditing)
-- `X-Admin-Token` → `Principal(is_admin=True, principal_type="machine_admin")`.
-- Constant-time compare (already done in WS1). **The raw token is never written to audit logs** — audit records a *bounded machine principal identifier* (e.g. `machine_admin` + a configured key label), never the secret.
-- Used by CI, smoke tests, and emergency automation.
-
-### 2.2 Human admin (new — separate AdminSession, short-lived)
-- New config `PURP_ADMIN_ADDRESSES` (comma-separated, normalized). **Validated at startup; fail closed on malformed values.** Default empty ⇒ no wallet admins.
-- A human admin obtains a **short-lived admin bearer token** (backed by a dedicated `AdminSession`, §2.3) only via the loopback-nonce login (§3). Presented on an admin endpoint, it yields `Principal(is_admin=True, principal_type="human_admin", address=<allowlisted wallet>)`.
-- **Strict separation (binding):** a normal `UserSession` token must **never** authenticate an admin endpoint; an `AdminSession` token must **never** authenticate ordinary app/investor/runtime/wallet-session endpoints. Admin auth uses a **dedicated `require_human_admin` dependency** (distinct from `require_principal`/`require_wallet_principal`).
-- **Allowlist re-checked on EVERY request** — not only at session creation. Removing a wallet from `PURP_ADMIN_ADDRESSES` (or restarting with it removed) immediately revokes that session's authority, even before expiry.
-- Wallet address derived only from the verified session; normalized exact compare.
-
-### 2.3 Token model — separate `AdminSession` (owner decision 2026-07-25)
-Structural separation is chosen over an audience flag on `UserSession`: a future missed audience check must never be able to turn an ordinary wallet session into an admin-auth path. Flow:
+The existing broad `Principal(is_admin=True)` path (`services/auth.py:98`, minted inside `require_principal` on `X-Admin-Token` at `:104-107`, then checked as `principal.is_admin` by every `admin_router` endpoint) is **ambiguous and must not remain**. WS2 replaces it with three dedicated dependencies.
 
 ```text
-wallet authentication → allowlist check → one-time CLI exchange code → short-lived AdminSession → admin-only bearer token
+require_machine_admin      # X-Admin-Token only
+require_human_admin        # Authorization: Bearer <admin-session-token> only
+require_admin_principal    # accepts either; returns ONE normalized AdminPrincipal
 ```
 
-**`AdminSession` model (new table + reversible migration):** `id`, `token_hash` (hash only — **no raw token stored**), `wallet_address`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `purpose="human_admin_cli"`, `exchange_request_id`, optional bounded client/machine metadata.
+### 2.1 Binding rules
+- **Human admin:** `Authorization: Bearer <admin-session-token>` (an `AdminSession` token, §2.3).
+- **Machine admin:** `X-Admin-Token`.
+- **Presenting BOTH credentials is rejected** (400/401, non-revealing) — never silently pick one.
+- Admin tokens are **never** passed through `require_principal`.
+- **No `UserSession` lookup inside admin authentication.** **No `AdminSession` lookup inside ordinary application authentication.**
+- Wrong-token-type failures are **non-revealing** (identical generic denial; never disclose which credential type was expected, nor whether a wallet is allowlisted).
+- `require_admin_principal` returns a normalized `AdminPrincipal{principal_type: "human_admin"|"machine_admin", actor_id, wallet_address|None, machine_key_label|None, admin_session_id|None}`.
+- **Refactor obligation:** the six existing `admin_router` endpoints (`v1/routes.py:1021` paper-grants, `:1604` fees/settle, `:1640` fee-accruals/reverse, `:1698` jobs/vault-accounting/run, `:1720` accounting/invariants, `:1759` feature-flags) and `require_admin` (`main.py:697`, guarding the `/jobs/*` ops endpoints) migrate onto these dependencies. `require_principal` **stops minting admin principals entirely**. Regression tests must prove each pre-existing admin endpoint still authorizes correctly and that a wallet `UserSession` can never reach any of them.
 
-**Boundaries (binding):**
-- Short-lived: **10–15 min** TTL (`PURP_ADMIN_SESSION_TTL_MINUTES`, default 15).
-- Exchange codes expire within **~60s**, single-use, bound to the CLI request (state/PKCE).
-- Explicit CLI **logout** and **revoke-all-human-admin-sessions** (set `revoked_at`).
-- Store only a hash of the token; validate via `hmac`/constant-time hash compare.
-- Audit the **session id** and **wallet address**, never the raw token.
-- Machine administration stays entirely on the separate `X-Admin-Token` path — no `AdminSession` involved.
+### 2.2 Human-admin allowlist
+- `PURP_ADMIN_ADDRESSES` (comma-separated, normalized). **Validated at startup; fail closed on malformed values.** Default empty ⇒ no wallet admins.
+- **Allowlist re-checked on EVERY request**, not only at session creation. Removing an address immediately removes authority, before session expiry.
+- Wallet address derived only from the verified `AdminSession`; normalized exact compare.
+
+### 2.3 `AdminSession` — separate model, indexed token lookup
+Structural separation (not an audience flag on `UserSession`): a future missed audience check must never turn an ordinary session into an admin-auth path.
+
+**Token format (Amendment 1):**
+```text
+purp_adm_<prefix>_<secret>
+```
+- `<prefix>` is stored **indexed** for O(1) lookup; `<secret>` is never stored.
+- Stored `token_hash` = **HMAC-SHA-256** using a **dedicated versioned admin-session pepper** (`PURP_ADMIN_SESSION_PEPPER`, `..._PEPPER_VERSION`, previous-peppers map) — mirroring the proven `PepperRegistry` pattern in `v1/credentials.py` (fail-closed when the pepper is absent).
+- Lookup = index on `token_prefix`, then **constant-time** hash compare. **Never scan all active sessions comparing hashes.**
+
+**Model `admin_sessions`:** `id`, `token_prefix` (indexed), `token_hash`, `pepper_version`, `wallet_address`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `purpose="human_admin_cli"`, `exchange_request_id` (FK → login request), optional bounded client metadata. **No raw token stored.**
+
+**Boundaries:** TTL **10–15 min** (`PURP_ADMIN_SESSION_TTL_MINUTES`, default 15); explicit CLI logout + revoke-all-human-admin-sessions (`revoked_at`); audit records the **session id + wallet address**, never the raw token; machine admin never creates an `AdminSession`.
 
 ### 2.4 Audit fields (every admin request)
-`principal_type` (human_admin | machine_admin), wallet address **or** bounded machine-key identifier, endpoint, action, target, result, `request_id`, timestamp — via `record_audit_event` (`v1/audit.py:11`, which already carries `actor_type`, `before`, `after`, `request_id`, `outcome`).
+`principal_type`, wallet address **or** bounded machine-key label (**never the raw `X-Admin-Token`**), `admin_session_id` (human), endpoint, action, target, result, `request_id`, timestamp — via `record_audit_event` (`v1/audit.py:11`; `AuditEvent` at `models.py:500` already carries `actor_type`, `before`, `after`, `request_id`, `outcome`).
 
-### 2.5 Required denial tests (D1)
-Non-allowlisted wallet; expired admin session; malformed `PURP_ADMIN_ADDRESSES` (startup fail-closed); ordinary user; an `audience="app"` token on an admin route; an `audience="admin"` token on a normal runtime route.
+### 2.5 Required denial tests
+Non-allowlisted wallet; expired `AdminSession`; revoked `AdminSession`; address removed from allowlist mid-session; malformed `PURP_ADMIN_ADDRESSES` (startup fail-closed); ordinary user; **`UserSession` token on an admin route**; **`AdminSession` token on an ordinary app/investor/runtime route**; both credentials presented simultaneously; unknown `token_prefix`; valid prefix + wrong secret.
 
 ---
 
-## 3. Human-admin CLI authentication — loopback-nonce (D2, owner-specified)
+## 3. Loopback login state machine (Amendment 2)
+
+**Reuses the existing browser wallet session — no second signature-verification implementation.**
 
 ```text
-purp-admin login
-→ CLI opens a local loopback listener on 127.0.0.1 (random port, random state)
-→ browser opens the existing wallet-auth flow
-→ backend issues a one-time, purpose-bound login challenge (admin audience)
-→ wallet signs through its normal provider (EIP-191, as today)
-→ backend verifies the wallet signature AND the admin allowlist
-→ browser returns a one-time exchange code to the loopback callback (bound to state)
-→ CLI exchanges the code for a short-lived admin-scoped token
+CLI creates login request
+→ browser opens an auth-only bridge route
+→ browser authenticates through the existing wallet flow
+→ authenticated browser approves the request
+→ backend re-checks the admin allowlist
+→ backend issues a one-use exchange code
+→ browser redirects to the exact loopback URI
+→ CLI exchanges code + verifier + state
+→ backend creates AdminSession
 ```
 
-**Binding boundaries (verbatim from owner):**
-- The CLI **never** handles wallet private keys or seed phrases.
-- The loopback callback binds to **`127.0.0.1`**, not all interfaces.
-- The callback **port and state are random**.
-- The **exchange code is single-use, short-lived, and bound to the CLI request** (state/PKCE-style binding).
-- Admin tokens are **audience-scoped** and cannot authenticate normal runtime operations.
-- Human-admin tokens **expire quickly** and support explicit logout/revocation.
-- Persistent storage uses **OS credential storage only**; otherwise **memory-only**. Never plaintext on disk, never in shell history.
-- Machine automation remains on **`X-Admin-Token`**.
-- The **raw machine token is never written to audit logs**.
-- Production commands require an **explicit production flag and confirmation**.
+### 3.1 Durable `AdminLoginRequest` model
+`request_id`, `pkce_challenge` (**S256**), `pkce_method` (fixed `S256`), `redirect_uri` (exact), `state_hash`, `created_at`, `expires_at`, `approved_at`, `approving_wallet`, `exchange_code_hash`, `exchange_code_expires_at`, `consumed_at`, `status` (`pending|approved|consumed|expired|failed|cancelled`), `failure_reason` (bounded, non-secret).
 
-**New backend surface for the flow (indicative; plan finalizes):**
-- `POST /auth/admin/challenge` — mint a one-time admin-login challenge bound to a CLI-supplied `state` (and PKCE `code_challenge`); short TTL.
-- Reuse `POST /auth/verify`-style EIP-191 signature verification, but gated on `address ∈ PURP_ADMIN_ADDRESSES`, then issue a **one-time exchange code** (single-use, **~60s TTL**, bound to `state`/`exchange_request_id`) to the loopback callback.
-- `POST /auth/admin/exchange` — CLI exchanges `{code, code_verifier, state}` for the short-lived admin bearer token, which mints the **`AdminSession`** (§2.3). Single-use; the code cannot be replayed.
-- `POST /auth/admin/logout` and `POST /auth/admin/logout-all` — revoke the current / all human-admin sessions (set `revoked_at`).
+### 3.2 Requirements (binding)
+- **PKCE method is S256** (plain rejected).
+- Redirect must be exactly `http://127.0.0.1:<random-port>/<fixed-callback-path>`.
+- **Reject** `localhost`, wildcard hosts, non-loopback IPs, fragments, and user-info components.
+- Approval, code issuance, and exchange are **bound to the same request, redirect URI, and PKCE challenge**.
+- The exchange code is **consumed transactionally** (single-use; concurrent exchange attempts cannot both succeed).
+- Exchange-code TTL **~60s**; login-request TTL short (e.g. 5 min).
+- **Strict rate limits** on create, approve, and exchange.
+- **Generic denial messages** — the endpoints never reveal which wallets are allowlisted.
+- The **browser bridge is authentication-only**: it must **never** receive or store the resulting admin bearer token (the token is returned only to the CLI at exchange).
 
-The wallet-auth primitives to build on: `issue_nonce` (`services/auth.py:41`), `verify_signature` (`:58`), session minting (`:76-87`), `AuthNonce`/`UserSession` models.
+### 3.3 Endpoints
+- `POST /auth/admin/login-requests` — CLI creates the request (`redirect_uri`, `state_hash`, `pkce_challenge`).
+- Bridge route (browser, authenticated by the **existing** wallet session) — displays the request and `POST .../approve` re-checks the allowlist and issues the one-use exchange code, then redirects to the exact loopback URI.
+- `POST /auth/admin/exchange` — CLI submits `{code, code_verifier, state}`; on success mints the `AdminSession` and returns the bearer token **once**.
+- `POST /auth/admin/logout`, `POST /auth/admin/logout-all`.
 
----
-
-## 4. The 14-control matrix (binding — built before the implementation plan)
-
-Columns: **Control · Endpoint · CLI · Target · Precondition · Result state · Reversible · Reason required · Confirm field · Idempotency scope · Human-admin · Machine-admin · Audit event · Safe-replay response.** All endpoints under `/v1/admin`; all require `is_admin`; all require a non-empty `reason` and explicit `confirm=true` (CLI: `--reason` + `--confirm`); all carry an `Idempotency-Key` (CLI auto-generates, `--idempotency-key` override) resolved via the existing `IdempotencyRecord` table (`v1/idempotency.py` `claim_idempotency`/`complete_idempotency`); all emit an audit event; all return the project's safe error envelope (`errors.py`), never leaking internals.
-
-Backing status: **E**=exists, **W**=function/field exists but unwired, **G**=gap (new state/endpoint).
-
-| # | Control | Endpoint | CLI | Target | Precondition | Result | Rev? | Reason | Confirm | Idempotency scope | Human | Machine | Audit event | Safe replay |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 (E) | Pause one agent | `POST /v1/admin/agents/{id}/pause` | `purp-admin agent pause` | agent/deployment | deployment RUNNING/STARTING | `AgentDeployment.status=paused`, `state_version++` | yes | ✓ | ✓ | (admin,endpoint,agent_id,key) | ✓ | ✓ | `admin.agent.pause` | replay returns stored 200 (already paused) |
-| 2 (E) | Resume one agent | `POST /v1/admin/agents/{id}/resume` | `agent resume` | agent/deployment | PAUSED | status→STARTING | yes | ✓ | ✓ | (…agent_id,key) | ✓ | ✓ | `admin.agent.resume` | stored 200 |
-| 3 (W) | Close paper deposits (vault) | `POST /v1/admin/vaults/{id}/deposits/close` | `vault deposits-close` | vault | `deposits_enabled=True` | `Vault.deposits_enabled=False` | yes | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.deposits_close` | stored 200 (already closed) |
-| 4 (W) | Open paper deposits (vault) | `POST /v1/admin/vaults/{id}/deposits/open` | `vault deposits-open` | vault | `deposits_enabled=False` | `deposits_enabled=True` | yes | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.deposits_open` | stored 200 |
-| 5 (W) | Set vault close-only | `POST /v1/admin/vaults/{id}/close-only` | `vault close-only` | vault risk state | not already manual close-only | `VaultRiskState.close_only=True, reason=manual` (`enter_close_only` `risk/state.py:139`) | yes (manual reset via `clear_close_only`) | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.close_only` | stored 200 (idempotent enter) |
-| 6 (E) | Revoke one key | `POST /v1/admin/agents/{id}/keys/{key_id}/revoke` | `key revoke` | agent API key | key not revoked | `AgentApiKey.revoked_at=now` (`credentials.py:481`) | **no** | ✓ | ✓ | (…key_id,key) | ✓ | ✓ | `admin.key.revoke` | stored 200 (already revoked) |
-| 7 (G) | Revoke all agent keys | `POST /v1/admin/agents/{id}/keys/revoke-all` | `key revoke-all` | agent | agent has ≥0 active keys | all non-revoked `AgentApiKey.revoked_at=now` (new bulk op) | **no** | ✓ | ✓ | (…agent_id,key) | ✓ | ✓ | `admin.key.revoke_all` (metadata: count) | stored 200 (count=0 on replay) |
-| 8 (G) | Disable one market | `POST /v1/admin/markets/{id}/disable` | `market disable` | market | `is_active=True` | `Market.is_active=False` + **sticky admin-disable flag** so the stale-market job can't silently re-enable | yes (`enable`) | ✓ | ✓ | (…market_id,key) | ✓ | ✓ | `admin.market.disable` | stored 200 |
-| 9 (E) | Disable paper trading (global) | `POST /v1/admin/flags/paper-trading/disable` | `flag disable paper-trading` | global flag | flag enabled | global `FeatureFlagOverride(paper_trading_enabled=False)` (`set_feature_override` `feature_flags.py:102`) | yes | ✓ | ✓ | (…flag,global) | ✓ | ✓ | `admin.flag.paper_trading.disable` | stored 200 |
-| 10 (E) | Disable paper deposits (global) | `POST /v1/admin/flags/paper-deposits/disable` | `flag disable paper-deposits` | global flag | enabled | global override `paper_deposits_enabled=False` | yes | ✓ | ✓ | (…flag,global) | ✓ | ✓ | `admin.flag.paper_deposits.disable` | stored 200 |
-| 11 (E) | Disable paper withdrawals (global) | `POST /v1/admin/flags/paper-withdrawals/disable` | `flag disable paper-withdrawals` | global flag | enabled | global override `paper_withdrawals_enabled=False` | yes | ✓ | ✓ | (…flag,global) | ✓ | ✓ | `admin.flag.paper_withdrawals.disable` | stored 200 |
-| 12 (G) | Mark performance data under review | `POST /v1/admin/agents/{id}/performance/under-review` | `agent mark-under-review` | agent | not under review | **new** `StrategyAgent.performance_under_review=True` (+ migration; surfaced read-only in public projection) | yes (`clear`) | ✓ | ✓ | (…agent_id,key) | ✓ | ✓ | `admin.agent.performance_under_review` | stored 200 |
-| 13 (E*) | Trigger NAV recalculation | `POST /v1/admin/vaults/{id}/nav/recalculate` | `vault nav-recalc` | vault | vault priced/active | `compute_nav`+`record_snapshot` for that vault (`nav.py:109/229`) — an **action**, not a toggle | n/a (recompute) | ✓ | ✓ | (…vault_id,run-key) | ✓ | ✓ | `admin.vault.nav_recalculate` | stored 200 (same run-key → cached result) |
-| 14 (E*) | Trigger reconciliation | `POST /v1/admin/reconciliation/run` | `reconciliation run` | account/execution scope | — | `reconcile_due_accounts` (`reconciliation.py:167`) and/or `sync_open_execution_intents_once` (`execution_reconciliation.py:13`) — **action**, may set `kill_switch`/`PositionReconciliation` | n/a | ✓ | ✓ | (…scope,run-key) | ✓ | ✓ | `admin.reconciliation.run` | stored 200 (cached run) |
-
-Notes:
-- **Reversible=no** controls (6, 7) must state that plainly in the CLI confirmation preview.
-- **Controls 9–11 get paired `disable` AND `enable` endpoints** (owner decision): `POST /v1/admin/flags/{paper-trading|paper-deposits|paper-withdrawals}/{disable|enable}`. Each is a thin wrapper over the existing `set_feature_override` (`feature_flags.py:102`) — **no duplicated flag state machinery**. Each request requires non-empty reason, explicit confirm, idempotency key, and (where useful) an *expected current state / revision*; the response returns the **final effective flag state**. Precise audit events `admin.flag.paper_trading.disable` / `.enable`, etc. The generic `PUT /v1/admin/feature-flags` stays for internal compatibility (candidate to restrict to machine-admin later) but is **not** the operator interface.
-- **Control 13 (NAV recalc) — targeted, owner-specified:** `POST /v1/admin/vaults/{vault_id}/nav/recalculate` must lock/serialize work for that vault; recompute **one** authoritative NAV snapshot with fresh marks and the existing Phase 4 accounting logic; **refuse when required marks are unavailable**; **never alter historical ledger entries**; record trigger `admin_manual_recalculation`; return previous state, new state, snapshot id, request id, audit-event id; idempotent per (vault, idempotency key). Wraps `compute_nav`/`record_snapshot` — no duplicated accounting logic.
-- **Control 14 (reconciliation) — scoped diagnostics, owner-specified:** `POST /v1/admin/reconciliation/run` takes an explicit **scope object** — `scope ∈ {vault, agent, market, accounting-period, global}`, a target id, and a bounded `checks[]` (cash, positions, orders_fills, shares, nav, fees, …). **`global` only when explicitly requested — an omitted target never silently becomes global.** **Defaults to diagnostics (dry-run), not automatic repair;** returns structured mismatches with stable codes; **never "fixes" by deleting or editing ledger history** — any remediation is a *separate explicit compensating action*. Audit records scope, checks, mismatch count, duration, result. Wraps `reconcile_due_accounts`/`sync_open_execution_intents_once` — no duplicated logic.
-- **New state/migrations required:** control 12 (`StrategyAgent.performance_under_review` + reversible migration), control 8 (explicit `admin_disabled` marker distinct from `is_active`, so `deactivate_stale_markets`/collector can't auto-re-enable an admin-disabled market), controls 3/4 (a setter path for `Vault.deposits_enabled`, which currently has no writer), and the `AdminSession` table (§2.3).
+Primitives to build on: `issue_nonce` (`services/auth.py:41`), `verify_signature` (`:58`), session minting (`:76-87`), `AuthNonce` (`models.py:475`), `UserSession` (`:487`), `routes_auth.py:21/27/35/45/53`.
 
 ---
 
-## 5. Cross-cutting requirements (every control)
+## 4. `purp-admin` CLI — location & credential storage (Amendment 3)
 
-- **Role-based authz:** `is_admin` (human or machine) — else 403 (safe, non-revealing).
-- **Mandatory reason:** non-empty `reason`; stored in the audit event.
-- **Confirmation:** explicit `confirm=true` in the request body; CLI prints target + intended change + environment + principal, then requires `--confirm` (non-interactive) or interactive `y/N`.
-- **Idempotency:** `IdempotencyRecord` (`claim_idempotency`/`complete_idempotency`) keyed on `(principal_type, principal_id, endpoint, idempotency_key)`; safe replay returns the stored response, never a double-apply.
-- **Audit event:** `record_audit_event` with `principal_type`, target, `before`/`after`, `request_id`, `outcome`.
-- **Safe error response:** the project error envelope (`errors.py`); no stack traces, no internal detail, no secret echo.
-- **Idempotency for actions (13/14):** a repeated key returns the prior run result.
+**Location (decided): `tools/purp_admin/` — a dedicated internal package in the backend repo.** Not in `purp-agent-kit`, not the public SDK, not a loose one-file script. Generated from / validated against the OpenAPI contract.
 
-## 6. `purp-admin` CLI (internal ops tooling)
+**Credential behavior (binding):**
+- **OS credential storage is the default persistent mechanism.**
+- **No plaintext fallback.** When OS credential storage is unavailable, **persistent login fails closed**.
+- An explicit **one-shot, memory-only mode** is provided for keychain-less environments.
+- `purp-admin logout` **deletes the local credential AND revokes the server session**.
+- **Machine tokens stay environment/CI-provided and are never copied into the human-admin credential store.**
 
-- Location: internal (e.g. `purp/scripts` or a dedicated internal package) — **not** the public `@purp/cli` developers install. Plan finalizes.
-- Generated from / validated against the OpenAPI contract.
-- Auth: human flow via `purp-admin login` (§3); machine flow via `X-Admin-Token` env/CI.
-- Every state-changing command: `--reason` (required, non-empty), interactive confirm by default, `--confirm`/`--yes` for non-interactive, auto `--idempotency-key` (override allowed).
-- Prints target, intended change, current environment, and principal **before** confirmation.
-- **Refuses production unless an explicit `--environment production` (or equivalent) flag is supplied.**
-- Returns `request_id`, `audit_event_id`, and final state; `--json` for CI.
-- Never prints tokens or secrets.
+**Command behavior:** `--reason` required (non-empty) on every state-changing command; interactive confirm by default, `--confirm`/`--yes` for non-interactive; auto idempotency key with `--idempotency-key` override; prints target, intended change, environment, and principal **before** confirmation; **refuses production unless an explicit production flag is supplied**; returns `request_id`, `audit_event_id`, and final state; `--json` for CI; **never prints tokens or secrets**; states plainly when an action is **irreversible**.
 
-Representative commands (explicit, no raw flag names):
 ```bash
 purp-admin login
-purp-admin agent pause --agent-id <id> --reason "Market data integrity incident" --confirm
-purp-admin paper-trading disable --reason "Execution incident" --confirm
-purp-admin deposits close --vault-id <id> --reason "Accounting reconciliation" --confirm
-purp-admin withdrawals close --reason "NAV unavailable" --confirm
-purp-admin key revoke-all --agent-id <id> --reason "Suspected key compromise" --confirm
-purp-admin vault nav-recalculate --vault-id <id> --reason "NAV stale after market recovery" --confirm
+purp-admin agent pause      --agent-id <id> --reason "Market data integrity incident" --confirm
+purp-admin agent resume     --agent-id <id> --reason "Incident resolved" --confirm
+purp-admin paper-trading    disable --reason "Execution incident" --confirm
+purp-admin vault close-only set   --vault-id <id> --reason "Pricing anomaly" --confirm
+purp-admin vault close-only clear --vault-id <id> --reason "Anomaly cleared" --confirm
+purp-admin market disable   --market-id <id> --reason "Feed corruption" --confirm
+purp-admin key revoke-all   --agent-id <id> --reason "Suspected key compromise" --confirm
+purp-admin vault nav-recalculate --vault-id <id> --reason "NAV stale after recovery" --confirm
 purp-admin reconcile --scope vault --vault-id <id> --checks cash,shares,nav,fees --reason "Investigating mismatch" --confirm
 purp-admin logout
 ```
 
-## 7. Acceptance criteria (WS2)
+---
 
-1. All 14 controls implemented with role-based authz, mandatory reason, confirmation, idempotency, audit event, safe error — matched by tests.
-2. The 14-row control matrix is realized exactly (this §4 table), with tests per control.
-3. D1 denial tests pass (non-allowlisted wallet, expired admin session, malformed config, ordinary user, wrong-audience token both directions).
-4. Loopback-nonce login honors every §3 boundary; the CLI never handles private keys/seed phrases; admin token audience-scoped, short-lived, revocable.
-5. New migrations (controls 8/12, deposits setter) are reversible and covered.
-6. Emergency-controls tests pass; no control can be invoked by a runtime credential (extends WS1's forbidden-capability matrix).
-7. One backend full suite at workstream end (bounded policy); zero Critical/Important open before it.
+## 5. The 14-control matrix (binding)
 
-## 8. UNVERIFIED / deferred
+Every control: `require_admin_principal` (except where noted), non-empty validated `reason`, explicit `confirm=true`, `Idempotency-Key`, audit event, safe error envelope (`v1/errors.py`), and the atomic sequence of §8. Backing: **E**=exists, **W**=exists but unwired, **G**=gap.
 
-- Real OS-keychain integration behavior across platforms — **UNVERIFIED** locally beyond the primary dev OS; documented.
-- Live browser wallet round-trip for `purp-admin login` — exercised locally where possible; full live path may carry to WS7/alpha. **DOCUMENTED** where not executed.
-- DB role/permission system and browser admin page — **deferred** (out of scope, master design).
+| # | Control | Endpoint (operation id) | CLI | Target | Precondition | Result | Reverse | Reason | Confirm | Idempotency scope | Human | Machine | Audit event | Safe replay |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (E) | Pause agent | `POST /v1/admin/agents/{id}/pause` (`adminAgentPause`) | `agent pause` | agent (all runtime-capable deployments) | ≥1 active deployment | every current runtime-capable deployment → `paused`, `state_version++` (atomic) | #2 | ✓ | ✓ | (admin,endpoint,agent_id,key) | ✓ | ✓ | `admin.agent.pause` | stored 200 |
+| 2 (E) | Resume agent | `POST /v1/admin/agents/{id}/resume` (`adminAgentResume`) | `agent resume` | agent | deployment(s) **manually paused by admin** | only admin-paused deployments → STARTING; readiness/protocol locks respected | #1 | ✓ | ✓ | (…agent_id,key) | ✓ | ✓ | `admin.agent.resume` | stored 200 |
+| 3 (W) | Close vault deposits | `POST /v1/admin/vaults/{id}/deposits/close` (`adminVaultDepositsClose`) | `deposits close` | vault | `deposits_enabled=True` | `Vault.deposits_enabled=False` (`models.py:309`) | #4 | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.deposits_close` | stored 200 |
+| 4 (W) | Open vault deposits | `POST /v1/admin/vaults/{id}/deposits/open` (`adminVaultDepositsOpen`) | `deposits open` | vault | `deposits_enabled=False` | `deposits_enabled=True`; response returns **local flag AND effective availability** | #3 | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.deposits_open` | stored 200 |
+| 5a (W) | Set vault close-only | `POST /v1/admin/vaults/{id}/close-only/set` (`adminVaultCloseOnlySet`) | `vault close-only set` | vault risk state | manual source not already set | `enter_close_only(reason="manual")` (`risk/state.py:139`) + manual provenance recorded | 5b | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.close_only.set` | stored 200 |
+| 5b (W) | Clear vault close-only | `POST /v1/admin/vaults/{id}/close-only/clear` (`adminVaultCloseOnlyClear`) | `vault close-only clear` | vault risk state | manual source set | clears **only** the manual source; higher/other locks persist (§6) | 5a | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.close_only.clear` | stored 200 |
+| 6 (E) | Revoke one key | `POST /v1/admin/agents/{id}/keys/{key_id}/revoke` (`adminKeyRevoke`) | `key revoke` | API key | key not revoked | `revoked_at=now` (`credentials.py:481`) | **none (irreversible)** | ✓ | ✓ | (…key_id,key) | ✓ | ✓ | `admin.key.revoke` | stored 200 |
+| 7 (G) | Revoke all agent keys | `POST /v1/admin/agents/{id}/keys/revoke-all` (`adminKeyRevokeAll`) | `key revoke-all` | agent | — | all non-revoked keys → `revoked_at=now` (new bulk op) | **none (irreversible)** | ✓ | ✓ | (…agent_id,key) | ✓ | ✓ | `admin.key.revoke_all` (+count) | stored 200 (count=0) |
+| 8a (G) | Disable market | `POST /v1/admin/markets/{id}/disable` (`adminMarketDisable`) | `market disable` | market | `admin_disabled=False` | `markets.admin_disabled=true` + runtime effects (§6) | 8b | ✓ | ✓ | (…market_id,key) | ✓ | ✓ | `admin.market.disable` | stored 200 |
+| 8b (G) | Enable market | `POST /v1/admin/markets/{id}/enable` (`adminMarketEnable`) | `market enable` | market | `admin_disabled=True` | clears **only** `admin_disabled`; never forces `is_active=true` (§6) | 8a | ✓ | ✓ | (…market_id,key) | ✓ | ✓ | `admin.market.enable` | stored 200 |
+| 9a/9b (E) | Paper trading disable/enable | `POST /v1/admin/flags/paper-trading/{disable\|enable}` | `paper-trading disable\|enable` | global flag | flag in opposite state | global `FeatureFlagOverride` via `set_feature_override` (`feature_flags.py:102`); returns **final effective state** | paired | ✓ | ✓ | (…flag,global,key) | ✓ | ✓ | `admin.flag.paper_trading.{disable\|enable}` | stored 200 |
+| 10a/10b (E) | Paper deposits disable/enable | `POST /v1/admin/flags/paper-deposits/{disable\|enable}` | `deposits-global disable\|enable` | global flag | opposite state | same mechanism | paired | ✓ | ✓ | (…flag,global,key) | ✓ | ✓ | `admin.flag.paper_deposits.{disable\|enable}` | stored 200 |
+| 11a/11b (E) | Paper withdrawals disable/enable | `POST /v1/admin/flags/paper-withdrawals/{disable\|enable}` | `withdrawals-global disable\|enable` | global flag | opposite state | same mechanism | paired | ✓ | ✓ | (…flag,global,key) | ✓ | ✓ | `admin.flag.paper_withdrawals.{disable\|enable}` | stored 200 |
+| 12a/12b (G) | Performance under review mark/clear | `POST /v1/admin/agents/{id}/performance/under-review/{mark\|clear}` | `agent under-review mark\|clear` | agent | opposite state | `performance_under_review_at` set / nulled (§9) | paired | ✓ | ✓ | (…agent_id,key) | ✓ | ✓ | `admin.agent.performance_under_review.{mark\|clear}` | stored 200 |
+| 13 (E) | NAV recalculation | `POST /v1/admin/vaults/{id}/nav/recalculate` (`adminVaultNavRecalculate`) | `vault nav-recalculate` | vault | marks available | one authoritative snapshot; trigger `admin_manual_recalculation` | n/a | ✓ | ✓ | (…vault_id,key) | ✓ | ✓ | `admin.vault.nav_recalculate` | stored 200 |
+| 14 (G) | Reconciliation diagnostics | `POST /v1/admin/reconciliation/run` (`adminReconciliationRun`) | `reconcile` | scoped target | valid scope+target | **read-only** structured mismatches (§7) | n/a | ✓ | ✓ | (…scope,target,key) | ✓ | ✓ | `admin.reconciliation.run` | stored 200 |
+
+**Generic flag endpoint restriction (Amendment 4):** the pre-existing `PUT /v1/admin/feature-flags` (`v1/routes.py:1759`) is restricted to **`require_machine_admin` only** during WS2, so it cannot bypass the dedicated control surface; the dedicated per-flag endpoints accept **both** admin types. Each direction of every paired control has its own operation id, CLI command, audit event, preconditions, idempotency behavior, and focused tests.
 
 ---
 
-## 9. Resolved design decisions (owner, 2026-07-25)
+## 6. Operational effect of each control (Amendment 5)
 
-1. **Token model:** **separate `AdminSession` model** (§2.3), not an audience flag on `UserSession`. Dedicated `require_human_admin`; allowlist re-checked every request; hash-only storage.
-2. **Control 8 stickiness:** **yes** — explicit `admin_disabled` marker distinct from `is_active`; the stale-market job must not auto-re-enable an admin-disabled market.
-3. **Controls 9–11 surface:** **dedicated per-flag `disable`/`enable` endpoints** wrapping `set_feature_override`; generic `PUT /v1/admin/feature-flags` retained for internal compatibility only.
-4. **NAV/reconciliation scope:** **targeted per-vault NAV recalc + scoped reconciliation** (`vault|agent|market|accounting-period|global`, `global` only when explicit); diagnostics/dry-run default; never alter ledger history; wrap existing services.
-5. **Admin session TTL:** **10–15 min** (default 15); `purp-admin login` re-authenticates (no silent long-lived refresh); explicit logout + revoke-all supported.
+- **Pause agent:** atomically pauses **every current runtime-capable deployment** belonging to the agent (not one selected deployment). All-or-nothing in one transaction.
+- **Resume agent:** resumes **only deployments that were manually (admin) paused**; **never bypasses** readiness, protocol-compatibility, or other locks. Deployments paused for other reasons stay paused.
+- **Vault close-only:** clearing the **manual** source must **not** clear a disconnect, invariant, loss-limit, drawdown, or other higher-priority lock. Given `_REASON_PRECEDENCE` (`risk/state.py:61`: `paused<daily_loss<disconnected<manual<drawdown`) stores a single reason, clearing manual must **re-evaluate remaining active sources** and keep the vault close-only under the correct surviving reason — never a blanket clear.
+- **Market disable:** rejects **new open/increase** intents; **cancels non-terminal exposure-increasing paper orders**; continues allowing **safe reduce/close** operations.
+- **Market enable:** clears **only** `admin_disabled`; does **not** force `is_active=true` when market data is stale/unhealthy (the stale-market job `services/queries.py:293` remains authoritative for `is_active`, and must **never** auto-clear `admin_disabled`).
+- **Performance under review:** publicly **labels** the data and **excludes it from ranking/leaderboard** calculations, while **preserving historical records** (no deletion, no recomputation of history).
+- **Vault deposits open:** response returns **both** local `deposits_enabled` **and** effective availability; opening one vault **must not bypass** a global deposits-disabled flag.
 
-All five resolved — no open questions remain for the implementation plan.
+---
+
+## 7. Reconciliation is read-only diagnostics (Amendment 6)
+
+The existing paths are **mutating** — `record_reconciliation` (`services/reconciliation.py:76`) can engage `AgentTradingAccount.kill_switch` (`:98-101`) and writes `PositionReconciliation`; `reconcile_due_accounts` (`:167`) drives it. Those **cannot** be the same operation as an admin diagnostic.
+
+**Binding for WS2:**
+- `POST /v1/admin/reconciliation/run` is **read-only diagnostics**.
+- It must **not** change a kill switch, positions, ledger rows, reconciliation state, or accounting state.
+- **Extract or add pure diagnostic functions** where the existing jobs mutate (compute-only; no writes).
+- Returns **structured mismatches with stable codes** only.
+- **Any compensating remediation is a separate future endpoint — not part of WS2.**
+- *Clarification:* "read-only" is with respect to domain/accounting state. The **audit event and idempotency record are the only writes** this endpoint performs (required by §8).
+
+**Discriminated request schema:** a Pydantic discriminated union on `scope` — `vault|agent|market|accounting-period|global`. Every non-global scope has its **required** target field (`vault_id`, `agent_id`, `market_id`, `period_key`). A **missing target fails validation (422)** and must **never widen to global**; `global` is only reachable when explicitly requested. `checks[]` is a bounded enum (`cash, positions, orders_fills, shares, vault_total_shares, nav, paper_balances, fees, runtime_state`). Optional `dry_run` defaults true and cannot be set false in WS2 (no remediation exists).
+
+---
+
+## 8. Atomic idempotency / mutation / audit (Amendment 7)
+
+Every control follows exactly this order, committing **once**:
+
+1. Authenticate and authorize (`require_admin_principal`).
+2. Validate reason, confirmation, target, and expected state.
+3. Claim idempotency using a **canonical request hash** (`v1/idempotency.py` `canonical_request_hash:59`, `claim_idempotency:179`).
+4. **Lock the target** (`with_for_update`, as `lifecycle.py:535` already does).
+5. Apply the mutation.
+6. Write the audit event (`record_audit_event`).
+7. Complete the idempotency record (`complete_idempotency:248`).
+8. **Commit once.**
+
+**Binding behavior:**
+- Same key + same canonical request ⇒ returns the **stored result**.
+- Same key + different reason, target, or action ⇒ **`IDEMPOTENCY_CONFLICT`**.
+- **No `session.rollback()` may destroy an outer transaction** (use savepoints/nested transactions if partial recovery is needed).
+- **Audit failure must prevent the control mutation from committing** (audit and mutation share the single transaction).
+- Stored replay responses are **bounded and secret-free**.
+- **Reason validation:** trimmed length **8–500 characters**; **rejects control characters**; stored in the audit event (private) and **never echoed in public responses**.
+
+---
+
+## 9. Migration inventory (Amendment 8)
+
+WS2 requires reversible migrations for:
+
+1. **`admin_sessions`** — §2.3, incl. **index on `token_prefix`** and expiry index.
+2. **Durable admin login/exchange requests** (`admin_login_requests`) — §3.1, incl. **uniqueness/indexes guaranteeing single-use exchange** (unique `exchange_code_hash`; index on `expires_at`/`exchange_code_expires_at`).
+3. **`markets.admin_disabled`** — boolean, default false, distinct from `is_active`.
+4. **Agent performance-review state** — **`performance_under_review_at` (nullable timestamp)**, preferred over a bare boolean. Public responses expose **status + timestamp**; the **private incident reason lives only in the audit event**.
+5. **Manual close-only provenance** — fields identifying that the manual source was set, and by whom/when, so §6's source-aware clearing and attribution are possible.
+6. Any additional indexes/uniqueness constraints the above require.
+
+**Every migration needs:** fresh-upgrade tests; **upgrade-from-current-head** tests; **ORM/Alembic drift checks**; supported **downgrade** tests; **PostgreSQL DDL rendering** (SQLite is the local engine — render/compile PG DDL as a check, per the existing `postgresql` dialect pattern in `tests/test_v2_runtime_auth.py`); and **exact uniqueness + expiry-index verification**.
+
+Migrations stay under orchestrator control (per project policy) and are authored as a coherent set, not ad hoc per task.
+
+---
+
+## 10. Acceptance criteria (WS2)
+
+1. All 14 controls (with every paired reverse action) implemented per §5, matched by focused tests.
+2. Three admin dependencies per §2; `require_principal` no longer mints admin principals; all six pre-existing admin endpoints + `/jobs/*` migrated with regression tests.
+3. All §2.5 denial tests pass, including both wrong-token-type directions and dual-credential rejection.
+4. Loopback login honors every §3 requirement (S256, exact loopback redirect, rejected redirect variants, transactional single-use code, rate limits, generic denials, bridge never sees the admin token).
+5. CLI at `tools/purp_admin/` with OS-keychain-default, no-plaintext-fallback, fail-closed, one-shot memory mode, logout revoking server-side.
+6. Operational effects per §6 verified by tests (esp. source-aware close-only clearing, market-disable order handling, under-review ranking exclusion, deposits global precedence).
+7. Reconciliation endpoint proven **non-mutating** (§7) with a test asserting no domain/accounting state changed.
+8. Atomic sequence per §8, incl. `IDEMPOTENCY_CONFLICT` on divergent same-key requests and audit-failure-blocks-commit.
+9. All §9 migrations with their full test matrix.
+10. No admin control reachable by a runtime credential (extends WS1's forbidden-capability matrix).
+11. One backend full suite at workstream end; zero Critical/Important open before it; one whole-workstream review before freeze.
+
+## 11. UNVERIFIED / deferred
+
+- Cross-platform **OS-keychain** behavior beyond the primary dev OS — **UNVERIFIED**, documented.
+- Full **live browser wallet round-trip** for `purp-admin login` — exercised locally where possible; residual live path may carry to WS7/alpha, **DOCUMENTED** where not executed.
+- **PostgreSQL runtime** migration execution — PG **DDL rendering** is checked locally; execution against a real PG server remains **UNVERIFIED** (CI).
+- DB role/permission system, browser admin page, reconciliation **remediation** — **deferred**.
