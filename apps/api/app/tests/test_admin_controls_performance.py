@@ -1,16 +1,22 @@
 """TDD coverage for admin controls 12a-12b (Phase 6 WS2 Task 12): mark/clear
 an agent's "performance under review" status.
 
-Binding effects (spec Sec 6):
-  1. Public labeling: the public agent-detail projection must expose
-     `performance_under_review` + `performance_under_review_since`, but the
-     private incident `reason` must NEVER appear there -- only on the audit
-     event.
-  2. Ranking/leaderboard exclusion: a marked agent is excluded from the
-     ranked `/v1/explore/agents` set while `VaultMarketplaceMetrics` keeps
-     being computed/upserted for it (no historical row is deleted).
-  3. History preserved: no deletion/recomputation of historical performance
-     records.
+Binding effects (owner decision -- VISIBLE BUT UNRANKED, not removed):
+  1. Public labeling: the public agent-detail projection AND the explore card
+     projection must expose an `under_review` boolean + timestamp, but the
+     private incident `reason` must NEVER appear on any public surface --
+     only on the audit event.
+  2. Discoverability preserved: a marked agent is NEVER removed from the
+     marketplace. It appears in `/v1/explore/agents`' separate, unranked
+     `under_review` list (not the ranked `items` keyset), and remains
+     reachable by name/ticker search and by `/v1/public/agents/{id}`.
+  3. No rank: a marked agent never carries a rank/position value and is
+     excluded from the ranked keyset sequence, leaderboard/featured/
+     top-performer calculations, and `/v1/explore/stats` aggregates, while
+     `VaultMarketplaceMetrics` keeps being computed/upserted for it (no
+     historical row is deleted).
+  4. History preserved: no deletion/recomputation of historical performance
+     records. Deposits availability is unaffected by this control.
 """
 from __future__ import annotations
 
@@ -23,6 +29,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
+import app.main as main_module
 from app.config import settings
 from app.database import get_session
 from app.main import app
@@ -58,6 +65,15 @@ def client(monkeypatch):
     monkeypatch.setattr(settings, "agent_key_pepper", "task12-runtime-pepper")
     monkeypatch.setattr(settings, "agent_key_pepper_version", 1)
     monkeypatch.setattr(settings, "agent_key_previous_peppers_json", "{}")
+    # This file's expanded discoverability/badge/rank coverage issues more
+    # admin-mutation POSTs (mostly to the same "/v1/admin/agents/1/..." path,
+    # since every test's SQLite engine is fresh and its first agent is always
+    # id 1) than `main.mutation_rate_limit`'s process-global, cross-test
+    # `_mutation_windows` state was budgeted for -- the same pattern used by
+    # `test_admin_login.py`'s `client` fixture. Raise the limit and clear any
+    # window left over from an earlier test in the same session.
+    monkeypatch.setattr(settings, "mutation_rate_limit_per_minute", 1000)
+    main_module._mutation_windows.clear()
 
     def override():
         with Session(engine) as session:
@@ -255,6 +271,49 @@ def test_public_response_excludes_private_reason(client):
         assert event.after.get("reason") == PRIVATE_REASON
 
 
+def test_private_review_reason_never_in_public_responses(client):
+    """The reason string lives ONLY on the audit event -- never on the card,
+    detail, explore (ranked or under_review section), or search response."""
+    agent_id, _vault_id = _seed_published_agent(
+        client.engine, owner_address=WALLET, name="Task12 Reason Leak Check"
+    )
+
+    with Session(client.engine) as session:
+        refresh_marketplace_metrics(session, now=NOW)
+        session.commit()
+
+    mark_resp = _mark(client, agent_id, key="task12-reason-leak-mark-1", reason=PRIVATE_REASON)
+    assert mark_resp.status_code == 200, mark_resp.text
+    assert PRIVATE_REASON not in mark_resp.text
+
+    detail_resp = client.get(f"/v1/public/agents/{agent_id}")
+    assert detail_resp.status_code == 200, detail_resp.text
+    assert PRIVATE_REASON not in detail_resp.text
+
+    explore_resp = client.get("/v1/explore/agents", params={"limit": 50})
+    assert explore_resp.status_code == 200, explore_resp.text
+    assert PRIVATE_REASON not in explore_resp.text
+    assert agent_id in [item["agent_id"] for item in explore_resp.json()["under_review"]]
+
+    search_resp = client.get(
+        "/v1/explore/agents", params={"limit": 50, "q": "Task12 Reason Leak Check"}
+    )
+    assert search_resp.status_code == 200, search_resp.text
+    assert PRIVATE_REASON not in search_resp.text
+    assert agent_id in [item["agent_id"] for item in search_resp.json()["under_review"]]
+
+    stats_resp = client.get("/v1/explore/stats")
+    assert stats_resp.status_code == 200, stats_resp.text
+    assert PRIVATE_REASON not in stats_resp.text
+
+    with Session(client.engine) as session:
+        event = session.exec(
+            select(AuditEvent).where(AuditEvent.action == "admin.agent.performance_under_review.mark")
+        ).first()
+        assert event is not None
+        assert event.after.get("reason") == PRIVATE_REASON
+
+
 def test_marked_agent_excluded_from_ranking(client):
     marked_id, _marked_vault = _seed_published_agent(
         client.engine, owner_address=WALLET, name="Task12 Marked"
@@ -273,9 +332,131 @@ def test_marked_agent_excluded_from_ranking(client):
 
     explore_resp = client.get("/v1/explore/agents", params={"limit": 50})
     assert explore_resp.status_code == 200, explore_resp.text
-    agent_ids = [item["agent_id"] for item in explore_resp.json()["items"]]
-    assert marked_id not in agent_ids
-    assert unmarked_id in agent_ids
+    body = explore_resp.json()
+    ranked_ids = [item["agent_id"] for item in body["items"]]
+    under_review_ids = [item["agent_id"] for item in body["under_review"]]
+    assert marked_id not in ranked_ids
+    assert unmarked_id in ranked_ids
+    assert marked_id in under_review_ids
+
+
+def test_marked_agent_remains_discoverable(client):
+    """Owner decision: VISIBLE BUT UNRANKED, never removed from the marketplace."""
+    marked_id, _marked_vault = _seed_published_agent(
+        client.engine, owner_address=WALLET, name="Task12 Discoverable Agent"
+    )
+
+    with Session(client.engine) as session:
+        refresh_marketplace_metrics(session, now=NOW)
+        session.commit()
+
+    assert _mark(client, marked_id, key="task12-discoverable-mark-1").status_code == 200
+
+    explore_resp = client.get("/v1/explore/agents", params={"limit": 50})
+    assert explore_resp.status_code == 200, explore_resp.text
+    body = explore_resp.json()
+    assert marked_id in [item["agent_id"] for item in body["items"]] or marked_id in [
+        item["agent_id"] for item in body["under_review"]
+    ]
+    assert marked_id in [item["agent_id"] for item in body["under_review"]]
+    assert marked_id not in [item["agent_id"] for item in body["items"]]
+
+    search_resp = client.get(
+        "/v1/explore/agents", params={"limit": 50, "q": "Task12 Discoverable Agent"}
+    )
+    assert search_resp.status_code == 200, search_resp.text
+    search_body = search_resp.json()
+    assert marked_id in [item["agent_id"] for item in search_body["under_review"]]
+    assert marked_id not in [item["agent_id"] for item in search_body["items"]]
+
+    detail_resp = client.get(f"/v1/public/agents/{marked_id}")
+    assert detail_resp.status_code == 200, detail_resp.text
+    assert detail_resp.json()["agent"]["id"] == marked_id
+
+
+def test_marked_agent_has_no_rank(client):
+    marked_id, _marked_vault = _seed_published_agent(
+        client.engine, owner_address=WALLET, name="Task12 NoRank"
+    )
+
+    with Session(client.engine) as session:
+        refresh_marketplace_metrics(session, now=NOW)
+        session.commit()
+
+    assert _mark(client, marked_id, key="task12-norank-mark-1").status_code == 200
+
+    explore_resp = client.get("/v1/explore/agents", params={"limit": 50})
+    assert explore_resp.status_code == 200, explore_resp.text
+    body = explore_resp.json()
+
+    ranked_ids = [item["agent_id"] for item in body["items"]]
+    assert marked_id not in ranked_ids
+
+    under_review_cards = [item for item in body["under_review"] if item["agent_id"] == marked_id]
+    assert len(under_review_cards) == 1
+    card = under_review_cards[0]
+    assert "rank" not in card
+    assert "position" not in card
+    assert card["under_review"] is True
+    assert card["under_review_since"] is not None
+
+
+def test_marked_agent_absent_from_leaderboard_and_stats(client):
+    marked_id, _marked_vault = _seed_published_agent(
+        client.engine, owner_address=WALLET, name="Task12 Excluded Stats"
+    )
+    other_owner = "0x" + "c" * 40
+    unmarked_id, _unmarked_vault = _seed_published_agent(
+        client.engine, owner_address=other_owner, name="Task12 Counted Stats"
+    )
+
+    with Session(client.engine) as session:
+        refresh_marketplace_metrics(session, now=NOW)
+        session.commit()
+
+    stats_before = client.get("/v1/explore/stats")
+    assert stats_before.status_code == 200, stats_before.text
+    count_before = stats_before.json()["agent_count"]
+
+    assert _mark(client, marked_id, key="task12-stats-mark-1").status_code == 200
+
+    stats_after = client.get("/v1/explore/stats")
+    assert stats_after.status_code == 200, stats_after.text
+    assert stats_after.json()["agent_count"] == count_before - 1
+
+    # Highest-sorted ranked pages never include the marked agent under any sort.
+    for sort in ("trending", "risk_adjusted", "return_7d", "return_30d", "aum", "drawdown", "newest"):
+        resp = client.get("/v1/explore/agents", params={"limit": 50, "sort": sort})
+        assert resp.status_code == 200, resp.text
+        ranked_ids = [item["agent_id"] for item in resp.json()["items"]]
+        assert marked_id not in ranked_ids
+        assert unmarked_id in ranked_ids
+
+
+def test_under_review_badge_on_card_and_detail(client):
+    marked_id, _marked_vault = _seed_published_agent(
+        client.engine, owner_address=WALLET, name="Task12 Badge"
+    )
+
+    with Session(client.engine) as session:
+        refresh_marketplace_metrics(session, now=NOW)
+        session.commit()
+
+    mark_resp = _mark(client, marked_id, key="task12-badge-mark-1")
+    assert mark_resp.status_code == 200, mark_resp.text
+
+    explore_resp = client.get("/v1/explore/agents", params={"limit": 50})
+    assert explore_resp.status_code == 200, explore_resp.text
+    cards = [item for item in explore_resp.json()["under_review"] if item["agent_id"] == marked_id]
+    assert len(cards) == 1
+    assert cards[0]["under_review"] is True
+    assert cards[0]["under_review_since"] is not None
+
+    detail_resp = client.get(f"/v1/public/agents/{marked_id}")
+    assert detail_resp.status_code == 200, detail_resp.text
+    detail_body = detail_resp.json()
+    assert detail_body["performance_under_review"] is True
+    assert detail_body["performance_under_review_since"] is not None
 
 
 def test_history_preserved_after_mark(client):
@@ -314,7 +495,9 @@ def test_clear_restores_ranking_eligibility(client):
     assert mark_resp.status_code == 200, mark_resp.text
 
     mid_resp = client.get("/v1/explore/agents", params={"limit": 50})
-    assert agent_id not in [item["agent_id"] for item in mid_resp.json()["items"]]
+    mid_body = mid_resp.json()
+    assert agent_id not in [item["agent_id"] for item in mid_body["items"]]
+    assert agent_id in [item["agent_id"] for item in mid_body["under_review"]]
 
     clear_resp = _clear(client, agent_id, key="task12-clear-1")
     assert clear_resp.status_code == 200, clear_resp.text
@@ -326,7 +509,14 @@ def test_clear_restores_ranking_eligibility(client):
         assert agent.performance_under_review_at is None
 
     after_resp = client.get("/v1/explore/agents", params={"limit": 50})
-    assert agent_id in [item["agent_id"] for item in after_resp.json()["items"]]
+    after_body = after_resp.json()
+    assert agent_id in [item["agent_id"] for item in after_body["items"]]
+    assert agent_id not in [item["agent_id"] for item in after_body["under_review"]]
+
+    for item in after_body["items"]:
+        if item["agent_id"] == agent_id:
+            assert item["under_review"] is False
+            assert item["under_review_since"] is None
 
 
 def test_mark_rejected_when_already_marked(client):

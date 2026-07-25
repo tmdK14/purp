@@ -4024,6 +4024,25 @@
             "title": "Ticker",
             "type": "string"
           },
+          "under_review": {
+            "default": false,
+            "description": "True while an admin has flagged this agent's performance under review (admin control 12a/12b). A card with `under_review=true` never appears in `items` (the ranked/keyset-paginated set) -- it only appears in `ExplorePageOut.under_review`, unranked. The private incident reason is never exposed here -- only on the audit event.",
+            "title": "Under Review",
+            "type": "boolean"
+          },
+          "under_review_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp the agent was marked under review; null when `under_review` is false.",
+            "title": "Under Review Since"
+          },
           "vault_age_seconds": {
             "title": "Vault Age Seconds",
             "type": "integer"
@@ -4249,6 +4268,14 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "under_review": {
+            "description": "Agents currently flagged performance-under-review that match the request's filters. Kept in a separate, unranked section so they remain publicly discoverable (search/browse) without ever entering the ranked keyset sequence in `items` -- they carry no rank or position and are excluded from leaderboard/featured/top-performer calculations. Not itself keyset-paginated.",
+            "items": {
+              "$ref": "#/components/schemas/ExploreAgentCardOut"
+            },
+            "title": "Under Review",
+            "type": "array"
           }
         },
         "required": [
@@ -19934,7 +19961,7 @@
     },
     "/v1/admin/agents/{agent_id}/performance/under-review/mark": {
       "post": {
-        "description": "Sets `strategy_agents.performance_under_review_at = now`. The public agent projection then exposes `performance_under_review=true` and the timestamp -- but never the private `reason`, which is recorded ONLY on the audit event. A marked agent is excluded from the ranked/explore marketplace set (historical marketplace-metrics rows are never deleted or skipped). Rejected with 409 if already marked.",
+        "description": "Sets `strategy_agents.performance_under_review_at = now`. The public agent projection then exposes `performance_under_review=true` and the timestamp -- but never the private `reason`, which is recorded ONLY on the audit event. A marked agent stays publicly discoverable (card + detail expose `under_review=true`/`performance_under_review=true`) but is moved out of the ranked `/v1/explore/agents` keyset into that response's separate `under_review` section: it carries no rank, and is excluded from leaderboard/featured/top-performer calculations (historical marketplace-metrics rows are never deleted or skipped). Rejected with 409 if already marked.",
         "operationId": "adminAgentPerformanceUnderReviewMark",
         "parameters": [
           {

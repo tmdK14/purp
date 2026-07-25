@@ -1410,13 +1410,18 @@ def admin_flag_paper_withdrawals_enable_endpoint(
 # timestamp; it has no access to -- and therefore can never leak -- the
 # reason text.
 #
-# Ranking/leaderboard exclusion is enforced at query time in
+# Ranking exclusion (NOT visibility exclusion -- the agent stays publicly
+# discoverable) is enforced at query time in
 # ``public_routes.py::explore_agents_endpoint`` (an extra
-# ``StrategyAgent.performance_under_review_at.is_(None)`` predicate), not
-# here and not in the marketplace-metrics refresh job: `VaultMarketplaceMetrics`
-# keeps being computed/upserted for a marked agent exactly as before, so no
-# historical row is ever deleted or skipped -- only the ranked/explore *query*
-# excludes it while it stays under review.
+# ``StrategyAgent.performance_under_review_at.is_(None)`` predicate on the
+# ranked/keyset ``items`` query, and its mirror-image ``.is_not(None)`` on the
+# separate, unranked ``under_review`` query), not here and not in the
+# marketplace-metrics refresh job: `VaultMarketplaceMetrics` keeps being
+# computed/upserted for a marked agent exactly as before, so no historical
+# row is ever deleted or skipped -- the agent just moves from the ranked
+# keyset into the unranked `under_review` section (and out of
+# `explore_stats_endpoint`'s aggregate catalog) while under review, and back
+# once cleared.
 # ---------------------------------------------------------------------------
 
 
@@ -1471,9 +1476,13 @@ def _performance_under_review_clear_apply(
         "Sets `strategy_agents.performance_under_review_at = now`. The public "
         "agent projection then exposes `performance_under_review=true` and "
         "the timestamp -- but never the private `reason`, which is recorded "
-        "ONLY on the audit event. A marked agent is excluded from the "
-        "ranked/explore marketplace set (historical marketplace-metrics rows "
-        "are never deleted or skipped). Rejected with 409 if already marked."
+        "ONLY on the audit event. A marked agent stays publicly discoverable "
+        "(card + detail expose `under_review=true`/`performance_under_review=true`) "
+        "but is moved out of the ranked `/v1/explore/agents` keyset into that "
+        "response's separate `under_review` section: it carries no rank, and "
+        "is excluded from leaderboard/featured/top-performer calculations "
+        "(historical marketplace-metrics rows are never deleted or skipped). "
+        "Rejected with 409 if already marked."
     ),
 )
 def admin_agent_performance_under_review_mark_endpoint(

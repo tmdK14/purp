@@ -58,6 +58,22 @@ what a logged-out visitor is meant to see. The public developer identity is a
 truncated wallet address with an optional display name, never the address
 itself.
 
+An agent an admin has marked "performance under review" (Task 12,
+``StrategyAgent.performance_under_review_at``) is never removed from this
+public surface. ``ExplorePageOut`` carries two lists: ``items``, the ranked,
+keyset-paginated set (never includes a reviewed agent, so a review mark can
+never corrupt keyset pagination for everyone else), and ``under_review``, an
+unranked list of matching-filter agents currently under review -- each card
+in either list carries ``under_review``/``under_review_since``, and no card
+ever carries a rank/position value at all. ``explore_stats_endpoint``'s
+aggregates and any leaderboard/featured/top-performer calculation are drawn
+only from the ranked-eligible catalog, so a reviewed agent never contributes
+to them. A reviewed agent stays reachable by name/ticker search (both lists
+honor the same ``q``/filters) and by ``GET /v1/public/agents/{agent_id}``.
+The private incident reason recorded by the mark control is never exposed on
+any public surface -- only ``performance_under_review_at`` itself (a
+timestamp) ever reaches a public projection.
+
 ``GET /v1/explore/stats`` is the sibling aggregate endpoint: four
 marketplace-wide numbers (eligible agent count, total priced AUM, distinct
 investor count, 24h trade count) computed from a bounded, fixed number of
@@ -374,56 +390,66 @@ def explore_agents_endpoint(
         except InvalidOperation as error:
             raise V1Error(422, ErrorCode.VALIDATION_ERROR, "max_drawdown is not a valid decimal") from error
 
-    # Eligibility mirrors marketplace_metrics.refresh_marketplace_metrics,
-    # PLUS one ranking-only exclusion `refresh_marketplace_metrics` does NOT
-    # apply: an agent an admin has marked "performance under review" (Task
-    # 12, `StrategyAgent.performance_under_review_at`) is excluded from this
-    # ranked/explore set at query time only. `VaultMarketplaceMetrics` keeps
-    # being computed/upserted for it exactly as before -- no historical row
-    # is ever deleted or skipped -- it just never appears in a ranked page
-    # while under review.
+    # Eligibility mirrors marketplace_metrics.refresh_marketplace_metrics for
+    # every filter below. One exclusion is layered on top of that shared
+    # eligibility for the RANKED set only: an agent an admin has marked
+    # "performance under review" (Task 12,
+    # `StrategyAgent.performance_under_review_at`) never appears in the
+    # ranked/keyset-paginated `items` list, never carries a rank/position, and
+    # is excluded from leaderboard/featured/top-performer calculations. It
+    # remains publicly discoverable -- via search/browse and via
+    # `/v1/public/agents/{id}` -- in the separate, unranked `under_review`
+    # section below (see the second query further down). `VaultMarketplaceMetrics`
+    # keeps being computed/upserted for it exactly as before -- no historical
+    # row is ever deleted or skipped, and it stays out of the ranked keyset
+    # sequence so keyset pagination for everyone else is never affected by an
+    # agent entering or leaving review.
+    base_predicates = [
+        StrategyAgent.status != "archived",
+        StrategyAgent.published_at.is_not(None),
+        StrategyAgent.visibility == "public",
+    ]
+
+    def _apply_filters(statement):
+        if mode is not None:
+            statement = statement.where(VaultMarketplaceMetrics.mode == _MODE_PUBLIC_TO_INTERNAL[mode])
+        if market is not None:
+            statement = statement.where(
+                cast(VaultMarketplaceMetrics.markets, String).like(
+                    f'%"{_escape_like(market)}"%', escape=_LIKE_ESCAPE
+                )
+            )
+        if strategy is not None:
+            statement = statement.where(VaultMarketplaceMetrics.strategy_category == strategy)
+        if min_track_days is not None:
+            statement = statement.where(
+                VaultMarketplaceMetrics.vault_age_seconds >= min_track_days * 86400
+            )
+        if deposits_open is not None:
+            statement = statement.where(VaultMarketplaceMetrics.deposits_open == deposits_open)
+        if q_:
+            needle = _escape_like(q_.lower())
+            statement = statement.where(
+                or_(
+                    StrategyAgent.name.ilike(f"{needle}%", escape=_LIKE_ESCAPE),
+                    StrategyAgent.ticker.ilike(f"{needle}%", escape=_LIKE_ESCAPE),
+                )
+            )
+        if max_drawdown_threshold is not None:
+            threshold_rank = decimal_to_rank(max_drawdown_threshold)
+            statement = statement.where(
+                VaultMarketplaceMetrics.drawdown_rank.is_not(None),
+                VaultMarketplaceMetrics.drawdown_rank >= threshold_rank,
+            )
+        return statement
+
     statement = (
         select(VaultMarketplaceMetrics, StrategyAgent, Vault)
         .join(StrategyAgent, StrategyAgent.id == VaultMarketplaceMetrics.agent_id)
         .join(Vault, Vault.id == VaultMarketplaceMetrics.vault_id)
-        .where(
-            StrategyAgent.status != "archived",
-            StrategyAgent.published_at.is_not(None),
-            StrategyAgent.visibility == "public",
-            StrategyAgent.performance_under_review_at.is_(None),
-        )
+        .where(*base_predicates, StrategyAgent.performance_under_review_at.is_(None))
     )
-
-    if mode is not None:
-        statement = statement.where(VaultMarketplaceMetrics.mode == _MODE_PUBLIC_TO_INTERNAL[mode])
-    if market is not None:
-        statement = statement.where(
-            cast(VaultMarketplaceMetrics.markets, String).like(
-                f'%"{_escape_like(market)}"%', escape=_LIKE_ESCAPE
-            )
-        )
-    if strategy is not None:
-        statement = statement.where(VaultMarketplaceMetrics.strategy_category == strategy)
-    if min_track_days is not None:
-        statement = statement.where(
-            VaultMarketplaceMetrics.vault_age_seconds >= min_track_days * 86400
-        )
-    if deposits_open is not None:
-        statement = statement.where(VaultMarketplaceMetrics.deposits_open == deposits_open)
-    if q_:
-        needle = _escape_like(q_.lower())
-        statement = statement.where(
-            or_(
-                StrategyAgent.name.ilike(f"{needle}%", escape=_LIKE_ESCAPE),
-                StrategyAgent.ticker.ilike(f"{needle}%", escape=_LIKE_ESCAPE),
-            )
-        )
-    if max_drawdown_threshold is not None:
-        threshold_rank = decimal_to_rank(max_drawdown_threshold)
-        statement = statement.where(
-            VaultMarketplaceMetrics.drawdown_rank.is_not(None),
-            VaultMarketplaceMetrics.drawdown_rank >= threshold_rank,
-        )
+    statement = _apply_filters(statement)
 
     if cursor is not None:
         parsed_cursor_value = _decode_sort_value(sort, cursor_value_raw)
@@ -439,45 +465,73 @@ def explore_agents_endpoint(
     has_next = len(rows) > limit
     page_rows = rows[:limit]
 
-    vault_ids = [metrics.vault_id for metrics, _agent, _vault in page_rows]
+    # Second, separate query: agents matching the SAME request filters that
+    # ARE currently marked performance-under-review. This keeps them fully
+    # discoverable by browse/search (the owner's binding requirement) while
+    # never entering the ranked keyset sequence above -- no `sort`, no
+    # `cursor`, and no rank/position value is ever attached to a row here.
+    # Ordered on `StrategyAgent.id` purely for stable/deterministic output,
+    # never as a ranking signal, and capped at the same page size as the
+    # ranked set so an unbounded number of reviewed agents can never turn
+    # this into an unbounded per-request load.
+    under_review_statement = (
+        select(VaultMarketplaceMetrics, StrategyAgent, Vault)
+        .join(StrategyAgent, StrategyAgent.id == VaultMarketplaceMetrics.agent_id)
+        .join(Vault, Vault.id == VaultMarketplaceMetrics.vault_id)
+        .where(*base_predicates, StrategyAgent.performance_under_review_at.is_not(None))
+    )
+    under_review_statement = _apply_filters(under_review_statement).order_by(
+        StrategyAgent.id.asc()
+    ).limit(limit)
+    under_review_rows = session.exec(under_review_statement).all()
+
+    vault_ids = [metrics.vault_id for metrics, _agent, _vault in page_rows] + [
+        metrics.vault_id for metrics, _agent, _vault in under_review_rows
+    ]
     sparklines = _batched_daily_closes(session, vault_ids, now=datetime.now(timezone.utc))
 
     owner_user_ids = sorted(
-        {agent.owner_user_id for _m, agent, _v in page_rows if agent.owner_user_id is not None}
+        {
+            agent.owner_user_id
+            for _m, agent, _v in (*page_rows, *under_review_rows)
+            if agent.owner_user_id is not None
+        }
     )
     users_by_id: dict[int, User] = {}
     if owner_user_ids:
         user_rows = session.exec(select(User).where(User.id.in_(owner_user_ids))).all()
         users_by_id = {user.id: user for user in user_rows}
 
-    items: list[ExploreAgentCardOut] = []
-    for metrics, agent, vault in page_rows:
-        items.append(
-            ExploreAgentCardOut(
-                agent_id=agent.id,
-                vault_id=metrics.vault_id,
-                name=agent.name,
-                slug=agent.slug,
-                ticker=agent.ticker,
-                avatar_url=agent.avatar_url,
-                developer=_developer_out(agent, users_by_id),
-                mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "paper"),
-                runtime_status=metrics.runtime_status,
-                return_7d=qs(metrics.return_7d) if metrics.return_7d is not None else None,
-                return_30d=qs(metrics.return_30d) if metrics.return_30d is not None else None,
-                max_drawdown=qs(metrics.max_drawdown) if metrics.max_drawdown is not None else None,
-                aum=qs(metrics.aum) if metrics.aum is not None else None,
-                share_price=qs(metrics.share_price) if metrics.share_price is not None else None,
-                vault_age_seconds=metrics.vault_age_seconds,
-                strategy_category=metrics.strategy_category,
-                capacity=qs(vault.capacity),
-                capacity_remaining=_capacity_remaining(q(vault.capacity), metrics.aum),
-                performance_fee_bps=vault.performance_fee_bps,
-                deposits_open=metrics.deposits_open,
-                nav_status=metrics.nav_status,
-                sparkline=sparklines.get(metrics.vault_id, []),
-            )
+    def _build_card(metrics: VaultMarketplaceMetrics, agent: StrategyAgent, vault: Vault) -> ExploreAgentCardOut:
+        return ExploreAgentCardOut(
+            agent_id=agent.id,
+            vault_id=metrics.vault_id,
+            name=agent.name,
+            slug=agent.slug,
+            ticker=agent.ticker,
+            avatar_url=agent.avatar_url,
+            developer=_developer_out(agent, users_by_id),
+            mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "paper"),
+            runtime_status=metrics.runtime_status,
+            return_7d=qs(metrics.return_7d) if metrics.return_7d is not None else None,
+            return_30d=qs(metrics.return_30d) if metrics.return_30d is not None else None,
+            max_drawdown=qs(metrics.max_drawdown) if metrics.max_drawdown is not None else None,
+            aum=qs(metrics.aum) if metrics.aum is not None else None,
+            share_price=qs(metrics.share_price) if metrics.share_price is not None else None,
+            vault_age_seconds=metrics.vault_age_seconds,
+            strategy_category=metrics.strategy_category,
+            capacity=qs(vault.capacity),
+            capacity_remaining=_capacity_remaining(q(vault.capacity), metrics.aum),
+            performance_fee_bps=vault.performance_fee_bps,
+            deposits_open=metrics.deposits_open,
+            nav_status=metrics.nav_status,
+            sparkline=sparklines.get(metrics.vault_id, []),
+            under_review=agent.performance_under_review_at is not None,
+            under_review_since=agent.performance_under_review_at,
         )
+
+    items: list[ExploreAgentCardOut] = [_build_card(*row) for row in page_rows]
+    under_review_items: list[ExploreAgentCardOut] = [_build_card(*row) for row in under_review_rows]
 
     next_cursor: str | None = None
     if has_next and page_rows:
@@ -486,7 +540,10 @@ def explore_agents_endpoint(
         next_cursor = encode_cursor(sort, _encode_sort_value(sort, last_value), last_metrics.vault_id)
 
     return ExplorePageOut(
-        items=items, next_cursor=next_cursor, as_of=datetime.now(timezone.utc)
+        items=items,
+        next_cursor=next_cursor,
+        as_of=datetime.now(timezone.utc),
+        under_review=under_review_items,
     )
 
 
@@ -506,7 +563,12 @@ def explore_stats_endpoint(session: Session = Depends(get_session)):
     # Query 1: a narrow projection over the eligible catalog -- only the
     # columns this endpoint actually aggregates, not full ORM rows. Eligibility
     # mirrors marketplace_metrics.refresh_marketplace_metrics and
-    # explore_agents_endpoint exactly: not archived, published, public.
+    # explore_agents_endpoint's RANKED set exactly: not archived, published,
+    # public, and not currently marked performance-under-review (Task 12) --
+    # these are marketplace-wide top-of-catalog statistics, so a reviewed
+    # agent is excluded here the same way it is excluded from the ranked
+    # explore set, even though it stays individually discoverable via the
+    # explore `under_review` section and its own detail page.
     # `aum`/`computed_at` are PreciseNumeric/plain columns respectively; the
     # sum below happens in Python over exact Decimals, never in SQL, for the
     # same reason explore_agents_endpoint never orders/compares aum in SQL
@@ -528,6 +590,7 @@ def explore_stats_endpoint(session: Session = Depends(get_session)):
             StrategyAgent.status != "archived",
             StrategyAgent.published_at.is_not(None),
             StrategyAgent.visibility == "public",
+            StrategyAgent.performance_under_review_at.is_(None),
         )
     ).all()
 

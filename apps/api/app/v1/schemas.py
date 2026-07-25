@@ -1342,12 +1342,34 @@ class ExploreAgentCardOut(BaseModel):
     sparkline: list[str] = Field(
         description="Up to 32 most recent daily share-price closes, ascending, as decimal strings."
     )
+    under_review: bool = Field(
+        default=False,
+        description="True while an admin has flagged this agent's performance "
+        "under review (admin control 12a/12b). A card with `under_review=true` "
+        "never appears in `items` (the ranked/keyset-paginated set) -- it only "
+        "appears in `ExplorePageOut.under_review`, unranked. The private "
+        "incident reason is never exposed here -- only on the audit event.",
+    )
+    under_review_since: datetime | None = Field(
+        default=None,
+        description="Timestamp the agent was marked under review; null when "
+        "`under_review` is false.",
+    )
 
 
 class ExplorePageOut(BaseModel):
     items: list[ExploreAgentCardOut]
     next_cursor: str | None
     as_of: datetime
+    under_review: list[ExploreAgentCardOut] = Field(
+        default_factory=list,
+        description="Agents currently flagged performance-under-review that "
+        "match the request's filters. Kept in a separate, unranked section so "
+        "they remain publicly discoverable (search/browse) without ever "
+        "entering the ranked keyset sequence in `items` -- they carry no rank "
+        "or position and are excluded from leaderboard/featured/top-performer "
+        "calculations. Not itself keyset-paginated.",
+    )
 
 
 class ExploreStatsOut(BaseModel):

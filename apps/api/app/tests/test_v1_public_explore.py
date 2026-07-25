@@ -759,8 +759,12 @@ def test_capacity_remaining_computed_when_capped(client, seeded_marketplace):
 
 
 def test_explore_page_render_is_at_most_three_queries(client, seeded_marketplace, engine):
+    """4, not 3: WS2 control 12's "visible but unranked" fix (owner decision)
+    adds one bounded, fixed-count query building the separate `under_review`
+    section -- still not a per-vault loop, still independent of catalog size,
+    just one more query alongside the ranked-set query it mirrors."""
     with Session(engine) as probe:
         with count_queries(probe) as counter:
             response = client.get("/v1/explore/agents?limit=24")
     assert response.status_code == 200
-    assert counter.total <= 3, counter.statements
+    assert counter.total <= 4, counter.statements
