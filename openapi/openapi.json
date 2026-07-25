@@ -13337,22 +13337,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -13395,22 +13379,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -13452,22 +13420,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -13657,22 +13609,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -13723,22 +13659,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -13808,22 +13728,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -13891,22 +13795,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -13976,22 +13864,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -14040,22 +13912,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -14119,22 +13975,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -14196,22 +14036,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -14289,7 +14113,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14357,7 +14181,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14427,7 +14251,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14475,7 +14299,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14523,7 +14347,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14571,7 +14395,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14619,7 +14443,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14667,7 +14491,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14727,22 +14551,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -14794,22 +14602,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -14880,22 +14672,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -14949,22 +14725,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15035,22 +14795,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15126,22 +14870,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -15204,22 +14932,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15289,22 +15001,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -15365,22 +15061,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15462,22 +15142,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -15538,22 +15202,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15640,22 +15288,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -15716,22 +15348,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15801,22 +15417,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -15877,22 +15477,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -15972,22 +15556,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -16044,22 +15612,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -16115,22 +15667,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16193,22 +15729,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16282,22 +15802,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -16357,22 +15861,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16442,22 +15930,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16536,22 +16008,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -16617,22 +16073,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16745,22 +16185,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -16816,22 +16240,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16893,22 +16301,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -16979,22 +16371,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17053,22 +16429,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -17156,22 +16516,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17235,22 +16579,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17309,22 +16637,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -17394,22 +16706,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17472,22 +16768,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -17557,22 +16837,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17635,22 +16899,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17709,22 +16957,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -17795,22 +17027,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -17925,22 +17141,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -17999,22 +17199,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -18084,22 +17268,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -18167,22 +17335,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -19601,7 +18753,7 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19668,23 +18820,7 @@
         "parameters": [
           {
             "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19806,7 +18942,7 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19920,7 +19056,7 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20028,7 +19164,7 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20150,7 +19286,7 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
+            "name": "X-Admin-Token",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20260,22 +19396,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -20491,22 +19611,6 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          },
-          {
-            "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
@@ -20610,22 +19714,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -20772,22 +19860,6 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          },
-          {
-            "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
@@ -20920,22 +19992,6 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          },
-          {
-            "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
@@ -21055,22 +20111,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -21147,22 +20187,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -21270,22 +20294,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -21361,22 +20369,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -21481,22 +20473,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -21706,22 +20682,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -21796,22 +20756,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -21890,22 +20834,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -22025,22 +20953,6 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          },
-          {
-            "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
@@ -22142,22 +21054,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -22310,22 +21206,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -22400,22 +21280,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -22514,22 +21378,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -22618,22 +21466,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -22741,22 +21573,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -22845,22 +21661,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -22935,22 +21735,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -23077,22 +21861,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -23167,22 +21935,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -23269,22 +22021,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -23400,22 +22136,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -23491,22 +22211,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -23614,22 +22318,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -23706,22 +22394,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -23837,22 +22509,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -24330,22 +22986,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -24411,22 +23051,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -24523,22 +23147,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -24613,22 +23221,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           }
         ],
@@ -27442,22 +26034,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -27552,22 +26128,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -27675,22 +26235,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -27962,22 +26506,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -28050,22 +26578,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {
@@ -28176,22 +26688,6 @@
           },
           {
             "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          },
-          {
-            "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
@@ -28296,22 +26792,6 @@
               ],
               "title": "Authorization"
             }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -28406,22 +26886,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
             }
           },
           {

@@ -21,6 +21,7 @@ from ..services.auth import (
     require_scope,
     require_wallet_principal,
 )
+from .admin_auth import AdminPrincipal, require_admin_principal, require_machine_admin
 from .domain import InvalidStateTransition
 from .compatibility import evaluate_compatibility
 from .credentials import (
@@ -1026,12 +1027,10 @@ def get_paper_balance_endpoint(
 )
 def admin_paper_grant_endpoint(
     request: PaperGrantRequest,
-    principal: Principal = Depends(require_principal),
+    admin: AdminPrincipal = Depends(require_admin_principal),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
-    if not principal.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
     if session.get(User, request.user_id) is None:
         raise HTTPException(status_code=404, detail="user not found")
     try:
@@ -1045,7 +1044,7 @@ def admin_paper_grant_endpoint(
             amount=amount,
             idempotency_key=idempotency_key,
             note=request.note,
-            actor=principal.address,
+            actor=admin.actor_id,
         )
     except V1Error as error:
         if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
@@ -1609,13 +1608,11 @@ def configure_vault_fees_endpoint(
 def admin_settle_fees_endpoint(
     vault_id: int,
     request: FeeSettleRequest,
-    principal: Principal = Depends(require_principal),
+    admin: AdminPrincipal = Depends(require_admin_principal),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
     del idempotency_key  # the period key itself is the idempotency key
-    if not principal.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
     vault = session.exec(
         select(Vault).where(Vault.id == vault_id).with_for_update()
     ).first()
@@ -1630,7 +1627,7 @@ def admin_settle_fees_endpoint(
         period_end=request.period_end,
         period_key=request.period_key,
         now=datetime.now(timezone.utc),
-        actor=principal.address,
+        actor=admin.actor_id,
     )
     session.commit()
     session.refresh(accrual)
@@ -1645,13 +1642,11 @@ def admin_settle_fees_endpoint(
 def admin_reverse_fee_endpoint(
     accrual_id: int,
     request: FeeReverseRequest,
-    principal: Principal = Depends(require_principal),
+    admin: AdminPrincipal = Depends(require_admin_principal),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
     del idempotency_key  # a second reversal of the same accrual is refused
-    if not principal.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
     from .models import FeeAccrual
     from .vaults import fees as fee_service
 
@@ -1663,7 +1658,7 @@ def admin_reverse_fee_endpoint(
         accrual=accrual,
         reason=request.reason,
         now=datetime.now(timezone.utc),
-        actor=principal.address,
+        actor=admin.actor_id,
     )
     session.commit()
     session.refresh(reversal)
@@ -1705,13 +1700,11 @@ def _fee_accrual_out(accrual, *, replayed: bool = False):
     ),
 )
 def run_vault_accounting_endpoint(
-    principal: Principal = Depends(require_principal),
+    admin: AdminPrincipal = Depends(require_admin_principal),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
     del idempotency_key  # the cycle is idempotent by construction
-    if not principal.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
     from ..jobs.vault_accounting import run_vault_accounting_cycle
 
     return run_vault_accounting_cycle(session, now=datetime.now(timezone.utc))
@@ -1729,11 +1722,9 @@ def run_vault_accounting_endpoint(
 def accounting_invariants_endpoint(
     vault_id: int | None = Query(default=None),
     raise_alerts: bool = Query(default=False),
-    principal: Principal = Depends(require_principal),
+    admin: AdminPrincipal = Depends(require_admin_principal),
     session: Session = Depends(get_session),
 ):
-    if not principal.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
     from .vaults import invariants as invariant_service
 
     findings = invariant_service.run_invariant_checks(
@@ -1764,12 +1755,10 @@ def accounting_invariants_endpoint(
 )
 def feature_flag_override_endpoint(
     request: FeatureFlagOverrideRequest,
-    principal: Principal = Depends(require_principal),
+    admin: AdminPrincipal = Depends(require_machine_admin),
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
-    if not principal.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
     try:
         return set_feature_override(
             session,
@@ -1777,7 +1766,7 @@ def feature_flag_override_endpoint(
             subject_type=request.subject_type,
             subject_id=request.subject_id,
             enabled=request.enabled,
-            actor_id=principal.address,
+            actor_id=admin.actor_id,
             idempotency_key=idempotency_key,
         )
     except ValueError as exc:

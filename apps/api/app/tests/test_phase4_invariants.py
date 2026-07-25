@@ -230,7 +230,12 @@ def test_admin_endpoint_reports_and_optionally_raises(world, monkeypatch):
 
 
 def test_admin_endpoint_requires_admin(world):
+    """A wallet session (not an admin credential) is denied with the
+    generic, non-revealing admin-auth failure -- Phase 6 WS2 Task 3 retired
+    the ambiguous `Principal(is_admin=True)` path in favor of the explicit
+    `require_admin_principal` dependency, which never distinguishes
+    "authenticated but not admin" from "not authenticated at all"."""
     from app.tests.test_phase4_deposits import auth
 
     denied = world.get("/v1/admin/accounting/invariants", headers=auth())
-    assert denied.status_code == 403
+    assert denied.status_code == 401

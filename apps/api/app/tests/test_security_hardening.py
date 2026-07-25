@@ -17,10 +17,11 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.api import routes_execution, routes_marketplace, routes_wallets
 from app.config import settings
 from app.database import get_session
-from app.main import app, require_admin
+from app.main import app
 from app.models import StrategyAgent
 from app.services import auth as auth_mod
 from app.v1 import routes as routes_mod
+from app.v1.admin_auth import require_machine_admin
 from app.v1.models import User
 
 
@@ -73,11 +74,18 @@ def _grant_body() -> dict:
 
 
 def test_admin_token_compared_constant_time():
-    """services/auth.py:102 (require_principal) must not use `==` for the
-    highest-privilege credential comparison."""
+    """Phase 6 WS2 Task 3 retired the ambiguous admin-token branch from
+    `require_principal` entirely -- it no longer touches `settings.admin_token`
+    in any comparison, constant-time or otherwise. The constant-time
+    machine-admin comparison now lives solely in
+    `app.v1.admin_auth.require_machine_admin`."""
     src = inspect.getsource(auth_mod.require_principal)
-    assert "compare_digest" in src, "admin token must use hmac.compare_digest"
-    assert "== settings.admin_token" not in src, "must not use == for admin token"
+    assert "admin_token" not in src, "require_principal must never mint an admin principal"
+    assert "x_admin_token" not in src, "require_principal must never accept X-Admin-Token"
+
+    machine_src = inspect.getsource(require_machine_admin)
+    assert "compare_digest" in machine_src, "admin token must use hmac.compare_digest"
+    assert "== settings.admin_token" not in machine_src, "must not use == for admin token"
 
 
 def test_optional_principal_admin_token_compared_constant_time():
@@ -89,8 +97,10 @@ def test_optional_principal_admin_token_compared_constant_time():
 
 
 def test_admin_token_behavior_preserved(client):
-    """require_principal site: correct token authorizes, wrong token is
-    rejected, and an unset admin token never authorizes."""
+    """`/v1/admin/paper-grants` site (Phase 6 WS2 Task 3: now gated by
+    `require_admin_principal`, not the retired `require_principal` admin
+    branch): correct token authorizes, wrong token is rejected with the
+    generic non-revealing admin-auth failure."""
     correct = client.post(
         "/v1/admin/paper-grants",
         json=_grant_body(),
@@ -104,8 +114,8 @@ def test_admin_token_behavior_preserved(client):
     assert correct.status_code == 404, correct.text
     assert correct.json()["detail"] == "user not found"
 
-    # A wrong token (no wallet bearer token either) never reaches the
-    # handler at all -- require_principal itself rejects it.
+    # A wrong token never reaches the handler at all -- require_admin_principal
+    # itself rejects it, with the same body as every other admin-auth failure.
     wrong = client.post(
         "/v1/admin/paper-grants",
         json=_grant_body(),
@@ -115,15 +125,22 @@ def test_admin_token_behavior_preserved(client):
         },
     )
     assert wrong.status_code == 401
-    assert wrong.json()["detail"] == "wallet session required"
+    assert wrong.json()["detail"] == "admin authentication failed"
 
 
 def test_admin_token_never_authorizes_when_unset(client, monkeypatch):
     """When settings.admin_token is empty, no header value (including an
-    empty one) may grant admin access."""
+    empty one) may grant admin access.
+
+    A non-empty `X-Admin-Token` attempt (correct or wrong value alike) routes
+    into `require_machine_admin`, which fails closed with 503 (endpoint
+    disabled) -- the same fail-closed default as the pre-existing
+    `main.require_admin` gate it now backs. An empty header is treated as no
+    attempt at all (falsy), so it falls through to the generic 401 admin-auth
+    denial instead."""
     monkeypatch.setattr(settings, "admin_token", "")
 
-    for header_value in (ADMIN_TOKEN, "", "not-the-admin-token"):
+    for header_value in (ADMIN_TOKEN, "not-the-admin-token"):
         response = client.post(
             "/v1/admin/paper-grants",
             json=_grant_body(),
@@ -132,10 +149,16 @@ def test_admin_token_never_authorizes_when_unset(client, monkeypatch):
                 "Idempotency-Key": f"task2-admin-grant-empty-{header_value!r}",
             },
         )
-        # No admin_token configured means the admin branch can never match;
-        # falling through with no wallet bearer token is a 401, never admin.
-        assert response.status_code == 401, response.text
-        assert response.json()["detail"] == "wallet session required"
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"] == "admin endpoint disabled (no token configured)"
+
+    empty = client.post(
+        "/v1/admin/paper-grants",
+        json=_grant_body(),
+        headers={"X-Admin-Token": "", "Idempotency-Key": "task2-admin-grant-empty"},
+    )
+    assert empty.status_code == 401, empty.text
+    assert empty.json()["detail"] == "admin authentication failed"
 
 
 def test_optional_principal_admin_token_behavior_preserved(client):
@@ -181,7 +204,10 @@ _FIX_WAVE_HELPERS = {
     "routes_wallets.require_wallet_admin": routes_wallets.require_wallet_admin,
     "routes_marketplace.require_marketplace_admin": routes_marketplace.require_marketplace_admin,
     "routes_execution.require_execution_admin": routes_execution.require_execution_admin,
-    "main.require_admin": require_admin,
+    # Phase 6 WS2 Task 3: `main.require_admin` is now a thin `Depends()`
+    # passthrough to the explicit machine-admin dependency; the constant-time
+    # comparison itself lives in `require_machine_admin`.
+    "admin_auth.require_machine_admin": require_machine_admin,
 }
 
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -92,20 +91,18 @@ class Principal:
     address: str
     scopes: frozenset[str]
     session_id: int | None = None
+    # Permanently False: `require_principal` never mints an admin principal.
+    # Admin authority is now exclusively the three explicit dependencies in
+    # `app.v1.admin_auth` (`require_machine_admin`, `require_human_admin`,
+    # `require_admin_principal`), which return a distinct `AdminPrincipal`
+    # type so a caller can never be ambiguously "maybe admin".
     is_admin: bool = False
 
 
 def require_principal(
     authorization: str | None = Header(default=None),
-    x_admin_token: str | None = Header(default=None),
     session: Session = Depends(get_session),
 ) -> Principal:
-    if (
-        settings.admin_token
-        and x_admin_token
-        and hmac.compare_digest(x_admin_token, settings.admin_token)
-    ):
-        return Principal(address="admin", scopes=frozenset({"*"}), is_admin=True)
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="wallet session required")
     raw = authorization.split(" ", 1)[1].strip()

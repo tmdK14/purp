@@ -263,13 +263,16 @@ def test_read_endpoint_requires_auth(client):
 
 
 def test_admin_grant_endpoint_requires_admin(client, monkeypatch):
+    """A wallet session is denied with the generic, non-revealing admin-auth
+    failure (Phase 6 WS2 Task 3: `require_admin_principal` replaces the
+    retired `Principal(is_admin=True)` check)."""
     monkeypatch.setattr(settings, "admin_token", "phase4-admin-token")
     denied = client.post(
         "/v1/admin/paper-grants",
         headers={**auth(), "Idempotency-Key": "grant-http-1"},
         json={"user_id": client.user_id, "amount": "50", "note": ""},
     )
-    assert denied.status_code == 403
+    assert denied.status_code == 401
 
     granted = client.post(
         "/v1/admin/paper-grants",

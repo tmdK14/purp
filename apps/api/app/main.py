@@ -7,13 +7,12 @@ This is a market-intelligence / ranking layer — NOT trading or price predictio
 from __future__ import annotations
 
 import asyncio
-import hmac
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +37,7 @@ from .v1 import investor_routes as v1_investor_routes
 from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
+from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
 from .v1.rate_limit import RuntimeRateLimiter, client_ip_of
 
@@ -694,16 +694,18 @@ def venue_health():
     }
 
 
-def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
-    """Gate admin-only mutation endpoints behind a shared token.
+def require_admin(
+    principal: AdminPrincipal = Depends(require_machine_admin),
+) -> AdminPrincipal:
+    """Gate admin-only mutation endpoints behind the shared machine-admin token.
 
     Unset token = endpoint disabled (safer default than open). The token is sent
-    via the X-Admin-Token header; never embed it in the public SPA.
+    via the X-Admin-Token header; never embed it in the public SPA. Delegates to
+    `app.v1.admin_auth.require_machine_admin` -- the explicit machine-admin
+    dependency -- rather than the retired ambiguous `Principal(is_admin=True)`
+    path.
     """
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="admin endpoint disabled (no token configured)")
-    if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=403, detail="invalid admin token")
+    return principal
 
 
 @app.post(
