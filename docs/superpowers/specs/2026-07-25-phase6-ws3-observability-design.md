@@ -66,7 +66,7 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
   - `fill_status` (paper-order fill outcome) ∈ { `filled`, `partial`, `unfilled` } — a distinct bounded label so `result` stays uniform; used only by `purp_paper_orders_total`.
   - `principal_type` ∈ { `wallet`, `runtime`, `human_admin`, `machine_admin`, `none` } — the authentication-principal CATEGORY (never an address/id).
   - `kind` (auth-failure mechanism CATEGORY, not an identifier) ∈ { `wallet`, `runtime`, `session` } — "wallet"/"runtime"/"session" name the auth *mechanism*, not any wallet/session value.
-  - `scope` (rate-limit surface) ∈ { `runtime`, `mutation`, `admin_login`, `other` } (`other` = bounded catch-all, matching `endpoint_group`).
+  - `scope` (rate-limit surface) ∈ { `runtime`, `runtime_preauth`, `runtime_credential`, `mutation`, `admin_login`, `other` } — the real emitted set (a fixed key-prefix map + literals; `other` = bounded catch-all).
   - `op` (DB operation class) ∈ { `read`, `write`, `migrate`, `connect` }.
   - `rule` (risk-rule name) ∈ the static bounded catalog in `risk/rules.py` ∪ `unknown` (dynamic/unknown names collapse to `unknown`).
 - **Enforcement (owner-mandated tests):** an automated **cardinality test** asserting every registered metric's label values are drawn only from the bounded sets above, and a **secret/id-leak test** asserting no metric name or label value matches an id-shaped or secret-shaped pattern.
