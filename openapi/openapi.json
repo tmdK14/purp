@@ -19824,6 +19824,256 @@
         ]
       }
     },
+    "/v1/admin/vaults/{vault_id}/close-only/clear": {
+      "post": {
+        "description": "Releases only the `manual` close-only source. Never clears a stronger lock (`drawdown`) that has already taken over `close_only_reason`. If `manual` is still the recorded reason, re-evaluates whether a weaker concurrent source (`disconnected`, `daily_loss`) is independently still active -- one that `enter_close_only`'s precedence rule never let record itself while manual was on file -- and keeps the vault close-only under that surviving reason. Only fully releases close-only when manual was the sole source. Rejected with 409 if the manual source is not set.",
+        "operationId": "adminVaultCloseOnlyClear",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminvaultcloseonlyclear",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Clear only the manual close-only source, source-aware",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
+    "/v1/admin/vaults/{vault_id}/close-only/set": {
+      "post": {
+        "description": "Locks the vault close-only under the `manual` reason and records who did it (`close_only_manual_set_at`/`close_only_manual_actor`). Reuses the risk-state engine's precedence rule (`manual` outranks `paused`/`daily_loss`/`disconnected` but not `drawdown`): if a stronger lock is already active, the manual provenance is still recorded, but `close_only_reason` correctly stays at the stronger reason. Rejected with 409 if the manual source is already set.",
+        "operationId": "adminVaultCloseOnlySet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminvaultcloseonlyset",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Manually lock a vault to close-only",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
     "/v1/admin/vaults/{vault_id}/deposits/close": {
       "post": {
         "description": "Sets the vault's `deposits_enabled` flag to false, blocking new deposit attempts on this vault. Idempotent: closing an already-closed vault under the same idempotency key replays the stored result.",

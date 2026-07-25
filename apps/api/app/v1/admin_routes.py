@@ -27,7 +27,9 @@ from .admin_controls import AdminControlRequest, execute_admin_control
 from .domain import DeploymentStatus, InvalidStateTransition, validate_transition
 from .errors import ErrorCode, V1Error, request_id
 from .feature_flags import EmergencyFlagState, FeatureFlag, emergency_flag_state
-from .models import Vault
+from .models import Vault, VaultRiskLimits, VaultRiskState
+from .money import q
+from .risk.state import _clear_flags, enter_close_only, ensure_risk_state
 from .routes import _idempotency_key
 
 admin_controls_router = APIRouter(prefix="/v1/admin", tags=["admin-controls"])
@@ -402,6 +404,279 @@ def admin_agent_resume_endpoint(
         audit_action="admin.agent.resume",
         resource_type="agent",
         resource_id=str(agent_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+# ---------------------------------------------------------------------------
+# Controls 5a-5b (Task 8): vault close-only manual SET / CLEAR, source-aware.
+# ---------------------------------------------------------------------------
+
+# The one reason this control ever writes, and the sole vocabulary entry it
+# is authorised to touch -- see `.risk.state._REASON_PRECEDENCE`, where
+# ``manual`` sits between ``disconnected`` and ``drawdown``. Only ``drawdown``
+# outranks it; every other reason (``paused``, ``daily_loss``,
+# ``disconnected``) is weaker.
+_MANUAL_CLOSE_ONLY_REASON = "manual"
+
+
+def _lock_risk_state(session: Session, vault: Vault) -> VaultRiskState:
+    """Return the vault's risk-state row, locked, creating it if absent.
+
+    ``ensure_risk_state`` may insert-and-flush a fresh row; the follow-up
+    ``with_for_update`` select is what actually takes the row lock this
+    control's mutation needs (mirroring `_lock_vault`/`_lock_agent` above).
+    """
+    ensure_risk_state(session, vault)
+    return session.exec(
+        select(VaultRiskState).where(VaultRiskState.vault_id == vault.id).with_for_update()
+    ).one()
+
+
+def _any_deployment(session: Session, vault: Vault) -> AgentDeployment | None:
+    """One deployment of the vault's agent, for the risk event's FK columns
+    and for reconstructing a live ``disconnected`` condition on clear."""
+    return session.exec(
+        select(AgentDeployment)
+        .where(AgentDeployment.agent_id == vault.agent_id)
+        .order_by(AgentDeployment.id)
+    ).first()
+
+
+def _close_only_dump(state: VaultRiskState) -> dict[str, Any]:
+    return {
+        "close_only": state.close_only,
+        "close_only_reason": state.close_only_reason,
+        "requires_manual_reset": state.requires_manual_reset,
+        "close_only_manual_set_at": (
+            state.close_only_manual_set_at.isoformat()
+            if state.close_only_manual_set_at is not None
+            else None
+        ),
+        "close_only_manual_actor": state.close_only_manual_actor,
+    }
+
+
+def _close_only_response(vault: Vault, state: VaultRiskState, action: str) -> dict[str, Any]:
+    return {
+        "vault_id": vault.id,
+        "action": action,
+        "close_only": state.close_only,
+        "close_only_reason": state.close_only_reason,
+        "requires_manual_reset": state.requires_manual_reset,
+        "close_only_manual_actor": state.close_only_manual_actor,
+    }
+
+
+def _reconstruct_non_manual_reason(
+    session: Session, vault: Vault, state: VaultRiskState
+) -> tuple[str, bool] | None:
+    """Re-derive whether a reason weaker than ``manual`` is still independently
+    active, so clearing the manual source never silently drops a concurrent
+    breach.
+
+    `enter_close_only`'s monotonic-severity rule (`.risk.state`) never lets a
+    weaker reason overwrite a stronger one already on file: while ``manual``
+    (rank 4) is the recorded reason, a ``disconnected`` (rank 3) or
+    ``daily_loss`` (rank 2) condition arriving concurrently is a silent no-op
+    at the engine level -- it never gets to record itself in
+    ``close_only_reason``. So this function does not read that field (it has
+    nothing to read); instead it re-checks the same live conditions the
+    engine itself checks when it *first* decides to enter one of these
+    reasons (`on_runtime_disconnected`, `on_daily_loss_breached`), strongest
+    first. ``drawdown`` (rank 5) is not reconstructed here: it outranks
+    ``manual`` and would already have taken over ``close_only_reason``
+    itself, which the caller checks before ever reaching this function.
+    """
+    deployment = _any_deployment(session, vault)
+    if deployment is not None and deployment.status == DeploymentStatus.DISCONNECTED.value:
+        return "disconnected", False
+
+    limits = session.get(VaultRiskLimits, vault.id)
+    if limits is not None and limits.max_daily_loss_pct > 0 and state.day_start_nav > 0:
+        nav = q(vault.net_asset_value)
+        day_start_nav = q(state.day_start_nav)
+        loss = q(day_start_nav - nav)
+        cap = q(day_start_nav * limits.max_daily_loss_pct)
+        if loss > cap:
+            return "daily_loss", False
+
+    return None
+
+
+def _close_only_set_apply(
+    session: Session, vault: Vault, *, admin: AdminPrincipal
+) -> tuple[dict, dict, dict]:
+    """Lock the vault close-only under the ``manual`` reason and record who did it.
+
+    Precondition: the manual source must not already be set (checked via
+    `close_only_manual_set_at`, not `close_only_reason` -- a stronger
+    concurrent lock such as `drawdown` may already be the recorded reason
+    while manual has never been set, and that must not block a first manual
+    set). The actual close-only transition goes through `enter_close_only`,
+    which will not downgrade an already-stronger lock (e.g. an active
+    `drawdown`) -- in that case the manual provenance is still recorded (an
+    admin's manual lock intent is never lost), but `close_only_reason`
+    correctly stays at the stronger reason.
+    """
+    state = _lock_risk_state(session, vault)
+    if state.close_only_manual_set_at is not None:
+        raise V1Error(
+            409, ErrorCode.IDEMPOTENCY_CONFLICT, "vault manual close-only is already set"
+        )
+
+    before = _close_only_dump(state)
+
+    deployment = _any_deployment(session, vault)
+    enter_close_only(
+        session,
+        state,
+        reason=_MANUAL_CLOSE_ONLY_REASON,
+        requires_manual_reset=True,
+        agent_id=vault.agent_id,
+        deployment_id=deployment.id if deployment is not None else 0,
+        detail={"actor": admin.actor_id},
+    )
+
+    now = _now()
+    state.close_only_manual_set_at = now
+    state.close_only_manual_actor = admin.actor_id
+    session.add(state)
+
+    after = _close_only_dump(state)
+    response_body = _close_only_response(vault, state, "close_only_set")
+    return before, after, response_body
+
+
+def _close_only_clear_apply(session: Session, vault: Vault) -> tuple[dict, dict, dict]:
+    """Release only the ``manual`` source, never a stronger or independently
+    still-active weaker one.
+
+    Precondition: the manual source must be set. Two cases follow:
+
+    * ``close_only_reason`` is something other than ``manual`` -- only
+      ``drawdown`` (rank 5) outranks manual (rank 4) in
+      `_REASON_PRECEDENCE`, so this means drawdown has already taken over the
+      recorded reason. The manual provenance is cleared, but
+      `close_only`/`close_only_reason` are left completely untouched: the
+      drawdown lock is never even inspected, let alone cleared.
+    * ``close_only_reason`` is still ``manual`` -- `_reconstruct_non_manual_reason`
+      re-checks whether a weaker concurrent condition (`disconnected`,
+      `daily_loss`) is independently still active and, if so, relabels the
+      still-active lock to that surviving reason (dropping
+      `requires_manual_reset`, which only `drawdown`/`manual` carry). Only
+      when nothing survives does `_clear_flags` fully release close-only,
+      reusing the exact same coherent-reset helper `clear_close_only` uses.
+    """
+    state = _lock_risk_state(session, vault)
+    if state.close_only_manual_set_at is None:
+        raise V1Error(
+            409, ErrorCode.IDEMPOTENCY_CONFLICT, "vault manual close-only is not set"
+        )
+
+    before = _close_only_dump(state)
+
+    state.close_only_manual_set_at = None
+    state.close_only_manual_actor = None
+
+    if state.close_only_reason == _MANUAL_CLOSE_ONLY_REASON:
+        surviving = _reconstruct_non_manual_reason(session, vault, state)
+        if surviving is None:
+            _clear_flags(state)
+        else:
+            reason, requires_manual_reset = surviving
+            state.close_only_reason = reason
+            state.requires_manual_reset = requires_manual_reset
+            # `close_only` stays True and `close_only_since` is left as-is --
+            # the lock has been continuously active, only relabelled.
+    # Else: a strictly stronger reason (only `drawdown` can outrank
+    # `manual`) already owns `close_only_reason` -- leave it untouched.
+
+    state.state_version += 1
+    state.updated_at = _now()
+    session.add(state)
+
+    after = _close_only_dump(state)
+    response_body = _close_only_response(vault, state, "close_only_clear")
+    return before, after, response_body
+
+
+@admin_controls_router.post(
+    "/vaults/{vault_id}/close-only/set",
+    operation_id="adminVaultCloseOnlySet",
+    summary="Manually lock a vault to close-only",
+    description=(
+        "Locks the vault close-only under the `manual` reason and records "
+        "who did it (`close_only_manual_set_at`/`close_only_manual_actor`). "
+        "Reuses the risk-state engine's precedence rule (`manual` outranks "
+        "`paused`/`daily_loss`/`disconnected` but not `drawdown`): if a "
+        "stronger lock is already active, the manual provenance is still "
+        "recorded, but `close_only_reason` correctly stays at the stronger "
+        "reason. Rejected with 409 if the manual source is already set."
+    ),
+)
+def admin_vault_close_only_set_endpoint(
+    vault_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_vault(session, vault_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/vaults/{vault_id}/close-only/set",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_vault(db, vault_id),
+        apply=lambda db, vault: _close_only_set_apply(db, vault, admin=admin),
+        audit_action="admin.vault.close_only.set",
+        resource_type="vault",
+        resource_id=str(vault_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+@admin_controls_router.post(
+    "/vaults/{vault_id}/close-only/clear",
+    operation_id="adminVaultCloseOnlyClear",
+    summary="Clear only the manual close-only source, source-aware",
+    description=(
+        "Releases only the `manual` close-only source. Never clears a "
+        "stronger lock (`drawdown`) that has already taken over "
+        "`close_only_reason`. If `manual` is still the recorded reason, "
+        "re-evaluates whether a weaker concurrent source (`disconnected`, "
+        "`daily_loss`) is independently still active -- one that "
+        "`enter_close_only`'s precedence rule never let record itself while "
+        "manual was on file -- and keeps the vault close-only under that "
+        "surviving reason. Only fully releases close-only when manual was "
+        "the sole source. Rejected with 409 if the manual source is not set."
+    ),
+)
+def admin_vault_close_only_clear_endpoint(
+    vault_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_vault(session, vault_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/vaults/{vault_id}/close-only/clear",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_vault(db, vault_id),
+        apply=_close_only_clear_apply,
+        audit_action="admin.vault.close_only.clear",
+        resource_type="vault",
+        resource_id=str(vault_id),
         request_id=request_id(http_request),
     )
     return {**result.response_body, "replayed": result.replayed}
