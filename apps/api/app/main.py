@@ -33,6 +33,7 @@ from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .jobs.runtime_health import runtime_health_loop
 from .schemas import CollectResult
+from .v1 import admin_login as v1_admin_login
 from .v1 import investor_routes as v1_investor_routes
 from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
@@ -661,6 +662,7 @@ app.include_router(routes_execution.router)
 app.include_router(routes_marketplace.router)
 app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)
+app.include_router(v1_admin_login.router)
 app.include_router(v1_investor_routes.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)

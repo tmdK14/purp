@@ -125,6 +125,14 @@ class Settings(BaseSettings):
     admin_session_pepper_version: int = 1
     admin_session_previous_peppers_json: str = "{}"
     admin_session_ttl_minutes: int = 15
+
+    # Phase 6 WS2 Task 4: loopback admin-login state machine. The callback
+    # path is the only path segment `validate_loopback_redirect` will accept
+    # on a `http://127.0.0.1:<port>/...` redirect URI -- anything else
+    # (wrong path, wrong host, https, fragments, user-info) is rejected.
+    admin_callback_path: str = "/purp-admin/callback"
+    admin_login_request_ttl_seconds: int = 300
+    admin_exchange_code_ttl_seconds: int = 60
     runtime_redis_url: str = "redis://localhost:6379/0"
     runtime_require_redis: bool = False
     runtime_protocol_supported: str = "3.0"

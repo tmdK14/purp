@@ -2363,6 +2363,34 @@
         "title": "ConversationMessageOut",
         "type": "object"
       },
+      "CreateLoginRequestBody": {
+        "properties": {
+          "pkce_challenge": {
+            "title": "Pkce Challenge",
+            "type": "string"
+          },
+          "pkce_method": {
+            "default": "S256",
+            "title": "Pkce Method",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "state_hash": {
+            "title": "State Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_uri",
+          "state_hash",
+          "pkce_challenge"
+        ],
+        "title": "CreateLoginRequestBody",
+        "type": "object"
+      },
       "DecisionAcceptedOut": {
         "properties": {
           "id": {
@@ -3290,6 +3318,34 @@
           "details"
         ],
         "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "ExchangeBody": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "code_verifier": {
+            "title": "Code Verifier",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "code",
+          "code_verifier",
+          "state"
+        ],
+        "title": "ExchangeBody",
         "type": "object"
       },
       "ExecutePlanRequest": {
@@ -13315,6 +13371,238 @@
         "summary": "Asset Venues",
         "tags": [
           "assets"
+        ]
+      }
+    },
+    "/auth/admin/exchange": {
+      "post": {
+        "description": "Redeem a one-use exchange code for an admin bearer token.\n\nValidation (state hash, PKCE challenge, code hash, expiry) happens\nfirst so a mismatched state/verifier never burns a still-valid code.\nOnly the final consumption step is the atomic, single-use\n``UPDATE ... WHERE consumed_at IS NULL RETURNING`` -- the same technique\n``v1/sse.py`` uses for stream tickets -- so two concurrent exchanges of\nthe same code can never both succeed.",
+        "operationId": "exchange_auth_admin_exchange_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Exchange Auth Admin Exchange Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exchange",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/auth/admin/login-requests": {
+      "post": {
+        "operationId": "create_login_request_auth_admin_login_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLoginRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Login Request Auth Admin Login Requests Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Login Request",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/auth/admin/login-requests/{request_id}/approve": {
+      "post": {
+        "description": "Approve a pending login request from the browser's wallet session.\n\nNever returns an admin bearer token -- only the loopback redirect target\ncarrying the one-use exchange code. Every rejection path (unknown\nrequest, wrong status, expired, or a wallet that is not on the live\nallowlist) returns the exact same generic denial.",
+        "operationId": "approve_login_request_auth_admin_login_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Approve Login Request Auth Admin Login Requests  Request Id  Approve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Login Request",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/auth/admin/logout": {
+      "post": {
+        "operationId": "admin_logout_auth_admin_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Logout",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/auth/admin/logout-all": {
+      "post": {
+        "operationId": "admin_logout_all_auth_admin_logout_all_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Logout All",
+        "tags": [
+          "admin-auth"
         ]
       }
     },
