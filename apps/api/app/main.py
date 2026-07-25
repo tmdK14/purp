@@ -7,16 +7,18 @@ This is a market-intelligence / ranking layer — NOT trading or price predictio
 from __future__ import annotations
 
 import asyncio
+import hmac
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from .api import (
@@ -751,7 +753,18 @@ async def http_metrics_middleware(request: Request, call_next):  # noqa: ANN001,
     that does not use the V1 error envelope) reports `error_code="none"`.
     No path, id, wallet, agent, vault, or request-id label is ever attached
     here -- only the D4 bounded label set.
+
+    `/metrics` itself (Task 5) is deliberately excluded from this
+    instrumentation: a scraper polling it every few seconds would otherwise
+    dominate `purp_http_requests_total`/duration with scrape traffic that
+    tells an operator nothing about real API load, and would also be the
+    only endpoint whose own request volume is a function of how often it is
+    observed. Checked against the raw path (never a route template) since
+    `/metrics` is a single fixed path, not a templated one.
     """
+    if request.url.path == "/metrics":
+        return await call_next(request)
+
     start = time.perf_counter()
     try:
         response = await call_next(request)
@@ -804,6 +817,91 @@ app.include_router(v1_investor_routes.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)
 app.include_router(routes_launchpad.router)
+
+
+#: D1 (approved spec): a caller presenting the wrong credential ("wrong
+#: mechanism", e.g. an `Authorization` bearer/admin token but no valid
+#: `X-Metrics-Token`) must be denied with the exact same response as a
+#: missing or wrong metrics token -- nothing here ever inspects
+#: `Authorization` or the admin token at all, so any request that does not
+#: carry a *correct* `X-Metrics-Token` falls through to this one denial,
+#: regardless of what other credential it happened to present.
+_METRICS_DENIED_DETAIL = "metrics authentication failed"
+
+#: Loopback addresses eligible for the dev-only unauthenticated exemption.
+#: Checked against `request.client.host` -- the DIRECT peer address --
+#: never a forwarded-for header (see `client_ip_of`'s docstring on why that
+#: header is untrusted for anything security-sensitive: it is caller-supplied
+#: and only meaningful behind a trusted proxy).
+_METRICS_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
+
+
+def _metrics_denied() -> HTTPException:
+    """One identical denial for every `/metrics` auth failure, of any kind.
+
+    Missing token, wrong token, and "wrong mechanism" (e.g. only an
+    `Authorization` header presented) are all indistinguishable from the
+    outside -- this is the only response shape `/metrics` auth failure ever
+    produces.
+    """
+    return HTTPException(status_code=401, detail=_METRICS_DENIED_DETAIL)
+
+
+def require_metrics_access(
+    request: Request,
+    x_metrics_token: str | None = Header(default=None, alias="X-Metrics-Token"),
+) -> None:
+    """Gate `/metrics` behind `X-Metrics-Token` only, constant-time (D1).
+
+    Auth is `X-Metrics-Token` ONLY. `Authorization` and the admin token are
+    never read here -- a request that presents one of those instead of a
+    valid `X-Metrics-Token` is denied via the exact same generic response as
+    a missing or wrong token (non-revealing: nothing distinguishes "no
+    credential", "wrong token", or "wrong mechanism" from one another).
+
+    The token check is skipped ONLY when every one of three conditions
+    holds: `settings.environment == "development"`,
+    `settings.metrics_allow_unauthenticated_loopback` is True, and the
+    DIRECT peer (`request.client.host`) is loopback. Missing any one of the
+    three means the token is required exactly as it always is in
+    staging/production (which additionally can never reach this code path
+    without a token configured at all -- `validate_metrics_config` refuses
+    to start otherwise). An empty `settings.metrics_token` outside that
+    three-part exemption means every request is denied (the endpoint is
+    effectively disabled), matching the `require_machine_admin` convention
+    for `admin_token`.
+    """
+    client_host = request.client.host if request.client else None
+    dev_loopback_exempt = (
+        settings.environment == "development"
+        and settings.metrics_allow_unauthenticated_loopback
+        and client_host in _METRICS_LOOPBACK_HOSTS
+    )
+    if dev_loopback_exempt:
+        return None
+
+    if (
+        not settings.metrics_token
+        or not x_metrics_token
+        or not hmac.compare_digest(x_metrics_token, settings.metrics_token)
+    ):
+        raise _metrics_denied()
+    return None
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_endpoint(_: None = Depends(require_metrics_access)) -> Response:
+    """Prometheus scrape target (Phase 6 WS3 Task 5).
+
+    Deliberately excluded from the OpenAPI contract (`include_in_schema=False`
+    above) -- this is an operator/scrape surface, not a public API contract,
+    and must never appear in `openapi/openapi.json`. See
+    `require_metrics_access` for the auth model and `http_metrics_middleware`
+    for why this path's own requests are excluded from
+    `purp_http_requests_total`.
+    """
+    payload = generate_latest(obs_metrics.REGISTRY)
+    return Response(content=payload, media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/health", tags=["meta"])
