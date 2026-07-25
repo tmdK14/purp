@@ -316,3 +316,38 @@ def test_csp_exempted_on_docs(client):
         r = client.get(path)
         assert r.status_code == 200, (path, r.text)
         assert "content-security-policy" not in r.headers, path
+
+
+def test_security_headers_on_truly_unhandled_exception(client):
+    """`handle_unexpected_error` (main.py:388-411) is registered on the bare
+    `Exception` class, which makes it Starlette's `ServerErrorMiddleware`
+    handler -- a path *outside* every `@app.middleware("http")` layer,
+    including `security_response_headers`. A handled V1Error/HTTPException
+    never exercises this code path, so this test forces a genuinely
+    unhandled exception through the real route stack and confirms the
+    handler stamps the same five headers itself rather than relying on the
+    middleware."""
+
+    @app.get("/__test_truly_unhandled_error__")
+    def _boom():  # pragma: no cover - body never completes normally
+        raise RuntimeError("intentional unhandled exception for test coverage")
+
+    try:
+        raw_client = TestClient(app, raise_server_exceptions=False)
+        r = raw_client.get("/__test_truly_unhandled_error__")
+        assert r.status_code == 500, r.text
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["referrer-policy"] == "no-referrer"
+        assert r.headers["permissions-policy"] == (
+            "geolocation=(), microphone=(), camera=()"
+        )
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["content-security-policy"] == (
+            "default-src 'none'; frame-ancestors 'none'"
+        )
+    finally:
+        app.router.routes = [
+            route
+            for route in app.router.routes
+            if getattr(route, "path", None) != "/__test_truly_unhandled_error__"
+        ]
