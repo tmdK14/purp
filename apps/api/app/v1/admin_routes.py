@@ -24,10 +24,11 @@ from ..database import get_session
 from ..models import AgentDeployment, StrategyAgent
 from .admin_auth import AdminPrincipal, require_admin_principal
 from .admin_controls import AdminControlRequest, execute_admin_control
+from .credentials import revoke_credential
 from .domain import DeploymentStatus, InvalidStateTransition, validate_transition
 from .errors import ErrorCode, V1Error, request_id
 from .feature_flags import EmergencyFlagState, FeatureFlag, emergency_flag_state
-from .models import Vault, VaultRiskLimits, VaultRiskState
+from .models import AgentApiKey, Vault, VaultRiskLimits, VaultRiskState
 from .money import q
 from .risk.state import _clear_flags, enter_close_only, ensure_risk_state
 from .routes import _idempotency_key
@@ -715,6 +716,171 @@ def admin_vault_close_only_clear_endpoint(
         audit_action="admin.vault.close_only.clear",
         resource_type="vault",
         resource_id=str(vault_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+# ---------------------------------------------------------------------------
+# Controls 6-7 (Task 9): revoke one runtime credential / revoke every
+# non-revoked runtime credential of an agent. Both IRREVERSIBLE -- a revoked
+# credential can never authenticate a runtime request again.
+# ---------------------------------------------------------------------------
+
+
+def _lock_key(session: Session, agent_id: int, key_id: int) -> AgentApiKey:
+    key = session.exec(
+        select(AgentApiKey)
+        .where(AgentApiKey.id == key_id, AgentApiKey.agent_id == agent_id)
+        .with_for_update()
+    ).one_or_none()
+    if key is None:
+        raise V1Error(404, ErrorCode.INVALID_CREDENTIAL, "credential not found")
+    return key
+
+
+def _key_revoke_apply(
+    session: Session, key: AgentApiKey, *, agent: StrategyAgent, admin: AdminPrincipal
+) -> tuple[dict, dict, dict]:
+    """Revoke exactly one key, reusing `revoke_credential`'s hashing/revocation
+    semantics unchanged -- this control only adds the precondition, audit
+    action, and response shaping the framework requires.
+
+    Precondition: the key must not already be revoked (mirrors every other
+    control's already-applied 409). `revoke_credential` itself commits and
+    writes its own `api_key.revoke` audit event as a side effect of being
+    reused as-is; `execute_admin_control` additionally writes the
+    `admin.key.revoke` audit event and completes the idempotency record in
+    its own commit right after, so the control's audit trail and idempotency
+    guarantee are still fully intact once this returns.
+    """
+    if key.revoked_at is not None:
+        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, "credential is already revoked")
+
+    before = {"revoked_at": None}
+    revoked = revoke_credential(session, agent=agent, key=key, actor_id=admin.actor_id)
+    after = {"revoked_at": revoked.revoked_at.isoformat() if revoked.revoked_at else None}
+
+    response_body = {
+        "agent_id": agent.id,
+        "key_id": key.id,
+        "action": "key_revoke",
+        "revoked_at": after["revoked_at"],
+        "irreversible": True,
+    }
+    return before, after, response_body
+
+
+def _keys_revoke_all_apply(
+    session: Session, agent: StrategyAgent, *, admin: AdminPrincipal
+) -> tuple[dict, dict, dict]:
+    """Revoke every currently non-revoked key of `agent`, one at a time via
+    `revoke_credential` -- the exact same per-key semantics the single-key
+    control above uses, so hashing/revocation is never reimplemented.
+
+    Unlike the single-key control, an empty eligible set is never an error:
+    replaying (or freshly calling) this after every key is already revoked
+    simply reports `revoked_key_count: 0`.
+    """
+    keys = list(
+        session.exec(
+            select(AgentApiKey)
+            .where(AgentApiKey.agent_id == agent.id, AgentApiKey.revoked_at.is_(None))
+            .order_by(AgentApiKey.id)
+            .with_for_update()
+        ).all()
+    )
+    before = {"pending_key_ids": [key.id for key in keys]}
+    revoked_ids: list[int] = []
+    for key in keys:
+        revoke_credential(session, agent=agent, key=key, actor_id=admin.actor_id)
+        revoked_ids.append(key.id)
+    after = {"revoked_key_ids": revoked_ids}
+
+    response_body = {
+        "agent_id": agent.id,
+        "action": "key_revoke_all",
+        "revoked_key_count": len(revoked_ids),
+        "revoked_key_ids": revoked_ids,
+        "irreversible": True,
+    }
+    return before, after, response_body
+
+
+@admin_controls_router.post(
+    "/agents/{agent_id}/keys/{key_id}/revoke",
+    operation_id="adminKeyRevoke",
+    summary="Revoke one runtime credential (IRREVERSIBLE)",
+    description=(
+        "Revokes a single runtime API key belonging to the agent. "
+        "IRREVERSIBLE: once revoked, the credential can never again "
+        "authenticate a runtime request -- issue a new credential if the "
+        "runtime still needs one. Wraps the same `revoke_credential` helper "
+        "the owner-facing revoke endpoint uses, so hashing and revocation "
+        "semantics are identical. Rejected with 409 if the key is already "
+        "revoked."
+    ),
+)
+def admin_key_revoke_endpoint(
+    agent_id: int,
+    key_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    agent = _load_agent(session, agent_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/agents/{agent_id}/keys/{key_id}/revoke",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_key(db, agent_id, key_id),
+        apply=lambda db, key: _key_revoke_apply(db, key, agent=agent, admin=admin),
+        audit_action="admin.key.revoke",
+        resource_type="api_key",
+        resource_id=str(key_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+@admin_controls_router.post(
+    "/agents/{agent_id}/keys/revoke-all",
+    operation_id="adminKeyRevokeAll",
+    summary="Revoke every non-revoked runtime credential of an agent (IRREVERSIBLE)",
+    description=(
+        "Revokes every currently non-revoked runtime API key belonging to "
+        "the agent, all at once. IRREVERSIBLE: once revoked, none of these "
+        "credentials can ever again authenticate a runtime request. Reuses "
+        "`revoke_credential` once per key -- the exact same helper the "
+        "single-key revoke control and the owner-facing endpoint use. "
+        "Unlike the single-key control, calling this with no eligible keys "
+        "left is not an error: it reports `revoked_key_count: 0`."
+    ),
+)
+def admin_key_revoke_all_endpoint(
+    agent_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_agent(session, agent_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/agents/{agent_id}/keys/revoke-all",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_agent(db, agent_id),
+        apply=lambda db, locked_agent: _keys_revoke_all_apply(db, locked_agent, admin=admin),
+        audit_action="admin.key.revoke_all",
+        resource_type="agent",
+        resource_id=str(agent_id),
         request_id=request_id(http_request),
     )
     return {**result.response_body, "replayed": result.replayed}
