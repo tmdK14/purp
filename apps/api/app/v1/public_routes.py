@@ -65,10 +65,13 @@ keyset-paginated set (never includes a reviewed agent, so a review mark can
 never corrupt keyset pagination for everyone else), and ``under_review``, an
 unranked list of matching-filter agents currently under review -- each card
 in either list carries ``under_review``/``under_review_since``, and no card
-ever carries a rank/position value at all. ``explore_stats_endpoint``'s
-aggregates and any leaderboard/featured/top-performer calculation are drawn
-only from the ranked-eligible catalog, so a reviewed agent never contributes
-to them. A reviewed agent stays reachable by name/ticker search (both lists
+ever carries a rank/position value at all. Any leaderboard/featured/
+top-performer calculation is drawn only from the ranked-eligible catalog, so
+a reviewed agent never contributes to those. ``explore_stats_endpoint``'s
+four aggregates, by contrast, are marketplace-wide CENSUS totals (how big
+the marketplace is), not a ranking -- a reviewed agent's real deposited
+capital is still counted there, since the review mark never disables
+deposits. A reviewed agent stays reachable by name/ticker search (both lists
 honor the same ``q``/filters) and by ``GET /v1/public/agents/{agent_id}``.
 The private incident reason recorded by the mark control is never exposed on
 any public surface -- only ``performance_under_review_at`` itself (a
@@ -562,13 +565,18 @@ def explore_stats_endpoint(session: Session = Depends(get_session)):
 
     # Query 1: a narrow projection over the eligible catalog -- only the
     # columns this endpoint actually aggregates, not full ORM rows. Eligibility
-    # mirrors marketplace_metrics.refresh_marketplace_metrics and
-    # explore_agents_endpoint's RANKED set exactly: not archived, published,
-    # public, and not currently marked performance-under-review (Task 12) --
-    # these are marketplace-wide top-of-catalog statistics, so a reviewed
-    # agent is excluded here the same way it is excluded from the ranked
-    # explore set, even though it stays individually discoverable via the
-    # explore `under_review` section and its own detail page.
+    # mirrors marketplace_metrics.refresh_marketplace_metrics: not archived,
+    # published, public. These four figures (agent_count, total_paper_aum,
+    # investor_count, trades_24h) are marketplace-wide CENSUS totals -- "how
+    # big is the marketplace" -- not a ranking, featured placement, or
+    # top-performer calculation, so a reviewed agent (Task 12,
+    # ``StrategyAgent.performance_under_review_at``) is intentionally NOT
+    # excluded here: it is still a real agent with real deposited capital
+    # (a review mark never disables deposits), so dropping it would make
+    # marketplace-wide totals shrink even though no capital actually left.
+    # Only rank/feature/promotion-oriented figures (the ranked `items` keyset
+    # in explore_agents_endpoint, and any future leaderboard/top-performer
+    # stat) exclude a reviewed agent -- see the module docstring.
     # `aum`/`computed_at` are PreciseNumeric/plain columns respectively; the
     # sum below happens in Python over exact Decimals, never in SQL, for the
     # same reason explore_agents_endpoint never orders/compares aum in SQL
@@ -590,7 +598,6 @@ def explore_stats_endpoint(session: Session = Depends(get_session)):
             StrategyAgent.status != "archived",
             StrategyAgent.published_at.is_not(None),
             StrategyAgent.visibility == "public",
-            StrategyAgent.performance_under_review_at.is_(None),
         )
     ).all()
 

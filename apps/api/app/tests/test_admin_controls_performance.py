@@ -11,10 +11,12 @@ Binding effects (owner decision -- VISIBLE BUT UNRANKED, not removed):
      `under_review` list (not the ranked `items` keyset), and remains
      reachable by name/ticker search and by `/v1/public/agents/{id}`.
   3. No rank: a marked agent never carries a rank/position value and is
-     excluded from the ranked keyset sequence, leaderboard/featured/
-     top-performer calculations, and `/v1/explore/stats` aggregates, while
-     `VaultMarketplaceMetrics` keeps being computed/upserted for it (no
-     historical row is deleted).
+     excluded from the ranked keyset sequence and any leaderboard/featured/
+     top-performer calculation, while `VaultMarketplaceMetrics` keeps being
+     computed/upserted for it (no historical row is deleted). `/v1/explore/
+     stats`'s four aggregates are marketplace-wide CENSUS totals (not a
+     ranking), so a marked agent's real AUM/investors/trades still count
+     there -- the review mark never disables deposits.
   4. History preserved: no deletion/recomputation of historical performance
      records. Deposits availability is unaffected by this control.
 """
@@ -401,14 +403,16 @@ def test_marked_agent_has_no_rank(client):
     assert card["under_review_since"] is not None
 
 
-def test_marked_agent_absent_from_leaderboard_and_stats(client):
+def test_marked_agent_counts_in_marketplace_census_stats(client):
+    """`/v1/explore/stats`' four aggregates are marketplace-wide CENSUS totals
+    (how big the marketplace is), not a ranking -- a review mark never
+    disables deposits, so a marked agent's real AUM/count must NOT drop out
+    of these totals just because it was flagged."""
     marked_id, _marked_vault = _seed_published_agent(
-        client.engine, owner_address=WALLET, name="Task12 Excluded Stats"
+        client.engine, owner_address=WALLET, name="Task12 Census Stats"
     )
     other_owner = "0x" + "c" * 40
-    unmarked_id, _unmarked_vault = _seed_published_agent(
-        client.engine, owner_address=other_owner, name="Task12 Counted Stats"
-    )
+    _seed_published_agent(client.engine, owner_address=other_owner, name="Task12 Counted Stats")
 
     with Session(client.engine) as session:
         refresh_marketplace_metrics(session, now=NOW)
@@ -416,13 +420,36 @@ def test_marked_agent_absent_from_leaderboard_and_stats(client):
 
     stats_before = client.get("/v1/explore/stats")
     assert stats_before.status_code == 200, stats_before.text
-    count_before = stats_before.json()["agent_count"]
+    body_before = stats_before.json()
+    count_before = body_before["agent_count"]
+    aum_before = Decimal(body_before["total_paper_aum"])
 
     assert _mark(client, marked_id, key="task12-stats-mark-1").status_code == 200
 
     stats_after = client.get("/v1/explore/stats")
     assert stats_after.status_code == 200, stats_after.text
-    assert stats_after.json()["agent_count"] == count_before - 1
+    body_after = stats_after.json()
+
+    # Marking an agent must not shrink the marketplace-wide census: the
+    # marked agent's own AUM/count are still included.
+    assert body_after["agent_count"] == count_before
+    assert Decimal(body_after["total_paper_aum"]) == aum_before
+
+
+def test_marked_agent_absent_from_ranked_items(client):
+    marked_id, _marked_vault = _seed_published_agent(
+        client.engine, owner_address=WALLET, name="Task12 Excluded Rank"
+    )
+    other_owner = "0x" + "d" * 40
+    unmarked_id, _unmarked_vault = _seed_published_agent(
+        client.engine, owner_address=other_owner, name="Task12 Ranked"
+    )
+
+    with Session(client.engine) as session:
+        refresh_marketplace_metrics(session, now=NOW)
+        session.commit()
+
+    assert _mark(client, marked_id, key="task12-rank-excl-mark-1").status_code == 200
 
     # Highest-sorted ranked pages never include the marked agent under any sort.
     for sort in ("trending", "risk_adjusted", "return_7d", "return_30d", "aum", "drawdown", "newest"):
