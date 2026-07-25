@@ -23,7 +23,7 @@ from .api import (
     routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
     routes_marketplace, routes_markets, routes_venues, routes_wallets,
 )
-from .config import settings
+from .config import settings, validate_metrics_config
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_discovery import discover_wallets_once
@@ -41,6 +41,7 @@ from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
+from .v1.observability.process_guard import assert_single_process
 from .v1.rate_limit import RuntimeRateLimiter, client_ip_of
 
 
@@ -52,6 +53,12 @@ runtime_rate_limiter = RuntimeRateLimiter(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Phase 6 WS3 Task 1: fail fast, before serving any traffic. A misconfigured
+    # environment/metrics-token combo or an accidental multi-worker launch must
+    # abort startup rather than silently serve unauthenticated metrics or emit
+    # per-process counters that look plausible but are quietly wrong.
+    validate_metrics_config(settings)
+    assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless
     # distributed limiting is explicitly required.

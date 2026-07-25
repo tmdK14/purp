@@ -39,6 +39,26 @@ def resolve_seed_path(raw: str, here: Path) -> Path:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PURP_", extra="ignore")
 
+    # Phase 6 WS3: deployment environment. Validated to exactly these three
+    # values -- anything else (a typo like "prod" or "local") fails Settings
+    # construction rather than silently behaving like development, since
+    # environment gates the metrics-token requirement below.
+    environment: str = "development"
+
+    # Prometheus metrics endpoint bearer token. staging/production must set
+    # this (see `validate_metrics_config`) -- an unauthenticated metrics
+    # endpoint leaks internal operational detail outside development. Follows
+    # the `admin_token` style: empty by default, required via env in real
+    # deployments.
+    metrics_token: str = ""
+    # Dev-only convenience: lets an operator hit /metrics from localhost
+    # without a token. This setting alone does NOT exempt anything -- the
+    # request-time check (Task 5) also requires the caller's address to
+    # actually be loopback. Defined here now so downstream tasks/config docs
+    # have a stable name; the exemption logic itself is out of scope for this
+    # task.
+    metrics_allow_unauthenticated_loopback: bool = False
+
     # SQLite for local dev; schema is portable to PostgreSQL/TimescaleDB. In
     # production we point this at a persistent Postgres so history survives deploys
     # (see _resolve_database_url for Railway's injected DATABASE_URL).
@@ -446,6 +466,15 @@ class Settings(BaseSettings):
     security_hsts_enabled: bool = False
 
     @model_validator(mode="after")
+    def _validate_environment(self) -> "Settings":
+        allowed = {"development", "staging", "production"}
+        if self.environment not in allowed:
+            raise ValueError(
+                f"environment must be one of {sorted(allowed)}, got {self.environment!r}"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _resolve_database_url(self) -> "Settings":
         url = (self.database_url or "").strip()
         # Railway's Postgres plugin injects an unprefixed DATABASE_URL. When the
@@ -563,6 +592,23 @@ class Settings(BaseSettings):
             if address:
                 seen.setdefault(address, None)
         return list(seen)
+
+
+def validate_metrics_config(settings: "Settings") -> None:
+    """Fail startup if a real deployment would expose metrics unauthenticated.
+
+    staging and production MUST set `metrics_token`; a blank token there is
+    almost always an operator forgetting to configure it rather than an
+    intentional choice, so this fails closed (raises) instead of silently
+    running the metrics endpoint open. development has no such requirement --
+    the local convenience exemption is `metrics_allow_unauthenticated_loopback`
+    (checked at request time in a later task, not here).
+    """
+    if settings.environment in {"staging", "production"} and not settings.metrics_token:
+        raise ValueError(
+            f"metrics_token is required when environment={settings.environment!r}; "
+            "set PURP_METRICS_TOKEN before starting the API."
+        )
 
 
 settings = Settings()
