@@ -89,9 +89,16 @@ def test_admin_token_compared_constant_time():
 
 
 def test_optional_principal_admin_token_compared_constant_time():
-    """v1/routes.py:163 (_optional_principal) mirrors the same admin-token
-    check and must use the identical constant-time pattern."""
-    src = inspect.getsource(routes_mod._optional_principal)
+    """Phase 6 WS2 review fix: the admin-token branch was removed entirely
+    from `_optional_principal` (it now resolves only wallet sessions). The
+    non-raising machine-admin lookup used by the optional-visibility GET
+    endpoints lives in `_optional_machine_admin` and must use the identical
+    constant-time pattern."""
+    principal_src = inspect.getsource(routes_mod._optional_principal)
+    assert "is_admin=True" not in principal_src, "_optional_principal must never mint an admin principal"
+    assert "admin_token" not in principal_src, "_optional_principal must never touch the admin token"
+
+    src = inspect.getsource(routes_mod._optional_machine_admin)
     assert "compare_digest" in src, "admin token must use hmac.compare_digest"
     assert "== settings.admin_token" not in src, "must not use == for admin token"
 

@@ -21,7 +21,12 @@ from ..services.auth import (
     require_scope,
     require_wallet_principal,
 )
-from .admin_auth import AdminPrincipal, require_admin_principal, require_machine_admin
+from .admin_auth import (
+    MACHINE_ADMIN_LABEL,
+    AdminPrincipal,
+    require_admin_principal,
+    require_machine_admin,
+)
 from .domain import InvalidStateTransition
 from .compatibility import evaluate_compatibility
 from .credentials import (
@@ -157,17 +162,33 @@ def _idempotency_key(value: str = Header(alias="Idempotency-Key", min_length=8, 
     return value
 
 
+def _optional_machine_admin(
+    x_admin_token: str | None = Header(default=None),
+) -> AdminPrincipal | None:
+    """Resolve the shared machine-admin token, never raising.
+
+    Unlike :func:`app.v1.admin_auth.require_machine_admin`, a missing,
+    disabled, or invalid token simply yields ``None`` here -- this is used by
+    read views that fall back to the public projection rather than deny the
+    request outright. It never widens visibility on an invalid token.
+    """
+    if not settings.admin_token or not x_admin_token:
+        return None
+    if not hmac.compare_digest(x_admin_token, settings.admin_token):
+        return None
+    return AdminPrincipal(
+        principal_type="machine_admin",
+        actor_id=MACHINE_ADMIN_LABEL,
+        wallet_address=None,
+        machine_key_label=MACHINE_ADMIN_LABEL,
+        admin_session_id=None,
+    )
+
+
 def _optional_principal(
     authorization: str | None = Header(default=None),
-    x_admin_token: str | None = Header(default=None),
     session: Session = Depends(get_session),
 ) -> Principal | None:
-    if (
-        settings.admin_token
-        and x_admin_token
-        and hmac.compare_digest(x_admin_token, settings.admin_token)
-    ):
-        return Principal(address="admin", scopes=frozenset({"*"}), is_admin=True)
     if authorization is None:
         return None
     if not authorization.lower().startswith("bearer "):
@@ -505,13 +526,14 @@ def create_agent_endpoint(
 def get_agent_endpoint(
     agent_id: int,
     principal: Principal | None = Depends(_optional_principal),
+    admin: AdminPrincipal | None = Depends(_optional_machine_admin),
     session: Session = Depends(get_session),
 ):
     agent = session.get(StrategyAgent, agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="agent not found")
-    manages = principal is not None and (
-        principal.is_admin or agent.owner_address == principal.address
+    manages = admin is not None or (
+        principal is not None and agent.owner_address == principal.address
     )
     if not manages and not (agent.visibility == "public" and agent.published_at is not None):
         raise HTTPException(status_code=404, detail="agent not found")
@@ -1385,17 +1407,17 @@ def get_vault_endpoint(
     vault_id: int,
     response: Response,
     principal: Principal | None = Depends(_optional_principal),
+    admin: AdminPrincipal | None = Depends(_optional_machine_admin),
     session: Session = Depends(get_session),
 ):
     vault = session.get(Vault, vault_id)
     if vault is None:
         raise HTTPException(status_code=404, detail="vault not found")
-    if principal is not None:
-        agent = session.get(StrategyAgent, vault.agent_id)
-        if agent is not None and (
-            principal.is_admin or agent.owner_address == principal.address
-        ):
-            return _vault_out(vault)
+    agent = session.get(StrategyAgent, vault.agent_id)
+    if agent is not None and (
+        admin is not None or (principal is not None and agent.owner_address == principal.address)
+    ):
+        return _vault_out(vault)
     from .investor_routes import _public_vault_out
 
     response.headers["Cache-Control"] = "public, max-age=30"
