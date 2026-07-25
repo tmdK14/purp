@@ -289,6 +289,34 @@ def test_returns_structured_mismatch_codes(client):
     assert body["mismatches"][0]["vault_id"] == seeded["vault_id"]
 
 
+def test_mismatches_list_is_clean_and_flags_truncation(client):
+    from app.v1.admin_routes import MAX_RECONCILIATION_MISMATCHES
+
+    total = MAX_RECONCILIATION_MISMATCHES + 5
+    for i in range(total):
+        _seed_vault(client.engine, name=f"Task14 Overflow {i}", cash_mismatch=True)
+
+    resp = _run(client, key="task14-truncate-1", scope="global", checks=["cash"])
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    assert body["mismatch_count"] == total
+    assert body["mismatches_truncated"] is True
+    assert len(body["mismatches"]) <= MAX_RECONCILIATION_MISMATCHES
+    assert all(isinstance(m, dict) for m in body["mismatches"])
+    assert all(not isinstance(m, str) for m in body["mismatches"])
+
+    small = _seed_vault(client.engine, name="Task14 Small", cash_mismatch=True)
+    small_resp = _run(
+        client, key="task14-truncate-small-1", scope="vault", vault_id=small["vault_id"],
+        checks=["cash"],
+    )
+    assert small_resp.status_code == 200, small_resp.text
+    small_body = small_resp.json()
+    assert small_body["mismatches_truncated"] is False
+    assert small_body["mismatch_count"] == len(small_body["mismatches"]) == 1
+
+
 def test_endpoint_does_not_mutate_domain_state(client):
     seeded_a = _seed_vault(client.engine, name="Task14 NoMutate A")
     seeded_b = _seed_vault(client.engine, name="Task14 NoMutate B", share_mismatch=True)

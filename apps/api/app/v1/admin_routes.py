@@ -1667,6 +1667,16 @@ def admin_vault_nav_recalculate_endpoint(
 # path, so this control is always diagnostic.
 # ---------------------------------------------------------------------------
 
+# The generic response redactor (`redaction.py::redact_bounded_details`)
+# truncates any list to `_MAX_DETAIL_ITEMS` (50) items and appends a literal
+# `"[TRUNCATED]"` *string* into the array when it does, which would corrupt
+# an otherwise object-typed `mismatches` list. To keep the response
+# well-typed we cap `mismatches` ourselves, at or below that framework
+# bound, so the framework's truncator never has anything left to truncate
+# -- and we report the cap explicitly via `mismatches_truncated` while
+# `mismatch_count` always reflects the true total.
+MAX_RECONCILIATION_MISMATCHES = 50
+
 
 def _resolve_reconciliation_vaults(
     session: Session, body: Any
@@ -1746,6 +1756,8 @@ def _reconciliation_run_apply(
         checks=checks_run,
         period_key=getattr(body, "period_key", None),
     )
+    total_mismatch_count = len(diagnostics.mismatches)
+    mismatches_truncated = total_mismatch_count > MAX_RECONCILIATION_MISMATCHES
     mismatches_payload = [
         {
             "code": finding.code,
@@ -1754,7 +1766,7 @@ def _reconciliation_run_apply(
             "message": finding.message,
             "details": finding.details,
         }
-        for finding in diagnostics.mismatches
+        for finding in diagnostics.mismatches[:MAX_RECONCILIATION_MISMATCHES]
     ]
     duration_ms = round(diagnostics.duration_ms, 3)
     result_label = "clean" if not diagnostics.mismatches else "mismatches_found"
@@ -1765,8 +1777,9 @@ def _reconciliation_run_apply(
         "target": target_ids,
         "checks_run": checks_run,
         "vault_ids": diagnostics.vault_ids,
-        "mismatch_count": len(diagnostics.mismatches),
+        "mismatch_count": total_mismatch_count,
         "mismatches": mismatches_payload,
+        "mismatches_truncated": mismatches_truncated,
         "duration_ms": duration_ms,
         "dry_run": True,
         "result": result_label,

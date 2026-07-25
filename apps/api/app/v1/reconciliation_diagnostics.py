@@ -52,7 +52,6 @@ from .orders import _fill_totals
 from .vaults.invariants import (
     ZERO,
     _check_fee_splits,
-    _check_flow_ledger,
     _check_nav_components,
     _check_paper_balances,
     _check_vault_cash,
