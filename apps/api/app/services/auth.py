@@ -131,6 +131,26 @@ def require_wallet_principal(
     return principal
 
 
+def revoke_session(session: Session, session_id: str) -> None:
+    """Revoke a single session by id. Idempotent: no-op if missing or already revoked."""
+    rec = session.get(UserSession, session_id)
+    if rec is not None and rec.revoked_at is None:
+        rec.revoked_at = _now()
+        session.add(rec)
+        session.commit()
+
+
+def revoke_all_sessions(session: Session, address: str) -> int:
+    """Revoke every non-revoked session for the given address. Returns the count revoked."""
+    rows = session.exec(select(UserSession).where(
+        UserSession.address == address, UserSession.revoked_at.is_(None))).all()
+    for rec in rows:
+        rec.revoked_at = _now()
+        session.add(rec)
+    session.commit()
+    return len(rows)
+
+
 def require_scope(principal: Principal, scope: str) -> None:
     if "*" not in principal.scopes and scope not in principal.scopes:
         raise HTTPException(status_code=403, detail=f"missing scope: {scope}")

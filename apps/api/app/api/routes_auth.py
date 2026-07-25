@@ -1,10 +1,19 @@
 """Wallet-signature authentication endpoints."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlmodel import Session
 
 from ..database import get_session
 from ..schemas import AuthMeOut, AuthNonceOut, AuthNonceRequest, AuthSessionOut, AuthVerifyRequest
-from ..services.auth import Principal, issue_nonce, require_principal, verify_signature
+from ..services.auth import (
+    Principal,
+    audit,
+    issue_nonce,
+    require_principal,
+    require_wallet_principal,
+    revoke_all_sessions,
+    revoke_session,
+    verify_signature,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -31,3 +40,19 @@ def me(principal: Principal = Depends(require_principal), session: Session = Dep
 
     record = session.get(UserSession, principal.session_id)
     return AuthMeOut(address=principal.address, scopes=sorted(principal.scopes), expires_at=record.expires_at)
+
+
+@router.post("/logout", status_code=204)
+def logout(principal: Principal = Depends(require_wallet_principal), session: Session = Depends(get_session)):
+    revoke_session(session, principal.session_id)
+    audit(session, principal, "auth.logout", "session", str(principal.session_id))
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/logout-all", status_code=204)
+def logout_all(principal: Principal = Depends(require_wallet_principal), session: Session = Depends(get_session)):
+    count = revoke_all_sessions(session, principal.address)
+    audit(session, principal, "auth.logout_all", "session", str(principal.session_id), revoked_count=count)
+    session.commit()
+    return Response(status_code=204)
