@@ -607,6 +607,12 @@ class VaultRiskState(SQLModel, table=True):
     last_intent_at: Optional[datetime] = None
     state_version: int = 0
     updated_at: datetime = Field(default_factory=utcnow)
+    # Phase 6 WS2: provenance for a close-only flag an admin set by hand
+    # (distinct from ``close_only_since``/``close_only_reason``, which the
+    # risk engine itself sets for automated breaches). Both null unless an
+    # admin, not the engine, put the vault into close-only.
+    close_only_manual_set_at: Optional[datetime] = None
+    close_only_manual_actor: Optional[str] = None
 
 
 class PositionFundingAccrual(SQLModel, table=True):

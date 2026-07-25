@@ -44,6 +44,9 @@ class Market(SQLModel, table=True):
     is_active: bool = True
     listed_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
+    # Phase 6 WS2: an admin kill switch, independent of ``is_active`` (which
+    # reflects venue-reported listing status, not an operator decision).
+    admin_disabled: bool = False
 
 
 class MarketSnapshot(SQLModel, table=True):
@@ -612,6 +615,10 @@ class StrategyAgent(SQLModel, table=True):
     published_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow, index=True)
     updated_at: datetime = Field(default_factory=utcnow)
+    # Phase 6 WS2: set when an admin flags this agent's performance for
+    # review; cleared when the review concludes. Distinct from ``status``
+    # because a flagged agent keeps trading while under review.
+    performance_under_review_at: Optional[datetime] = None
 
 
 class AgentProfileVersion(SQLModel, table=True):
@@ -1243,3 +1250,8 @@ class AgentUsageRecord(SQLModel, table=True):
 # and Alembic. This import intentionally sits after all legacy model definitions
 # because V1 foreign keys point at several of them.
 from .v1 import models as v1_models  # noqa: E402,F401
+
+# Phase 6 WS2: admin session/login-request tables. Separate module (not
+# folded into v1/models.py) because they are an orthogonal admin-auth
+# concern, not part of the trading/accounting ledger those tables model.
+from .v1 import admin_models as v1_admin_models  # noqa: E402,F401
