@@ -41,6 +41,7 @@ from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
+from .v1.observability import metrics as obs_metrics
 from .v1.observability.logging import (
     REQUEST_ID,
     configure_logging,
@@ -687,6 +688,65 @@ async def security_response_headers(request: Request, call_next):  # noqa: ANN00
         response.headers["Content-Security-Policy"] = _API_CSP
     if settings.security_hsts_enabled:
         response.headers["Strict-Transport-Security"] = _HSTS_VALUE
+    return response
+
+
+@app.middleware("http")
+async def http_metrics_middleware(request: Request, call_next):  # noqa: ANN001,ANN201
+    """Record `purp_http_requests_total` / `purp_http_request_duration_seconds`.
+
+    Phase 6 WS3 Task 3. Registered as the LAST `@app.middleware("http")`
+    handler, which Starlette makes the OUTERMOST user middleware (see
+    `security_response_headers` above) -- so this wraps every other user
+    middleware, including the ones that short-circuit with an error response
+    (`mutation_rate_limit`, `global_request_size_guard`,
+    `runtime_request_context`) before a request ever reaches routing. Every
+    response this process returns is therefore counted exactly once, with a
+    bounded `endpoint_group` (`other` when no route matched -- e.g. a request
+    an earlier middleware rejected before routing ran, or a genuine 404) and a
+    bounded `status_class`.
+
+    `error_code` comes from `request.state.error_code`, stamped by
+    `v1/errors.py::error_response` for every `V1Error`-shaped response
+    (including the ones the app-level `V1Error`/`RequestValidationError`
+    exception handlers produce); any response that never went through
+    `error_response` (a plain 2xx, or a short-circuit middleware response
+    that does not use the V1 error envelope) reports `error_code="none"`.
+    No path, id, wallet, agent, vault, or request-id label is ever attached
+    here -- only the D4 bounded label set.
+    """
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        # Every V1Error/RequestValidationError is handled by an app-level
+        # exception handler inside Starlette's ExceptionMiddleware, and any
+        # other exception is caught by ServerErrorMiddleware (outside all user
+        # middleware) before it would ever reach here. This branch exists as a
+        # defensive fallback only, so an exception this middleware did not
+        # expect is still observed (as a failure) rather than silently
+        # skipping instrumentation, and is always re-raised unchanged.
+        elapsed = time.perf_counter() - start
+        endpoint_group = obs_metrics.endpoint_group_for(request)
+        obs_metrics.HTTP_REQUEST_DURATION_SECONDS.labels(
+            endpoint_group=endpoint_group
+        ).observe(elapsed)
+        obs_metrics.HTTP_REQUESTS_TOTAL.labels(
+            endpoint_group=endpoint_group, status_class="5xx", error_code="none"
+        ).inc()
+        raise
+
+    elapsed = time.perf_counter() - start
+    endpoint_group = obs_metrics.endpoint_group_for(request)
+    status_class = obs_metrics.status_class_for(response.status_code)
+    raw_error_code = getattr(request.state, "error_code", None)
+    error_code_label = (
+        raw_error_code.value if hasattr(raw_error_code, "value") else (raw_error_code or "none")
+    )
+    obs_metrics.HTTP_REQUEST_DURATION_SECONDS.labels(endpoint_group=endpoint_group).observe(elapsed)
+    obs_metrics.HTTP_REQUESTS_TOTAL.labels(
+        endpoint_group=endpoint_group, status_class=status_class, error_code=error_code_label
+    ).inc()
     return response
 
 

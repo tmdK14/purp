@@ -80,6 +80,10 @@ def request_id(request: Request) -> str:
 
 def error_response(request: Request, error: V1Error) -> JSONResponse:
     current_request_id = request_id(request)
+    # Phase 6 WS3 Task 3: stamp the bounded error code on request state so the
+    # HTTP metrics middleware (`main.py`) can label `purp_http_requests_total`
+    # with it without re-parsing the JSON response body it builds below.
+    request.state.error_code = error.code
     return JSONResponse(
         status_code=error.status_code,
         content={

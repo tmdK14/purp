@@ -42,6 +42,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
+from time import perf_counter
 from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -120,14 +121,39 @@ def evaluate(context: RiskContext, plan: IntentPlan) -> RiskEvaluation:
     The book the rules priced against is snapshotted into the trailing payload
     entry so the decision can be re-derived. Determinism holds field-for-field
     apart from the timing numbers.
+
+    Each rule's wall-clock duration is also observed into the Prometheus
+    `purp_risk_rule_duration_seconds{rule}` histogram (Phase 6 WS3 Task 3,
+    `app/v1/observability/metrics.py::observe_risk_rule`) -- a real histogram
+    at this, the actual per-rule execution site, not a conversion of the
+    `metrics_timing` aggregate above. The observation happens in a `finally`
+    so a rule that raises is still counted/timed under its own name before the
+    exception propagates: risk-rule latency must not go dark exactly when a
+    rule misbehaves. This call site runs only when `evaluate` executes inside
+    the API process; the separate worker process has no Prometheus registry of
+    its own (see the module docstring on `app/v1/observability/metrics.py`).
     """
+    # Deferred import: `observability.metrics` builds its bounded `rule`
+    # catalog from `risk.rules.RULES`, and `risk/__init__.py` imports this
+    # module (`engine`) -- a module-level import here would form an import
+    # cycle (`risk` -> `engine` -> `observability.metrics` -> `risk.rules`,
+    # itself reached through `risk`'s own still-initializing package). Both
+    # modules are fully initialized by the time any request calls `evaluate`,
+    # so resolving the import at call time (cheap: Python caches the module
+    # after the first real import) sidesteps the cycle entirely.
+    from ..observability.metrics import observe_risk_rule
+
     timer = StageTimer(namespace=_METRICS_NAMESPACE, aggregate=True)
     outcomes: list[bool] = []
     rejection: Optional[tuple[str, object]] = None
 
     for name, fn in RULES:
-        with timer.measure(name):
-            result = fn(context, plan)
+        rule_start = perf_counter()
+        try:
+            with timer.measure(name):
+                result = fn(context, plan)
+        finally:
+            observe_risk_rule(name, perf_counter() - rule_start)
         outcomes.append(result.passed)
         if not result.passed:
             rejection = (name, result)
