@@ -33,9 +33,9 @@ async def sync_open_execution_intents_once() -> dict:
                 except Exception as exc:  # noqa: BLE001
                     failed += 1
                     log_event(
-                        _log, "ERROR", "job.execution.sync_intent_failed",
+                        _log, "ERROR", "job.execution_sync.sync_intent_failed",
                         "execution intent sync failed",
-                        job="execution", result="failure",
+                        job="execution_sync", result="failure",
                         intent_id=intent.id, error_code=type(exc).__name__,
                     )
     return {"synced": synced, "failed": failed}
