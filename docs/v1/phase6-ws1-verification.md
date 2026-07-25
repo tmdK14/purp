@@ -2,7 +2,7 @@
 
 - **Date:** 2026-07-25
 - **Scope:** local build + verify, no deploy. Evidence categories: IMPLEMENTED / LOCALLY EXECUTED / SYNTAX-VALIDATED / DOCUMENTED / UNVERIFIED.
-- **Heads:** backend `067408e` → **`4b0545d`** (branch `codex/v2-runtime-sdk-impl`); frontend `c55df9e` → **`3ddf647`** (branch `codex/v2-developer-onboarding`).
+- **Heads:** backend `067408e` → **`b922cc3`** (code head; this evidence correction is committed on top and is the re-freeze head) (branch `codex/v2-runtime-sdk-impl`); frontend `c55df9e` → **`3ddf647`** (branch `codex/v2-developer-onboarding`).
 - **Method:** subagent-driven — fresh implementer per task, independent task review per task, scoped fix + re-review, bounded verification (one backend full suite at workstream end).
 
 ## Task results (all reviewed clean)
@@ -21,8 +21,9 @@
 
 ## Workstream verification (Task 10)
 
-- **Backend full suite** (`python -m pytest -q` from `apps/api`, at `4b0545d`): **1727 passed, 1 skipped, 0 failed** in ~14m38s. LOCALLY EXECUTED.
-  - The run's *initial* result was `1 failed, 1726 passed, 1 skipped`. The single failure was `test_phase2_release_gates.py::test_service_gates_fail_closed_when_their_service_is_not_configured[redis_release_gate-...]`, raising `ModuleNotFoundError: No module named 'redis'` instead of the expected `KeyError`. **Root cause: environment, not code.** WS1 modified none of the release-gate files (`git log 1a28e12..HEAD -- test_phase2_release_gates.py redis_release_gate.py postgres_release_gate.py` is empty), and `redis` is a *declared* dependency (`apps/api/requirements.txt:17` `redis>=5.0,<6`) that was simply not installed in this local environment (the traceback shows a Python 3.14 path; the package was not reinstalled after that interpreter upgrade — Phase 5's clean run had it installed). Installing the declared dependency made both gate variants pass (2 passed), and a targeted re-run of all redis/rate-limit-sensitive tests confirmed **no regression** from installing it (11 passed). The suite is therefore green with the intended dependency set.
+- **Backend full suite** (`python -m pytest -q` from `apps/api`, at `b922cc3`): **1727 passed, 1 skipped, 0 failed** — **directly observed in a single complete run** (886.91s ≈ 14m47s, 0 `FAILED` lines), with the declared `redis` dependency installed. LOCALLY EXECUTED.
+  - **First run (before the fix) had 1 failure — environment, not code.** The initial complete run produced `1 failed, 1726 passed, 1 skipped`: `test_phase2_release_gates.py::test_service_gates_fail_closed_when_their_service_is_not_configured[redis_release_gate-...]` raised `ModuleNotFoundError: No module named 'redis'` instead of the expected `KeyError`. WS1 modified none of the release-gate files (`git log 1a28e12..HEAD -- test_phase2_release_gates.py redis_release_gate.py postgres_release_gate.py` is empty), and `redis` is a *declared* dependency (`apps/api/requirements.txt:17` `redis>=5.0,<6`) that was simply not installed locally (the traceback shows a Python 3.14 path; the package was not reinstalled after that interpreter upgrade — Phase 5's clean run had it installed).
+  - **Resolution and re-run:** after `python -m pip install "redis>=5.0,<6"` (installing the already-declared dependency — not a new one), the **entire suite was re-run once in full** and directly observed **1727 passed, 1 skipped, 0 failed** at `b922cc3`. The earlier "1727 inferred" figure is now replaced by this directly-observed single-run result.
 - **New WS1 tests:** backend `test_v1_forbidden_capabilities.py` (28), `test_security_hardening.py` (20, incl. M2/M3/headers/fix-waves/500-path), `test_auth_logout.py` (5); frontend `lib/wallet.test.ts` (+2), `test/generate-headers.test.ts` (10). LOCALLY EXECUTED.
 - **Backend OpenAPI:** `python scripts/export_openapi.py --check` → "OpenAPI is current", exit 0; `openapi/openapi.json` tracked-clean. LOCALLY EXECUTED.
 - **Frontend contract:** `npm run api:check` → "Backend OpenAPI is synchronized", exit 0 — backend/frontend contract byte-consistent after the two logout paths. LOCALLY EXECUTED.
