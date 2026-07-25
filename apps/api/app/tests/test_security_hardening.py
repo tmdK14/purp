@@ -9,13 +9,15 @@ from __future__ import annotations
 import inspect
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.api import routes_execution, routes_marketplace, routes_wallets
 from app.config import settings
 from app.database import get_session
-from app.main import app
+from app.main import app, require_admin
 from app.models import StrategyAgent
 from app.services import auth as auth_mod
 from app.v1 import routes as routes_mod
@@ -167,3 +169,55 @@ def test_optional_principal_admin_token_never_authorizes_when_unset(
             f"/v1/agents/{agent_id}", headers={"X-Admin-Token": header_value}
         )
         assert response.status_code == 404, response.text
+
+
+# ---------------------------------------------------------------------------
+# Task 2 (M3) fix wave: four additional constant-time admin-token sites
+# ---------------------------------------------------------------------------
+
+FIX_WAVE_ADMIN_TOKEN = "task2-fixwave-admin-token-xyz789"
+
+_FIX_WAVE_HELPERS = {
+    "routes_wallets.require_wallet_admin": routes_wallets.require_wallet_admin,
+    "routes_marketplace.require_marketplace_admin": routes_marketplace.require_marketplace_admin,
+    "routes_execution.require_execution_admin": routes_execution.require_execution_admin,
+    "main.require_admin": require_admin,
+}
+
+
+@pytest.mark.parametrize("name,fn", list(_FIX_WAVE_HELPERS.items()))
+def test_fix_wave_admin_helper_compared_constant_time(name, fn):
+    """Each of the four sibling admin-token gates must use
+    hmac.compare_digest instead of `!=`, mirroring the require_principal fix."""
+    src = inspect.getsource(fn)
+    assert "compare_digest" in src, f"{name}: admin token must use hmac.compare_digest"
+    assert "!= settings.admin_token" not in src, f"{name}: must not use != for admin token"
+
+
+def test_fix_wave_wallet_admin_behavior_preserved(monkeypatch):
+    """require_wallet_admin: unset token -> 503; correct token -> passes;
+    wrong token -> 403; missing/empty header -> 403 (no TypeError)."""
+    monkeypatch.setattr(settings, "admin_token", "")
+    with pytest.raises(HTTPException) as exc:
+        routes_wallets.require_wallet_admin(x_admin_token=FIX_WAVE_ADMIN_TOKEN)
+    assert exc.value.status_code == 503
+
+    monkeypatch.setattr(settings, "admin_token", FIX_WAVE_ADMIN_TOKEN)
+
+    # Correct token passes (returns None, raises nothing).
+    assert routes_wallets.require_wallet_admin(x_admin_token=FIX_WAVE_ADMIN_TOKEN) is None
+
+    with pytest.raises(HTTPException) as exc:
+        routes_wallets.require_wallet_admin(x_admin_token="not-the-admin-token")
+    assert exc.value.status_code == 403
+    assert exc.value.detail == "invalid admin token"
+
+    with pytest.raises(HTTPException) as exc:
+        routes_wallets.require_wallet_admin(x_admin_token=None)
+    assert exc.value.status_code == 403
+    assert exc.value.detail == "invalid admin token"
+
+    with pytest.raises(HTTPException) as exc:
+        routes_wallets.require_wallet_admin(x_admin_token="")
+    assert exc.value.status_code == 403
+    assert exc.value.detail == "invalid admin token"

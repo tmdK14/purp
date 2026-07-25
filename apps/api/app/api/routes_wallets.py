@@ -1,6 +1,8 @@
 """Wallet leaderboard, cohort administration, and paper-vault endpoints."""
 from __future__ import annotations
 
+import hmac
+
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlmodel import Session, select
@@ -26,7 +28,7 @@ router = APIRouter(tags=["wallet-intelligence"])
 def require_wallet_admin(x_admin_token: str | None = Header(default=None)) -> None:
     if not settings.admin_token:
         raise HTTPException(status_code=503, detail="admin endpoint disabled")
-    if x_admin_token != settings.admin_token:
+    if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 

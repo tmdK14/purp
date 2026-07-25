@@ -7,6 +7,7 @@ This is a market-intelligence / ranking layer — NOT trading or price predictio
 from __future__ import annotations
 
 import asyncio
+import hmac
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -573,7 +574,7 @@ def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
     """
     if not settings.admin_token:
         raise HTTPException(status_code=503, detail="admin endpoint disabled (no token configured)")
-    if x_admin_token != settings.admin_token:
+    if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 

@@ -1,6 +1,8 @@
 """Public strategy marketplace and guarded fee-ledger administration."""
 from __future__ import annotations
 
+import hmac
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from sqlmodel import Session, select
 
@@ -25,7 +27,7 @@ router = APIRouter(prefix="/marketplace", tags=["marketplace"])
 def require_marketplace_admin(x_admin_token: str | None = Header(default=None)) -> None:
     if not settings.admin_token:
         raise HTTPException(status_code=503, detail="admin endpoint disabled")
-    if x_admin_token != settings.admin_token:
+    if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 
