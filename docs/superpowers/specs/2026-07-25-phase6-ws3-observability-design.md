@@ -60,9 +60,14 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
   - `endpoint_group` ∈ { `runtime`, `auth`, `admin`, `explore`, `investor`, `agents`, `vaults`, `jobs`, `developers`, `sse`, `other` } — derived from the matched route template (never the raw path with ids).
   - `status_class` ∈ { `2xx`, `4xx`, `5xx` } (plus `1xx`/`3xx` only if they occur).
   - `error_code` ∈ the finite `ErrorCode` enum (`v1/errors.py`) ∪ `none`.
-  - `execution_mode` ∈ { `paper`, `shadow`, `restricted_live` } (live values never active in V1).
+  - `execution_mode` ∈ { `paper`, `shadow`, `restricted_live` } (live values never active in V1; **forward-looking** — reserved for execution metrics).
   - `job` ∈ { `collect`, `janitor`, `wallet_intelligence`, `wallet_discovery`, `wallet_events`, `execution_sync`, `agent_worker`, `runtime_health`, `source_refresh`, `reconcile`, `marketplace_cache`, `vault_accounting`, `paper_engine` }.
   - `result` ∈ { `success`, `failure`, `skipped` }.
+  - `principal_type` ∈ { `wallet`, `runtime`, `human_admin`, `machine_admin`, `none` } — the authentication-principal CATEGORY (never an address/id).
+  - `kind` (auth-failure mechanism CATEGORY, not an identifier) ∈ { `wallet`, `runtime`, `session` } — "wallet"/"runtime"/"session" name the auth *mechanism*, not any wallet/session value.
+  - `scope` (rate-limit surface) ∈ { `runtime`, `mutation`, `admin_login` }.
+  - `op` (DB operation class) ∈ { `read`, `write`, `migrate`, `connect` }.
+  - `rule` (risk-rule name) ∈ the static bounded catalog in `risk/rules.py` ∪ `unknown` (dynamic/unknown names collapse to `unknown`).
 - **Enforcement (owner-mandated tests):** an automated **cardinality test** asserting every registered metric's label values are drawn only from the bounded sets above, and a **secret/id-leak test** asserting no metric name or label value matches an id-shaped or secret-shaped pattern.
 
 ### D5 — Alert semantics
@@ -127,10 +132,11 @@ Migrations: **none** expected (observability is additive; no schema change). If 
 ## 5. Acceptance criteria (WS3)
 
 1. `/metrics` serves Prometheus text, token-gated (constant-time), loopback-dev exemption, `include_in_schema=False` (absent from OpenAPI), fail-closed when required in staging/production. Tested.
-2. Single-process model documented + multi-worker explicitly rejected (guard); worker-process boundary documented (no silent partial counters).
+2. Single-process model documented + **multi-worker API startup fails in EVERY environment (development, staging, production)** via the guard; worker-process boundary documented (no silent partial counters). Tested (the guard aborts startup on a multi-worker indicator).
 3. Structured JSON logging with the canonical contract (D3), request-id propagation, redaction-before-serialize, no raw bodies; operational `print()`s replaced. Tested.
-4. Cardinality budget enforced: prohibited ids never labels; bounded label value sets; automated cardinality + secret/id-leak tests pass.
+4. Cardinality budget enforced: prohibited ids never labels; every catalog metric's labels drawn only from the D4 finite value sets; automated cardinality + secret/id-leak tests pass.
 5. Background jobs instrumented (duration/result/last-success) for API-process jobs; worker loops logged.
+5b. **Risk-rule latency** exposed as a real Prometheus **histogram** at the observation point (`purp_risk_rule_duration_seconds{rule}`, given bucket set, bounded `rule` → `unknown` collapse, **API-process executions only**, no id labels). Tested.
 6. Committed alert rules syntax-validated locally; thresholds/`for:`/dedup/runbooks documented; honest "no external delivery" status.
 7. Frontend operational signals with no wallet/investor leak; emission disabled by default (no ingestion claimed); CSP `connect-src` includes the analytics origin only when configured. Tested.
 8. One backend full suite at workstream end; zero Critical/Important open before it; whole-workstream review before freeze.
