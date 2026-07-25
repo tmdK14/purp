@@ -152,7 +152,13 @@ def _seed_world(engine) -> dict:
         session.add(
             MarketSnapshot(
                 market_id=market.id,
-                timestamp=NOW - timedelta(seconds=5),
+                # NAV freshness (`settings.v1_nav_max_mark_age_seconds`) is
+                # evaluated against the real wall clock, not `NOW`, so this
+                # must be anchored to `datetime.now(timezone.utc)` (mirrors
+                # `test_phase3_trade_intents.py::_seed`) rather than the
+                # fixed `NOW` constant used for non-freshness-sensitive
+                # fields below.
+                timestamp=datetime.now(timezone.utc) - timedelta(seconds=5),
                 mark_price=100.0,
                 volume_24h=100_000_000.0,
             )
