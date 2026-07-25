@@ -1,30 +1,33 @@
-"""Admin agent-lifecycle controls (Phase 6 WS2 Task 6): pause / resume.
+"""Admin agent-lifecycle and vault controls (Phase 6 WS2 Tasks 6-7).
 
-Controls 1-2 of the admin-controls surface. Every endpoint in this module
-funnels through :func:`app.v1.admin_controls.execute_admin_control` so the
-reason/confirm validation, idempotency claim, target lock, mutation, audit
-event, and single commit are always atomic and cannot be bypassed by a
-future control -- see ``admin_controls.py`` for the full 8-step sequence.
+Controls 1-2 (pause/resume) and 3-4 (vault deposits close/open) of the
+admin-controls surface. Every endpoint in this module funnels through
+:func:`app.v1.admin_controls.execute_admin_control` so the reason/confirm
+validation, idempotency claim, target lock, mutation, audit event, and single
+commit are always atomic and cannot be bypassed by a future control -- see
+``admin_controls.py`` for the full 8-step sequence.
 
-Task 7+ extends this same ``admin_controls_router`` with further admin
-controls; keep this module's helpers (``_load_agent``, the pause/resume
-``apply`` functions) narrowly scoped to controls 1-2 so later controls do not
-inherit unrelated behavior by accident.
+Task 8+ extends this same ``admin_controls_router`` with further admin
+controls; keep each control's helpers narrowly scoped so later controls do
+not inherit unrelated behavior by accident.
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlmodel import Session, select
 
+from ..config import settings
 from ..database import get_session
 from ..models import AgentDeployment, StrategyAgent
 from .admin_auth import AdminPrincipal, require_admin_principal
 from .admin_controls import AdminControlRequest, execute_admin_control
 from .domain import DeploymentStatus, InvalidStateTransition, validate_transition
 from .errors import ErrorCode, V1Error, request_id
+from .feature_flags import FeatureContext, FeatureFlag, resolve_feature_flag
+from .models import Vault
 from .routes import _idempotency_key
 
 admin_controls_router = APIRouter(prefix="/v1/admin", tags=["admin-controls"])
@@ -203,6 +206,159 @@ def admin_agent_pause_endpoint(
         audit_action="admin.agent.pause",
         resource_type="agent",
         resource_id=str(agent_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+# ---------------------------------------------------------------------------
+# Controls 3-4 (Task 7): vault deposits close / open.
+# ---------------------------------------------------------------------------
+
+
+def _load_vault(session: Session, vault_id: int) -> Vault:
+    vault = session.get(Vault, vault_id)
+    if vault is None:
+        raise HTTPException(status_code=404, detail="vault not found")
+    return vault
+
+
+def _lock_vault(session: Session, vault_id: int) -> Vault:
+    return session.exec(
+        select(Vault).where(Vault.id == vault_id).with_for_update()
+    ).one()
+
+
+def _effective_deposits_available(session: Session, vault: Vault) -> bool:
+    """A vault only actually accepts deposits when BOTH the vault's own
+    `deposits_enabled` flag AND the global `paper_deposits_enabled` feature
+    flag (agent/user allowlists included) are on -- see
+    `vaults/deposits.py::_validate_deposit`, which enforces exactly this pair
+    of gates. Opening a single vault must never look like it bypasses a
+    global deposits-disabled flag.
+    """
+    context = FeatureContext(agent_id=vault.agent_id)
+    global_enabled = resolve_feature_flag(
+        session, FeatureFlag.PAPER_DEPOSITS, context, config=settings
+    )
+    return bool(vault.deposits_enabled) and global_enabled
+
+
+def _deposits_close_apply(session: Session, vault: Vault) -> tuple[dict, dict, dict]:
+    if not vault.deposits_enabled:
+        raise V1Error(
+            409, ErrorCode.IDEMPOTENCY_CONFLICT, "vault deposits are already closed"
+        )
+
+    before = {"deposits_enabled": vault.deposits_enabled}
+    vault.deposits_enabled = False
+    vault.updated_at = _now()
+    session.add(vault)
+    after = {"deposits_enabled": vault.deposits_enabled}
+
+    response_body = {
+        "vault_id": vault.id,
+        "action": "deposits_close",
+        "deposits_enabled": vault.deposits_enabled,
+    }
+    return before, after, response_body
+
+
+def _deposits_open_apply(session: Session, vault: Vault) -> tuple[dict, dict, dict]:
+    if vault.deposits_enabled:
+        raise V1Error(
+            409, ErrorCode.IDEMPOTENCY_CONFLICT, "vault deposits are already open"
+        )
+
+    before = {"deposits_enabled": vault.deposits_enabled}
+    vault.deposits_enabled = True
+    vault.updated_at = _now()
+    session.add(vault)
+    after = {"deposits_enabled": vault.deposits_enabled}
+
+    # Opening the vault never bypasses the global `paper_deposits_enabled`
+    # feature flag: the response surfaces both the vault-local flag this
+    # control just set and the effective (both-gates) availability so a
+    # caller can never mistake "vault-open" for "actually accepting
+    # deposits" while the global flag is off.
+    effective = _effective_deposits_available(session, vault)
+    response_body = {
+        "vault_id": vault.id,
+        "action": "deposits_open",
+        "deposits_enabled": vault.deposits_enabled,
+        "effective_deposits_available": effective,
+    }
+    return before, after, response_body
+
+
+@admin_controls_router.post(
+    "/vaults/{vault_id}/deposits/close",
+    operation_id="adminVaultDepositsClose",
+    summary="Close a vault's deposits",
+    description=(
+        "Sets the vault's `deposits_enabled` flag to false, blocking new "
+        "deposit attempts on this vault. Idempotent: closing an "
+        "already-closed vault under the same idempotency key replays the "
+        "stored result."
+    ),
+)
+def admin_vault_deposits_close_endpoint(
+    vault_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_vault(session, vault_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/vaults/{vault_id}/deposits/close",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_vault(db, vault_id),
+        apply=_deposits_close_apply,
+        audit_action="admin.vault.deposits_close",
+        resource_type="vault",
+        resource_id=str(vault_id),
+        request_id=request_id(http_request),
+    )
+    return {**result.response_body, "replayed": result.replayed}
+
+
+@admin_controls_router.post(
+    "/vaults/{vault_id}/deposits/open",
+    operation_id="adminVaultDepositsOpen",
+    summary="Open a vault's deposits",
+    description=(
+        "Sets the vault's `deposits_enabled` flag to true. The response "
+        "reports both the vault-local `deposits_enabled` value this control "
+        "just set and `effective_deposits_available`, which additionally "
+        "requires the global `paper_deposits_enabled` feature flag -- "
+        "opening one vault never overrides a global deposits-disabled flag."
+    ),
+)
+def admin_vault_deposits_open_endpoint(
+    vault_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_vault(session, vault_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/vaults/{vault_id}/deposits/open",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_vault(db, vault_id),
+        apply=_deposits_open_apply,
+        audit_action="admin.vault.deposits_open",
+        resource_type="vault",
+        resource_id=str(vault_id),
         request_id=request_id(http_request),
     )
     return {**result.response_body, "replayed": result.replayed}
