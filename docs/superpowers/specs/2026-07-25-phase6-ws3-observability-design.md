@@ -62,7 +62,8 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
   - `error_code` ∈ the finite `ErrorCode` enum (`v1/errors.py`) ∪ `none`.
   - `execution_mode` ∈ { `paper`, `shadow`, `restricted_live` } (live values never active in V1; **forward-looking** — reserved for execution metrics).
   - `job` ∈ { `collect`, `janitor`, `wallet_intelligence`, `wallet_discovery`, `wallet_events`, `execution_sync`, `agent_worker`, `runtime_health`, `source_refresh`, `reconcile`, `marketplace_cache`, `vault_accounting`, `paper_engine` }.
-  - `result` ∈ { `success`, `failure`, `skipped` }.
+  - `result` ∈ { `success`, `failure`, `skipped`, `partial` } (per the owner Task-4 job-result gate).
+  - `fill_status` (paper-order fill outcome) ∈ { `filled`, `partial`, `unfilled` } — a distinct bounded label so `result` stays uniform; used only by `purp_paper_orders_total`.
   - `principal_type` ∈ { `wallet`, `runtime`, `human_admin`, `machine_admin`, `none` } — the authentication-principal CATEGORY (never an address/id).
   - `kind` (auth-failure mechanism CATEGORY, not an identifier) ∈ { `wallet`, `runtime`, `session` } — "wallet"/"runtime"/"session" name the auth *mechanism*, not any wallet/session value.
   - `scope` (rate-limit surface) ∈ { `runtime`, `mutation`, `admin_login` }.
@@ -103,7 +104,7 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
 - **HTTP:** `purp_http_requests_total{endpoint_group,status_class,error_code}` (counter); `purp_http_request_duration_seconds{endpoint_group}` (histogram).
 - **Auth/authz:** `purp_auth_failures_total{kind}` (kind ∈ wallet/runtime/session), `purp_admin_auth_failures_total{principal_type}`, `purp_rate_limit_rejections_total{scope}`.
 - **Runtime:** `purp_runtime_heartbeats_total{result}`, `purp_runtime_heartbeat_stale_agents` (gauge), `purp_intents_total{result}` (approved/rejected), `purp_intent_rejections_total{error_code}`.
-- **Execution:** `purp_paper_orders_total{result}`, `purp_paper_fills_total{result}`, `purp_execution_failures_total{result}`.
+- **Execution:** `purp_paper_orders_total{fill_status}` (fill outcome, not job result), `purp_paper_fills_total{result}`, `purp_execution_failures_total{result}`.
 - **Risk-rule latency (owner decision 4 — real histogram at the observation point, NOT a snapshot→gauge conversion):** `purp_risk_rule_duration_seconds{rule}` — a Prometheus **Histogram** `observe()`d at the actual per-rule execution site in the API process (emitting `_bucket`/`_sum`/`_count`). Buckets: `[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5]`. `rule` MUST come from the **static bounded rule catalog** (`risk/rules.py`); any unknown or dynamically-constructed name collapses to `rule="unknown"`. **No** agent/vault/wallet/deployment/order/request/market label. **API-process executions only** — risk rules that run solely in the separate worker are represented via structured logs until worker scraping exists; the API metric must not imply it includes worker-process observations. (`metrics_timing.py` remains as-is for its in-process decimal timing; it is not the source of this histogram.)
 - **Vault/accounting:** `purp_deposits_total{result}`, `purp_withdrawals_total{result}`, `purp_nav_unavailable_total`, `purp_accounting_invariant_failures_total`, `purp_reconciliation_mismatch_total`, `purp_fee_failures_total`.
 - **Jobs:** `purp_job_runs_total{job,result}`, `purp_job_duration_seconds{job}`, `purp_job_last_success_timestamp{job}` (gauge), `purp_marketplace_refresh_timestamp` (gauge).
