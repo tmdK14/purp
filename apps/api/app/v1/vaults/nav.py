@@ -52,7 +52,7 @@ ZERO = q(Decimal(0))
 TRIGGERS = frozenset({
     "deposit", "withdrawal", "fill", "position_close", "funding",
     "interval", "day_boundary", "fee_settlement_before",
-    "fee_settlement_after", "manual",
+    "fee_settlement_after", "manual", "admin_manual_recalculation",
 })
 
 _SNAPSHOT_CONSTRAINT = "uq_nav_snapshot_period"

@@ -37,6 +37,7 @@ from .models import AgentApiKey, FeatureFlagOverride, Vault, VaultRiskLimits, Va
 from .money import q
 from .risk.state import _clear_flags, enter_close_only, ensure_risk_state
 from .routes import _idempotency_key
+from .vaults.nav import compute_nav, record_snapshot, require_available
 
 admin_controls_router = APIRouter(prefix="/v1/admin", tags=["admin-controls"])
 
@@ -1525,3 +1526,114 @@ def admin_agent_performance_under_review_clear_endpoint(
         request_id=request_id(http_request),
     )
     return {**result.response_body, "replayed": result.replayed}
+
+
+# ---------------------------------------------------------------------------
+# Control 13 (Task 13): per-vault admin-triggered NAV recalculation.
+#
+# Reuses the Phase 4 accounting path unchanged -- `compute_nav`/
+# `record_snapshot`/`require_available` are the ONLY NAV math this control
+# ever touches. Locking is the framework's `target_lock` (`_lock_vault`,
+# `with_for_update`), so no two admin recalculations (or a recalculation
+# racing an accounting-job snapshot) ever interleave on the same vault row.
+#
+# This control only ever APPENDS a fresh `NavSnapshot` row -- no historical
+# snapshot or ledger row is ever read for mutation, updated, or deleted. When
+# required marks are unavailable, `require_available` raises a stable 409
+# (`NAV_UNAVAILABLE`) before `record_snapshot` is ever called, so an
+# unpriceable recalculation leaves the vault's cached NAV/share_price and the
+# snapshot history completely untouched -- no partial mutation.
+# ---------------------------------------------------------------------------
+
+
+def _nav_recalculate_apply(session: Session, vault: Vault) -> tuple[dict, dict, dict]:
+    """Recompute and record ONE authoritative NAV snapshot for `vault`.
+
+    `vault` here is already the `with_for_update`-locked row from
+    `target_lock` -- fresh marks are read and the resulting snapshot/cache
+    refresh happen entirely inside the framework's single transaction, so no
+    other writer can observe or race a half-applied recalculation.
+    """
+    now = _now()
+    previous = {
+        "net_asset_value": format(q(vault.net_asset_value), "f"),
+        "share_price": format(q(vault.share_price), "f"),
+    }
+
+    # Refuses (409 NAV_UNAVAILABLE, not a 500) before any snapshot is written
+    # or any cached vault field is touched when required marks are missing or
+    # stale -- see `nav.require_available`.
+    result = require_available(compute_nav(session, vault, now=now))
+
+    snapshot = record_snapshot(
+        session, vault, now=now, trigger="admin_manual_recalculation", result=result
+    )
+    session.flush()
+
+    new_state = {
+        "net_asset_value": format(q(vault.net_asset_value), "f"),
+        "share_price": format(q(vault.share_price), "f"),
+    }
+
+    before = {"previous": previous}
+    after = {"new": new_state, "snapshot_id": snapshot.id}
+    response_body = {
+        "vault_id": vault.id,
+        "action": "nav_recalculate",
+        "previous": previous,
+        "new": new_state,
+        "snapshot_id": snapshot.id,
+    }
+    return before, after, response_body
+
+
+@admin_controls_router.post(
+    "/vaults/{vault_id}/nav/recalculate",
+    operation_id="adminVaultNavRecalculate",
+    summary="Recalculate a vault's NAV on demand (admin-triggered)",
+    description=(
+        "Recomputes ONE authoritative NAV snapshot for the vault using fresh "
+        "marks and the same Phase 4 accounting path every other NAV consumer "
+        "uses (`compute_nav`/`record_snapshot`) -- NAV math is never "
+        "reimplemented here. The vault row is locked for the duration of the "
+        "recalculation, so it cannot race a concurrent accounting-job "
+        "snapshot or another admin recalculation. Refused with 409 "
+        "`NAV_UNAVAILABLE` (not a 500) when required marks are missing or "
+        "stale, leaving the vault's cached NAV/share_price and snapshot "
+        "history completely untouched. Only ever appends a new `NavSnapshot` "
+        "row (`trigger=admin_manual_recalculation`) -- no historical snapshot "
+        "or ledger row is ever mutated. The response reports the prior "
+        "(`previous`) and new (`new`) NAV/share_price, the new snapshot id, "
+        "and this call's `request_id`/`audit_event_id`. Idempotent: replaying "
+        "the same `Idempotency-Key` returns the prior run's stored result "
+        "without creating a second snapshot."
+    ),
+)
+def admin_vault_nav_recalculate_endpoint(
+    vault_id: int,
+    body: AdminControlRequest,
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    _load_vault(session, vault_id)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/vaults/{vault_id}/nav/recalculate",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_vault(db, vault_id),
+        apply=_nav_recalculate_apply,
+        audit_action="admin.vault.nav_recalculate",
+        resource_type="vault",
+        resource_id=str(vault_id),
+        request_id=request_id(http_request),
+    )
+    return {
+        **result.response_body,
+        "replayed": result.replayed,
+        "request_id": result.request_id,
+        "audit_event_id": result.audit_event_id,
+    }

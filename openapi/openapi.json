@@ -21922,6 +21922,131 @@
         ]
       }
     },
+    "/v1/admin/vaults/{vault_id}/nav/recalculate": {
+      "post": {
+        "description": "Recomputes ONE authoritative NAV snapshot for the vault using fresh marks and the same Phase 4 accounting path every other NAV consumer uses (`compute_nav`/`record_snapshot`) -- NAV math is never reimplemented here. The vault row is locked for the duration of the recalculation, so it cannot race a concurrent accounting-job snapshot or another admin recalculation. Refused with 409 `NAV_UNAVAILABLE` (not a 500) when required marks are missing or stale, leaving the vault's cached NAV/share_price and snapshot history completely untouched. Only ever appends a new `NavSnapshot` row (`trigger=admin_manual_recalculation`) -- no historical snapshot or ledger row is ever mutated. The response reports the prior (`previous`) and new (`new`) NAV/share_price, the new snapshot id, and this call's `request_id`/`audit_event_id`. Idempotent: replaying the same `Idempotency-Key` returns the prior run's stored result without creating a second snapshot.",
+        "operationId": "adminVaultNavRecalculate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "title": "Vault Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminvaultnavrecalculate",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Recalculate a vault's NAV on demand (admin-triggered)",
+        "tags": [
+          "admin-controls"
+        ]
+      }
+    },
     "/v1/agents": {
       "post": {
         "description": "Creates a paper-first V1 agent identity. No runtime or capital permission is granted.",
