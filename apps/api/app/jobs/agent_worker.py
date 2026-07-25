@@ -129,7 +129,7 @@ async def agent_worker_loop() -> None:
             if result["claimed"]:
                 log_event(
                     _log, "INFO", "job.agents.completed", "agent worker pass completed",
-                    job="agents", result="success",
+                    job="agent_worker", result="success",
                     claimed=result["claimed"], evaluated=result["evaluated"],
                     skipped=result["skipped"], failed=result["failed"],
                     # `redact_bounded_details` (via `log_event`) redacts and bounds
@@ -141,7 +141,7 @@ async def agent_worker_loop() -> None:
             # A broken pass must not kill the loop; the next tick retries.
             log_event(
                 _log, "ERROR", "job.agents.loop_warning", str(exc),
-                job="agents", result="failure", error_code=type(exc).__name__,
+                job="agent_worker", result="failure", error_code=type(exc).__name__,
             )
         finally:
             JOB_RUNS_TOTAL.labels(job="agent_worker", result=job_result).inc()

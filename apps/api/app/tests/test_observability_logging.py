@@ -231,6 +231,41 @@ def test_response_header_and_log_request_id_match(capsys, client):
     assert rec["request_id"] == response.headers["x-request-id"]
 
 
+def test_canonical_fields_cannot_be_shadowed_by_caller_kwargs(capsys):
+    """A caller-supplied context kwarg named after a canonical field (service,
+    timestamp, request_id, environment -- `severity`/`event`/`message` are
+    positional parameters of `log_event` itself, so they cannot be passed
+    twice) must never win over the real canonical value -- otherwise a
+    spoofed value could masquerade as the platform-stamped one in the
+    exposed record."""
+    configure_logging(service="purp-api", environment="development")
+    token = REQUEST_ID.set("req_" + "a" * 32)
+    try:
+        log_event(
+            get_logger("t"),
+            "INFO",
+            "job.collect.completed",
+            "ok",
+            service="evil",
+            timestamp="fake",
+            request_id="spoof",
+            environment="attacker-env",
+            job="collect",
+        )
+        rec = _last_record(capsys)
+    finally:
+        REQUEST_ID.reset(token)
+
+    assert rec["service"] == "purp-api"
+    assert rec["environment"] == "development"
+    assert rec["request_id"] == "req_" + "a" * 32
+    assert rec["severity"] == "INFO"
+    assert rec["event"] == "job.collect.completed"
+    assert rec["message"] == "ok"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", rec["timestamp"])
+    assert rec["job"] == "collect"
+
+
 def test_amount_shaped_fields_are_not_logged(capsys):
     configure_logging(service="purp-api", environment="development")
     log_event(

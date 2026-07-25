@@ -226,7 +226,7 @@ def log_event(
         for forbidden in _FORBIDDEN_FIELDS:
             safe_fields.pop(forbidden, None)
 
-        record: dict[str, Any] = {
+        canonical: dict[str, Any] = {
             "timestamp": _timestamp(),
             "severity": str(severity).upper(),
             "event": str(event)[:_MAX_EVENT_LENGTH],
@@ -236,8 +236,15 @@ def log_event(
         }
         request_id = REQUEST_ID.get()
         if request_id:
-            record["request_id"] = request_id
+            canonical["request_id"] = request_id
+
+        # `safe_fields` comes from caller-supplied kwargs. Apply it FIRST, then
+        # the canonical fields LAST, so a caller passing e.g. `service=` or
+        # `timestamp=` or `request_id=` as a context kwarg can never shadow the
+        # real canonical value -- the canonical value always wins.
+        record: dict[str, Any] = {}
         record.update(safe_fields)
+        record.update(canonical)
         for forbidden in _FORBIDDEN_FIELDS:
             record.pop(forbidden, None)
 

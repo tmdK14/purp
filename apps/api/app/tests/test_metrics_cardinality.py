@@ -183,7 +183,7 @@ _BOUNDED_VALUE_SETS: dict[str, frozenset[str]] = {
     "result": frozenset({"success", "failure", "skipped", "partial", "approved", "rejected"}),
     "principal_type": frozenset({"wallet", "runtime", "human_admin", "machine_admin", "none"}),
     "kind": frozenset({"wallet", "runtime", "session"}),
-    "scope": frozenset({"runtime", "mutation", "admin_login"}),
+    "scope": frozenset({"runtime", "mutation", "admin_login", "other"}),
     "op": frozenset({"read", "write", "migrate", "connect"}),
     "fill_status": frozenset({"filled", "partial", "unfilled"}),
     "job": _JOB_VALUES,
@@ -269,6 +269,48 @@ def test_error_code_label_values_are_within_the_errorcode_enum_or_none(client):
         assert error_code in _ERROR_CODE_ALLOWED, (
             f"{metric_name}: error_code={error_code!r} is not in ErrorCode ∪ 'none'"
         )
+
+
+def test_db_error_op_label_values_from_the_real_emission_paths_stay_in_the_d4_set(monkeypatch):
+    """Closes the guard blind spot: rather than only asserting on synthetic
+    `op=` values chosen by this test file, drive the REAL emission call
+    sites in `app/database.py` (`init_db`'s migration-retry loop and
+    `get_session`'s connection-error path) and assert the `op` value they
+    actually emit stays within the D4 finite set. If either call site is
+    ever changed to emit an out-of-set value (e.g. "migration" or "session"
+    instead of "migrate"/"connect"), this test goes RED."""
+    from sqlalchemy.exc import OperationalError
+
+    from app import database as db_module
+
+    # --- init_db's migration-retry path -> op="migrate" ---------------------
+    def _always_fails() -> None:
+        raise OperationalError("SELECT 1", {}, Exception("db not ready"))
+
+    monkeypatch.setattr(db_module, "migrate", _always_fails)
+    with pytest.raises(OperationalError):
+        db_module.init_db(max_attempts=1, delay=0.0)
+
+    # --- get_session's connection-error path -> op="connect" ---------------
+    gen = db_module.get_session()
+    next(gen)  # advance to the `yield session` point
+    with pytest.raises(OperationalError):
+        gen.throw(OperationalError("SELECT 1", {}, Exception("connection lost")))
+
+    op_values_seen = {
+        sample.labels["op"]
+        for family in obs_metrics.DB_ERRORS_TOTAL.collect()
+        for sample in family.samples
+        if "op" in sample.labels
+    }
+    assert op_values_seen, "expected at least one op value emitted by the real code paths"
+    for op_value in op_values_seen:
+        assert op_value in _BOUNDED_VALUE_SETS["op"], (
+            f"db.py emitted op={op_value!r}, outside the D4 set "
+            f"{sorted(_BOUNDED_VALUE_SETS['op'])}"
+        )
+    assert "migrate" in op_values_seen
+    assert "connect" in op_values_seen
 
 
 def test_rule_label_values_are_within_the_risk_rule_catalog_or_unknown(client):

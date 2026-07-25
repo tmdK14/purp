@@ -529,7 +529,7 @@ def init_db(max_attempts: int = 12, delay: float = 2.5) -> None:
             return
         except OperationalError as exc:
             last = exc
-            DB_ERRORS_TOTAL.labels(op="migration").inc()
+            DB_ERRORS_TOTAL.labels(op="migrate").inc()
             log_event(
                 _log, "WARNING", "db.migration.not_ready",
                 "database not ready; retrying",
@@ -547,5 +547,5 @@ def get_session() -> Iterator[Session]:
         try:
             yield session
         except OperationalError:
-            DB_ERRORS_TOTAL.labels(op="session").inc()
+            DB_ERRORS_TOTAL.labels(op="connect").inc()
             raise
