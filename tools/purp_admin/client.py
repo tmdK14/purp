@@ -148,9 +148,12 @@ class AdminClient:
         confirm: bool,
         expected_state: str | None = None,
         idempotency_key: str | None = None,
+        extra_body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         key = idempotency_key or generate_idempotency_key()
         body = {"reason": reason, "confirm": confirm, "expected_state": expected_state}
+        if extra_body:
+            body.update(extra_body)
         return self._request(
             "POST",
             path,

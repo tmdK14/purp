@@ -218,13 +218,14 @@ def _fake_client(response=None):
     response = response or {"request_id": "req_1", "audit_event_id": "audit_1", "state": "done"}
 
     class FakeClient:
-        def post_control(self, path, *, reason, confirm, expected_state=None, idempotency_key=None):
+        def post_control(self, path, *, reason, confirm, expected_state=None, idempotency_key=None, extra_body=None):
             self.last_call = {
                 "path": path,
                 "reason": reason,
                 "confirm": confirm,
                 "expected_state": expected_state,
                 "idempotency_key": idempotency_key,
+                "extra_body": extra_body,
             }
             return response
 
@@ -444,3 +445,210 @@ def test_login_flow_persists_token_and_never_logs_secrets(monkeypatch):
     assert token == "purp_adm_final-token"
     assert keyring_calls == [(credentials_mod.SERVICE_NAME, "0xabc", "purp_adm_final-token")]
     assert not any("purp_adm_final-token" in line for line in printed)
+
+
+# ---------------------------------------------------------------------------
+# main()-level coverage: the tests above bypass `main()`/argparse entirely,
+# which is exactly the gap that let a `logout` `AttributeError`, a mismatched
+# default callback path, and a substring-sniffed environment check all ship.
+# These drive the real CLI entry point end to end.
+# ---------------------------------------------------------------------------
+
+
+from tools.purp_admin import __main__ as cli_main  # noqa: E402
+
+
+def test_logout_via_main_deletes_credential_and_revokes_server(monkeypatch):
+    store = MemoryCredentialStore()
+    store.save("0xabc", "purp_adm_secret-token")
+    # `_load_token` (in `__main__.py`) and `delete_credential` (called by
+    # `commands/logout.py` with `store=None`) each resolve their own
+    # `KeychainCredentialStore` reference -- patch both bindings so neither
+    # path ever touches the real OS keychain in this test.
+    monkeypatch.setattr(cli_main, "KeychainCredentialStore", lambda: store)
+    monkeypatch.setattr(credentials_mod, "KeychainCredentialStore", lambda: store)
+
+    server_calls = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def logout(self):
+            server_calls.append("logout")
+
+    monkeypatch.setattr(cli_main, "AdminClient", FakeClient)
+
+    # This must not raise AttributeError (logout's subparser never defined
+    # --one-shot before the fix) and must complete both halves of logout.
+    exit_code = cli_main.main(["logout", "--principal", "0xabc"])
+
+    assert exit_code == 0
+    assert server_calls == ["logout"]
+    assert store.load("0xabc") is None
+
+
+def test_login_default_callback_path_matches_server():
+    # The CLI default MUST equal the server's default
+    # (`app/config.py::admin_callback_path`) so a fresh `login` doesn't 400
+    # on a mismatched redirect path.
+    from app.config import settings
+
+    parser = cli_main.build_parser()
+    args = parser.parse_args(["login"])
+    resolved_path = cli_main._callback_path(args)
+
+    server_default = settings.admin_callback_path
+    assert "/" + resolved_path.strip("/") == "/" + server_default.strip("/")
+
+
+def test_state_changing_command_against_nonlocal_url_requires_explicit_environment(monkeypatch, capsys):
+    exit_code = cli_main.main(
+        [
+            "agent",
+            "pause",
+            "1",
+            "--base-url",
+            "https://admin.purp.example.com",
+            "--reason",
+            "incident",
+            "--confirm",
+        ]
+    )
+    assert exit_code == 2
+    captured = capsys.readouterr()
+    assert "--environment" in captured.err
+
+
+def test_production_requires_explicit_flag_and_confirm(monkeypatch, capsys):
+    # Non-local target + --environment staging must NOT silence the refusal
+    # for a target that could really be production -- but here we exercise
+    # the production-specific gate directly: --environment production
+    # without an explicit confirm still needs to go through the interactive
+    # confirm/--non-interactive gate, and omitting --environment production
+    # when the flag itself isn't "production" is refused outright.
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def post_control(self, path, *, reason, confirm, expected_state=None, idempotency_key=None, extra_body=None):
+            return {"request_id": "req_1", "audit_event_id": "audit_1"}
+
+    monkeypatch.setattr(cli_main, "AdminClient", FakeClient)
+
+    exit_code = cli_main.main(
+        [
+            "agent",
+            "pause",
+            "1",
+            "--base-url",
+            "https://admin.purp.example.com",
+            "--environment",
+            "staging",
+            "--reason",
+            "incident",
+            "--confirm",
+        ]
+    )
+    assert exit_code == 0  # staging on a non-local URL is fine once declared explicitly.
+
+    # production requires the explicit --environment production flag.
+    exit_code = cli_main.main(
+        [
+            "agent",
+            "pause",
+            "1",
+            "--base-url",
+            "https://admin.purp.example.com",
+            "--environment",
+            "production",
+            "--reason",
+            "incident",
+            "--non-interactive",
+        ]
+    )
+    assert exit_code == 2
+    captured = capsys.readouterr()
+    assert "confirmation is required" in captured.err
+
+    # production + explicit confirm succeeds.
+    exit_code = cli_main.main(
+        [
+            "agent",
+            "pause",
+            "1",
+            "--base-url",
+            "https://admin.purp.example.com",
+            "--environment",
+            "production",
+            "--reason",
+            "incident",
+            "--confirm",
+        ]
+    )
+    assert exit_code == 0
+
+
+def test_json_output_is_clean_single_document(monkeypatch, capsys):
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def post_control(self, path, *, reason, confirm, expected_state=None, idempotency_key=None, extra_body=None):
+            return {"request_id": "req_1", "audit_event_id": "audit_1", "final_state": "paused"}
+
+    monkeypatch.setattr(cli_main, "AdminClient", FakeClient)
+
+    exit_code = cli_main.main(
+        [
+            "agent",
+            "pause",
+            "1",
+            "--base-url",
+            "http://127.0.0.1:8000",
+            "--reason",
+            "incident",
+            "--confirm",
+            "--json",
+        ]
+    )
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    # stdout parses as exactly one JSON document.
+    parsed = json.loads(captured.out.strip())
+    assert isinstance(parsed, dict)
+    # The human preview went to stderr, not stdout.
+    assert "Target:" in captured.err
+    assert "Target:" not in captured.out
+
+
+def test_reconcile_sends_scope_in_body(monkeypatch):
+    captured_bodies = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def post_control(self, path, *, reason, confirm, expected_state=None, idempotency_key=None, extra_body=None):
+            captured_bodies.append(extra_body)
+            return {"request_id": "req_1", "audit_event_id": "audit_1"}
+
+    monkeypatch.setattr(cli_main, "AdminClient", FakeClient)
+
+    exit_code = cli_main.main(
+        [
+            "reconcile",
+            "--scope",
+            "vault",
+            "--vault-id",
+            "42",
+            "--base-url",
+            "http://127.0.0.1:8000",
+            "--reason",
+            "incident",
+            "--confirm",
+        ]
+    )
+
+    assert exit_code == 0
+    assert captured_bodies == [{"scope": "vault", "vault_id": 42}]

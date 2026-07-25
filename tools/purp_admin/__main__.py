@@ -13,6 +13,7 @@ import argparse
 import os
 import sys
 from typing import Any
+from urllib.parse import urlsplit
 
 from .client import AdminClient
 from .commands.controls import (
@@ -26,7 +27,17 @@ from .commands.login import login as login_command
 from .commands.logout import logout as logout_command
 from .credentials import CredentialStoreUnavailable, KeychainCredentialStore, MemoryCredentialStore
 
-DEFAULT_CALLBACK_PATH = "admin/cli/callback"
+# Must match the server's default (`app/config.py::admin_callback_path`)
+# exactly, so a fresh `login` succeeds out of the box instead of the server
+# 400-ing a mismatched redirect path. `loopback.py` normalizes the leading
+# slash, so the leading "/" here is cosmetic but kept for clarity/parity
+# with the server-side setting.
+DEFAULT_CALLBACK_PATH = "/purp-admin/callback"
+
+# Hostnames that are treated as an obvious local/dev target -- anything else
+# is an "unknown" target and, per the owner's fail-closed requirement, a
+# state-changing command against it REQUIRES an explicit `--environment`.
+_LOCAL_HOSTNAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def _base_url(args: argparse.Namespace) -> str:
@@ -37,18 +48,37 @@ def _principal(args: argparse.Namespace) -> str:
     return args.principal or os.environ.get("PURP_ADMIN_PRINCIPAL", "default")
 
 
+def _is_local_target(base_url: str) -> bool:
+    hostname = urlsplit(base_url).hostname or ""
+    return hostname.lower() in _LOCAL_HOSTNAMES
+
+
 def _resolve_environment(args: argparse.Namespace) -> tuple[str, str | None]:
     """Returns ``(resolved_environment, explicit_flag_value)``.
 
-    The resolved environment defaults to inspecting the base URL; it is
-    NEVER allowed to silently become "production" from a flag-less default
-    -- only an explicit ``--environment production`` sets the flag value
-    that authorizes acting against a production target.
+    FAIL CLOSED: the environment is only ever inferred (as "development")
+    when the target base URL is an obvious loopback/localhost dev target.
+    For any other target, the operator MUST pass an explicit
+    ``--environment`` value -- there is no substring-sniffing of the base
+    URL to guess "production" (and thus also no way for a flag-less
+    ``--environment staging`` default to silently downgrade a real
+    production target). ``--environment production`` still additionally
+    requires the explicit flag to match at the call site
+    (``run_control_command``'s ``ProductionRefused`` check) plus
+    confirmation, exactly as before.
     """
     base_url = _base_url(args)
-    inferred = "production" if "prod" in base_url.lower() else "development"
-    resolved = args.environment or inferred
-    return resolved, args.environment
+    explicit = args.environment
+    if explicit is None:
+        if _is_local_target(base_url):
+            return "development", None
+        raise UsageError(
+            f"refusing to run a state-changing command against a non-local "
+            f"target ({base_url!r}) without an explicit --environment flag; "
+            "pass --environment development|staging|production to declare "
+            "the target's environment"
+        )
+    return explicit, explicit
 
 
 def _build_client(args: argparse.Namespace, *, token: str | None) -> AdminClient:
@@ -61,23 +91,38 @@ def _load_token(args: argparse.Namespace) -> str | None:
         # Machine-token flow never reads/writes the human credential store.
         return None
     principal = _principal(args)
-    store = MemoryCredentialStore() if args.one_shot else KeychainCredentialStore()
+    # `getattr(..., "one_shot", False)` -- robust for every subcommand,
+    # including ones (like `logout`) that never define `--one-shot` at all,
+    # so this never raises AttributeError.
+    one_shot = bool(getattr(args, "one_shot", False))
+    store = MemoryCredentialStore() if one_shot else KeychainCredentialStore()
     try:
         return store.load(principal)
     except CredentialStoreUnavailable:
         return None
 
 
-def _run_control(args: argparse.Namespace, action: str, ids: dict[str, Any]) -> int:
+def _run_control(
+    args: argparse.Namespace,
+    action: str,
+    ids: dict[str, Any],
+    *,
+    extra_body: dict[str, Any] | None = None,
+    target_override: str | None = None,
+) -> int:
     spec = CONTROL_SPECS[action]
+    try:
+        environment, environment_flag = _resolve_environment(args)
+    except UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     client = _build_client(args, token=_load_token(args))
-    environment, environment_flag = _resolve_environment(args)
     try:
         run_control_command(
             client,
             spec=spec,
             path=spec.path(**ids),
-            target=", ".join(f"{k}={v}" for k, v in ids.items()) or "global",
+            target=target_override or (", ".join(f"{k}={v}" for k, v in ids.items()) or "global"),
             principal=_principal(args),
             environment=environment,
             environment_flag=environment_flag,
@@ -86,6 +131,7 @@ def _run_control(args: argparse.Namespace, action: str, ids: dict[str, Any]) -> 
             non_interactive=bool(args.non_interactive),
             idempotency_key=args.idempotency_key,
             json_output=bool(args.json),
+            extra_body=extra_body,
         )
     except (UsageError, ProductionRefused, ConfirmationDeclined) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -129,6 +175,11 @@ def build_parser() -> argparse.ArgumentParser:
     logout_parser.add_argument("--base-url", default=None)
     logout_parser.add_argument("--principal", default=None)
     logout_parser.add_argument("--all", dest="all_sessions", action="store_true", help="Revoke every session, not just this one.")
+    logout_parser.add_argument(
+        "--one-shot",
+        action="store_true",
+        help="Use the memory-only credential store (matches a --one-shot login in the same process).",
+    )
     logout_parser.set_defaults(handler=_handle_logout)
 
     def add_control(group: argparse.ArgumentParser | Any, name: str, action: str, id_fields: list[str]) -> None:
@@ -176,11 +227,37 @@ def build_parser() -> argparse.ArgumentParser:
     add_control(withdrawals_global, "enable", "withdrawals_global_enable", [])
 
     reconcile_cmd = sub.add_parser("reconcile")
-    reconcile_cmd.add_argument("--scope", required=True)
+    reconcile_cmd.add_argument(
+        "--scope",
+        required=True,
+        choices=["vault", "agent", "market", "accounting-period", "global"],
+    )
+    # Per the server's discriminated `ReconciliationRunRequest` union
+    # (`app/v1/reconciliation_diagnostics.py`), every non-"global" scope
+    # requires exactly one matching target field -- forwarded in the request
+    # body by `_reconcile_extra_body` below, never silently dropped.
+    reconcile_cmd.add_argument("--vault-id", type=int, default=None)
+    reconcile_cmd.add_argument("--agent-id", type=int, default=None)
+    reconcile_cmd.add_argument("--market-id", type=int, default=None)
+    reconcile_cmd.add_argument("--period-key", default=None)
+    reconcile_cmd.add_argument(
+        "--checks",
+        nargs="*",
+        default=None,
+        help="Subset of diagnostic checks to run (default: server's full set).",
+    )
     _add_common_control_args(reconcile_cmd)
-    reconcile_cmd.set_defaults(handler=_handle_control, action="reconcile", id_fields=[])
+    reconcile_cmd.set_defaults(handler=_handle_reconcile, action="reconcile")
 
     return parser
+
+
+def _callback_path(args: argparse.Namespace) -> str:
+    return (
+        args.callback_path
+        or os.environ.get("PURP_ADMIN_CALLBACK_PATH")
+        or DEFAULT_CALLBACK_PATH
+    )
 
 
 def _handle_login(args: argparse.Namespace) -> int:
@@ -188,7 +265,7 @@ def _handle_login(args: argparse.Namespace) -> int:
     try:
         login_command(
             base_url=_base_url(args),
-            callback_path=args.callback_path,
+            callback_path=_callback_path(args),
             principal=_principal(args),
             client=client,
             one_shot=bool(args.one_shot),
@@ -208,6 +285,44 @@ def _handle_logout(args: argparse.Namespace) -> int:
 def _handle_control(args: argparse.Namespace) -> int:
     ids = {field: getattr(args, field) for field in args.id_fields}
     return _run_control(args, args.action, ids)
+
+
+# Maps `--scope` to the (single, required) matching request-body target
+# field, per the server's discriminated `ReconciliationRunRequest` union.
+_RECONCILE_SCOPE_FIELDS: dict[str, str] = {
+    "vault": "vault_id",
+    "agent": "agent_id",
+    "market": "market_id",
+    "accounting-period": "period_key",
+}
+
+
+def _reconcile_extra_body(args: argparse.Namespace) -> dict[str, Any]:
+    """Builds the ``scope`` (+ matching target id, + optional ``checks``)
+    fields the server's discriminated reconciliation-run schema requires --
+    these were previously collected by argparse but never forwarded.
+    """
+    scope = args.scope
+    body: dict[str, Any] = {"scope": scope}
+    field = _RECONCILE_SCOPE_FIELDS.get(scope)
+    if field is not None:
+        value = getattr(args, field)
+        if value is None:
+            raise UsageError(f"--{field.replace('_', '-')} is required when --scope {scope} is given")
+        body[field] = value
+    if args.checks:
+        body["checks"] = args.checks
+    return body
+
+
+def _handle_reconcile(args: argparse.Namespace) -> int:
+    try:
+        extra_body = _reconcile_extra_body(args)
+    except UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    target = ", ".join(f"{k}={v}" for k, v in extra_body.items() if k != "checks") or "global"
+    return _run_control(args, "reconcile", {}, extra_body=extra_body, target_override=target)
 
 
 def main(argv: list[str] | None = None) -> int:

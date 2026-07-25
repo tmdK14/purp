@@ -12,6 +12,7 @@ individual command wiring one control up wrong.
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -158,6 +159,7 @@ def run_control_command(
     idempotency_key: str | None = None,
     expected_state: str | None = None,
     json_output: bool = False,
+    extra_body: dict[str, Any] | None = None,
     input_fn: Callable[[str], str] = input,
     print_fn: Callable[[str], None] = print,
 ) -> dict[str, Any]:
@@ -179,6 +181,13 @@ def run_control_command(
             "explicit --environment production flag"
         )
 
+    # When JSON output is requested, stdout must be a single clean JSON
+    # document -- the human preview/prompt lines go to stderr instead so a
+    # machine parser piping stdout never chokes on prose.
+    preview_print_fn: Callable[[str], None] = (
+        (lambda msg: print(msg, file=sys.stderr)) if json_output else print_fn
+    )
+
     preview = PreviewInfo(
         target=target,
         change=spec.change_description,
@@ -186,14 +195,18 @@ def run_control_command(
         principal=principal,
         action=spec.action,
     )
-    print_fn(render_preview(preview))
+    preview_print_fn(render_preview(preview))
 
     if not confirm:
         if non_interactive:
             raise UsageError(
                 "confirmation is required; pass --confirm/--yes for non-interactive use"
             )
-        answer = input_fn("Proceed? [y/N] ").strip().lower()
+        if json_output:
+            print("Proceed? [y/N] ", end="", file=sys.stderr)
+            answer = input_fn("").strip().lower()
+        else:
+            answer = input_fn("Proceed? [y/N] ").strip().lower()
         if answer not in _AFFIRMATIVE:
             raise ConfirmationDeclined("confirmation declined")
 
@@ -204,6 +217,7 @@ def run_control_command(
         confirm=True,
         expected_state=expected_state,
         idempotency_key=key,
+        extra_body=extra_body,
     )
     safe_response = redact(response)
 
