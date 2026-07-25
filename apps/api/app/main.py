@@ -75,8 +75,8 @@ runtime_rate_limiter = RuntimeRateLimiter(
 # `observability/metrics.py` for the identical caveat on that metric).
 _JOB_CATALOG: frozenset[str] = frozenset(
     {
-        "collect", "janitor", "wallets", "wallet_discovery", "execution",
-        "agent_worker", "source_refresh", "reconcile",
+        "collect", "janitor", "wallet_intelligence", "wallet_discovery",
+        "execution_sync", "agent_worker", "source_refresh", "reconcile",
     }
 )
 
@@ -1297,7 +1297,7 @@ async def _wallet_intelligence_loop() -> None:
             log_event(
                 _log, "WARNING", "job.wallets.discovery_wait_timeout",
                 "discovery still running; reconciling the prior roster",
-                job="wallets", result="warning",
+                job="wallet_intelligence", result="warning",
             )
     while True:
         job_started = time.perf_counter()
@@ -1310,7 +1310,7 @@ async def _wallet_intelligence_loop() -> None:
                 await asyncio.to_thread(_refresh_marketplace_read_cache)
             log_event(
                 _log, "INFO", "job.wallets.completed", "wallet intelligence pass completed",
-                job="wallets", result="success",
+                job="wallet_intelligence", result="success",
                 observed=result["wallets_observed"],
                 cashflows=result["cashflows_recorded"],
                 fills=result["fills_recorded"],
@@ -1320,11 +1320,11 @@ async def _wallet_intelligence_loop() -> None:
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.wallets.loop_warning", str(exc),
-                job="wallets", result="failure", error_code=type(exc).__name__,
+                job="wallet_intelligence", result="failure", error_code=type(exc).__name__,
             )
         finally:
             _record_job_result(
-                "wallets", result=job_result, duration_seconds=time.perf_counter() - job_started
+                "wallet_intelligence", result=job_result, duration_seconds=time.perf_counter() - job_started
             )
         await asyncio.sleep(settings.wallet_collect_interval_seconds)
 
@@ -1399,18 +1399,18 @@ async def _execution_sync_loop() -> None:
                 log_event(
                     _log, "INFO", "job.execution.sync_completed",
                     "execution intent sync completed",
-                    job="execution", result="success",
+                    job="execution_sync", result="success",
                     synced=result["synced"], failed=result["failed"],
                 )
             job_result = "success"
         except Exception as exc:  # noqa: BLE001
             log_event(
                 _log, "ERROR", "job.execution.loop_warning", str(exc),
-                job="execution", result="failure", error_code=type(exc).__name__,
+                job="execution_sync", result="failure", error_code=type(exc).__name__,
             )
         finally:
             _record_job_result(
-                "execution", result=job_result, duration_seconds=time.perf_counter() - job_started
+                "execution_sync", result=job_result, duration_seconds=time.perf_counter() - job_started
             )
         await asyncio.sleep(settings.execution_sync_interval_seconds)
 
