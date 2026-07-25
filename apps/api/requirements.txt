@@ -13,5 +13,5 @@ websockets>=12.0
 eth-account>=0.13.7
 anthropic>=0.116
 pypdf>=4.0
-python-multipart>=0.0.9
+python-multipart>=0.0.18
 redis>=5.0,<6
