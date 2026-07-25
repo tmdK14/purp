@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 from ...config import settings
 from ..audit import record_audit_event
 from ..errors import ErrorCode, V1Error
-from ..feature_flags import FeatureContext, FeatureFlag, is_feature_enabled
+from ..feature_flags import FeatureFlag, emergency_flag_state
 from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
 from ..money import add, q, sub
 from ..models import User, Vault, VaultAccount, VaultTransaction
@@ -81,8 +81,9 @@ def _resolve_shares(
 def _validate_withdrawal(
     session: Session, *, vault: Vault, user: User, result: NavResult
 ) -> None:
-    context = FeatureContext(user_id=user.id, agent_id=vault.agent_id)
-    if not is_feature_enabled(FeatureFlag.PAPER_WITHDRAWALS, context, config=settings):
+    # Fail-closed: a resolver failure raises uncaught, so the caller's
+    # transaction is abandoned with no mutation.
+    if not emergency_flag_state(session, FeatureFlag.PAPER_WITHDRAWALS, config=settings).effective:
         raise _disabled("Paper withdrawals are disabled")
     if not vault.withdrawals_enabled:
         raise _disabled("This vault is not processing withdrawals")

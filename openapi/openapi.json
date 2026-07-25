@@ -3306,6 +3306,7 @@
           "CAPACITY_EXCEEDED",
           "DEPOSITS_DISABLED",
           "WITHDRAWALS_DISABLED",
+          "PAPER_TRADING_DISABLED",
           "VAULT_INSOLVENT",
           "QUOTE_TOLERANCE_EXCEEDED",
           "FEE_LOCKED",

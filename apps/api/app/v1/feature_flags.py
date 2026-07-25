@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from sqlmodel import Session, select
 
@@ -158,3 +159,169 @@ def set_feature_override(
     session.commit()
     session.refresh(record)
     return record
+
+
+# --- emergency flag enforcement --------------------------------------------
+#
+# Only these three flags get a GLOBAL DB override that is actually enforced by
+# the real gates (deposits, withdrawals, paper trading). Every other flag's
+# resolution (per-user / per-agent allowlists, other global overrides handled
+# only by ``resolve_feature_flag``) is untouched by this section.
+EMERGENCY_FLAGS = frozenset(
+    {FeatureFlag.PAPER_TRADING, FeatureFlag.PAPER_DEPOSITS, FeatureFlag.PAPER_WITHDRAWALS}
+)
+
+
+def _require_emergency_flag(flag: FeatureFlag) -> None:
+    if flag not in EMERGENCY_FLAGS:
+        raise ValueError(
+            f"{flag!r} is not an emergency flag; only {sorted(f.value for f in EMERGENCY_FLAGS)} "
+            "carry an enforced global override"
+        )
+
+
+@dataclass(frozen=True)
+class EmergencyFlagState:
+    """The resolved state of one of the three emergency flags.
+
+    ``effective`` is env baseline NARROWED by the global override: a DB
+    override may only turn an env-enabled flag off, never force one on that
+    the environment has disabled. See :func:`emergency_flag_state`.
+    """
+
+    flag: FeatureFlag
+    env_baseline: bool
+    global_override: bool | None
+    effective: bool
+
+
+def _global_override_row(session: Session, flag: FeatureFlag) -> FeatureFlagOverride | None:
+    return session.exec(
+        select(FeatureFlagOverride).where(
+            FeatureFlagOverride.flag_name == flag.value,
+            FeatureFlagOverride.subject_type == "global",
+            FeatureFlagOverride.subject_id == "*",
+        )
+    ).first()
+
+
+def emergency_flag_state(
+    session: Session,
+    flag: FeatureFlag,
+    *,
+    config: "Settings",
+) -> EmergencyFlagState:
+    """Resolve one emergency flag's effective state.
+
+    ``effective = env_baseline AND (global_override is not False)``: the
+    global override can only narrow (disable) an env-enabled flag, never
+    force-enable one the environment has disabled. Raises for any flag other
+    than the three emergency flags. Deliberately uncached and deliberately not
+    caught here -- a DB error must propagate so the caller fails closed
+    instead of silently trusting the environment value.
+    """
+    _require_emergency_flag(flag)
+    env_baseline = bool(getattr(config, flag.value))
+    override = _global_override_row(session, flag)
+    global_override = override.enabled if override is not None else None
+    effective = env_baseline and (global_override is not False)
+    return EmergencyFlagState(
+        flag=flag,
+        env_baseline=env_baseline,
+        global_override=global_override,
+        effective=effective,
+    )
+
+
+def set_emergency_flag_disabled(
+    session: Session,
+    flag: FeatureFlag,
+    *,
+    disabled: bool,
+    actor_id: str,
+    idempotency_key: str | None = None,
+    config: "Settings | None" = None,
+) -> EmergencyFlagState:
+    """Write helper backing the emergency disable/enable controls (Task 11).
+
+    ``disabled=True`` upserts the GLOBAL override with ``enabled=False``.
+    ``disabled=False`` (re-enable) CLEARS the global override row so the
+    effective state returns to the environment baseline -- it never persists
+    ``enabled=True``, so a DB override can never force-enable a flag the
+    environment has disabled. Idempotent either way.
+    """
+    _require_emergency_flag(flag)
+    if config is None:
+        from ..config import settings as config
+
+    key = idempotency_key or f"emergency:{flag.value}:{disabled}:{uuid4()}"
+    if disabled:
+        set_feature_override(
+            session,
+            flag=flag,
+            subject_type="global",
+            subject_id="*",
+            enabled=False,
+            actor_id=actor_id,
+            idempotency_key=key,
+        )
+    else:
+        _clear_global_override(session, flag=flag, actor_id=actor_id, idempotency_key=key)
+    return emergency_flag_state(session, flag, config=config)
+
+
+def _clear_global_override(
+    session: Session,
+    *,
+    flag: FeatureFlag,
+    actor_id: str,
+    idempotency_key: str,
+) -> None:
+    """Delete the global override row, if any, restoring the env baseline.
+
+    A replay of the same idempotency key is a no-op: the audit trail already
+    records the clear (or there was never a row to clear), so repeating it
+    changes nothing.
+    """
+    replay_event = session.exec(
+        select(AuditEvent).where(
+            AuditEvent.action == "feature_flag.override.cleared",
+            AuditEvent.request_id == idempotency_key,
+            AuditEvent.resource_type == "feature_flag_override",
+        )
+    ).first()
+    if replay_event is not None:
+        return
+
+    record = _global_override_row(session, flag)
+    if record is None:
+        record_audit_event(
+            session,
+            actor_type="admin",
+            actor_id=actor_id,
+            action="feature_flag.override.cleared",
+            resource_type="feature_flag_override",
+            resource_id=0,
+            before={},
+            after={},
+            request_id=idempotency_key,
+        )
+        session.commit()
+        return
+
+    before = record.model_dump(mode="json")
+    record_id = record.id
+    session.delete(record)
+    session.flush()
+    record_audit_event(
+        session,
+        actor_type="admin",
+        actor_id=actor_id,
+        action="feature_flag.override.cleared",
+        resource_type="feature_flag_override",
+        resource_id=record_id or 0,
+        before=before,
+        after={},
+        request_id=idempotency_key,
+    )
+    session.commit()

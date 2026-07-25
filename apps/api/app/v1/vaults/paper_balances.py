@@ -217,9 +217,11 @@ def ensure_initial_grant(session: Session, user_id: int) -> PaperBalance:
     lets the balance be spent. The grant is idempotent by construction -- the
     ledger key is the constant ``"initial"``.
     """
-    from ..feature_flags import FeatureFlag, is_feature_enabled
+    from ..feature_flags import FeatureFlag, emergency_flag_state
 
-    if not is_feature_enabled(FeatureFlag.PAPER_DEPOSITS, config=settings):
+    # Fail-closed: a resolver failure raises uncaught here too, so the grant
+    # is never issued on the strength of a silently-assumed env baseline.
+    if not emergency_flag_state(session, FeatureFlag.PAPER_DEPOSITS, config=settings).effective:
         return get_balance(session, user_id)
     try:
         credit(

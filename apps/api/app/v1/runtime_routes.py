@@ -10,6 +10,7 @@ from ..models import AgentDeployment
 from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
+from .feature_flags import FeatureFlag, emergency_flag_state
 from .heartbeat import accept_heartbeat
 from .models import RuntimeEvent
 from .readiness import (
@@ -32,6 +33,7 @@ from .runtime_context import (
 )
 from .runtime_market_data import read_runtime_market_data
 from .redaction import contains_secret
+from .risk.rules import _RISK_INCREASING_ACTIONS
 from .runtime_telemetry import submit_structural_intent, write_decision, write_log_batch
 from .trade_intents import get_order, get_trade_intent, submit_trade_intent
 from .schemas import (
@@ -429,6 +431,22 @@ def runtime_trade_intent(
 ) -> TradeIntentOut | TradeIntentAcceptedOut:
     validate_readiness_run(session, principal, readiness_run_id)
     if readiness_run_id is None and request.readiness_run_id is None:
+        # Emergency paper-trading chokepoint: server-side, before risk
+        # evaluation or paper-order creation, and enforced regardless of the
+        # client/runtime's own readiness or connectivity state. Only
+        # open/increase (risk-increasing) actions are blocked; reduce/close
+        # always keep flowing so a globally-disabled vault can still shed
+        # risk, exactly like the owner-close path that never reaches here.
+        # A resolver failure raises uncaught -- fail closed, never fall back
+        # to silently allowing the intent.
+        if request.action in _RISK_INCREASING_ACTIONS:
+            state = emergency_flag_state(session, FeatureFlag.PAPER_TRADING, config=settings)
+            if not state.effective:
+                raise V1Error(
+                    409,
+                    ErrorCode.PAPER_TRADING_DISABLED,
+                    "Paper trading is disabled",
+                )
         # Live path: full risk -> execution orchestration, which owns its commit.
         # A readiness intent identified by either the header or the payload keeps
         # the Phase 2 structural-record behavior below and never executes.
