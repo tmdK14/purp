@@ -413,6 +413,74 @@ async def mutation_rate_limit(request, call_next):  # noqa: ANN001
 
 
 @app.middleware("http")
+async def global_request_size_guard(request: Request, call_next):  # noqa: ANN001,ANN201
+    """Cap every mutating request body before it is read into memory.
+
+    Mirrors the runtime-only guard below (`runtime_request_context`), but
+    applies to ALL paths -- /auth, launchpad, investor, and admin POSTs were
+    previously read into memory uncapped, which is a memory-exhaustion DoS.
+    `settings.max_request_bytes` (2 MiB by default) is deliberately looser
+    than the runtime path's `_MAX_RUNTIME_REQUEST_BYTES` (1 MiB): this guard
+    never weakens that stricter check, it only closes the gap everywhere else.
+    """
+    if request.method in {"POST", "PUT", "PATCH"}:
+        raw_content_length = request.headers.get("content-length")
+        if raw_content_length is not None:
+            try:
+                declared_length = int(raw_content_length)
+            except ValueError:
+                declared_length = -1
+            if declared_length > settings.max_request_bytes:
+                return error_response(
+                    request,
+                    V1Error(
+                        413,
+                        ErrorCode.PAYLOAD_TOO_LARGE,
+                        "Request body is too large",
+                        {"maximum_bytes": settings.max_request_bytes},
+                    ),
+                )
+        else:
+            body_parts: list[bytes] = []
+            body_size = 0
+            while True:
+                message = await request.receive()
+                if message.get("type") == "http.disconnect":
+                    break
+                chunk = message.get("body", b"")
+                body_size += len(chunk)
+                if body_size > settings.max_request_bytes:
+                    return error_response(
+                        request,
+                        V1Error(
+                            413,
+                            ErrorCode.PAYLOAD_TOO_LARGE,
+                            "Request body is too large",
+                            {"maximum_bytes": settings.max_request_bytes},
+                        ),
+                    )
+                body_parts.append(chunk)
+                if not message.get("more_body", False):
+                    break
+
+            replayed = False
+
+            async def replay_body():  # noqa: ANN202
+                nonlocal replayed
+                if replayed:
+                    return {"type": "http.disconnect"}
+                replayed = True
+                return {
+                    "type": "http.request",
+                    "body": b"".join(body_parts),
+                    "more_body": False,
+                }
+
+            request._receive = replay_body
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def runtime_request_context(request: Request, call_next):  # noqa: ANN001,ANN201
     """Attach an untrusted-input-independent ID and guard private runtime paths.
 

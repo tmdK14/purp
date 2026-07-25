@@ -98,6 +98,14 @@ class Settings(BaseSettings):
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
 
+    # Global request body-size cap (memory-exhaustion guard). Applies to every
+    # POST/PUT/PATCH across the whole app -- /auth, launchpad, investor, and
+    # admin routes included -- so a caller cannot force an uncapped read into
+    # memory before validation ever runs. Deliberately looser than the
+    # runtime-specific `_MAX_RUNTIME_REQUEST_BYTES` (1 MiB) in main.py, which
+    # stays the binding limit for `/v1/runtime/*`.
+    max_request_bytes: int = 2 * 1024 * 1024
+
     # Custom-runtime security and protocol bounds. Runtime credentials are
     # separate from wallet sessions; the pepper is deployment secret material
     # and intentionally has no committed default value.

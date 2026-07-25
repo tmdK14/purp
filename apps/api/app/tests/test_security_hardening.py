@@ -221,3 +221,28 @@ def test_fix_wave_wallet_admin_behavior_preserved(monkeypatch):
         routes_wallets.require_wallet_admin(x_admin_token="")
     assert exc.value.status_code == 403
     assert exc.value.detail == "invalid admin token"
+
+
+# ---------------------------------------------------------------------------
+# Task 3 (M2): global request body-size cap
+# ---------------------------------------------------------------------------
+
+
+def test_oversized_body_rejected_globally(client):
+    """A POST body over settings.max_request_bytes must be rejected with 413
+    on a non-runtime path (the runtime guard only covers /v1/runtime/*)."""
+    big = b"x" * (settings.max_request_bytes + 1)
+    resp = client.post(
+        "/auth/nonce", data=big, headers={"content-type": "application/json"}
+    )
+    assert resp.status_code == 413, resp.text
+    body = resp.json()
+    assert body["code"] == "PAYLOAD_TOO_LARGE"
+    assert body["details"] == {"maximum_bytes": settings.max_request_bytes}
+
+
+def test_normal_body_accepted_globally(client):
+    """A normal small JSON body must pass the size guard (may still fail
+    later validation/business logic; it just must not be 413)."""
+    resp = client.post("/auth/nonce", json={"address": "0x" + "a" * 40})
+    assert resp.status_code != 413, resp.text
