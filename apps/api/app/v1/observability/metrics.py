@@ -361,6 +361,40 @@ def observe_risk_rule(rule: str, seconds: float) -> None:
     RISK_RULE_DURATION_SECONDS.labels(rule=normalized).observe(duration)
 
 
+def reset_metrics() -> None:
+    """Test-support helper: reset every collector on `REGISTRY` to its
+    just-registered (no observations) state.
+
+    This is a **pure test-support helper** -- nothing in the application
+    calls it, and calling it has zero effect on runtime metric emission or
+    any other application behavior. It exists solely so the metrics test
+    suite (`test_metrics_registry.py`, `test_metrics_endpoint.py`,
+    `test_metrics_events.py`, `test_metrics_cardinality.py`) can start each
+    test from a clean, empty registry: `REGISTRY` is a module-level
+    singleton (see the module docstring), so without an explicit reset,
+    counters/histograms accumulate across tests (and across test files
+    sharing the same process), making order-dependent, absolute-value
+    assertions fragile.
+
+    For a metric with label names, `.clear()` (prometheus_client's own API)
+    drops every observed label combination. For a metric with NO label names
+    (a single un-labeled series), `.clear()` is a no-op by design in
+    prometheus_client, so this resets that single value directly instead
+    (`Counter.reset()`; `Gauge.set(0)`).
+    """
+    seen: set[int] = set()
+    for collector in REGISTRY._names_to_collectors.values():  # noqa: SLF001 - see _get_or_create
+        if id(collector) in seen:
+            continue
+        seen.add(id(collector))
+        if getattr(collector, "_labelnames", ()):
+            collector.clear()
+        elif isinstance(collector, Counter):
+            collector.reset()
+        elif isinstance(collector, Gauge):
+            collector.set(0)
+
+
 __all__ = [
     "REGISTRY",
     "RULE_CATALOG",
@@ -393,4 +427,5 @@ __all__ = [
     "endpoint_group_for",
     "status_class_for",
     "observe_risk_rule",
+    "reset_metrics",
 ]

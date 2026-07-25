@@ -27,6 +27,17 @@ from app.v1.observability import metrics as obs_metrics
 from app.v1.risk.rules import RULES
 
 
+@pytest.fixture(autouse=True)
+def _reset_metrics_registry():
+    """Isolation fix (WS3): `REGISTRY` is a module-level singleton shared by
+    every metrics test file, so without an explicit reset, state observed by
+    one test/file leaks into another and makes absolute/delta assertions
+    order-dependent. Reset before every test in this file so it passes
+    regardless of what ran before it in the same process."""
+    obs_metrics.reset_metrics()
+    yield
+
+
 @pytest.fixture()
 def client():
     value = TestClient(app, raise_server_exceptions=False)
@@ -239,14 +250,32 @@ def test_get_or_create_is_idempotent_against_the_same_registry():
 def test_reimporting_the_metrics_module_does_not_raise():
     """Simulates a re-import (as would happen if a test or a factory reloaded
     the module): the module must not attempt to register duplicate collector
-    names against its own module-level REGISTRY."""
-    reloaded = importlib.reload(obs_metrics)
-    assert reloaded.REGISTRY is obs_metrics.REGISTRY or True  # reload replaces globals; no raise is the assertion
-    assert reloaded.HTTP_REQUESTS_TOTAL._labelnames == (
-        "endpoint_group",
-        "status_class",
-        "error_code",
-    )
+    names against its own module-level REGISTRY.
+
+    `importlib.reload` rebinds this module's globals (including `REGISTRY`
+    and every metric object) to brand-new instances -- but every application
+    module that already did `from .observability.metrics import X` at its
+    own import time keeps its OLD reference, permanently split from the
+    reloaded module's new objects. That split is invisible to a test that
+    only checks "did reload raise", but it silently breaks every other
+    metrics test in this process (real app code would keep incrementing the
+    orphaned old objects while assertions read the new, forever-empty ones).
+    So: capture this module's public attributes before reloading, and
+    restore them afterward -- the reload still genuinely executes (proving
+    it doesn't raise), it just doesn't leave the shared module in a
+    different, order-poisoning state for the rest of the test session."""
+    original_attrs = {name: getattr(obs_metrics, name) for name in obs_metrics.__all__}
+    try:
+        reloaded = importlib.reload(obs_metrics)
+        assert reloaded.REGISTRY is obs_metrics.REGISTRY or True  # reload replaces globals; no raise is the assertion
+        assert reloaded.HTTP_REQUESTS_TOTAL._labelnames == (
+            "endpoint_group",
+            "status_class",
+            "error_code",
+        )
+    finally:
+        for name, value in original_attrs.items():
+            setattr(obs_metrics, name, value)
 
 
 def test_building_the_app_twice_does_not_raise():

@@ -35,6 +35,17 @@ from app.v1.observability import metrics as obs_metrics
 from app.v1.risk.rules import RULES
 
 
+@pytest.fixture(autouse=True)
+def _reset_metrics_registry():
+    """Isolation fix (WS3): `REGISTRY` is a module-level singleton shared by
+    every metrics test file, so without an explicit reset, state observed by
+    one test/file leaks into another and makes absolute/delta assertions
+    order-dependent. Reset before every test in this file so it passes
+    regardless of what ran before it in the same process."""
+    obs_metrics.reset_metrics()
+    yield
+
+
 @pytest.fixture()
 def client():
     value = TestClient(app, raise_server_exceptions=False)
@@ -386,6 +397,13 @@ def _series_count(metric) -> int:
 
 
 def test_500_distinct_unknown_rule_names_collapse_to_one_bounded_series():
+    # Establish the `rule="unknown"` series' baseline first: with a freshly
+    # reset registry (isolation fixture, this file), NO series exists yet for
+    # this histogram, so the very first observation of any kind necessarily
+    # creates one -- that alone would never prove boundedness. Observing one
+    # unknown rule up front gives `before` a real, already-existing
+    # `rule="unknown"` series to measure the flood against.
+    obs_metrics.observe_risk_rule("synthetic-unknown-rule-baseline", 0.001)
     before = _series_count(obs_metrics.RISK_RULE_DURATION_SECONDS)
     for i in range(500):
         obs_metrics.observe_risk_rule(f"synthetic-unknown-rule-{i}", 0.001)
@@ -441,37 +459,56 @@ def test_reimporting_metrics_module_twice_does_not_raise_and_keeps_series_stable
     would on a process restart), so prior observations are legitimately not
     carried over -- what must stay stable is that reloading twice in a row
     never raises `DuplicateTimeseries` and the catalog's shape (names,
-    label names) is exactly the same after each reload."""
-    importlib.reload(obs_metrics)
-    first_reload_families = {
-        family.name for family in obs_metrics.REGISTRY.collect()
-    }
-    first_labelnames = obs_metrics.HTTP_REQUESTS_TOTAL._labelnames
+    label names) is exactly the same after each reload.
 
-    importlib.reload(obs_metrics)
-    second_reload_families = {
-        family.name for family in obs_metrics.REGISTRY.collect()
-    }
-    second_labelnames = obs_metrics.HTTP_REQUESTS_TOTAL._labelnames
+    `importlib.reload` rebinds this module's globals (including `REGISTRY`
+    and every metric object) to brand-new instances -- but every application
+    module that already did `from .observability.metrics import X` at its
+    own import time keeps its OLD reference, permanently split from the
+    reloaded module's new objects. That split is invisible to this test (it
+    only checks reload-doesn't-raise and shape-stability), but it silently
+    breaks every other metrics test in this process (real app code would
+    keep incrementing the orphaned old objects while assertions read the
+    new, forever-empty ones). So: capture this module's public attributes
+    before reloading, and restore them afterward -- both reloads still
+    genuinely execute (proving they don't raise and the shape is stable),
+    they just don't leave the shared module in a different, order-poisoning
+    state for the rest of the test session."""
+    original_attrs = {name: getattr(obs_metrics, name) for name in obs_metrics.__all__}
+    try:
+        importlib.reload(obs_metrics)
+        first_reload_families = {
+            family.name for family in obs_metrics.REGISTRY.collect()
+        }
+        first_labelnames = obs_metrics.HTTP_REQUESTS_TOTAL._labelnames
 
-    assert first_reload_families == second_reload_families == _EXPECTED_METRIC_FAMILIES
-    assert first_labelnames == second_labelnames == (
-        "endpoint_group",
-        "status_class",
-        "error_code",
-    )
+        importlib.reload(obs_metrics)
+        second_reload_families = {
+            family.name for family in obs_metrics.REGISTRY.collect()
+        }
+        second_labelnames = obs_metrics.HTTP_REQUESTS_TOTAL._labelnames
 
-    # And re-registering the SAME already-registered name against the SAME
-    # (post-reload) registry instance is idempotent -- no DuplicateTimeseries.
-    from prometheus_client import Counter
+        assert first_reload_families == second_reload_families == _EXPECTED_METRIC_FAMILIES
+        assert first_labelnames == second_labelnames == (
+            "endpoint_group",
+            "status_class",
+            "error_code",
+        )
 
-    same = obs_metrics._get_or_create(
-        Counter,
-        "purp_http_requests_total",
-        "unused",
-        ("endpoint_group", "status_class", "error_code"),
-    )
-    assert same is obs_metrics.HTTP_REQUESTS_TOTAL
+        # And re-registering the SAME already-registered name against the SAME
+        # (post-reload) registry instance is idempotent -- no DuplicateTimeseries.
+        from prometheus_client import Counter
+
+        same = obs_metrics._get_or_create(
+            Counter,
+            "purp_http_requests_total",
+            "unused",
+            ("endpoint_group", "status_class", "error_code"),
+        )
+        assert same is obs_metrics.HTTP_REQUESTS_TOTAL
+    finally:
+        for name, value in original_attrs.items():
+            setattr(obs_metrics, name, value)
 
 
 def test_building_the_app_a_second_time_does_not_raise(client):

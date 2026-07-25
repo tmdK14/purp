@@ -39,6 +39,17 @@ def _count(metric, **labels) -> float:
     return _sum_samples(metric, "_total", **labels)
 
 
+@pytest.fixture(autouse=True)
+def _reset_metrics_registry():
+    """Isolation fix (WS3): `REGISTRY` is a module-level singleton shared by
+    every metrics test file, so without an explicit reset, state observed by
+    one test/file leaks into another and makes absolute/delta assertions
+    order-dependent. Reset before every test in this file so it passes
+    regardless of what ran before it in the same process."""
+    obs_metrics.reset_metrics()
+    yield
+
+
 @pytest.fixture()
 def session():
     engine = create_engine(
