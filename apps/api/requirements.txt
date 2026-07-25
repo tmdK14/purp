@@ -15,3 +15,4 @@ anthropic>=0.116
 pypdf>=4.0
 python-multipart>=0.0.18
 redis>=5.0,<6
+keyring>=25.0
