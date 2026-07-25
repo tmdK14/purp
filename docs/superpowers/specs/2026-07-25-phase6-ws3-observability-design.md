@@ -1,7 +1,7 @@
 # Phase 6 WS3 — Observability (Design Specification)
 
 - **Date:** 2026-07-25
-- **Status:** Design — awaiting owner review before the WS3 implementation plan is written.
+- **Status:** **Design approved** (owner decisions 1–4 of 2026-07-25 incorporated, §7). Ready for WS3 implementation planning.
 - **Depends on:** WS1 frozen (backend `6d8808f`), WS2 frozen (backend code `c18ccd3` / evidence `e0b4c95`, frontend `3f1a5d3`). Master design `e0e1d59`.
 - **Scope:** local build + verify, no deploy. Nothing pushed/published/deployed/merged/tagged. Paper-only; live flags stay off.
 - **Evidence categories:** IMPLEMENTED / LOCALLY EXECUTED / SYNTAX-VALIDATED / DOCUMENTED / UNVERIFIED.
@@ -29,28 +29,30 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
 
 ## 2. Settled decisions (the six owner-required points)
 
-### D1 — Metrics authentication
-- **Dedicated header:** `X-Metrics-Token` (a purpose-specific header, never `Authorization`; not the admin token).
-- **`PURP_METRICS_TOKEN: str = ""`** (config, `PURP_` prefix, `admin_token` convention). Empty ⇒ `/metrics` is **not publicly served**.
-- **Constant-time comparison:** `hmac.compare_digest` (WS1 pattern); missing/invalid token ⇒ non-revealing denial (same generic body for "no token" and "wrong token").
-- **Required in staging/production:** a `PURP_ENVIRONMENT` setting (`development` | `staging` | `production`, default `development`). **Startup fails closed** if `environment ∈ {staging, production}` and `PURP_METRICS_TOKEN` is empty.
-- **Explicit loopback-only development exemption:** in `development`, `/metrics` is reachable **without** a token **only from `127.0.0.1`/`::1`**; any non-loopback client always requires the token. In staging/production the token is always required (no loopback exemption).
-- **Excluded from public OpenAPI:** the route is registered with `include_in_schema=False`; a test asserts `/metrics` is absent from `openapi/openapi.json`.
+### D1 — Metrics authentication & environment (owner decision A)
+- **`PURP_ENVIRONMENT`** (config, `PURP_` prefix) ∈ { `development`, `staging`, `production` }, default `development`. **Validated at startup — an invalid value fails startup.** Environment is **never inferred** from hostnames, database URLs, or platform variables.
+- **Dedicated header:** `X-Metrics-Token` (purpose-specific; never `Authorization`; not the admin token).
+- **`PURP_METRICS_TOKEN: str = ""`** (`admin_token` convention). **`staging` and `production` require a non-empty `PURP_METRICS_TOKEN`** — startup fails closed otherwise.
+- **Constant-time comparison:** `hmac.compare_digest`; missing/invalid token ⇒ non-revealing denial (same generic body for "no token" and "wrong token").
+- **Unauthenticated metrics exemption is allowed ONLY when ALL hold:** (1) `PURP_ENVIRONMENT == development`, AND (2) an explicit `PURP_METRICS_ALLOW_UNAUTHENTICATED_LOOPBACK` setting is enabled, AND (3) the requesting client is loopback (`127.0.0.1`/`::1`). Any other case requires the token.
+- **Excluded from public OpenAPI:** `include_in_schema=False`; a test asserts `/metrics` is absent from `openapi/openapi.json`.
 
-### D2 — Metrics process model
-- **API = single in-process Prometheus registry**, exposed at token-gated `/metrics`. This is correct and complete because the API is single-process; there is **no** partial-per-process-counter risk.
-- **Multi-worker is explicitly rejected, not silently mishandled.** Running the API under multiple workers (`--workers >1`/gunicorn) would make an in-process registry report partial counters. WS3 therefore: (a) does **not** implement Prometheus multiprocess mode; (b) documents that the API MUST run single-process and the deploy configs (`start.py`, `render.yaml`) MUST NOT add a worker count; (c) adds a **startup guard** that logs a CRITICAL structured error (and, in staging/production, fails closed) if a known multi-worker indicator is detected (e.g. `WEB_CONCURRENCY>1` / `GUNICORN_CMD_ARGS` workers / an explicit `PURP_METRICS_MULTIPROC` opt-in that is unset). Enabling real multi-worker metrics (`prometheus_client` multiprocess via `PROMETHEUS_MULTIPROC_DIR`) is **deferred** and documented.
-- **The separate worker process** (`start_worker.py`) has no HTTP surface. For V1 it is instrumented with **structured logging only** (job duration/success/failure as log events); **scraped worker metrics are deferred** (would require a worker metrics port or a pushgateway) and marked **UNVERIFIED/DOCUMENTED**. The API `/metrics` never claims to include worker-process counters — job metrics exposed by `/metrics` are limited to jobs that run **in the API process**; worker-only loops are logged, not counted in the API registry, and this boundary is documented so no partial counter is ever silently reported.
+### D2 — Metrics process model (owner decision A)
+- **API = single in-process Prometheus registry**, exposed at token-gated `/metrics`. Correct and complete because the API is single-process; **no** partial-per-process-counter risk.
+- **Multi-worker API startup MUST FAIL in EVERY environment** until Prometheus multiprocess support is deliberately implemented. WS3 adds a **startup guard** that **hard-fails** (raises, aborting startup) — in development, staging, AND production — when a multi-worker indicator is detected (e.g. `WEB_CONCURRENCY>1`, a `GUNICORN_CMD_ARGS`/`--workers` worker count >1, or an unimplemented `PURP_METRICS_MULTIPROC` opt-in). WS3 does **not** implement `prometheus_client` multiprocess mode (`PROMETHEUS_MULTIPROC_DIR`); that remains **deferred** and documented. The deploy configs (`start.py`, `render.yaml`) MUST NOT add a worker count.
+- **The separate worker process** (`start_worker.py`, no HTTP surface) is instrumented with **structured logging only** for V1; **scraped worker metrics are deferred** (would need a worker metrics port or pushgateway) — **DEFERRED/DOCUMENTED**. The API `/metrics` **must not imply it includes worker-process observations**: job/risk-rule metrics on `/metrics` are limited to executions **in the API process**; worker-only loops are logged, never counted in the API registry, and this boundary is documented so no partial counter is ever silently reported.
 
-### D3 — Logging contract
-- **Format:** one JSON object per line (structured, machine-parseable), emitted to stdout, replacing the operational `print()` calls (the loop/job/config/db summaries). Test-only prints are out of scope.
-- **Canonical fields (every record):** `timestamp` (UTC RFC3339 with milliseconds + `Z`, e.g. `2026-07-25T12:00:00.123Z`), `environment`, `service` (`purp-api` | `purp-worker`), `severity`, `event` (dotted machine name), `message` (human text). **Optional context fields** (present only when relevant): `request_id`, `user_id`, `agent_id`, `vault_id`, `deployment_id`, `job`, plus a bounded `context` object.
-- **Event-name conventions:** dotted lowercase `domain.subject.outcome`, e.g. `job.collect.completed`, `job.reconcile.failed`, `runtime.heartbeat.stale`, `risk.intent.rejected`, `vault.nav.unavailable`, `admin.control.applied`, `http.request`. `event` is the stable machine key; `message` is free text.
-- **Severity mapping:** `DEBUG|INFO|WARNING|ERROR|CRITICAL` → the JSON `severity` field and the stdlib `logging` level. Job success = `INFO`, degraded/retryable = `WARNING`, failure = `ERROR`, invariant/accounting breach or startup fail-closed = `CRITICAL`.
-- **Request-id propagation:** a `contextvars.ContextVar` set by the request middleware from `errors.py::request_id`, so every log record emitted during a request automatically carries `request_id` without threading it through call sites.
-- **Optional IDs without secret/privacy leaks:** `agent_id`/`vault_id`/`deployment_id` are internal numeric ids (safe). **`user_id` is the internal user id when available; a raw wallet address is NEVER logged in full** — if only a wallet is in hand it is truncated (`0xabcd…1234`) or omitted. No field ever carries a token/secret/signature.
-- **Redaction before serialization:** every record's `message` + `context` pass through `redact_secrets` before JSON encoding; a test asserts a secret-shaped value in context is redacted.
-- **No raw bodies by default:** the logger never logs request or response bodies; only bounded, named context fields (bounded via `redact_bounded_details` semantics: depth/items/length caps).
+### D3 — Logging contract (owner decision B — no wallet-derived identity in logs)
+- **Format:** one JSON object per line (structured, machine-parseable), emitted to stdout, replacing the operational `print()` calls (loop/job/config/db summaries). Test-only prints are out of scope.
+- **Canonical fields (every record):** `timestamp` (UTC RFC3339 with milliseconds + `Z`, e.g. `2026-07-25T12:00:00.123Z`), `environment`, `service` (`purp-api` | `purp-worker`), `severity`, `event` (dotted machine name), `message` (human text).
+- **Correlation fields (the ONLY generic correlation keys — none identify a wallet/user):** `request_id`, `principal_type`, `endpoint_group`, `job`, `result`, `error_code`. Present only when relevant.
+- **No wallet-derived identity in logs (BINDING):** **do not log full, truncated, or hashed wallet addresses.** No generic `user_id`, `wallet`, `address`, or `actor_id` field may carry wallet-derived identity — a truncated wallet still exposes identifiable account information, and a salted hash would add a managed secret + a long-term tracking identifier WS3 does not need. Authorized admin identity attribution stays in **audit records** (`AuditEvent`), not general application logs; logs must not recreate an identity trail.
+- **Internal numeric ids** (`agent_id`/`vault_id`/`deployment_id`) may appear **only in narrowly-scoped operational logs when genuinely required**, after redaction — not as default fields on every record.
+- **Event-name conventions:** dotted lowercase `domain.subject.outcome`, e.g. `job.collect.completed`, `job.reconcile.failed`, `runtime.heartbeat.stale`, `risk.intent.rejected`, `vault.nav.unavailable`, `admin.control.applied`, `http.request`. `event` = stable machine key; `message` = human text.
+- **Severity mapping:** `DEBUG|INFO|WARNING|ERROR|CRITICAL` → JSON `severity` + stdlib `logging` level. Job success = `INFO`, degraded/retryable = `WARNING`, failure = `ERROR`, invariant/accounting breach or startup fail-closed = `CRITICAL`.
+- **Request-id propagation:** a `contextvars.ContextVar` set by the request middleware from `errors.py::request_id`, so every in-request log record carries `request_id` without threading it through call sites.
+- **Redaction before serialization:** every record's `message` + any context pass through `redact_secrets` before JSON encoding; a test asserts a secret-shaped value is redacted, and a test asserts no wallet-shaped (`0x…40hex`) value survives into a log record.
+- **No raw bodies by default:** the logger never logs request or response bodies; only bounded, named context fields (`redact_bounded_details` caps: depth/items/length).
 
 ### D4 — Cardinality budget
 - **Prohibited as metric labels (BINDING):** wallet, `user`, `agent`, `vault`, `deployment`, `request`, `order`, `fill`, `transaction`, `session`, and `idempotency` identifiers. These live in **logs**, never in metric labels.
@@ -82,10 +84,12 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
 
 - **Honest status:** rules validated locally; no Prometheus/Alertmanager/pager wired.
 
-### D6 — Frontend operational signals
-- **Transport boundary (no wallet/investor leak):** extend `analytics.ts` with operational-signal events — `frontend_runtime_error`, `api_timeout`, `wallet_connection_error`, `deposit_flow_failed`, `create_agent_failed` — each carrying ONLY bounded, redacted context (error type/name, route group, HTTP status). **Never** amounts, wallet addresses, investor identity, or payloads; reuse the existing `sanitizeProps`/`redactAnalyticsValue` redaction (extended to strip any numeric-amount-shaped or address-shaped values).
-- **No ingestion claimed:** emission stays **disabled by default** (`NEXT_PUBLIC_ANALYTICS_ENDPOINT` unset ⇒ no-op). WS3 does not stand up a receiver and claims no ingestion.
-- **CSP compatibility:** update `generate-headers.mjs` so that **when `NEXT_PUBLIC_ANALYTICS_ENDPOINT` is set**, its origin is added to CSP `connect-src` (closing the WS1 gap for the configured-collector case); when unset, no origin is added and emission stays disabled. A build-time test asserts: unset → analytics origin absent from `connect-src` and emission disabled; set → its origin present in `connect-src`.
+### D6 — Frontend operational signals (owner decision A — include, emission disabled by default)
+- **Fixed event allowlist + bounded properties:** extend `analytics.ts` with a FIXED allowlist of operational events — `frontend_runtime_error`, `api_timeout`, `wallet_connection_error`, `deposit_flow_failed`, `create_agent_failed` — each carrying only **bounded, enumerated** properties (e.g. a bounded `error_kind`/category, `route_group`, HTTP `status_class`). **Never** wallet addresses, balances, positions, transaction hashes, strategy prompts, investor amounts, API tokens, session tokens, **or free-form error text**. Extend `redactAnalyticsValue` to also strip amount-shaped and address-shaped values; the event schema rejects unknown property keys.
+- **No receiver ⇒ no network request:** emission stays **disabled by default** (`NEXT_PUBLIC_ANALYTICS_ENDPOINT` unset ⇒ absolutely no `sendBeacon`/`fetch` attempted). WS3 stands up no receiver and **claims no ingestion, delivery, retention, or alerting.**
+- **CSP compatibility (validated origin):** `generate-headers.mjs` adds the analytics origin to CSP `connect-src` **only when a valid receiver is configured**. The generator must **parse and validate the exact origin** (scheme + host + optional port) from `NEXT_PUBLIC_ANALYTICS_ENDPOINT` — never copy an arbitrary URL/path/wildcard into CSP. **Invalid analytics configuration fails the build or disables emission safely — it never produces malformed CSP.**
+- **Tests:** the **default build contains NO analytics origin** in `connect-src` **and performs no analytics transmission**; when a valid endpoint is configured, exactly its parsed origin appears in `connect-src`; an invalid endpoint value fails the build (or safely disables) rather than emitting malformed CSP; events reject non-allowlisted names/properties and never carry the prohibited fields.
+- The under-review badge rendering (WS2 follow-up) is **NOT** folded into WS3.
 
 ---
 
@@ -94,7 +98,8 @@ Required evidence sentence (verbatim in the WS3 verification doc): *"Metrics end
 - **HTTP:** `purp_http_requests_total{endpoint_group,status_class,error_code}` (counter); `purp_http_request_duration_seconds{endpoint_group}` (histogram).
 - **Auth/authz:** `purp_auth_failures_total{kind}` (kind ∈ wallet/runtime/session), `purp_admin_auth_failures_total{principal_type}`, `purp_rate_limit_rejections_total{scope}`.
 - **Runtime:** `purp_runtime_heartbeats_total{result}`, `purp_runtime_heartbeat_stale_agents` (gauge), `purp_intents_total{result}` (approved/rejected), `purp_intent_rejections_total{error_code}`.
-- **Execution:** `purp_paper_orders_total{result}`, `purp_paper_fills_total{result}`, `purp_execution_failures_total{result}`, plus risk-rule latency fed from `metrics_timing.snapshot()` as `purp_risk_rule_duration_seconds{rule}` (rule = bounded rule-name set).
+- **Execution:** `purp_paper_orders_total{result}`, `purp_paper_fills_total{result}`, `purp_execution_failures_total{result}`.
+- **Risk-rule latency (owner decision 4 — real histogram at the observation point, NOT a snapshot→gauge conversion):** `purp_risk_rule_duration_seconds{rule}` — a Prometheus **Histogram** `observe()`d at the actual per-rule execution site in the API process (emitting `_bucket`/`_sum`/`_count`). Buckets: `[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5]`. `rule` MUST come from the **static bounded rule catalog** (`risk/rules.py`); any unknown or dynamically-constructed name collapses to `rule="unknown"`. **No** agent/vault/wallet/deployment/order/request/market label. **API-process executions only** — risk rules that run solely in the separate worker are represented via structured logs until worker scraping exists; the API metric must not imply it includes worker-process observations. (`metrics_timing.py` remains as-is for its in-process decimal timing; it is not the source of this histogram.)
 - **Vault/accounting:** `purp_deposits_total{result}`, `purp_withdrawals_total{result}`, `purp_nav_unavailable_total`, `purp_accounting_invariant_failures_total`, `purp_reconciliation_mismatch_total`, `purp_fee_failures_total`.
 - **Jobs:** `purp_job_runs_total{job,result}`, `purp_job_duration_seconds{job}`, `purp_job_last_success_timestamp{job}` (gauge), `purp_marketplace_refresh_timestamp` (gauge).
 - **SSE:** `purp_sse_connections` (gauge), `purp_sse_errors_total`.
@@ -106,7 +111,7 @@ Metric families and their emission points map to the recon's file:line anchors (
 
 ## 4. Deliverables / task shape (for the plan — subject to owner review)
 
-1. **Config + settings:** `PURP_ENVIRONMENT`, `PURP_METRICS_TOKEN`; startup fail-closed rules; multi-worker guard.
+1. **Config + settings:** `PURP_ENVIRONMENT` (validated), `PURP_METRICS_TOKEN`, `PURP_METRICS_ALLOW_UNAUTHENTICATED_LOOPBACK` (dev-only exemption toggle); startup fail-closed rules (staging/prod require token; invalid env fails; **multi-worker fails in every environment**).
 2. **Structured logging module** (`v1/logging.py`): JSON formatter, canonical fields, request-id contextvar, redaction hook, severity mapping; wire the request middleware; replace operational `print()`s (API + worker).
 3. **Metrics module** (`v1/metrics.py`) + `prometheus_client` dependency: registry, the metric catalog, the HTTP middleware instrumentation, and emission at the countable event points; `metrics_timing.snapshot()` bridge.
 4. **`/metrics` route** (token-gated per D1, `include_in_schema=False`, loopback dev exemption).
@@ -142,9 +147,11 @@ Migrations: **none** expected (observability is additive; no schema change). If 
 
 ---
 
-## 7. Open questions for owner review
+## 7. Resolved design decisions (owner, 2026-07-25)
 
-1. **`PURP_ENVIRONMENT` source (D1/D2):** introduce a dedicated `PURP_ENVIRONMENT` enum setting (recommended) vs infer from an existing signal? Recommendation: dedicated setting, default `development`, so the fail-closed metrics-token and multi-worker guards are explicit.
-2. **`user_id` in logs (D3):** internal numeric user id preferred; if only a wallet address is available, truncate (`0xabcd…1234`) — confirm truncation is acceptable vs full omission.
-3. **Risk-rule latency (metrics catalog):** expose `metrics_timing.snapshot()` as a Prometheus histogram/summary `purp_risk_rule_duration_seconds{rule}` (rule-name is bounded) — confirm the rule-name set is genuinely bounded (it is, per `risk/rules.py`).
-4. **Frontend signals repo:** implement the operational events + CSP change in `purp-app` as part of WS3 (recommended, keeps observability coherent) vs defer with the badge-rendering follow-up? Recommendation: include the transport + CSP now (backend-independent, closes the WS1 gap), keep it emission-disabled by default.
+1. **Environment source:** dedicated **`PURP_ENVIRONMENT`** (validated at startup; invalid fails; never inferred). staging/production require `PURP_METRICS_TOKEN`; unauthenticated exemption only when development + explicit setting + loopback. **Multi-worker API startup fails in EVERY environment** until multiprocess is implemented. (D1/D2)
+2. **`user_id` in logs:** **omit entirely** — no full/truncated/hashed wallet-derived identity in any `user_id`/`wallet`/`address`/`actor_id` field; correlate via `request_id`/`event`/`principal_type`/`endpoint_group`/`job`/`result`/`error_code`; admin identity stays in audit records. (D3)
+3. **Frontend signals:** **include in WS3**, emission disabled by default (no receiver ⇒ no request; no ingestion claimed); fixed event allowlist + bounded props (no free-form error text); CSP adds a **parsed/validated** analytics origin only when configured; invalid config fails/disables safely; default-build tests prove no origin + no transmission. Under-review badge stays deferred. (D6)
+4. **Risk-rule latency:** **include** as a Prometheus **histogram at the observation point** (`purp_risk_rule_duration_seconds{rule}`, bounded `rule` → `unknown` collapse, API-process only, given bucket set). (metrics catalog §3)
+
+All resolved — no open questions remain for the implementation plan.
