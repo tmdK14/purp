@@ -1,6 +1,7 @@
 """Versioned Purp V1 foundation endpoints."""
 from __future__ import annotations
 
+import hmac
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -160,7 +161,11 @@ def _optional_principal(
     x_admin_token: str | None = Header(default=None),
     session: Session = Depends(get_session),
 ) -> Principal | None:
-    if settings.admin_token and x_admin_token == settings.admin_token:
+    if (
+        settings.admin_token
+        and x_admin_token
+        and hmac.compare_digest(x_admin_token, settings.admin_token)
+    ):
         return Principal(address="admin", scopes=frozenset({"*"}), is_admin=True)
     if authorization is None:
         return None

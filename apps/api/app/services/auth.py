@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -99,7 +100,11 @@ def require_principal(
     x_admin_token: str | None = Header(default=None),
     session: Session = Depends(get_session),
 ) -> Principal:
-    if settings.admin_token and x_admin_token == settings.admin_token:
+    if (
+        settings.admin_token
+        and x_admin_token
+        and hmac.compare_digest(x_admin_token, settings.admin_token)
+    ):
         return Principal(address="admin", scopes=frozenset({"*"}), is_admin=True)
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="wallet session required")
