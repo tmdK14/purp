@@ -15,7 +15,9 @@ import json
 import re
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.v1.observability.logging import (
     REQUEST_ID,
     configure_logging,
@@ -23,6 +25,30 @@ from app.v1.observability.logging import (
     log_event,
     resolve_request_id,
 )
+
+
+@app.get("/__test_log_request_id_probe")
+def _log_request_id_probe():
+    log_event(get_logger("t"), "INFO", "test.request_id.probe", "probe")
+    return {"ok": True}
+
+
+def _probe_record(capsys) -> dict:
+    """Find the probe's own log line, ignoring any other lines the test
+    client's HTTP stack (e.g. httpx) may emit around it."""
+    out = capsys.readouterr().out.strip().splitlines()
+    for line in reversed(out):
+        record = json.loads(line)
+        if record.get("event") == "test.request_id.probe":
+            return record
+    raise AssertionError("expected a test.request_id.probe log line")
+
+
+@pytest.fixture()
+def client():
+    value = TestClient(app, raise_server_exceptions=False)
+    yield value
+    value.close()
 
 
 def _last_record(capsys) -> dict:
@@ -177,3 +203,57 @@ def test_overlong_exception_message_is_bounded(capsys):
 
     assert len(rec["message"]) < 5000
     assert rec["message"].endswith("...[TRUNCATED]")
+
+
+def test_response_header_and_log_request_id_match(capsys, client):
+    """The server-minted `x-request-id` response header must equal the
+    `request_id` stamped on every log line emitted while handling that same
+    request -- otherwise a log line can never be correlated back to the
+    response that produced it."""
+    configure_logging(service="purp-api", environment="development")
+
+    response = client.get("/__test_log_request_id_probe")
+    rec = _probe_record(capsys)
+
+    assert response.status_code == 200
+    assert rec["request_id"] == response.headers["x-request-id"]
+
+    # Per the existing hardened contract (see
+    # test_request_ids_are_server_generated_and_unique), the server always
+    # mints its own id and never honors an inbound `x-request-id` -- for the
+    # response header or for log correlation. Header and log id still match.
+    response = client.get(
+        "/__test_log_request_id_probe", headers={"x-request-id": "attacker-supplied"}
+    )
+    rec = _probe_record(capsys)
+
+    assert response.headers["x-request-id"] != "attacker-supplied"
+    assert rec["request_id"] == response.headers["x-request-id"]
+
+
+def test_amount_shaped_fields_are_not_logged(capsys):
+    configure_logging(service="purp-api", environment="development")
+    log_event(
+        get_logger("t"),
+        "INFO",
+        "x",
+        "m",
+        amount=500,
+        investor_usd=1000,
+        nav_value=42,
+        notional_size=10,
+        shares_count=3,
+        balance_after=99,
+        job="collect",
+    )
+    rec = _last_record(capsys)
+
+    assert set(rec) & {
+        "amount",
+        "investor_usd",
+        "nav_value",
+        "notional_size",
+        "shares_count",
+        "balance_after",
+    } == set()
+    assert rec["job"] == "collect"

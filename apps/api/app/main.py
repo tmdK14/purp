@@ -46,7 +46,6 @@ from .v1.observability.logging import (
     configure_logging,
     get_logger,
     log_event,
-    resolve_request_id,
 )
 from .v1.observability.process_guard import assert_single_process
 from .v1.rate_limit import RuntimeRateLimiter, client_ip_of
@@ -630,17 +629,18 @@ async def universal_request_id_header(request: Request, call_next):  # noqa: ANN
     The trusted, externally visible `x-request-id` (also embedded in every
     `V1Error` envelope) stays server-minted-only via `errors.py::request_id`,
     per the existing hardened contract: a client can never inject or replay
-    an arbitrary value into it. `REQUEST_ID` -- used only to correlate this
-    request's structured log lines -- is a separate, narrower trust
-    decision: an inbound `x-request-id` is accepted for log correlation only
-    when it matches a tightly bounded safe shape (`resolve_request_id`),
-    otherwise a fresh one is minted in the same format. It is always reset
-    in `finally` so a value can never leak into a later request handled by
-    the same worker.
+    an arbitrary value into it (see
+    `test_request_ids_are_server_generated_and_unique`, which asserts the
+    server overrides even a well-shaped inbound id). `REQUEST_ID` -- used to
+    correlate this request's structured log lines -- is set to that exact
+    same server-minted value, never independently minted or resolved from
+    the inbound header, so the response header and every log line for a
+    given request always carry an identical id. It is always reset in
+    `finally` so a value can never leak into a later request handled by the
+    same worker.
     """
     current_request_id = request_id(request)
-    log_request_id = resolve_request_id(request.headers.get("x-request-id"))
-    token = REQUEST_ID.set(log_request_id)
+    token = REQUEST_ID.set(current_request_id)
     try:
         response = await call_next(request)
     finally:

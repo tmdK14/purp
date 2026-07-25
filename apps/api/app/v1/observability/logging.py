@@ -8,7 +8,10 @@ redacted set of correlation fields the caller passes in.
 D3 (approved spec): logs never carry a wallet-derived identity. `user_id`,
 `wallet`, `address`, and `actor_id` are stripped unconditionally, regardless
 of what a caller passes -- correlate via `request_id` / `principal_type` /
-`endpoint_group` / `job` / `result` / `error_code` instead.
+`endpoint_group` / `job` / `result` / `error_code` instead. Investor amounts
+are never logged either: any top-level field whose name looks monetary
+(contains `amount`, `usd`, `balance`, `nav`, `notional`, or `shares`) is
+dropped outright by `log_event`, not just by convention.
 
 Redaction (`redact_secrets` / `redact_bounded_details` from `v1/redaction.py`)
 runs BEFORE JSON serialization, and 0x-prefixed 40-hex wallet shapes are
@@ -69,6 +72,20 @@ _DROPPED_FIELDS = frozenset(
         "cookies",
     }
 )
+
+# "Never log investor amounts" gate: a top-level field name that looks
+# monetary is dropped outright, regardless of its value or type, so the rule
+# holds even if a call site forgets the convention. Deliberately narrow
+# (substring match on a short, amount-specific vocabulary) so it does not
+# reach into legitimate bounded metric labels such as `endpoint_group` or
+# `job`.
+_AMOUNT_FIELD_MARKERS = ("amount", "usd", "balance", "nav", "notional", "shares")
+
+
+def _is_amount_shaped(key: str) -> bool:
+    lowered = key.lower()
+    return any(marker in lowered for marker in _AMOUNT_FIELD_MARKERS)
+
 
 _WALLET_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 
@@ -199,7 +216,9 @@ def log_event(
         safe_fields: dict[str, Any] = {
             key: value
             for key, value in fields.items()
-            if key not in _FORBIDDEN_FIELDS and key not in _DROPPED_FIELDS
+            if key not in _FORBIDDEN_FIELDS
+            and key not in _DROPPED_FIELDS
+            and not _is_amount_shaped(key)
         }
         safe_fields = redact_secrets(safe_fields)
         safe_fields = redact_bounded_details(safe_fields)
