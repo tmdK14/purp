@@ -100,7 +100,7 @@ def resolve_feature_flag(
     return is_feature_enabled(flag, context, config=config)
 
 
-def set_feature_override(
+def set_feature_override_in_transaction(
     session: Session,
     *,
     flag: FeatureFlag,
@@ -110,6 +110,13 @@ def set_feature_override(
     actor_id: str,
     idempotency_key: str,
 ) -> FeatureFlagOverride:
+    """Perform the override upsert + `feature_flag.override` audit staging
+    WITHOUT committing. Callers that need the mutation, audit event, and any
+    further work (e.g. an outer admin-control's idempotency completion) to
+    land in one atomic commit -- such as the emergency flag disable/enable
+    controls -- must call this instead of `set_feature_override` and commit
+    themselves exactly once.
+    """
     if subject_type not in {"global", "user", "agent"}:
         raise ValueError("subject_type must be global, user, or agent")
     normalized_subject = "*" if subject_type == "global" else str(subject_id)
@@ -156,8 +163,35 @@ def set_feature_override(
         after=record.model_dump(mode="json"),
         request_id=idempotency_key,
     )
+    return record
+
+
+def set_feature_override(
+    session: Session,
+    *,
+    flag: FeatureFlag,
+    subject_type: str,
+    subject_id: str,
+    enabled: bool,
+    actor_id: str,
+    idempotency_key: str,
+) -> FeatureFlagOverride:
+    record = set_feature_override_in_transaction(
+        session,
+        flag=flag,
+        subject_type=subject_type,
+        subject_id=subject_id,
+        enabled=enabled,
+        actor_id=actor_id,
+        idempotency_key=idempotency_key,
+    )
     session.commit()
-    session.refresh(record)
+    # A replay hit returns a `FeatureFlagOverride.model_validate(...)`
+    # reconstruction that was never added to this session (see
+    # `set_feature_override_in_transaction`'s replay short-circuit) -- only
+    # refresh a record this session actually persisted.
+    if session.object_session(record) is session:
+        session.refresh(record)
     return record
 
 
@@ -233,7 +267,7 @@ def emergency_flag_state(
     )
 
 
-def set_emergency_flag_disabled(
+def set_emergency_flag_disabled_in_transaction(
     session: Session,
     flag: FeatureFlag,
     *,
@@ -242,13 +276,20 @@ def set_emergency_flag_disabled(
     idempotency_key: str | None = None,
     config: "Settings | None" = None,
 ) -> EmergencyFlagState:
-    """Write helper backing the emergency disable/enable controls (Task 11).
+    """Write helper backing the emergency disable/enable controls (Task 11)
+    -- WITHOUT committing.
 
     ``disabled=True`` upserts the GLOBAL override with ``enabled=False``.
     ``disabled=False`` (re-enable) CLEARS the global override row so the
     effective state returns to the environment baseline -- it never persists
     ``enabled=True``, so a DB override can never force-enable a flag the
     environment has disabled. Idempotent either way.
+
+    Callers that need the mutation, audit event, and any further work (e.g.
+    an outer admin-control's idempotency completion) to land in one atomic
+    commit -- such as the admin controls 9-11 emergency flag endpoints --
+    must call this instead of `set_emergency_flag_disabled` and commit
+    themselves exactly once.
     """
     _require_emergency_flag(flag)
     if config is None:
@@ -256,7 +297,7 @@ def set_emergency_flag_disabled(
 
     key = idempotency_key or f"emergency:{flag.value}:{disabled}:{uuid4()}"
     if disabled:
-        set_feature_override(
+        set_feature_override_in_transaction(
             session,
             flag=flag,
             subject_type="global",
@@ -266,18 +307,51 @@ def set_emergency_flag_disabled(
             idempotency_key=key,
         )
     else:
-        _clear_global_override(session, flag=flag, actor_id=actor_id, idempotency_key=key)
+        clear_feature_override_in_transaction(
+            session, flag=flag, actor_id=actor_id, idempotency_key=key
+        )
     return emergency_flag_state(session, flag, config=config)
 
 
-def _clear_global_override(
+def set_emergency_flag_disabled(
+    session: Session,
+    flag: FeatureFlag,
+    *,
+    disabled: bool,
+    actor_id: str,
+    idempotency_key: str | None = None,
+    config: "Settings | None" = None,
+) -> EmergencyFlagState:
+    """Committing wrapper around `set_emergency_flag_disabled_in_transaction`
+    for standalone callers (e.g. Task 7A tests, scripts) that are not
+    threaded through `execute_admin_control`'s single-commit framework and
+    need this call to durably persist on its own.
+    """
+    state = set_emergency_flag_disabled_in_transaction(
+        session,
+        flag,
+        disabled=disabled,
+        actor_id=actor_id,
+        idempotency_key=idempotency_key,
+        config=config,
+    )
+    session.commit()
+    return state
+
+
+def clear_feature_override_in_transaction(
     session: Session,
     *,
     flag: FeatureFlag,
     actor_id: str,
     idempotency_key: str,
 ) -> None:
-    """Delete the global override row, if any, restoring the env baseline.
+    """Delete the global override row, if any, restoring the env baseline --
+    WITHOUT committing. Callers that need the mutation, audit event, and any
+    further work (e.g. an outer admin-control's idempotency completion) to
+    land in one atomic commit -- such as the emergency flag enable control --
+    must call this instead of `_clear_global_override` and commit themselves
+    exactly once.
 
     A replay of the same idempotency key is a no-op: the audit trail already
     records the clear (or there was never a row to clear), so repeating it
@@ -306,7 +380,6 @@ def _clear_global_override(
             after={},
             request_id=idempotency_key,
         )
-        session.commit()
         return
 
     before = record.model_dump(mode="json")
@@ -323,5 +396,18 @@ def _clear_global_override(
         before=before,
         after={},
         request_id=idempotency_key,
+    )
+
+
+def _clear_global_override(
+    session: Session,
+    *,
+    flag: FeatureFlag,
+    actor_id: str,
+    idempotency_key: str,
+) -> None:
+    """Committing wrapper around `clear_feature_override_in_transaction`."""
+    clear_feature_override_in_transaction(
+        session, flag=flag, actor_id=actor_id, idempotency_key=idempotency_key
     )
     session.commit()

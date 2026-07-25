@@ -31,7 +31,7 @@ from .feature_flags import (
     EmergencyFlagState,
     FeatureFlag,
     emergency_flag_state,
-    set_emergency_flag_disabled,
+    set_emergency_flag_disabled_in_transaction,
 )
 from .models import AgentApiKey, FeatureFlagOverride, Vault, VaultRiskLimits, VaultRiskState
 from .money import q
@@ -1066,11 +1066,15 @@ def admin_market_enable_endpoint(
 # enforced emergency flags (``paper_trading_enabled``, ``paper_deposits_enabled``,
 # ``paper_withdrawals_enabled``). These are dedicated operator endpoints on
 # top of the Task 7A enforcement foundation (``emergency_flag_state`` /
-# ``set_emergency_flag_disabled`` in ``feature_flags.py``) -- override
-# resolution and writing are never reimplemented here. Both human and machine
-# admin may call these (unlike the generic `PUT /v1/admin/feature-flags`,
-# which Task 3 restricted to machine-admin only and which this task does not
-# touch).
+# ``set_emergency_flag_disabled_in_transaction`` in ``feature_flags.py``) --
+# override resolution and writing are never reimplemented here. `apply()`
+# uses the NON-COMMITTING variant so the mutation, its own
+# `feature_flag.override[.cleared]` audit event, the framework's
+# `admin.flag.*` audit event, and the idempotency completion all land in the
+# framework's single commit (`execute_admin_control` step 8) -- see the
+# atomicity fix in feature_flags.py. Both human and machine admin may call
+# these (unlike the generic `PUT /v1/admin/feature-flags`, which Task 3
+# restricted to machine-admin only and which this task does not touch).
 # ---------------------------------------------------------------------------
 
 
@@ -1121,7 +1125,7 @@ def _emergency_flag_disable_apply(
         raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, f"{flag.value} is already disabled")
 
     before = _emergency_state_dict(before_state)
-    after_state = set_emergency_flag_disabled(
+    after_state = set_emergency_flag_disabled_in_transaction(
         session,
         flag,
         disabled=True,
@@ -1153,7 +1157,7 @@ def _emergency_flag_enable_apply(
         raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, f"{flag.value} is already enabled")
 
     before = _emergency_state_dict(before_state)
-    after_state = set_emergency_flag_disabled(
+    after_state = set_emergency_flag_disabled_in_transaction(
         session,
         flag,
         disabled=False,

@@ -36,7 +36,15 @@ from app.services.auth import _hash
 from app.v1.admin_credentials import mint_admin_session
 from app.v1.credentials import generate_agent_key
 from app.v1.feature_flags import FeatureFlag
-from app.v1.models import AgentApiKey, AgentVersion, TradeIntent, User, Vault, VaultRiskLimits
+from app.v1.models import (
+    AgentApiKey,
+    AgentVersion,
+    FeatureFlagOverride,
+    TradeIntent,
+    User,
+    Vault,
+    VaultRiskLimits,
+)
 from app.v1.money import q
 from app.v1.vaults import paper_balances
 
@@ -253,7 +261,7 @@ def client(monkeypatch):
     main_module._mutation_windows.clear()
     main_module.runtime_rate_limiter._local.clear()
     app.dependency_overrides[get_session] = override
-    value = TestClient(app)
+    value = TestClient(app, raise_server_exceptions=False)
     value.engine = engine
     value.seeded = seeded
     value.runtime_headers = lambda key: _runtime_headers(seeded["credential"], key)
@@ -639,3 +647,104 @@ def test_generic_feature_flags_endpoint_is_machine_admin_only(client):
         json={"flag": "paper_trading_enabled", "enabled": False},
     )
     assert machine_resp.status_code == 200, machine_resp.text
+
+
+# ---------------------------------------------------------------------------
+# Atomicity (WS2 controls 9-11 atomicity fix): the override mutation, its
+# `feature_flag.override`/`feature_flag.override.cleared` audit event, the
+# framework's own `admin.flag.*` audit event, and the idempotency completion
+# must all commit as ONE transaction. `set_feature_override`/
+# `_clear_global_override` used to call `session.commit()` from *inside*
+# `apply()`, which would durably persist the override even if a later step
+# (the framework's own audit write or idempotency completion) then failed.
+# These tests crash-simulate both boundaries and assert both-or-neither.
+# ---------------------------------------------------------------------------
+
+
+def _global_override(session: Session, flag: FeatureFlag) -> FeatureFlagOverride | None:
+    return session.exec(
+        select(FeatureFlagOverride).where(
+            FeatureFlagOverride.flag_name == flag.value,
+            FeatureFlagOverride.subject_type == "global",
+            FeatureFlagOverride.subject_id == "*",
+        )
+    ).first()
+
+
+def test_disable_crash_after_mutation_before_audit_persists_nothing(client, monkeypatch):
+    """Failure AFTER the flag-override mutation but BEFORE the framework's
+    own audit write must leave NO override persisted."""
+    import app.v1.admin_controls as admin_controls_module
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("simulated crash between apply() and audit write")
+
+    monkeypatch.setattr(admin_controls_module, "record_audit_event", boom)
+
+    resp = _disable(client, "paper_trading", key="task11-crash-mutation-audit")
+    assert resp.status_code == 500, resp.text
+
+    with Session(client.engine) as session:
+        assert _global_override(session, FeatureFlag.PAPER_TRADING) is None, (
+            "the override must not survive an aborted commit"
+        )
+        events = session.exec(
+            select(AuditEvent).where(
+                AuditEvent.action.in_(["feature_flag.override", "admin.flag.paper_trading.disable"])
+            )
+        ).all()
+        assert events == [], "no audit event may be persisted without a matching commit"
+
+
+def test_disable_crash_after_audit_before_idempotency_persists_nothing(client, monkeypatch):
+    """Failure AFTER the audit write but BEFORE idempotency completion must
+    leave NEITHER the mutation NOR the audit event persisted."""
+    import app.v1.admin_controls as admin_controls_module
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("simulated crash between audit write and idempotency completion")
+
+    monkeypatch.setattr(admin_controls_module, "complete_idempotency", boom)
+
+    resp = _disable(client, "paper_trading", key="task11-crash-audit-idempotency")
+    assert resp.status_code == 500, resp.text
+
+    with Session(client.engine) as session:
+        assert _global_override(session, FeatureFlag.PAPER_TRADING) is None, (
+            "the override must not survive an aborted commit"
+        )
+        events = session.exec(
+            select(AuditEvent).where(
+                AuditEvent.action.in_(["feature_flag.override", "admin.flag.paper_trading.disable"])
+            )
+        ).all()
+        assert events == [], "no audit event may be persisted without idempotency completion"
+
+
+def test_enable_crash_after_mutation_before_audit_persists_nothing(client, monkeypatch):
+    """Same both-or-neither guarantee for the enable/clear path."""
+    _disable(client, "paper_trading", key="task11-crash-enable-setup")
+
+    import app.v1.admin_controls as admin_controls_module
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("simulated crash between apply() and audit write")
+
+    monkeypatch.setattr(admin_controls_module, "record_audit_event", boom)
+
+    resp = _enable(client, "paper_trading", key="task11-crash-enable-mutation-audit")
+    assert resp.status_code == 500, resp.text
+
+    with Session(client.engine) as session:
+        override = _global_override(session, FeatureFlag.PAPER_TRADING)
+        assert override is not None and override.enabled is False, (
+            "the earlier disable's override must remain untouched by the aborted clear"
+        )
+        events = session.exec(
+            select(AuditEvent).where(
+                AuditEvent.action.in_(
+                    ["feature_flag.override.cleared", "admin.flag.paper_trading.enable"]
+                )
+            )
+        ).all()
+        assert events == [], "no clear audit event may be persisted without a matching commit"
