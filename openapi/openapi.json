@@ -1,6 +1,58 @@
 {
   "components": {
     "schemas": {
+      "AccountingPeriodScopeRequest": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected State"
+          },
+          "period_key": {
+            "title": "Period Key",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "const": "accounting-period",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm",
+          "scope",
+          "period_key"
+        ],
+        "title": "AccountingPeriodScopeRequest",
+        "type": "object"
+      },
       "ActivityItemOut": {
         "properties": {
           "amount": {
@@ -1388,6 +1440,58 @@
           "reason"
         ],
         "title": "AgentPolicyCheck",
+        "type": "object"
+      },
+      "AgentScopeRequest": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected State"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "const": "agent",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm",
+          "scope",
+          "agent_id"
+        ],
+        "title": "AgentScopeRequest",
         "type": "object"
       },
       "AgentSizing": {
@@ -3238,6 +3342,21 @@
         "title": "DeveloperRuntimeProjectionOut",
         "type": "object"
       },
+      "DiagnosticCheck": {
+        "enum": [
+          "cash",
+          "positions",
+          "orders_fills",
+          "shares",
+          "vault_total_shares",
+          "nav",
+          "paper_balances",
+          "fees",
+          "runtime_state"
+        ],
+        "title": "DiagnosticCheck",
+        "type": "string"
+      },
       "DraftDeploymentCreate": {
         "properties": {
           "agent_version_id": {
@@ -4519,6 +4638,53 @@
         "title": "FundingEstimate",
         "type": "object"
       },
+      "GlobalScopeRequest": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected State"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "const": "global",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm",
+          "scope"
+        ],
+        "title": "GlobalScopeRequest",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5052,6 +5218,58 @@
           "latest_scores"
         ],
         "title": "MarketDetail",
+        "type": "object"
+      },
+      "MarketScopeRequest": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected State"
+          },
+          "market_id": {
+            "title": "Market Id",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "const": "market",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm",
+          "scope",
+          "market_id"
+        ],
+        "title": "MarketScopeRequest",
         "type": "object"
       },
       "MarketTopRow": {
@@ -11912,6 +12130,58 @@
           "cooldown_seconds"
         ],
         "title": "VaultRiskLimitsRequest",
+        "type": "object"
+      },
+      "VaultScopeRequest": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected State"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "const": "vault",
+            "title": "Scope",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm",
+          "scope",
+          "vault_id"
+        ],
+        "title": "VaultScopeRequest",
         "type": "object"
       },
       "VaultStateRequest": {
@@ -21297,6 +21567,139 @@
         "summary": "Grant paper USDC to a user",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/v1/admin/reconciliation/run": {
+      "post": {
+        "description": "Computes structured accounting/domain mismatches for the requested `scope` (`vault`/`agent`/`market`/`accounting-period`/`global`, a discriminated union -- every non-global member's target field is required and a missing one 422s rather than ever widening to `global`) and `checks` (a bounded subset of `cash`, `positions`, `orders_fills`, `shares`, `vault_total_shares`, `nav`, `paper_balances`, `fees`, `runtime_state`; only the requested checks run). READ-ONLY with respect to domain and accounting state: the only writes this endpoint makes are the framework's audit event and idempotency record. `dry_run` defaults to, and is pinned at, `true` -- WS2 has no remediation path, so an explicit `dry_run=false` is rejected at request validation rather than silently ignored. The audit event records scope, checks, mismatch count, duration, and result; mismatches themselves are returned with stable `code`s in the response body only.",
+        "operationId": "adminReconciliationRun",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Admin-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VaultScopeRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AgentScopeRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MarketScopeRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AccountingPeriodScopeRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GlobalScopeRequest"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adminreconciliationrun",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Run read-only reconciliation diagnostics",
+        "tags": [
+          "admin-controls"
         ]
       }
     },

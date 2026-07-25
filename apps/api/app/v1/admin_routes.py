@@ -14,9 +14,9 @@ not inherit unrelated behavior by accident.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlmodel import Session, select
 
 from ..config import settings
@@ -35,6 +35,15 @@ from .feature_flags import (
 )
 from .models import AgentApiKey, FeatureFlagOverride, Vault, VaultRiskLimits, VaultRiskState
 from .money import q
+from .reconciliation_diagnostics import (
+    ReconciliationRunRequest,
+    all_vaults,
+    resolve_market,
+    resolve_vault_for_agent,
+    run_diagnostics,
+    vaults_for_market,
+    vaults_for_period,
+)
 from .risk.state import _clear_flags, enter_close_only, ensure_risk_state
 from .routes import _idempotency_key
 from .vaults.nav import compute_nav, record_snapshot, require_available
@@ -1629,6 +1638,193 @@ def admin_vault_nav_recalculate_endpoint(
         audit_action="admin.vault.nav_recalculate",
         resource_type="vault",
         resource_id=str(vault_id),
+        request_id=request_id(http_request),
+    )
+    return {
+        **result.response_body,
+        "replayed": result.replayed,
+        "request_id": result.request_id,
+        "audit_event_id": result.audit_event_id,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Control 14 (Task 14): read-only reconciliation diagnostics.
+#
+# Owner-mandated: this endpoint must NOT mutate domain/accounting state -- the
+# only writes are the framework's audit event + idempotency record
+# (`execute_admin_control`'s steps 6-7). Every check is a pure read computed
+# by `reconciliation_diagnostics.run_diagnostics`; nothing in this section
+# ever calls a mutating reconciliation path
+# (`services/reconciliation.py::reconcile_account`/`record_reconciliation`,
+# `jobs/execution_reconciliation.py::sync_open_execution_intents_once`).
+#
+# The request schema is a Pydantic discriminated union on `scope`
+# (`ReconciliationRunRequest`): every non-global member declares its target
+# field required, so a missing target 422s before this endpoint body is even
+# constructed -- it can never silently widen to a global run. `dry_run`
+# defaults to (and is validation-pinned at) `True`: WS2 has no remediation
+# path, so this control is always diagnostic.
+# ---------------------------------------------------------------------------
+
+
+def _resolve_reconciliation_vaults(
+    session: Session, body: Any
+) -> tuple[list[Vault], dict[str, Any]]:
+    """Resolve the vaults in scope for `body`, 404ing on a named target that
+    does not exist. Called once *before* `execute_admin_control` (so an
+    invalid target never even claims idempotency) and again, on the same
+    session, inside `_reconciliation_run_apply` for a fresh read within the
+    framework's transaction.
+    """
+    if body.scope == "vault":
+        vault = session.get(Vault, body.vault_id)
+        if vault is None:
+            raise HTTPException(status_code=404, detail="vault not found")
+        return [vault], {"vault_id": body.vault_id}
+    if body.scope == "agent":
+        agent = _load_agent(session, body.agent_id)
+        vault = resolve_vault_for_agent(session, agent.id)
+        return ([vault] if vault is not None else []), {"agent_id": body.agent_id}
+    if body.scope == "market":
+        market = resolve_market(session, body.market_id)
+        if market is None:
+            raise HTTPException(status_code=404, detail="market not found")
+        return (
+            vaults_for_market(session, market.symbol),
+            {"market_id": body.market_id, "market_symbol": market.symbol},
+        )
+    if body.scope == "accounting-period":
+        return vaults_for_period(session, body.period_key), {"period_key": body.period_key}
+    # scope == "global": only reachable when the request explicitly asked for it.
+    return all_vaults(session), {}
+
+
+def _reconciliation_resource_id(body: Any) -> str:
+    if body.scope == "vault":
+        return f"vault:{body.vault_id}"
+    if body.scope == "agent":
+        return f"agent:{body.agent_id}"
+    if body.scope == "market":
+        return f"market:{body.market_id}"
+    if body.scope == "accounting-period":
+        return f"period:{body.period_key}"
+    return "global"
+
+
+def _lock_reconciliation_target(session: Session, body: Any):
+    """Lock (read-lock, via `with_for_update`) exactly the row this scope
+    names -- never anything wider. `accounting-period`/`global` name no
+    single row, so there is nothing to lock; `apply()` never mutates
+    whatever `target_lock` returns regardless.
+    """
+    if body.scope == "vault":
+        return _lock_vault(session, body.vault_id)
+    if body.scope == "agent":
+        return _lock_agent(session, body.agent_id)
+    if body.scope == "market":
+        return _lock_market(session, body.market_id)
+    return None
+
+
+def _reconciliation_run_apply(
+    session: Session, _target: Any, *, body: Any
+) -> tuple[None, dict, dict]:
+    """Compute mismatches for exactly the requested `checks` over exactly the
+    resolved scope. `before` is `None` -- there is no domain/accounting state
+    for this control to have changed. `after` carries only the summary
+    (scope, checks, mismatch count, duration, result) the audit event must
+    record; the full mismatch list lives in the response body, not the
+    permanent audit trail.
+    """
+    vaults, target_ids = _resolve_reconciliation_vaults(session, body)
+    checks_run = [check.value for check in body.checks]
+    diagnostics = run_diagnostics(
+        session,
+        scope=body.scope,
+        vaults=vaults,
+        checks=checks_run,
+        period_key=getattr(body, "period_key", None),
+    )
+    mismatches_payload = [
+        {
+            "code": finding.code,
+            "check": finding.check,
+            "vault_id": finding.vault_id,
+            "message": finding.message,
+            "details": finding.details,
+        }
+        for finding in diagnostics.mismatches
+    ]
+    duration_ms = round(diagnostics.duration_ms, 3)
+    result_label = "clean" if not diagnostics.mismatches else "mismatches_found"
+
+    response_body = {
+        "action": "reconciliation_run",
+        "scope": body.scope,
+        "target": target_ids,
+        "checks_run": checks_run,
+        "vault_ids": diagnostics.vault_ids,
+        "mismatch_count": len(diagnostics.mismatches),
+        "mismatches": mismatches_payload,
+        "duration_ms": duration_ms,
+        "dry_run": True,
+        "result": result_label,
+    }
+    after = {
+        "scope": body.scope,
+        "checks_run": checks_run,
+        "mismatch_count": len(diagnostics.mismatches),
+        "duration_ms": duration_ms,
+        "result": result_label,
+    }
+    return None, after, response_body
+
+
+@admin_controls_router.post(
+    "/reconciliation/run",
+    operation_id="adminReconciliationRun",
+    summary="Run read-only reconciliation diagnostics",
+    description=(
+        "Computes structured accounting/domain mismatches for the requested "
+        "`scope` (`vault`/`agent`/`market`/`accounting-period`/`global`, a "
+        "discriminated union -- every non-global member's target field is "
+        "required and a missing one 422s rather than ever widening to "
+        "`global`) and `checks` (a bounded subset of `cash`, `positions`, "
+        "`orders_fills`, `shares`, `vault_total_shares`, `nav`, "
+        "`paper_balances`, `fees`, `runtime_state`; only the requested checks "
+        "run). READ-ONLY with respect to domain and accounting state: the "
+        "only writes this endpoint makes are the framework's audit event and "
+        "idempotency record. `dry_run` defaults to, and is pinned at, `true` "
+        "-- WS2 has no remediation path, so an explicit `dry_run=false` is "
+        "rejected at request validation rather than silently ignored. The "
+        "audit event records scope, checks, mismatch count, duration, and "
+        "result; mismatches themselves are returned with stable `code`s in "
+        "the response body only."
+    ),
+)
+def admin_reconciliation_run_endpoint(
+    body: Annotated[ReconciliationRunRequest, Body()],
+    http_request: Request,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    idempotency_key: str = Depends(_idempotency_key),
+    session: Session = Depends(get_session),
+) -> dict:
+    # 404 on a named target that does not exist BEFORE any idempotency claim
+    # is made -- mirrors `_load_vault`/`_load_agent`/`_load_market` guards on
+    # every other control in this module.
+    _resolve_reconciliation_vaults(session, body)
+    result = execute_admin_control(
+        session,
+        principal=admin,
+        endpoint="/v1/admin/reconciliation/run",
+        idempotency_key=idempotency_key,
+        request_payload=body.model_dump(mode="json"),
+        target_lock=lambda db: _lock_reconciliation_target(db, body),
+        apply=lambda db, target: _reconciliation_run_apply(db, target, body=body),
+        audit_action="admin.reconciliation.run",
+        resource_type="reconciliation",
+        resource_id=_reconciliation_resource_id(body),
         request_id=request_id(http_request),
     )
     return {
