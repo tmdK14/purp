@@ -380,3 +380,432 @@ export interface ExecutionIntent {
   venue_order_id: string; filled_size: number; average_fill_price: number | null;
   fees_usd: number; last_synced_at: string | null; error: string; created_at: string;
 }
+
+// ---- Agent Launchpad --------------------------------------------------------
+
+export type AgentStatus =
+  | "draft" | "profiling" | "routing" | "testing" | "ready"
+  | "paper" | "live" | "paused" | "failed";
+
+export interface AgentProfile {
+  id: number;
+  agent_id: number;
+  version: number;
+  name: string;
+  goal_summary: string;
+  markets: string[];
+  venues: string[];
+  time_horizon: string;
+  trading_style: string;
+  risk_posture: string;
+  operating_frequency: string;
+  data_sources: string[];
+  capabilities: string[];
+  limitations: string[];
+  missing_info: string[];
+  controls: AgentControls;
+  created_by: string;
+  created_at: string;
+}
+
+export interface AgentControls {
+  risk_level?: "conservative" | "balanced" | "aggressive";
+  trade_frequency?: "low" | "medium" | "high";
+  max_leverage?: number;
+  per_trade_fraction?: number;
+  max_daily_loss_pct?: number;
+  max_drawdown_pct?: number;
+  direction?: "long_only" | "short_only" | "long_short";
+  venues?: ("hyperliquid" | "lighter")[];
+  use_wallet_signals?: boolean;
+  use_market_signals?: boolean;
+  use_news?: boolean;
+  consult_other_agents?: boolean;
+  require_trade_approval?: boolean;
+  mode?: "paper" | "live";
+}
+
+export interface ValidationIssue {
+  code: string;
+  message: string;
+  severity: "error" | "warning";
+  field: string;
+}
+
+export interface RouteValidation {
+  status: "valid" | "approximated" | "invalid";
+  issues: ValidationIssue[];
+  unsupported: string[];
+  approximations: string[];
+  coverage: Record<string, unknown>;
+  resolved_symbols: string[];
+  validator_version: string;
+}
+
+/** Which method produced a result. Historical and replay numbers are NOT
+ *  comparable evidence, so every surface that shows one must show this too. */
+export type TestType = "historical" | "replay" | "forward_paper";
+
+export interface RouteTest {
+  id: number;
+  agent_id: number;
+  route_version_id: number;
+  test_type: TestType;
+  status: "queued" | "running" | "complete" | "failed";
+  error: string;
+  period_start: string | null;
+  period_end: string | null;
+  net_return_pct: number | null;
+  gross_return_pct: number | null;
+  max_drawdown_pct: number | null;
+  risk_adjusted_return: number | null;
+  trade_count: number;
+  win_rate: number | null;
+  fees_usd: number;
+  funding_usd: number;
+  slippage_usd: number;
+  data_coverage: number;
+  /** Confidence in the TEST, not in future profitability. */
+  test_confidence: number;
+  cost_model: string;
+  failure_cases: string[];
+  equity_curve: { t: string; equity: number }[];
+  trades: AgentTestTrade[];
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface AgentTestTrade {
+  symbol: string;
+  side: string;
+  entry_at: string;
+  entry_price: number;
+  exit_at: string | null;
+  exit_price: number | null;
+  size_usd: number;
+  fees_usd: number;
+  funding_usd: number;
+  slippage_usd: number;
+  net_pnl_usd: number;
+  gross_pnl_usd: number;
+  exit_reason: string;
+  entry_rules: string[];
+}
+
+export interface AgentRoute {
+  id: number;
+  agent_id: number;
+  label: string;
+  thesis: string;
+  status: "proposed" | "selected" | "rejected";
+  derivation: string;
+  version_id: number | null;
+  version: number;
+  spec_hash: string;
+  validation_status: "valid" | "approximated" | "invalid" | "";
+  validation: RouteValidation;
+  unsupported: string[];
+  change_summary: string;
+  approved_at: string | null;
+  spec: Record<string, any>;
+  tests: RouteTest[];
+  created_at: string;
+}
+
+export interface AgentSource {
+  id: number;
+  agent_id: number;
+  source_type: string;
+  provider: string;
+  title: string;
+  canonical_url: string;
+  retrieved_at: string;
+  published_at: string | null;
+  content_hash: string;
+  parse_status: "ok" | "partial" | "failed" | "unsupported";
+  parse_error: string;
+  freshness_status: "fresh" | "aging" | "stale" | "unknown";
+  byte_size: number;
+  excerpt: string;
+  normalized: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AgentConversationMessage {
+  id: number;
+  agent_id: number;
+  role: "user" | "agent" | "system";
+  content: string;
+  action: string;
+  action_ref: string;
+  created_at: string;
+}
+
+export interface AgentSummary {
+  id: number;
+  name: string;
+  status: AgentStatus;
+  status_reason: string;
+  goal_text: string;
+  goal_summary: string;
+  route_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExploreAgent {
+  id: number;
+  deployment_id: number;
+  name: string;
+  description: string;
+  status: "running" | "paused";
+  mode: "paper" | "shadow" | "live";
+  owner_label: string;
+  markets: string[];
+  strategy: string;
+  risk_tier: string;
+  cadence: string;
+  equity_usd: number;
+  net_return_pct: number;
+  max_drawdown_pct: number;
+  trade_count: number;
+  win_rate: number | null;
+  open_positions: number;
+  current_side: string;
+  last_trade_at: string | null;
+  last_run_at: string | null;
+  created_at: string;
+}
+
+export interface AgentDetail extends AgentSummary {
+  profile: AgentProfile | null;
+  routes: AgentRoute[];
+  sources: AgentSource[];
+  /** False means routes are generic templates, not a tailored interpretation. */
+  model_provider_available: boolean;
+  model_spend_usd: number;
+  model_budget_usd: number;
+}
+
+// ---- Phase 6: runtime, decisions and evidence -------------------------------
+
+export interface AgentPosition {
+  symbol: string;
+  side: string;
+  size_usd: number;
+  entry_price: number;
+  mark_price: number | null;
+  unrealized_pnl_usd: number;
+  opened_at: string | null;
+  paper: boolean;
+  status: string;
+}
+
+export interface AgentMetrics {
+  equity_usd: number;
+  net_return_pct: number;
+  max_drawdown_pct: number;
+  open_positions: number;
+  gross_exposure_usd: number;
+  trade_count: number;
+  win_rate: number | null;
+  fees_usd: number;
+  realized_pnl_usd: number;
+  unrealized_pnl_usd: number;
+  timestamp: string;
+}
+
+export type DeploymentStatus = "running" | "paused" | "killed" | "failed";
+
+export interface AgentDeployment {
+  id: number;
+  agent_id: number;
+  route_version_id: number;
+  spec_hash: string;
+  /** Paper and live results must be unmistakably distinguishable (§2). */
+  // Shadow runs the full live path and stops before submitting.
+  mode: "paper" | "shadow" | "live";
+  status: DeploymentStatus;
+  status_reason: string;
+  starting_equity_usd: number;
+  equity_usd: number;
+  peak_equity_usd: number;
+  evaluation_interval_seconds: number;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  consecutive_errors: number;
+  created_at: string;
+  stopped_at: string | null;
+  open_positions: AgentPosition[];
+  metrics: AgentMetrics | null;
+}
+
+export interface AgentRun {
+  id: number;
+  deployment_id: number;
+  agent_id: number;
+  trigger: string;
+  status: "running" | "complete" | "failed" | "skipped";
+  skip_reason: string;
+  error: string;
+  markets_evaluated: number;
+  decisions_made: number;
+  duration_ms: number;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface RiskCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+  value: number | null;
+  limit: number | null;
+}
+
+export interface AgentDecision {
+  id: number;
+  run_id: number;
+  deployment_id: number;
+  agent_id: number;
+  symbol: string;
+  proposed_action: string;
+  /** A rejected or no-trade decision is as informative as an executed one. */
+  final_action: "executed" | "rejected" | "skipped" | "no_trade";
+  side: string;
+  rationale: string;
+  triggered_rules: string[];
+  calculations: Record<string, number | null>;
+  risk_checks: RiskCheck[];
+  rejection_reason: string;
+  proposed_size_usd: number;
+  final_size_usd: number;
+  price: number | null;
+  fill_price: number | null;
+  fees_usd: number;
+  slippage_usd: number;
+  realized_pnl_usd: number;
+  portfolio_after: Record<string, unknown>;
+  paper: boolean;
+  created_at: string;
+}
+
+export interface DecisionSourceLink {
+  id: number;
+  source_id: number | null;
+  role: "trigger" | "confirmation" | "rejection" | "context";
+  influence: "decisive" | "supporting" | "context" | "contradicting";
+  origin: string;
+  extracted_fact: string;
+  observed_value: string;
+  observed_at: string | null;
+  age_seconds: number | null;
+  freshness: "fresh" | "aging" | "stale" | "unknown";
+  canonical_url: string;
+  title: string;
+  provider: string;
+}
+
+export interface DecisionEvidence {
+  decision: Record<string, any>;
+  triggered_rules: string[];
+  calculations: Record<string, number | null>;
+  risk_checks: RiskCheck[];
+  portfolio_after: Record<string, unknown>;
+  sources: DecisionSourceLink[];
+  conflicts: string[];
+}
+
+export interface AgentActivity {
+  id: number;
+  agent_id: number;
+  deployment_id: number | null;
+  decision_id: number | null;
+  kind: string;
+  summary: string;
+  severity: "info" | "warning" | "critical";
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AgentAlert {
+  id: number;
+  agent_id: number;
+  deployment_id: number | null;
+  alert_type: string;
+  severity: "info" | "warning" | "critical";
+  message: string;
+  detail: Record<string, unknown>;
+  acknowledged_at: string | null;
+  created_at: string;
+}
+
+export interface DecisionExplanation {
+  decision_id: number;
+  explanation: string;
+  grounded_in: number;
+  /** "deterministic" means assembled from the record without a model. */
+  source: "deterministic" | "model";
+}
+
+// ---- Phase 6: agent network -------------------------------------------------
+
+export type AgentMessageType =
+  | "market_observation"
+  | "signal_request"
+  | "signal_response"
+  | "risk_warning"
+  | "data_request"
+  | "strategy_challenge";
+
+/** A typed message between two agents.
+ *
+ * `body`, `payload` and `confidence` are authored by the *sending* agent and are
+ * untrusted — the UI renders them as quoted claims, never as statements of fact.
+ * `trust_status` is the receiving side's own verdict and is the only field here
+ * the recipient produced.
+ */
+export interface AgentNetworkMessage {
+  id: number;
+  sender_agent_id: number;
+  sender_name: string;
+  recipient_agent_id: number | null;
+  message_type: AgentMessageType;
+  symbol: string;
+  body: string;
+  payload: Record<string, unknown>;
+  confidence: number | null;
+  evidence: { source_id: number | null; canonical_url: string; claim: string; observed_at: string }[];
+  in_reply_to_id: number | null;
+  status: "sent" | "responded" | "expired" | "rejected";
+  trust_status: "verified" | "unverified" | "untrusted";
+  direction: "inbound" | "outbound";
+  expired: boolean;
+  sent_at: string;
+  expires_at: string;
+  responded_at: string | null;
+}
+
+export interface AgentNetworkPermission {
+  id: number;
+  agent_id: number;
+  counterparty_agent_id: number | null;
+  counterparty_name: string;
+  allow: boolean;
+  allowed_types: AgentMessageType[];
+  max_messages_per_hour: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentSubscription {
+  id: number;
+  subscriber_agent_id: number;
+  publisher_agent_id: number;
+  publisher_name: string;
+  symbol: string;
+  message_types: AgentMessageType[];
+  active: boolean;
+  created_at: string;
+}

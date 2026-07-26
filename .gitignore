@@ -11,6 +11,8 @@ __pycache__/
 node_modules/
 .next/
 out/
+# `wrangler pages dev` scratch state (miniflare cache, bundles).
+.wrangler/
 npm-debug.log*
 *.tsbuildinfo
 
@@ -20,6 +22,16 @@ npm-debug.log*
 # Env
 .env
 .env.local
+
+# WS4 database backups / restore artifacts — SENSITIVE, never commit.
+# Backups live outside the repo by default (PURP_BACKUP_DIR); these patterns
+# are a belt-and-braces guard in case a dump is ever written under the tree.
+backups/
+*.dump
+*.dump.meta.json
+*.pgdump
+*.pgdump.meta.json
+.pgpass
 
 # OS
 .DS_Store

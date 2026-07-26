@@ -30,10 +30,21 @@ function Navbar({ className }: { className?: string }) {
           <Link href="/screener" className="hover:text-ink">
             Screener
           </Link>
+          <Link href="/vaults" className="hover:text-ink">
+            Agent Vaults
+          </Link>
           {/* The shimmer control is a <button>, so the anchor carries the
               navigation and the button is taken out of the tab order and hidden
-              from assistive tech — one control, not two nested ones. */}
-          <Link href="/vaults" aria-label="Agent Vaults" className="inline-flex">
+              from assistive tech — one control, not two nested ones.
+
+              A plain <a>, not next/link: the agent app is a separate site
+              (apps/app on app.purp.win), so this leaves the origin and there is
+              no client-side route for Next to prefetch. */}
+          <a
+            href="https://app.purp.win/create"
+            aria-label="Create agent"
+            className="inline-flex"
+          >
             <ShimmerButton
               tabIndex={-1}
               aria-hidden="true"
@@ -47,9 +58,9 @@ function Navbar({ className }: { className?: string }) {
               // dark — left alone the label goes black on a near-black pill.
               className="border-edge px-3 py-1.5 text-sm font-normal text-muted transition-colors hover:text-ink dark:text-muted dark:hover:text-ink sm:px-3.5"
             >
-              Agent Vaults
+              Create agent
             </ShimmerButton>
-          </Link>
+          </a>
           {/* Execution is hidden for now; the route still resolves. Pre-IPO lives
               in the Feed as a tab (see feed/page.tsx). */}
         </nav>

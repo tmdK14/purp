@@ -35,11 +35,20 @@ const config: Config = {
           "65%, 85%": { transform: "translateZ(0) rotate(270deg)" },
           "100%": { transform: "translateZ(0) rotate(360deg)" },
         },
+        // Mount-only fade for lists that appear in place. Deliberately CSS
+        // rather than a JS animation library: an exit animation that fails to
+        // unmount leaves invisible, still-focusable elements in the DOM, and a
+        // decorative fade is not worth that risk or the bundle weight.
+        "fade-up": {
+          from: { opacity: "0", transform: "translateY(8px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
       },
       animation: {
         "shimmer-slide":
           "shimmer-slide var(--speed) ease-in-out infinite alternate",
         "spin-around": "spin-around calc(var(--speed) * 2) infinite linear",
+        "fade-up": "fade-up 180ms ease-out both",
       },
       fontFamily: {
         sans: [

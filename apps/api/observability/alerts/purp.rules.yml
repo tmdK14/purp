@@ -1,0 +1,183 @@
+# Phase 6 WS3 Task 7 -- Committed Prometheus alerting rules for the Purp API.
+#
+# Scope (owner-fixed, see docs/superpowers/specs/2026-07-25-phase6-ws3-observability-design.md
+# section D5): these rules are COMMITTED and LOCALLY VALIDATED (see
+# app/tests/test_alert_rules.py) against the real `/metrics` catalog in
+# app/v1/observability/metrics.py. No Prometheus server, Alertmanager, or
+# paging integration is wired or exercised -- this file has never been
+# scraped, evaluated, or used to fire an alert in any environment.
+#
+# Every rule below references only metric names that are actually
+# registered in app/v1/observability/metrics.py (no invented metrics).
+groups:
+  - name: purp-accounting
+    rules:
+      - alert: AccountingInvariantFailure
+        expr: increase(purp_accounting_invariant_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          component: accounting
+        annotations:
+          summary: "Accounting invariant check failed"
+          description: >-
+            One or more accounting invariant checks have failed in the last
+            5 minutes (increase(purp_accounting_invariant_failures_total[5m]) > 0).
+            This indicates a potential ledger/NAV integrity break and requires
+            immediate investigation.
+          runbook_url: "docs/v1/runbooks/accounting-invariant-failure.md"
+
+      - alert: ReconciliationMismatch
+        expr: increase(purp_reconciliation_mismatch_total[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          component: accounting
+        annotations:
+          summary: "Execution reconciliation mismatch detected"
+          description: >-
+            A reconciliation mismatch between recorded and observed execution
+            state has been detected in the last 10 minutes
+            (increase(purp_reconciliation_mismatch_total[10m]) > 0). Investigate
+            the reconciliation job and underlying execution/fill records.
+          runbook_url: "docs/v1/runbooks/reconciliation-mismatch.md"
+
+  - name: purp-vaults
+    rules:
+      - alert: NavUnavailableElevated
+        expr: increase(purp_nav_unavailable_total[15m]) > 3
+        for: 10m
+        labels:
+          severity: warning
+          component: vaults
+        annotations:
+          summary: "Elevated rate of NAV-unavailable occurrences"
+          description: >-
+            More than 3 NAV-unavailable occurrences were recorded in the last
+            15 minutes (increase(purp_nav_unavailable_total[15m]) > 3),
+            sustained for 10 minutes. This suggests a degraded pricing/NAV
+            data path affecting investor-facing NAV reads.
+          runbook_url: "docs/v1/runbooks/nav-unavailable-elevated.md"
+
+      - alert: VaultAccountingJobDelayed
+        expr: time() - purp_job_last_success_timestamp{job="vault_accounting"} > 5400
+        for: 10m
+        labels:
+          severity: warning
+          component: vaults
+        annotations:
+          summary: "Vault accounting job has not succeeded recently"
+          description: >-
+            The vault_accounting job's last successful run
+            (purp_job_last_success_timestamp{job="vault_accounting"}) is more
+            than 5400 seconds (90 minutes) old, sustained for 10 minutes. Vault
+            NAV/fee accounting may be stale.
+          runbook_url: "docs/v1/runbooks/vault-accounting-job-delayed.md"
+
+  - name: purp-runtime
+    rules:
+      - alert: RuntimeHeartbeatStale
+        expr: purp_runtime_heartbeat_stale_agents > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: runtime
+        annotations:
+          summary: "One or more agent runtimes have a stale heartbeat"
+          description: >-
+            purp_runtime_heartbeat_stale_agents has been greater than 0 for 5
+            minutes, indicating at least one deployed agent runtime has
+            stopped sending heartbeats within the expected window.
+          runbook_url: "docs/v1/runbooks/runtime-heartbeat-stale.md"
+
+  - name: purp-api
+    rules:
+      - alert: ElevatedApi5xxWarning
+        expr: >-
+          sum by (endpoint_group) (rate(purp_http_requests_total{status_class="5xx"}[5m]))
+          /
+          sum by (endpoint_group) (rate(purp_http_requests_total[5m]))
+          > 0.02
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "Elevated API 5xx error rate (warning threshold)"
+          description: >-
+            The per-endpoint_group ratio of 5xx responses to total HTTP
+            requests (sum by (endpoint_group)
+            (rate(purp_http_requests_total{status_class="5xx"}[5m])) / sum by
+            (endpoint_group) (rate(purp_http_requests_total[5m]))) has
+            exceeded 2% for 5 minutes.
+          runbook_url: "docs/v1/runbooks/elevated-api-5xx.md"
+
+      - alert: ElevatedApi5xxCritical
+        expr: >-
+          sum by (endpoint_group) (rate(purp_http_requests_total{status_class="5xx"}[5m]))
+          /
+          sum by (endpoint_group) (rate(purp_http_requests_total[5m]))
+          > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: "Elevated API 5xx error rate (critical threshold)"
+          description: >-
+            The per-endpoint_group ratio of 5xx responses to total HTTP
+            requests (sum by (endpoint_group)
+            (rate(purp_http_requests_total{status_class="5xx"}[5m])) / sum by
+            (endpoint_group) (rate(purp_http_requests_total[5m]))) has
+            exceeded 5% for 5 minutes. This is the critical escalation of
+            ElevatedApi5xxWarning.
+          runbook_url: "docs/v1/runbooks/elevated-api-5xx.md"
+
+  - name: purp-marketplace
+    rules:
+      - alert: MarketplaceDataStale
+        expr: time() - purp_marketplace_refresh_timestamp > 900
+        for: 10m
+        labels:
+          severity: warning
+          component: marketplace
+        annotations:
+          summary: "Marketplace data cache has not refreshed recently"
+          description: >-
+            purp_marketplace_refresh_timestamp is more than 900 seconds (15
+            minutes) old, sustained for 10 minutes. Marketplace/explore
+            surfaces may be serving stale data.
+          runbook_url: "docs/v1/runbooks/marketplace-data-stale.md"
+
+  - name: purp-auth
+    rules:
+      - alert: RepeatedAdminAuthFailures
+        expr: increase(purp_admin_auth_failures_total[10m]) > 10
+        for: 0m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: "Repeated admin authentication failures"
+          description: >-
+            More than 10 admin authentication failures were recorded in the
+            last 10 minutes (increase(purp_admin_auth_failures_total[10m]) >
+            10). This may indicate a credential-guessing attempt or a
+            misconfigured admin client.
+          runbook_url: "docs/v1/runbooks/repeated-admin-auth-failures.md"
+
+  - name: purp-database
+    rules:
+      - alert: DatabaseErrors
+        expr: increase(purp_db_errors_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "Database errors detected"
+          description: >-
+            One or more database errors were recorded in the last 5 minutes
+            (increase(purp_db_errors_total[5m]) > 0), sustained for 5 minutes.
+            Investigate database connectivity/query health immediately.
+          runbook_url: "docs/v1/runbooks/database-errors.md"

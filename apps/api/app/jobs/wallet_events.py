@@ -24,6 +24,9 @@ from ..models import PaperVaultSnapshot, TrackedWallet, WalletFillEvent
 from ..services.queries import get_rows
 from ..services.vault_selection import execution_cost_bps, route_venue
 from ..services.wallet_episodes import record_wallet_fills
+from ..v1.observability.logging import get_logger, log_event
+
+_log = get_logger(__name__)
 from ..services.wallet_store import (
     eligible_cohort_positions, record_observation, refresh_wallet_score,
     tick_paper_vault,
@@ -194,9 +197,17 @@ async def wallet_event_stream_loop() -> None:
         try:
             recorded = await _stream_cycle()
             if recorded:
-                print(f"[wallet-events] recorded={recorded}")
+                log_event(
+                    _log, "INFO", "job.wallet_events.recorded",
+                    "wallet fill events recorded",
+                    job="wallet_events", result="success", recorded=recorded,
+                )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            print(f"[wallet-events] reconnecting after {type(exc).__name__}: {exc}")
+            log_event(
+                _log, "ERROR", "job.wallet_events.reconnecting",
+                "reconnecting after stream error",
+                job="wallet_events", result="failure", error_code=type(exc).__name__,
+            )
             await asyncio.sleep(2)

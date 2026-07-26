@@ -1,0 +1,34 @@
+# The agent worker service.
+#
+# Two reasons this is a separate image rather than a flag on the API:
+#
+#   1. §18: "Avoid running permanent agent loops inside the API process." An
+#      agent cycle does real work — bar construction, indicator maths, several
+#      writes per market — and sharing a process with request handling means a
+#      slow cycle becomes a slow API.
+#
+#   2. Only this image carries the venue signer SDKs. The API image cannot sign
+#      an order even if every feature flag were enabled, which keeps the blast
+#      radius of an API compromise away from the venue keys.
+#
+# It serves no HTTP and exposes no port. It reads the same database and the same
+# settings as the API; set PURP_AGENT_WORKER_ENABLED=false on the API service so
+# the loops run here and only here.
+FROM python:3.12-slim
+WORKDIR /app
+
+COPY requirements.txt .
+COPY requirements-execution.txt .
+# requirements-execution.txt starts with `-r requirements.txt`, so this installs
+# both — the base dependencies and the Hyperliquid/Lighter signers.
+RUN pip install --no-cache-dir -r requirements-execution.txt psycopg[binary]
+
+COPY app ./app
+# The worker does not run migrations (the API owns that, at boot), but the
+# revision scripts ship anyway so `alembic` diagnostics can be run from this
+# container against the same schema.
+COPY alembic.ini .
+COPY alembic ./alembic
+COPY start_worker.py .
+
+CMD ["python", "start_worker.py"]

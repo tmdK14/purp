@@ -1,8 +1,18 @@
 FROM python:3.12-slim
 WORKDIR /app
+
+# Venue signer SDKs are deliberately NOT installed here. That is a control, not
+# an oversight: an image without them cannot sign an order even if every feature
+# flag were somehow enabled. The API serves requests; Dockerfile.worker is the
+# image that reaches a venue.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt psycopg[binary]
 COPY app ./app
+# Migrations run at boot (see app/database.py:migrate), so the revision scripts
+# must ship in the image — without these the container starts against an
+# unmigrated database.
+COPY alembic.ini .
+COPY alembic ./alembic
 COPY start.py .
 EXPOSE 8000
 # Launcher reads $PORT in Python (no shell expansion needed), so it works on

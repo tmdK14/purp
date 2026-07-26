@@ -1,0 +1,111 @@
+name: Backend contracts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: purp
+          POSTGRES_PASSWORD: purp
+          POSTGRES_DB: purp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U purp -d purp_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PURP_TEST_POSTGRES_DSN: postgresql+psycopg2://purp:purp@127.0.0.1:5432/purp_test
+      PURP_TEST_REDIS_URL: redis://127.0.0.1:6379/15
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned agent kit
+        uses: actions/checkout@v4
+        with:
+          repository: tmdK14/purp-agent-kit
+          ref: 4d937a00b86e59422901233367e9d8e16d3bb851
+          token: ${{ secrets.CROSS_REPO_TOKEN }}
+          persist-credentials: false
+          path: purp-agent-kit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: purp-agent-kit/package-lock.json
+      - run: pip install -r requirements.txt
+      - name: Install pinned agent-kit dependencies
+        working-directory: purp-agent-kit
+        run: npm ci
+      - name: Upgrade and verify PostgreSQL migrations
+        env:
+          PURP_DATABASE_URL: postgresql+psycopg2://purp:purp@127.0.0.1:5432/purp_test
+        run: python -m alembic upgrade head && python -m alembic check
+      - name: Check generated OpenAPI
+        working-directory: .
+        run: python scripts/export_openapi.py --check
+      - name: Exercise packed SDK live gate
+        working-directory: .
+        run: >-
+          python scripts/verify_live_sdk.py
+          --agent-kit "${{ github.workspace }}/purp-agent-kit"
+          --expected-agent-kit-revision 4d937a00b86e59422901233367e9d8e16d3bb851
+      - name: Exercise PostgreSQL concurrency gates
+        run: python -m pytest app/tests/postgres_release_gate.py -q
+      - name: Exercise Redis multi-worker gates
+        run: python -m pytest app/tests/redis_release_gate.py -q
+      - run: python -m pytest -q
+
+  # ---------------------------------------------------------------------------
+  # AUTHORED, NOT EXECUTED (Phase 6 WS5: local build + verify, no deploy).
+  # Documents the Railway deploy of the API + worker services. It can NEVER run
+  # in normal CI: the `PURP_ENABLE_DEPLOY` repo variable does not exist, so the
+  # `if` guard is always false. Enabling deploy is an explicit, currently-absent
+  # opt-in for a future, separately-approved release. No real secrets are
+  # stored -- every `secrets.*` reference is a placeholder.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy (Railway) -- authored, not executed
+    needs: verify
+    if: ${{ github.ref == 'refs/heads/main' && vars.PURP_ENABLE_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Railway CLI
+        run: npm i -g @railway/cli
+      - name: Deploy API service (schema migrates on boot via app.main:init_db)
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service purp-api --detach
+      - name: Deploy worker service (PURP_AGENT_WORKER_ENABLED=true; never migrates)
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service purp-worker --detach

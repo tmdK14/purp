@@ -203,6 +203,20 @@ uvicorn app.main:app --reload --port 8000
 - Health: <http://localhost:8000/health> · per-venue: `/health/venues`
 - API docs: <http://localhost:8000/docs>
 
+The versioned agent-vault foundation is exposed below `/v1`; runtime-facing
+contracts live below `/v1/runtime`. Phase 1 is paper/shadow only: restricted and
+public live trading remain disabled by default. Schema changes are owned by
+Alembic, so deployed environments must run `python -m alembic upgrade head`
+from `apps/api` before starting a new release.
+
+The checked-in API contract is `openapi/openapi.json`. Regenerate it after API
+changes, or verify that it is current in CI:
+
+```bash
+python scripts/export_openapi.py
+python scripts/export_openapi.py --check
+```
+
 Tables auto-create on startup (SQLite file `purp.db` by default), and collection
 **auto-runs on boot** (`PURP_AUTO_COLLECT=true`), so the screener populates
 itself. To force a pass:
@@ -234,6 +248,10 @@ on `localhost:8000`.
 cd apps/api
 pytest -q
 ```
+
+The suite includes OpenAPI drift, migration upgrade/downgrade/upgrade,
+fixed-precision financial schema, lifecycle transition, feature flag,
+idempotency, and secret-storage checks.
 
 ## Deployment
 
@@ -319,6 +337,11 @@ prefixed `PURP_`. The most load-bearing:
 | `PURP_ALLOW_MOCK_FALLBACK` | `false` | dev-only synthetic data; never in production |
 | `PURP_ADMIN_TOKEN` | *(unset)* | required for admin `/jobs/*`; unset disables them |
 | `PURP_EXECUTION_ENABLED` | `false` | live order sending is an explicit opt-in |
+| `PURP_AGENT_KEY_PEPPER` | *(unset)* | HMAC pepper for runtime credential digests; required for runtime auth |
+| `PURP_AGENT_KEY_PEPPER_VERSION` | `1` | current pepper version; previous versions stay verifiable during rotation |
+| `PURP_RUNTIME_REQUIRE_REDIS` | `false` | multi-worker runtime traffic refuses to start without distributed rate limiting |
+| `PURP_RUNTIME_PROTOCOL_SUPPORTED` | `2.0` | readiness-staleness baseline only — **does not** configure which protocol versions authenticate |
+| `PURP_RUNTIME_SDK_SUPPORTED` | `0.2.0` | readiness-staleness baseline only — **does not** configure which SDK versions authenticate |
 | `PURP_HTTP_PROXY` | *(unset)* | outbound proxy for venue-blocked cloud IPs |
 | `PURP_WALLET_DISCOVERY_INTERVAL_SECONDS` | `21600` | refresh the live Hyperliquid/Lighter roster every six hours |
 | `PURP_WALLET_DISCOVERY_LIMIT` | `76` | total active discovered accounts (60 Hyperliquid + 16 Lighter by default) |
@@ -375,6 +398,49 @@ prefixed `PURP_`. The most load-bearing:
 | GET | `/execution/accounts` · `/execution/intents` · `/intents/{id}/fills` | auditable execution history |
 | POST | `/execution/intents/{id}/sync` | reconcile against public venue state |
 
+**V1 agent vaults — owner (wallet-authenticated)**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/v1/agents` | transactionally create the agent + version 1 + paper vault + risk limits + draft deployment |
+| GET · PATCH | `/v1/agents/{id}` | read / edit the agent identity |
+| GET · POST | `/v1/agents/{id}/versions` · POST `/versions/{vid}/activate` | immutable-after-activation versions |
+| GET · POST | `/v1/agents/{id}/deployments` · POST `/pause` · `/resume` | deployment lifecycle |
+| POST · GET | `/v1/agents/{id}/keys` | issue a show-once runtime credential; list metadata only |
+| POST | `/v1/agents/{id}/keys/{kid}/rotate` · `/revoke` | rotate (revokes the predecessor) or revoke |
+| POST | `/v1/agents/{id}/api-keys…` | **deprecated** Phase 1 adapter, retained through `0.2.x` |
+| GET | `/v1/agents/{id}/readiness-runs` · `/{run_id}` | immutable readiness history + derived `CURRENT`/`STALE` validity |
+| POST · GET | `/v1/agents/{id}/stream-ticket` · `/events` | one-minute single-use SSE ticket, then the event stream |
+| POST · GET | `/v1/agents/{id}/vaults` · `/v1/vaults/{id}` · `/state` · PUT `/risk-limits` | paper vault + platform-owned risk limits |
+
+**V1 custom runtime (agent-key authenticated, paper only)**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/v1/runtime/capabilities` | protocol/SDK compatibility, effective scopes, `execution_enabled: false` |
+| GET | `/v1/runtime/context` | agent, deployment, vault, NAV, positions, risk limits, flags, close-only/stop |
+| POST | `/v1/runtime/heartbeat` | boot ID + monotonic sequence health; drives `running → degraded → disconnected` |
+| GET | `/v1/runtime/market-data` · `/positions` · `/risk-limits` | normalized cached reads, bounded to vault-allowed markets |
+| POST | `/v1/runtime/decisions` · `/logs` | untrusted, bounded, redacted agent claims and log batches |
+| POST | `/v1/runtime/trade-intents` | schema-validated **structural record**; creates no order and no risk decision |
+| POST | `/v1/runtime/readiness-runs` · `/{run_id}/finalize` | server-attested readiness evidence; the runtime never decides the outcome |
+
+Runtime keys have the syntax `purp_(test|live)_<11 base64url chars>_<43 base64url
+chars>`, are shown once, are stored only as a prefix plus an HMAC-SHA-256 digest
+under a versioned pepper, have immutable scopes, and are permanently bound to one
+deployment. Wallet and runtime authentication are separate systems — neither
+principal substitutes for the other. Every runtime request sends
+`X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and
+`X-Purp-Agent-Version`; compatibility is pair-exact (`2.0`/`0.2.0` supported,
+`1.0`/`0.2.0` deprecated, everything else HTTP 426). That pair table is
+hardcoded in `apps/api/app/v1/compatibility.py` and is not configurable:
+`PURP_RUNTIME_PROTOCOL_SUPPORTED` and `PURP_RUNTIME_SDK_SUPPORTED` are read only
+by readiness staleness evaluation (`apps/api/app/v1/readiness.py`), where a run
+whose recorded versions differ from the configured values is marked `STALE` with
+a `protocol_policy_changed` or `sdk_policy_changed` reason. Changing them does
+not admit or reject any runtime. Full contract:
+[`docs/v1/runtime-protocol.md`](docs/v1/runtime-protocol.md).
+
 **Jobs**
 
 | Method | Path | Description |
@@ -397,6 +463,9 @@ the *name* of a `PURP_EXECUTION_KEY_*` environment variable.
 - **Aggressor / taker-flow** weight is not populated; it is reweighted out.
 - **Warm-up:** change metrics and charts are partial until enough snapshots exist.
 - **Vaults are paper.** No deposits, no real orders, no custody.
+- **The custom runtime is paper-only.** A `/v1/runtime/trade-intents` submission
+  is a structural record; it never creates a risk decision, order, fill,
+  position, money movement, or public performance.
 - Percentile scoring is relative to the *currently collected* universe.
 - The `contracts/robinhood-vaults/` scaffold is **testnet-first and unaudited**,
   and is never deployed by the application automatically.

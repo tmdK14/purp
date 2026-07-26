@@ -6,7 +6,9 @@ plugins that populate a normalized data layer.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 from pathlib import Path
 
 from pydantic import model_validator
@@ -37,10 +39,38 @@ def resolve_seed_path(raw: str, here: Path) -> Path:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PURP_", extra="ignore")
 
+    # Phase 6 WS3: deployment environment. Validated to exactly these three
+    # values -- anything else (a typo like "prod" or "local") fails Settings
+    # construction rather than silently behaving like development, since
+    # environment gates the metrics-token requirement below.
+    environment: str = "development"
+
+    # Prometheus metrics endpoint bearer token. staging/production must set
+    # this (see `validate_metrics_config`) -- an unauthenticated metrics
+    # endpoint leaks internal operational detail outside development. Follows
+    # the `admin_token` style: empty by default, required via env in real
+    # deployments.
+    metrics_token: str = ""
+    # Dev-only convenience: lets an operator hit /metrics from localhost
+    # without a token. This setting alone does NOT exempt anything -- the
+    # request-time check (Task 5) also requires the caller's address to
+    # actually be loopback. Defined here now so downstream tasks/config docs
+    # have a stable name; the exemption logic itself is out of scope for this
+    # task.
+    metrics_allow_unauthenticated_loopback: bool = False
+
     # SQLite for local dev; schema is portable to PostgreSQL/TimescaleDB. In
     # production we point this at a persistent Postgres so history survives deploys
     # (see _resolve_database_url for Railway's injected DATABASE_URL).
     database_url: str = "sqlite:///./purp.db"
+
+    # Phase 6 WS4: directory for database backups (pg_dump artifacts + their
+    # metadata/checksums). Empty by default so nothing is ever written unless an
+    # operator opts in. Backups are SENSITIVE: they must live OUTSIDE the repo
+    # tree (this is intentionally not defaulted to a path under the checkout)
+    # and are never committed (see .gitignore). The backup/restore tooling reads
+    # this via the CLI; the API never touches it.
+    backup_dir: str = ""
 
     # Comma-separated list of enabled connector slugs. Available connectors:
     #   CEX: binance, bybit, coinbase-intl, bitget, kraken-futures
@@ -96,6 +126,66 @@ class Settings(BaseSettings):
     auth_nonce_ttl_seconds: int = 300
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
+
+    # Global request body-size cap (memory-exhaustion guard). Applies to every
+    # POST/PUT/PATCH across the whole app -- /auth, launchpad, investor, and
+    # admin routes included -- so a caller cannot force an uncapped read into
+    # memory before validation ever runs. Deliberately looser than the
+    # runtime-specific `_MAX_RUNTIME_REQUEST_BYTES` (1 MiB) in main.py, which
+    # stays the binding limit for `/v1/runtime/*`.
+    max_request_bytes: int = 2 * 1024 * 1024
+
+    # Custom-runtime security and protocol bounds. Runtime credentials are
+    # separate from wallet sessions; the pepper is deployment secret material
+    # and intentionally has no committed default value.
+    agent_key_pepper: str = ""
+    agent_key_pepper_version: int = 1
+    agent_key_previous_peppers_json: str = "{}"
+
+    # Phase 6 WS2 admin controls. The admin-session pepper is deliberately
+    # separate from `agent_key_pepper` -- a human operator's bearer session and
+    # a deployed agent's runtime credential must not share hashing material,
+    # so rotating one can never silently affect the other. Comma-separated
+    # `admin_addresses` is the login allowlist; empty means nobody, so a
+    # forgotten config denies rather than admits (see `admin_address_list`).
+    admin_addresses: str = ""
+    admin_session_pepper: str = ""
+    admin_session_pepper_version: int = 1
+    admin_session_previous_peppers_json: str = "{}"
+    admin_session_ttl_minutes: int = 15
+
+    # Phase 6 WS2 Task 4: loopback admin-login state machine. The callback
+    # path is the only path segment `validate_loopback_redirect` will accept
+    # on a `http://127.0.0.1:<port>/...` redirect URI -- anything else
+    # (wrong path, wrong host, https, fragments, user-info) is rejected.
+    admin_callback_path: str = "/purp-admin/callback"
+    admin_login_request_ttl_seconds: int = 300
+    admin_exchange_code_ttl_seconds: int = 60
+    # `create` and `exchange` live at fixed paths, so the global
+    # `mutation_rate_limit` middleware (keyed on `ip:path`) already limits
+    # them strictly per-IP. `approve` embeds `request_id` in its path, which
+    # would otherwise give every distinct request_id its own bucket -- this
+    # explicit limit, keyed on IP alone, closes that gap (see
+    # `approve_login_request`).
+    admin_login_rate_limit_per_minute: int = 10
+    runtime_redis_url: str = "redis://localhost:6379/0"
+    runtime_require_redis: bool = False
+    runtime_protocol_supported: str = "3.0"
+    runtime_protocol_deprecated: str = "2.0"
+    runtime_sdk_supported: str = "0.3.0"
+    runtime_heartbeat_interval_seconds: int = 15
+    runtime_heartbeat_persist_seconds: int = 30
+    runtime_healthy_sample_seconds: int = 300
+    runtime_degraded_seconds: int = 45
+    runtime_disconnected_seconds: int = 120
+    runtime_monitor_seconds: int = 10
+    runtime_last_used_persist_seconds: int = 300
+    runtime_decision_max_bytes: int = 32 * 1024
+    runtime_log_batch_max_bytes: int = 64 * 1024
+    runtime_log_batch_max_items: int = 100
+    runtime_market_candle_limit: int = 500
+    readiness_market: str = "BTC-PERP"
+    readiness_notional: float = 1.0
 
     # Wallet intelligence loop. By default the 76-account roster is rebuilt from
     # both Hyperliquid and Lighter every six hours. Lighter gets a deliberately
@@ -219,12 +309,141 @@ class Settings(BaseSettings):
     # (wallet_scores is always pruned to the latest row per wallet regardless — it
     # is recomputed each pass and only the newest is ever read.)
     wallet_history_days: int = 120
+    # Agent runtime retention. Runs, decisions, evidence links, activity events
+    # and closed positions are written every evaluation cycle and only the newest
+    # page is ever read — the same shape as market_alerts, which is what actually
+    # filled the volume. Metrics get a longer window because they draw the equity
+    # curve a user expects to keep. 0 = keep forever (don't, in production).
+    agent_runtime_retention_days: int = 30
+    agent_metric_retention_days: int = 120
     # Deactivate a market once its newest snapshot is older than this. Delisted /
     # halted instruments stop receiving snapshots but otherwise linger as active
     # forever; this drops them from the universe. Generous so a venue blip never
     # trips it, and markets reactivate automatically if the venue re-lists them.
     # 0 = never deactivate.
     inactive_market_after_hours: int = 24
+
+    # Agent Launchpad model provider. Unset = no provider: goal interpretation and
+    # route generation fall back to deterministic templates rather than failing,
+    # so the create -> test flow stays exercisable in dev and CI without a key.
+    llm_api_key: str = ""
+    llm_model: str = "claude-opus-4-8"
+    # Per-agent lifetime model spend cap, in USD. Checked before each call, so an
+    # agent stuck in a revision loop costs at most one request past the cap.
+    # 0 = uncapped (do not use in production).
+    llm_agent_budget_usd: float = 5.0
+    # Launchpad is opt-in per deployment; the routes 404 while it is off.
+    launchpad_enabled: bool = True
+    # V1 product gates are enforced in backend dependencies and services. The
+    # two live modes stay off even when the legacy execution adapter is enabled.
+    agent_creation_enabled: bool = True
+    custom_agents_enabled: bool = True
+    template_agents_enabled: bool = True
+    paper_trading_enabled: bool = True
+    shadow_mode_enabled: bool = True
+    paper_deposits_enabled: bool = False
+    paper_withdrawals_enabled: bool = False
+    developer_fees_enabled: bool = False
+    # Phase 4 paper-investor accounting. The initial balance is a decimal
+    # string because floats never enter a financial path, even in settings.
+    v1_paper_initial_balance: str = "10000"
+    v1_nav_max_mark_age_seconds: int = 300
+    v1_nav_snapshot_interval_seconds: int = 3600
+    v1_deposit_quote_tolerance_bps: int = 50
+    v1_quote_ttl_seconds: int = 30
+    v1_fee_period_days: int = 30
+    v1_fee_settlement_enabled: bool = False
+    v1_max_performance_fee_bps: int = 3000
+    restricted_live_enabled: bool = False
+    public_live_enabled: bool = False
+    # JSON maps from flag name to subject IDs. Allowlists can enable a subject
+    # while the global default is false; malformed input fails closed.
+    feature_flag_user_allowlists: str = "{}"
+    feature_flag_agent_allowlists: str = "{}"
+    # Paper agent worker. Each pass claims at most a handful of due deployments
+    # and evaluates them in a worker thread. 0 disables the loop entirely, which
+    # is what a deployment that only wants the read APIs should set.
+    agent_worker_enabled: bool = True
+    agent_worker_interval_seconds: int = 60
+    # Live agent execution is a separate, later opt-in from `execution_enabled`:
+    # a venue key being present must not by itself let an agent trade with it.
+    agent_live_trading_enabled: bool = False
+    # Ceiling on concurrently running deployments per owner, so one account
+    # cannot saturate the worker.
+    agent_max_deployments_per_owner: int = 5
+    # Ceiling on sources per agent, so one workspace cannot fill the volume.
+    launchpad_max_sources: int = 50
+
+    # Agent-to-agent network. Off by default: it is the one subsystem where an
+    # agent's inputs are authored by another user's agent, so it should be an
+    # affirmative choice rather than something a deployment inherits.
+    # Phase 6 WS7 (release-controls): defaults OFF for V1. Agent-to-agent
+    # networking exposes an agent to inputs authored by other users' agents, so
+    # it must be an affirmative production opt-in (env override or allowlist),
+    # never inherited by default. All four read sites in
+    # `services/agent_network.py` already fail closed when this is False.
+    agent_network_enabled: bool = False
+    # Fallback ceiling for senders with no per-permission limit. A grant may set
+    # its own lower `max_messages_per_hour`; the tighter of the two wins.
+    agent_network_max_messages_per_hour: int = 60
+    # How long an observation stays usable when the sender names no expiry.
+    # Deliberately short: a peer's read on a market ages badly, and a signal that
+    # outlives its relevance is worse than a missing one because its staleness is
+    # invisible at the point of use.
+    agent_network_default_ttl_seconds: int = 900
+    # Hard ceiling on any sender-supplied expiry, so a peer cannot mint a signal
+    # that votes for a week.
+    agent_network_max_ttl_seconds: int = 86400
+    agent_network_retention_days: int = 30
+
+    # Scheduled re-fetch of URL sources. Without it an attached link is a
+    # permanent snapshot: an agent citing a page that has since been rewritten
+    # shows the old text with a current retrieval time, which is precisely the
+    # kind of quiet staleness the provenance record exists to prevent.
+    #
+    # A changed page becomes a new source record rather than an edit, because
+    # past decisions cite the old one by id. 0 disables the loop.
+    agent_source_refresh_enabled: bool = True
+    agent_source_refresh_interval_seconds: int = 3600
+    # A source is re-fetched once it is older than this.
+    agent_source_max_age_seconds: int = 21_600  # 6 hours
+    # Ceiling per pass, so a workspace with many links cannot monopolise the
+    # loop or hammer one publisher.
+    agent_source_refresh_batch: int = 20
+
+    # ---- Phases 7–8: guarded live venue bridge -------------------------------
+    #
+    # Four independent gates stand between a paper agent and a real order, and
+    # every one of them must be opened deliberately. They are separate settings
+    # rather than one because they fail differently: a flag can be flipped by
+    # mistake, an allowlist cannot silently include everyone, and a shadow record
+    # cannot be faked by configuration at all.
+    #
+    # Comma-separated owner addresses permitted to run live deployments. Empty
+    # means nobody — an unset allowlist denies rather than admits, so forgetting
+    # to configure it cannot be what puts an agent into production.
+    agent_live_beta_addresses: str = ""
+    # Shadow mode runs the entire live path except the submission, recording what
+    # *would* have been sent. A deployment must accumulate this many shadow
+    # decisions before it is eligible for live, so the bridge is exercised
+    # against real market data before it is trusted with an order.
+    agent_shadow_min_decisions: int = 20
+    # Ceiling on a single agent-originated live order, independent of the
+    # account's own limit. Deliberately small: the first real orders should be
+    # boring, and this is the number to raise once they have been.
+    agent_live_max_order_usd: float = 250.0
+    # Venues an agent may reach live. Hyperliquid is Phase 7; Lighter is Phase 8
+    # and stays out until its reconciliation path is proven.
+    agent_live_venues: str = "hyperliquid"
+    # A live order requires a venue position comparison no older than this.
+    #
+    # Without it, "no reconciliation has ever run" is indistinguishable from
+    # "the venue agrees with us" — `detect_drift` returns an empty list in both
+    # cases, and an agent would trade on an unverified picture forever. Today
+    # reconciliation is operator-triggered for Hyperliquid and absent for
+    # Lighter, so this gate is what makes that absence fail closed instead of
+    # fail silent. 0 disables the check and should not be used in production.
+    agent_live_max_reconciliation_age_seconds: int = 900
 
     # Optional outbound proxy for collectors. Exchanges (Binance/Bybit) block many
     # datacenter IPs; set this to an exchange-reachable (residential) proxy when
@@ -244,12 +463,29 @@ class Settings(BaseSettings):
     # env var is never set on the host.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # Regex for production origins: the purp.win apex + any subdomain (www, …) and
-    # the Cloudflare Pages project domain + its per-deploy preview subdomains.
+    # Regex for production origins: the purp.win apex + any subdomain (app, www, …)
+    # and both Cloudflare Pages projects + their per-deploy preview subdomains —
+    # purp-win serves the main site, purp-app serves the agent app at app.purp.win.
     # An origin is allowed if it matches the exact list OR this regex.
     cors_origin_regex: str = (
-        r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev)"
+        r"https://([a-z0-9-]+\.)?(purp\.win|purp-win\.pages\.dev|purp-app\.pages\.dev)"
     )
+
+    # Response security headers (audit item 23). HSTS asserts the browser must
+    # only ever speak HTTPS to this host, which is only true once TLS is
+    # terminated in front of the API -- local dev and plain-HTTP deployments
+    # must not send it, so this defaults off and is an explicit deployment
+    # opt-in (set once the host is served exclusively over HTTPS).
+    security_hsts_enabled: bool = False
+
+    @model_validator(mode="after")
+    def _validate_environment(self) -> "Settings":
+        allowed = {"development", "staging", "production"}
+        if self.environment not in allowed:
+            raise ValueError(
+                f"environment must be one of {sorted(allowed)}, got {self.environment!r}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _resolve_database_url(self) -> "Settings":
@@ -266,11 +502,26 @@ class Settings(BaseSettings):
         # crash-loop the app. Fall back to local sqlite and log loudly so the
         # misconfiguration is visible without taking the API down.
         if not url or "${" in url:
-            print(
-                f"[config] WARNING: database_url empty/unresolved ({url!r}); "
-                "falling back to ephemeral sqlite. Fix PURP_DATABASE_URL / the "
-                "Postgres reference to persist data."
+            # Lazy import: this validator runs during `Settings()` construction,
+            # which happens at import time before `configure_logging` has
+            # necessarily run -- `log_event` degrades gracefully either way
+            # (stdlib logging's last-resort handler still surfaces it), but the
+            # import itself must not create a cycle with the rest of app.config.
+            from .v1.observability.logging import get_logger, log_event
+
+            # Never log the raw value -- a Postgres URL commonly embeds
+            # `user:password@host`, and that shape doesn't match the
+            # field-name-based secret detector (the key here is "url", not
+            # "password"/"token"). Only the coarse reason is safe to log.
+            log_event(
+                get_logger("app.config"), "WARNING", "config.database_url.unresolved",
+                "database_url empty/unresolved; falling back to ephemeral sqlite",
+                reason="empty" if not url else "unresolved_reference",
             )
+            # This lenient fallback keeps dev/CI/tests alive. In staging/
+            # production it is fatal and is rejected at startup by
+            # `validate_database_config` (called from app.main) -- NOT here, so
+            # Settings() construction stays lenient for tests.
             url = "sqlite:///./purp.db"
         # SQLAlchemy requires the modern scheme; some providers still emit the
         # legacy postgres:// prefix.
@@ -282,6 +533,62 @@ class Settings(BaseSettings):
     @property
     def venue_list(self) -> list[str]:
         return [v.strip() for v in self.enabled_venues.split(",") if v.strip()]
+
+    @property
+    def pepper_registry(self):
+        """Build the bounded credential-pepper registry from deployment settings."""
+        from .v1.credentials import PepperRegistry
+
+        try:
+            raw_previous = json.loads(self.agent_key_previous_peppers_json or "{}")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("agent_key_previous_peppers_json must be a JSON object") from exc
+        if not isinstance(raw_previous, dict) or len(raw_previous) > 8:
+            raise ValueError("agent key previous peppers must be an object with at most 8 entries")
+        secrets = {int(version): str(secret).encode() for version, secret in raw_previous.items()}
+        secrets[self.agent_key_pepper_version] = self.agent_key_pepper.encode()
+        return PepperRegistry(
+            current_version=self.agent_key_pepper_version,
+            secrets=secrets,
+        )
+
+    @property
+    def admin_pepper_registry(self):
+        """Build the versioned admin-session pepper registry (never the agent-key one)."""
+        from .v1.admin_credentials import AdminPepperRegistry
+
+        try:
+            raw_previous = json.loads(self.admin_session_previous_peppers_json or "{}")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("admin_session_previous_peppers_json must be a JSON object") from exc
+        if not isinstance(raw_previous, dict) or len(raw_previous) > 8:
+            raise ValueError("admin session previous peppers must be an object with at most 8 entries")
+        secrets = {int(version): str(secret).encode() for version, secret in raw_previous.items()}
+        secrets[self.admin_session_pepper_version] = self.admin_session_pepper.encode()
+        return AdminPepperRegistry(
+            current_version=self.admin_session_pepper_version,
+            secrets=secrets,
+        )
+
+    @property
+    def admin_address_list(self) -> list[str]:
+        """Normalized (lowercased, deduped) admin login allowlist.
+
+        Fails closed: a malformed entry raises rather than being silently
+        dropped, so a typo in the allowlist cannot quietly admit -- or quietly
+        exclude -- an address relative to what the operator intended.
+        """
+        candidates = [a.strip() for a in self.admin_addresses.split(",") if a.strip()]
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            if not re.fullmatch(r"0x[0-9a-fA-F]{40}", candidate):
+                raise ValueError(f"admin_addresses contains a malformed address: {candidate!r}")
+            lowered = candidate.lower()
+            if lowered not in seen:
+                seen.add(lowered)
+                normalized.append(lowered)
+        return normalized
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -313,6 +620,78 @@ class Settings(BaseSettings):
             if address:
                 seen.setdefault(address, None)
         return list(seen)
+
+
+def validate_metrics_config(settings: "Settings") -> None:
+    """Fail startup if a real deployment would expose metrics unauthenticated.
+
+    staging and production MUST set `metrics_token`; a blank token there is
+    almost always an operator forgetting to configure it rather than an
+    intentional choice, so this fails closed (raises) instead of silently
+    running the metrics endpoint open. development has no such requirement --
+    the local convenience exemption is `metrics_allow_unauthenticated_loopback`
+    (checked at request time in a later task, not here).
+    """
+    if settings.environment in {"staging", "production"} and not settings.metrics_token:
+        raise ValueError(
+            f"metrics_token is required when environment={settings.environment!r}; "
+            "set PURP_METRICS_TOKEN before starting the API."
+        )
+
+
+def validate_database_config(settings: "Settings") -> None:
+    """Fail startup (Phase 6 WS5) if a real deployment would run on a database
+    that is not a persistent remote store.
+
+    ``_resolve_database_url`` intentionally falls back to ephemeral SQLite when
+    ``database_url`` is blank or an unresolved ``${...}`` reference, so the app
+    never crash-loops in development/CI. That fallback is CATASTROPHIC in
+    staging/production: accounting state would live in an ephemeral file that
+    vanishes on the next deploy. This guard fails closed there, mirroring
+    ``validate_metrics_config``. It lives here (called at startup) rather than in
+    the ``_resolve_database_url`` model-validator so that ``Settings()``
+    construction stays lenient -- several tests legitimately build a
+    staging/production ``Settings`` with the default SQLite URL.
+
+    Raised for ``staging``/``production`` when the resolved URL:
+      * uses the ``sqlite`` scheme (the ephemeral fallback, or a literal
+        misconfiguration), or
+      * points at a loopback host (``localhost``/``127.0.0.1``/``::1``) -- a
+        production DB on localhost is a misconfiguration.
+    ``development`` is unaffected (local SQLite is the intended default).
+    """
+    if settings.environment not in {"staging", "production"}:
+        return
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    url = settings.database_url or ""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme.startswith("sqlite"):
+        raise RuntimeError(
+            f"database_url resolves to SQLite when environment={settings.environment!r}; "
+            "a persistent remote PostgreSQL database is required. Set a valid "
+            "PURP_DATABASE_URL (this usually means the production DB env var is "
+            "absent or an unresolved reference)."
+        )
+    host = (parts.hostname or "").lower()
+    # Reject any loopback / unspecified address, not just the three literal
+    # forms: 127.0.0.0/8 (e.g. 127.0.0.2), 0.0.0.0, ::, and expanded IPv6
+    # (0:0:...:1) are all misconfigurations for a staging/production DB.
+    is_local = host == "localhost"
+    if not is_local and host:
+        try:
+            addr = ipaddress.ip_address(host)
+            is_local = addr.is_loopback or addr.is_unspecified
+        except ValueError:
+            is_local = False
+    if is_local:
+        raise RuntimeError(
+            f"database_url points at loopback/unspecified host {host!r} when "
+            f"environment={settings.environment!r}; a real remote database is "
+            "required in staging/production."
+        )
 
 
 settings = Settings()

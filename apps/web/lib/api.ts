@@ -1,4 +1,8 @@
 import type {
+  AgentMessageType,
+  AgentNetworkMessage,
+  AgentNetworkPermission,
+  AgentSubscription,
   AssetVenues,
   ExecutionPreview,
   MarketDetail,
@@ -18,6 +22,24 @@ import type {
   AuthSession,
   TradingAccount,
   ExecutionIntent,
+  ExploreAgent,
+  AgentSummary,
+  AgentDetail,
+  AgentRoute,
+  AgentSource,
+  AgentControls,
+  AgentConversationMessage,
+  RouteTest,
+  TestType,
+  AgentDeployment,
+  AgentRun,
+  AgentDecision,
+  AgentPosition,
+  AgentMetrics,
+  AgentActivity,
+  AgentAlert,
+  DecisionEvidence,
+  DecisionExplanation,
 } from "./types";
 
 export const API_BASE =
@@ -181,4 +203,188 @@ export const api = {
     getJson<ExecutionIntent>(`/execution/intents/${intentId}/sync`, {
       method: "POST", headers: authHeaders(token),
     }),
+
+  // ---- Agent Launchpad ------------------------------------------------------
+  // Generation and testing call a model or run a simulation server-side, so they
+  // get generous timeouts and no retries: re-firing a POST that is already doing
+  // paid work would double-spend the agent's budget.
+  agents: (token: string) =>
+    getJson<AgentSummary[]>("/launchpad/agents", { headers: authHeaders(token) }),
+  exploreAgents: () =>
+    getJson<ExploreAgent[]>("/launchpad/explore", { cache: "default" }, { timeoutMs: 5000 }),
+  agent: (token: string, id: number) =>
+    getJson<AgentDetail>(`/launchpad/agents/${id}`, { headers: authHeaders(token) }),
+  createAgent: (token: string, body: { goal_text: string; name?: string; controls?: AgentControls; idempotency_key?: string }) =>
+    getJson<AgentDetail>("/launchpad/agents", {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }, { timeoutMs: 120000, retries: 0 }),
+  archiveAgent: (token: string, id: number) =>
+    getJson<{ archived: boolean }>(`/launchpad/agents/${id}`, {
+      method: "DELETE", headers: authHeaders(token),
+    }),
+  agentMessages: (token: string, id: number) =>
+    getJson<AgentConversationMessage[]>(`/launchpad/agents/${id}/messages`, {
+      headers: authHeaders(token),
+    }),
+  sendAgentMessage: (token: string, id: number, content: string, clientMessageId: string) =>
+    getJson<AgentConversationMessage[]>(`/launchpad/agents/${id}/messages`, {
+      method: "POST", headers: authHeaders(token),
+      body: JSON.stringify({ content, client_message_id: clientMessageId }),
+    }, { timeoutMs: 120000, retries: 0 }),
+  agentSources: (token: string, id: number) =>
+    getJson<AgentSource[]>(`/launchpad/agents/${id}/sources`, { headers: authHeaders(token) }),
+  addAgentSource: (
+    token: string, id: number,
+    body: { source_type: string; value: string; title?: string; venue_slug?: string },
+  ) =>
+    getJson<AgentSource>(`/launchpad/agents/${id}/sources`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }, { timeoutMs: 45000, retries: 0 }),
+  deleteAgentSource: (token: string, id: number, sourceId: number) =>
+    getJson<{ deleted: boolean }>(`/launchpad/agents/${id}/sources/${sourceId}`, {
+      method: "DELETE", headers: authHeaders(token),
+    }),
+  setAgentControls: (token: string, id: number, controls: AgentControls) =>
+    getJson<AgentDetail>(`/launchpad/agents/${id}/controls`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(controls),
+    }, { timeoutMs: 120000, retries: 0 }),
+  generateRoutes: (token: string, id: number, count = 3, instruction?: string) =>
+    getJson<AgentRoute[]>(`/launchpad/agents/${id}/routes/generate`, {
+      method: "POST", headers: authHeaders(token),
+      body: JSON.stringify({ count, instruction }),
+    }, { timeoutMs: 180000, retries: 0 }),
+  agentRoutes: (token: string, id: number) =>
+    getJson<AgentRoute[]>(`/launchpad/agents/${id}/routes`, { headers: authHeaders(token) }),
+  reviseRoute: (token: string, routeId: number, instruction: string) =>
+    getJson<AgentRoute>(`/launchpad/routes/${routeId}/revise`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify({ instruction }),
+    }, { timeoutMs: 180000, retries: 0 }),
+  testRoute: (token: string, routeId: number, testType: TestType = "historical") =>
+    getJson<RouteTest>(`/launchpad/routes/${routeId}/tests`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify({ test_type: testType }),
+    }, { timeoutMs: 180000, retries: 0 }),
+  approveRoute: (token: string, routeId: number) =>
+    getJson<AgentRoute>(`/launchpad/routes/${routeId}/approve`, {
+      method: "POST", headers: authHeaders(token),
+    }),
+
+  // ---- Runtime --------------------------------------------------------------
+  uploadAgentSource: async (token: string, id: number, file: File) => {
+    // Multipart, so no Content-Type header — the browser must set the boundary.
+    const body = new FormData();
+    body.append("file", file);
+    const res = await fetch(`${API_BASE}/launchpad/agents/${id}/sources/upload`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}` }, body,
+    });
+    if (!res.ok) {
+      const detail = await res.json().catch(() => null);
+      throw new Error(detail?.detail ?? `upload failed: ${res.status}`);
+    }
+    return (await res.json()) as AgentSource;
+  },
+  deployAgent: (
+    token: string, id: number,
+    body: { mode?: "paper" | "shadow" | "live"; starting_equity_usd?: number; idempotency_key?: string },
+  ) =>
+    getJson<AgentDeployment>(`/launchpad/agents/${id}/deployments`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }, { retries: 0 }),
+  agentDeployments: (token: string, id: number) =>
+    getJson<AgentDeployment[]>(`/launchpad/agents/${id}/deployments`, {
+      headers: authHeaders(token),
+    }),
+  pauseDeployment: (token: string, id: number) =>
+    getJson<AgentDeployment>(`/launchpad/deployments/${id}/pause`, {
+      method: "POST", headers: authHeaders(token),
+    }),
+  resumeDeployment: (token: string, id: number) =>
+    getJson<AgentDeployment>(`/launchpad/deployments/${id}/resume`, {
+      method: "POST", headers: authHeaders(token),
+    }),
+  killDeployment: (token: string, id: number) =>
+    getJson<AgentDeployment>(`/launchpad/deployments/${id}/kill`, {
+      method: "POST", headers: authHeaders(token),
+    }),
+  runDeploymentNow: (token: string, id: number) =>
+    getJson<AgentRun>(`/launchpad/deployments/${id}/run`, {
+      method: "POST", headers: authHeaders(token),
+    }, { timeoutMs: 120000, retries: 0 }),
+  deploymentRuns: (token: string, id: number) =>
+    getJson<AgentRun[]>(`/launchpad/deployments/${id}/runs`, { headers: authHeaders(token) }),
+  deploymentDecisions: (token: string, id: number, action?: string) =>
+    getJson<AgentDecision[]>(
+      `/launchpad/deployments/${id}/decisions${action ? `?action=${action}` : ""}`,
+      { headers: authHeaders(token) },
+    ),
+  deploymentPositions: (token: string, id: number, includeClosed = false) =>
+    getJson<AgentPosition[]>(
+      `/launchpad/deployments/${id}/positions?include_closed=${includeClosed}`,
+      { headers: authHeaders(token) },
+    ),
+  deploymentMetrics: (token: string, id: number) =>
+    getJson<AgentMetrics[]>(`/launchpad/deployments/${id}/metrics`, {
+      headers: authHeaders(token),
+    }),
+  decisionEvidence: (token: string, decisionId: number) =>
+    getJson<DecisionEvidence>(`/launchpad/decisions/${decisionId}/evidence`, {
+      headers: authHeaders(token),
+    }),
+  explainDecision: (token: string, decisionId: number) =>
+    getJson<DecisionExplanation>(`/launchpad/decisions/${decisionId}/explain`, {
+      method: "POST", headers: authHeaders(token),
+    }, { timeoutMs: 60000, retries: 0 }),
+  agentActivity: (token: string, id: number) =>
+    getJson<AgentActivity[]>(`/launchpad/agents/${id}/activity`, { headers: authHeaders(token) }),
+  agentAlerts: (token: string, id: number) =>
+    getJson<AgentAlert[]>(`/launchpad/agents/${id}/alerts`, { headers: authHeaders(token) }),
+
+  // ---- Agent network (§13) --------------------------------------------------
+  // A denied send returns 404 rather than 403, deliberately indistinguishable
+  // from a recipient that does not exist — otherwise this endpoint would let
+  // anyone enumerate other users' agents by probing ids.
+  agentNetworkMessages: (token: string, id: number) =>
+    getJson<AgentNetworkMessage[]>(`/launchpad/agents/${id}/network/messages`, {
+      headers: authHeaders(token),
+    }),
+  sendAgentNetworkMessage: (
+    token: string, id: number,
+    body: {
+      recipient_agent_id?: number | null; message_type: AgentMessageType; symbol?: string;
+      body?: string; confidence?: number | null; ttl_seconds?: number | null;
+      in_reply_to_id?: number | null;
+    },
+  ) =>
+    getJson<AgentNetworkMessage>(`/launchpad/agents/${id}/network/messages`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }, { retries: 0 }),
+  agentNetworkPermissions: (token: string, id: number) =>
+    getJson<AgentNetworkPermission[]>(`/launchpad/agents/${id}/network/permissions`, {
+      headers: authHeaders(token),
+    }),
+  setAgentNetworkPermission: (
+    token: string, id: number,
+    body: {
+      counterparty_agent_id?: number | null; allow: boolean;
+      allowed_types?: AgentMessageType[]; max_messages_per_hour?: number; note?: string;
+    },
+  ) =>
+    getJson<AgentNetworkPermission>(`/launchpad/agents/${id}/network/permissions`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }, { retries: 0 }),
+  revokeAgentNetworkPermission: (token: string, id: number, permissionId: number) =>
+    getJson<{ status: string }>(
+      `/launchpad/agents/${id}/network/permissions/${permissionId}`,
+      { method: "DELETE", headers: authHeaders(token) },
+    ),
+  agentSubscriptions: (token: string, id: number) =>
+    getJson<AgentSubscription[]>(`/launchpad/agents/${id}/subscriptions`, {
+      headers: authHeaders(token),
+    }),
+  subscribeToAgent: (
+    token: string, id: number,
+    body: { publisher_agent_id: number; symbol?: string; active?: boolean },
+  ) =>
+    getJson<AgentSubscription>(`/launchpad/agents/${id}/subscriptions`, {
+      method: "POST", headers: authHeaders(token), body: JSON.stringify(body),
+    }, { retries: 0 }),
 };

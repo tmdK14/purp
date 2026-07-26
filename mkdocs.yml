@@ -1,0 +1,44 @@
+# MkDocs site scaffold for docs.purp.win (Purp V1 documentation set).
+#
+# AUTHORED, NOT DEPLOYED. This file is a minimal scaffold committed as part of
+# Phase 6 WS6. The live docs.purp.win site is UNVERIFIED: nothing here has been
+# built or served, and `mkdocs build`/`mkdocs serve` have NOT been run. Do not
+# treat the presence of this file as evidence of a deployed site.
+#
+# The nav below references the 18 documents of the V1 set. Reused docs live
+# under docs/v1/; the two reconciliation/recovery runbooks live under
+# docs/v1/runbooks/.
+
+site_name: Purp V1 Docs
+site_description: Paper-only Purp V1 developer and operator documentation.
+site_url: https://docs.purp.win/
+docs_dir: docs/v1
+theme:
+  name: material
+
+nav:
+  - Home: README.md
+  - Getting started:
+      - Quickstart: quickstart.md
+      - SDK guide: sdk-guide.md
+      - Authentication & sessions: authentication.md
+      - Agent lifecycle: agent-lifecycle.md
+  - Protocol & contract:
+      - Runtime protocol: runtime-protocol.md
+      - API contract: api-contract.md
+      - Execution model: execution-model.md
+      - Error codes & idempotency: error-codes.md
+  - Domain & accounting:
+      - Domain model: domain-model.md
+      - Vault accounting: vault-accounting.md
+      - Database: database.md
+  - Operations:
+      - Admin controls: admin-controls.md
+      - Feature flags: feature-flags.md
+      - Observability: observability.md
+      - Alerts: alerts.md
+      - Deploy config: deploy-config.md
+      - Security review: security-review.md
+  - Runbooks:
+      - Reconciliation: runbooks/reconciliation.md
+      - Recovery: runbooks/recovery.md
