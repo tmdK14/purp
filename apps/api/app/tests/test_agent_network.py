@@ -36,6 +36,15 @@ OWNER_TOKEN = "owner-token"
 STRANGER_TOKEN = "stranger-token"
 
 
+@pytest.fixture(autouse=True)
+def _enable_agent_network(monkeypatch):
+    """These tests exercise the agent-to-agent network, which ships DISABLED by
+    default in V1 (Phase 6 WS7: `agent_network_enabled=False`). Enable it
+    explicitly so the intent is affirmative rather than inherited from a default.
+    """
+    monkeypatch.setattr(settings, "agent_network_enabled", True)
+
+
 @pytest.fixture()
 def engine():
     eng = create_engine(

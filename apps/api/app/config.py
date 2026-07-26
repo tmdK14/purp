@@ -377,7 +377,12 @@ class Settings(BaseSettings):
     # Agent-to-agent network. Off by default: it is the one subsystem where an
     # agent's inputs are authored by another user's agent, so it should be an
     # affirmative choice rather than something a deployment inherits.
-    agent_network_enabled: bool = True
+    # Phase 6 WS7 (release-controls): defaults OFF for V1. Agent-to-agent
+    # networking exposes an agent to inputs authored by other users' agents, so
+    # it must be an affirmative production opt-in (env override or allowlist),
+    # never inherited by default. All four read sites in
+    # `services/agent_network.py` already fail closed when this is False.
+    agent_network_enabled: bool = False
     # Fallback ceiling for senders with no per-permission limit. A grant may set
     # its own lower `max_messages_per_hour`; the tighter of the two wins.
     agent_network_max_messages_per_hour: int = 60

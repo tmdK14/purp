@@ -381,18 +381,20 @@ def test_runtime_credential_cannot_read_private_investor_data(client, seeded_run
     assert resp.status_code in (401, 403), resp.text
 
 
-def test_runtime_credential_cannot_enable_live_mode(client, seeded_runtime_cred):
+@pytest.mark.parametrize("live_flag", ["restricted_live_enabled", "public_live_enabled"])
+def test_runtime_credential_cannot_enable_live_mode(client, seeded_runtime_cred, live_flag):
     """enable live mode: no runtime route ever sets ``restricted_live_enabled``
     or ``public_live_enabled`` (app/config.py:293-294) -- the only place they
     are ever written is ``set_feature_override`` (feature_flags.py:102),
     which backs the admin-only PUT /v1/admin/feature-flags (routes.py:1754).
+    Phase 6 WS7: asserted for BOTH live flags.
     """
     cred, _agent_id, _vault_id = seeded_runtime_cred
     resp = client.put(
         "/v1/admin/feature-flags",
         headers=runtime_headers(cred),
         json={
-            "flag": "restricted_live_enabled",
+            "flag": live_flag,
             "subject_type": "global",
             "subject_id": "global",
             "enabled": True,
