@@ -513,6 +513,10 @@ class Settings(BaseSettings):
                 "database_url empty/unresolved; falling back to ephemeral sqlite",
                 reason="empty" if not url else "unresolved_reference",
             )
+            # This lenient fallback keeps dev/CI/tests alive. In staging/
+            # production it is fatal and is rejected at startup by
+            # `validate_database_config` (called from app.main) -- NOT here, so
+            # Settings() construction stays lenient for tests.
             url = "sqlite:///./purp.db"
         # SQLAlchemy requires the modern scheme; some providers still emit the
         # legacy postgres:// prefix.
@@ -627,6 +631,61 @@ def validate_metrics_config(settings: "Settings") -> None:
         raise ValueError(
             f"metrics_token is required when environment={settings.environment!r}; "
             "set PURP_METRICS_TOKEN before starting the API."
+        )
+
+
+def validate_database_config(settings: "Settings") -> None:
+    """Fail startup (Phase 6 WS5) if a real deployment would run on a database
+    that is not a persistent remote store.
+
+    ``_resolve_database_url`` intentionally falls back to ephemeral SQLite when
+    ``database_url`` is blank or an unresolved ``${...}`` reference, so the app
+    never crash-loops in development/CI. That fallback is CATASTROPHIC in
+    staging/production: accounting state would live in an ephemeral file that
+    vanishes on the next deploy. This guard fails closed there, mirroring
+    ``validate_metrics_config``. It lives here (called at startup) rather than in
+    the ``_resolve_database_url`` model-validator so that ``Settings()``
+    construction stays lenient -- several tests legitimately build a
+    staging/production ``Settings`` with the default SQLite URL.
+
+    Raised for ``staging``/``production`` when the resolved URL:
+      * uses the ``sqlite`` scheme (the ephemeral fallback, or a literal
+        misconfiguration), or
+      * points at a loopback host (``localhost``/``127.0.0.1``/``::1``) -- a
+        production DB on localhost is a misconfiguration.
+    ``development`` is unaffected (local SQLite is the intended default).
+    """
+    if settings.environment not in {"staging", "production"}:
+        return
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    url = settings.database_url or ""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme.startswith("sqlite"):
+        raise RuntimeError(
+            f"database_url resolves to SQLite when environment={settings.environment!r}; "
+            "a persistent remote PostgreSQL database is required. Set a valid "
+            "PURP_DATABASE_URL (this usually means the production DB env var is "
+            "absent or an unresolved reference)."
+        )
+    host = (parts.hostname or "").lower()
+    # Reject any loopback / unspecified address, not just the three literal
+    # forms: 127.0.0.0/8 (e.g. 127.0.0.2), 0.0.0.0, ::, and expanded IPv6
+    # (0:0:...:1) are all misconfigurations for a staging/production DB.
+    is_local = host == "localhost"
+    if not is_local and host:
+        try:
+            addr = ipaddress.ip_address(host)
+            is_local = addr.is_loopback or addr.is_unspecified
+        except ValueError:
+            is_local = False
+    if is_local:
+        raise RuntimeError(
+            f"database_url points at loopback/unspecified host {host!r} when "
+            f"environment={settings.environment!r}; a real remote database is "
+            "required in staging/production."
         )
 
 

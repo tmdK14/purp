@@ -77,3 +77,33 @@ jobs:
       - name: Exercise Redis multi-worker gates
         run: python -m pytest app/tests/redis_release_gate.py -q
       - run: python -m pytest -q
+
+  # ---------------------------------------------------------------------------
+  # AUTHORED, NOT EXECUTED (Phase 6 WS5: local build + verify, no deploy).
+  # Documents the Railway deploy of the API + worker services. It can NEVER run
+  # in normal CI: the `PURP_ENABLE_DEPLOY` repo variable does not exist, so the
+  # `if` guard is always false. Enabling deploy is an explicit, currently-absent
+  # opt-in for a future, separately-approved release. No real secrets are
+  # stored -- every `secrets.*` reference is a placeholder.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy (Railway) -- authored, not executed
+    needs: verify
+    if: ${{ github.ref == 'refs/heads/main' && vars.PURP_ENABLE_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Railway CLI
+        run: npm i -g @railway/cli
+      - name: Deploy API service (schema migrates on boot via app.main:init_db)
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service purp-api --detach
+      - name: Deploy worker service (PURP_AGENT_WORKER_ENABLED=true; never migrates)
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service purp-worker --detach

@@ -25,7 +25,7 @@ from .api import (
     routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
     routes_marketplace, routes_markets, routes_venues, routes_wallets,
 )
-from .config import settings, validate_metrics_config
+from .config import settings, validate_database_config, validate_metrics_config
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_discovery import discover_wallets_once
@@ -110,6 +110,9 @@ async def lifespan(app: FastAPI):
     # abort startup rather than silently serve unauthenticated metrics or emit
     # per-process counters that look plausible but are quietly wrong.
     validate_metrics_config(settings)
+    # Phase 6 WS5: a staging/production deployment must not silently run on
+    # ephemeral SQLite or a localhost DB (accounting state would not persist).
+    validate_database_config(settings)
     assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless
