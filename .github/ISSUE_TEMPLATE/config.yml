@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Purp documentation
+    url: https://github.com/purp/purp/tree/main/docs
+    about: Check the docs and operator runbooks before opening an issue.
+  - name: Security disclosure
+    url: https://github.com/purp/purp/security/policy
+    about: Please report security vulnerabilities privately, not as public issues.
