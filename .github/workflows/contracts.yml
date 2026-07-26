@@ -44,6 +44,8 @@ jobs:
         with:
           repository: tmdK14/purp-agent-kit
           ref: 91619e2f15e60c110a149f2d3c6f4cb4794e36d5
+          token: ${{ secrets.CROSS_REPO_TOKEN }}
+          persist-credentials: false
           path: purp-agent-kit
       - uses: actions/setup-python@v5
         with:
