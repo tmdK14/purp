@@ -217,6 +217,38 @@ def _alembic_config():
     return cfg
 
 
+def repository_alembic_heads() -> list[str]:
+    """Every Alembic head revision defined by the repository's migration scripts.
+
+    Read from the migration files themselves (never a hardcoded revision), so
+    callers follow the real head across future migrations.
+    """
+    from alembic.script import ScriptDirectory
+
+    scripts = ScriptDirectory.from_config(_alembic_config())
+    return list(scripts.get_heads())
+
+
+def repository_alembic_head() -> str:
+    """The single current repository migration head.
+
+    Fails clearly (never silently) when the repository has zero heads or a
+    branched history with more than one head, so a release gate can compare the
+    database's current revision to a definite, derived target.
+    """
+    heads = repository_alembic_heads()
+    if len(heads) == 0:
+        raise AssertionError(
+            "no Alembic head revision found in the repository migrations"
+        )
+    if len(heads) > 1:
+        raise AssertionError(
+            f"multiple Alembic head revisions found ({len(heads)}): "
+            f"{sorted(heads)}; the migration history must resolve to a single head"
+        )
+    return heads[0]
+
+
 def _objects_created_by(script) -> set[str]:
     """Schema objects a revision's upgrade() adds, read from its source.
 

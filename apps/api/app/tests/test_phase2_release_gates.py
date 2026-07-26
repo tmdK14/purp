@@ -13,7 +13,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "contracts.yml"
 POSTGRES_GATE = Path(__file__).with_name("postgres_release_gate.py")
 REDIS_GATE = Path(__file__).with_name("redis_release_gate.py")
 LIVE_SDK_GATE = ROOT / "scripts" / "verify_live_sdk.py"
-AGENT_KIT_REVISION = "91619e2f15e60c110a149f2d3c6f4cb4794e36d5"
+AGENT_KIT_REVISION = "4d937a00b86e59422901233367e9d8e16d3bb851"
 
 
 def test_backend_ci_runs_migrations_contracts_and_full_tests_on_postgresql():
