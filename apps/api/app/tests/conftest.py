@@ -12,8 +12,43 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
+import pytest
 from sqlalchemy import event
 from sqlmodel import Session
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_rate_limiter():
+    """Keep the module-level ``runtime_rate_limiter`` singleton in single-process
+    (in-memory) mode for every test.
+
+    Test isolation: in CI a live Redis service is reachable at the default
+    ``runtime_redis_url``. A test that enters the FastAPI lifespan (e.g.
+    ``with TestClient(app):``) calls ``runtime_rate_limiter.startup()``, which
+    permanently flips the *shared singleton* into Redis mode. From then on
+    ``hit()`` uses Redis, each test's ``_local.clear()`` becomes a no-op, and
+    every ``TestClient`` request (all from host ``testclient``) accumulates in a
+    single Redis fixed-window bucket -- so later runtime tests receive ``429``
+    where they expect ``200``/``426``. Locally there is no Redis, so ``startup``
+    fails closed to the in-memory path and nothing leaks, which is why this only
+    manifested on CI.
+
+    There is no public ``shutdown()`` that clears the backend reference, so this
+    fixture resets the private state directly (test-only): drop the Redis
+    reference and clear the local buckets before and after every test. Dedicated
+    Redis/rate-limiter tests construct their own limiter instances and are
+    unaffected; a test that genuinely needs the singleton in Redis mode must opt
+    in explicitly within its own body.
+    """
+    from app.main import runtime_rate_limiter
+
+    runtime_rate_limiter._redis = None
+    runtime_rate_limiter._local.clear()
+    try:
+        yield
+    finally:
+        runtime_rate_limiter._redis = None
+        runtime_rate_limiter._local.clear()
 
 
 class QueryCounter:
