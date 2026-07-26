@@ -379,15 +379,21 @@ def test_end_to_end_submit_path_issues_a_bounded_query_count(client):
 OWNER_LISTS = ("trade-intents", "risk-decisions", "orders", "fills")
 
 
-def _seed_chain(engine, seeded, n: int) -> None:
+def _seed_chain(engine, seeded, n: int, *, batch_tag: str) -> None:
     """Insert ``n`` full intent -> decision -> order -> fill chains for the agent.
 
     Every owner list read then has ``n`` rows to page over, so the query-count
     comparison at 5 vs 50 rows is meaningful for all four endpoints at once.
+
+    ``batch_tag`` is an explicit, deterministic discriminator so ids are unique
+    across successive calls (both use ``index`` 0..n-1 for the same agent). A
+    previous ``id(object())`` suffix reused freed CPython addresses and collided
+    across calls, violating the ``(deployment_id, client_intent_id)`` uniqueness
+    on some interpreter versions.
     """
     with Session(engine) as session:
         for index in range(n):
-            tag = f"{seeded['agent_id']}-{index}-{id(object())}"
+            tag = f"{seeded['agent_id']}-{batch_tag}-{index}"
             intent = TradeIntent(
                 agent_id=seeded["agent_id"],
                 agent_version_id=seeded["version_id"],
@@ -461,10 +467,10 @@ def _count_list_queries(client, path: str) -> int:
 
 
 def test_owner_list_reads_are_o1_in_the_row_count(client):
-    _seed_chain(client.engine, client.seeded, 5)
+    _seed_chain(client.engine, client.seeded, 5, batch_tag="small")
     with_five = {path: _count_list_queries(client, path) for path in OWNER_LISTS}
 
-    _seed_chain(client.engine, client.seeded, 45)  # 50 rows total
+    _seed_chain(client.engine, client.seeded, 45, batch_tag="large")  # 50 rows total
     with_fifty = {path: _count_list_queries(client, path) for path in OWNER_LISTS}
 
     # The read is a single statement plus fixed auth/ownership lookups; growing
@@ -475,3 +481,15 @@ def test_owner_list_reads_are_o1_in_the_row_count(client):
             with_five[path],
             with_fifty[path],
         )
+
+    # Both seed batches must generate globally-unique client_intent_ids for this
+    # deployment (guards the deterministic batch_tag against a regression to the
+    # reuse-prone id(object()) that collided on the unique constraint).
+    with Session(client.engine) as session:
+        seeded_intent_ids = session.exec(
+            select(TradeIntent.client_intent_id).where(
+                TradeIntent.deployment_id == client.seeded["deployment_id"]
+            )
+        ).all()
+    assert len(seeded_intent_ids) == 50
+    assert len(set(seeded_intent_ids)) == len(seeded_intent_ids)
