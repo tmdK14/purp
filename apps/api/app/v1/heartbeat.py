@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from ..config import settings
-from ..models import AgentDeployment
+from ..models import AgentDeployment, StrategyAgent
 from .errors import ErrorCode, V1Error
 from .credentials import TERMINAL_DEPLOYMENT_STATUSES
 from .models import AgentApiKey, RuntimeEvent, RuntimeHeartbeatRetiredBoot
@@ -32,6 +32,30 @@ def _as_utc(value: datetime) -> datetime:
 def database_now(session: Session) -> datetime:
     """Read the authoritative time from the current database connection."""
     return _as_utc(session.exec(select(func.current_timestamp())).one())
+
+
+def lock_agent(session: Session, agent_id: int) -> None:
+    """Lock the owning agent row *before* its deployment row.
+
+    Establishes a single global lock order shared with the owner-side pause path
+    (``transition_owner_deployment`` locks ``strategy_agents`` then
+    ``agent_deployments``): agent first, deployment second. Without this, a
+    heartbeat locks the deployment first and then takes an implicit
+    ``FOR KEY SHARE`` on the agent (via the ``RuntimeEvent`` foreign-key insert),
+    which is the reverse order and deadlocks a concurrent pause on PostgreSQL.
+
+    Uses ``FOR KEY SHARE`` -- the same strength the later FK insert would take --
+    so ordinary heartbeats do not serialize against each other, while still
+    conflicting with the pause's ``FOR UPDATE`` on the agent row. No-op on
+    SQLite, which has no row-level locking.
+    """
+    if session.bind is None or session.bind.dialect.name != "postgresql":
+        return
+    session.exec(
+        select(StrategyAgent)
+        .where(StrategyAgent.id == agent_id)
+        .with_for_update(read=True, key_share=True)
+    ).one_or_none()
 
 
 def lock_deployment(session: Session, deployment_id: int) -> AgentDeployment:
@@ -471,6 +495,10 @@ def accept_heartbeat(
 ) -> HeartbeatOut:
     """Accept one authenticated heartbeat in an atomic, guarded transaction."""
     try:
+        # Lock the owning agent row before the deployment row so this path and
+        # the owner-side pause path share one global lock order (agent ->
+        # deployment), preventing a pause/heartbeat deadlock on PostgreSQL.
+        lock_agent(session, principal.agent_id)
         deployment = lock_deployment(session, principal.deployment_id)
         if deployment.agent_id != principal.agent_id:
             raise V1Error(

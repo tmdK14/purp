@@ -358,6 +358,87 @@ def test_postgresql_pause_and_heartbeat_race_cannot_restore_owner_paused_authori
         assert deployment.status == "paused"
 
 
+def test_postgresql_pause_and_heartbeat_race_never_deadlocks_over_many_iterations():
+    """Regression for the pause/heartbeat lock-order deadlock (SQLSTATE 40P01).
+
+    With pause and heartbeat sharing one global lock order (agent -> deployment),
+    the race must resolve cleanly every time: no deadlock (or any error) escapes,
+    both threads always finish (connections/transactions are released), a
+    committed pause is never silently reversed by the racing heartbeat, and the
+    deployment is left in a single valid state -- never partial.
+    """
+    iterations = 20
+    for iteration in range(iterations):
+        seed = _seed_runtime(credential=True)
+        principal = _principal(seed)
+        start = threading.Barrier(2)
+        failures: list[str] = []
+        lock = threading.Lock()
+
+        def pause_once() -> None:
+            try:
+                with Session(ENGINE) as session:
+                    agent = session.get(StrategyAgent, seed.agent_id)
+                    assert agent is not None
+                    start.wait(timeout=10)
+                    transition_owner_deployment(
+                        session,
+                        Principal(
+                            address=seed.owner,
+                            scopes=frozenset({"account:trade"}),
+                        ),
+                        agent,
+                        action="pause",
+                        idempotency_key=f"postgres-pause-loop-{uuid4().hex}",
+                    )
+            except BaseException as error:  # pragma: no cover - reported by assertion
+                with lock:
+                    failures.append(repr(error))
+
+        def heartbeat_once() -> None:
+            try:
+                with Session(ENGINE) as session:
+                    start.wait(timeout=10)
+                    accept_heartbeat(
+                        session,
+                        principal,
+                        HeartbeatRequest(
+                            runtime_boot_id=f"postgres-loop-{uuid4().hex}",
+                            sequence=1,
+                            runtime_status="healthy",
+                            runtime_language="python",
+                            uptime_seconds=1,
+                        ),
+                    )
+            except BaseException as error:  # pragma: no cover - reported by assertion
+                with lock:
+                    failures.append(repr(error))
+
+        workers = [
+            threading.Thread(target=pause_once),
+            threading.Thread(target=heartbeat_once),
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=20)
+
+        assert not failures, f"iteration {iteration}: {failures}"
+        assert all(not worker.is_alive() for worker in workers), (
+            f"iteration {iteration}: a worker hung (transaction not released)"
+        )
+        with Session(ENGINE) as session:
+            deployment = session.get(AgentDeployment, seed.deployment_id)
+            assert deployment is not None
+            assert deployment.status == "paused", (
+                f"iteration {iteration}: heartbeat reversed a committed pause"
+            )
+            agent = session.get(StrategyAgent, seed.agent_id)
+            assert agent is not None and agent.status == "paused", (
+                f"iteration {iteration}: agent state is partial/invalid"
+            )
+
+
 def test_postgresql_rotation_lock_mints_one_replacement_without_secret_persistence():
     seed = _seed_runtime(credential=True)
     assert seed.credential_id is not None
