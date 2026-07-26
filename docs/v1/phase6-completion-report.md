@@ -33,6 +33,21 @@ live/real-money execution. `restricted_live`/`public_live` remain off and
 impossible at the DB/flag layer. Deploy/publish CI stages are authored but never
 executed. Nothing was pushed, merged, tagged, or published.
 
+### 2a. Governance disclosure (BINDING)
+
+WS1–WS3 were approved and frozen by the owner following the full
+`spec → owner review → implementation plan → execution` sequence (committed
+plans exist under `docs/superpowers/plans/`). **WS4–WS7 did NOT follow that
+sequence:** their specifications were **self-approved under a delegated-autonomy
+instruction and were not submitted for the owner spec-review gate**, and **no
+pre-implementation plan was written** for any of WS4–WS7 (`docs/superpowers/plans/`
+contains files for ws1–ws3 only). WS4–WS7 therefore remain **implementation
+release candidates pending owner audit**, NOT owner-approved frozen workstreams.
+This report records local build-and-verification results only; it does not
+assert owner approval. The post-implementation as-built review of WS4–WS7 is at
+`docs/v1/phase6-ws4-ws7-as-built-review.md` (an as-built record, explicitly
+**not** a retroactive pre-implementation plan).
+
 ## 3. Workstream summary (heads + suites)
 
 | WS | Scope | Backend head (code / evidence) | Frontend | Suite |
@@ -160,7 +175,7 @@ enforced until a CI gzip baseline is captured.
 - **Deferred:** worker-process scraped metrics + Prometheus multiprocess mode;
   frontend operational-signal call-site wiring + under-review badge rendering.
 
-## 12. Prohibitions honored & sign-off
+## 12. Prohibitions honored & Local build-and-verification conclusion
 
 No push, npm publish, deploy, merge, or tag was performed in any repo. Real-money
 execution remains impossible at the DB layer and disabled at every flag;
@@ -171,4 +186,8 @@ review finding across WS1–WS7 was fixed and re-verified before its freeze. The
 only open items are the externally-UNVERIFIED infrastructure exercises in §11,
 which require real staging/production infrastructure outside this local scope.
 
-**Phase 6 status: COMPLETE (local build + verify). Frozen at the heads in §3.**
+**Phase 6 local build-and-verification status: COMPLETE for WS1–WS7 at the heads
+in §3.** This is a local build-and-verify conclusion, **not** an owner approval:
+WS1–WS3 are owner-approved and frozen; **WS4–WS7 are release candidates pending
+owner review** (see §2a). All externally-UNVERIFIED items in §11 remain
+UNVERIFIED and require real infrastructure outside this local scope.
