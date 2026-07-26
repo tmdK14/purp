@@ -398,13 +398,22 @@ def _external_consumer(agent_kit: Path, temp: Path) -> Path:
             "npm_config_update_notifier": "false",
         }
     )
+    # Install the exact packed tarballs from the isolated consumer using normal
+    # registry access. `--offline` is deliberately NOT used: a clean GitHub
+    # runner has no populated npm cache, so an offline install of the packed
+    # consumer fails with ENOTCACHED on the first uncached transitive dependency
+    # (e.g. the CLI's `commander`). `--ignore-scripts` blocks tarball lifecycle
+    # scripts; `--no-audit`/`--no-fund` keep the install quiet and deterministic.
+    # The tarballs' existence is already asserted by `_pack` before this runs.
     _run(
         [
             _npm(),
             "install",
             "--no-save",
             "--package-lock=false",
-            "--offline",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
             str(protocol),
             str(sdk),
             str(cli),
@@ -425,8 +434,8 @@ def _configure_database(temp: Path) -> dict[str, str]:
             "PURP_AGENT_KEY_PEPPER": "live-sdk-proof-test-pepper",
             "PURP_AGENT_KEY_PEPPER_VERSION": "77",
             "PURP_AGENT_KEY_PREVIOUS_PEPPERS_JSON": "{}",
-            "PURP_RUNTIME_PROTOCOL_SUPPORTED": "2.0",
-            "PURP_RUNTIME_SDK_SUPPORTED": "0.2.0",
+            "PURP_RUNTIME_PROTOCOL_SUPPORTED": "3.0",
+            "PURP_RUNTIME_SDK_SUPPORTED": "0.3.0",
             "PURP_RUNTIME_REDIS_URL": "",
             "PURP_RUNTIME_REQUIRE_REDIS": "false",
             "PURP_RETENTION_INTERVAL_SECONDS": "0",
@@ -475,7 +484,7 @@ def _seed_runtime() -> tuple[str, object]:
         version = AgentVersion(
             agent_id=agent.id,
             version_number=1,
-            runtime_protocol_version="2.0",
+            runtime_protocol_version="3.0",
             activated_at=now,
         )
         vault = Vault(
@@ -626,8 +635,8 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
         base_url = f"http://127.0.0.1:{port}"
         common_headers = {
             "Authorization": f"Bearer {credential}",
-            "X-Purp-Protocol-Version": "2.0",
-            "X-Purp-SDK-Version": "0.2.0",
+            "X-Purp-Protocol-Version": "3.0",
+            "X-Purp-SDK-Version": "0.3.0",
         }
         missing_runtime = httpx.get(
             f"{base_url}/v1/runtime/capabilities",
@@ -643,7 +652,7 @@ def _serve_and_probe(consumer: Path, credential: str, engine: object) -> dict[st
             f"{base_url}/v1/runtime/capabilities",
             headers=common_headers
             | {
-                "X-Purp-Runtime-Version": "strict-auth-probe/0.2.0",
+                "X-Purp-Runtime-Version": "strict-auth-probe/0.3.0",
                 "X-Purp-Agent-Version": "invalid agent version",
             },
             timeout=10,
