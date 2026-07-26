@@ -16,6 +16,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine, select
 
+from app.database import repository_alembic_head
 from app.models import AgentDeployment, AuditEvent, StrategyAgent
 from app.services.auth import Principal
 from app.v1.credentials import PepperRegistry, issue_credential, rotate_credential
@@ -39,7 +40,6 @@ from app.v1.schemas import DraftDeploymentCreate, HeartbeatRequest
 POSTGRES_DSN = os.environ["PURP_TEST_POSTGRES_DSN"]
 ENGINE = create_engine(POSTGRES_DSN, pool_pre_ping=True)
 assert ENGINE.dialect.name == "postgresql"
-MIGRATION_HEAD = "74ac0c85427e"
 
 
 @dataclass(frozen=True)
@@ -139,13 +139,17 @@ def _principal(seed: SeededRuntime) -> RuntimePrincipal:
 
 
 def test_postgresql_service_is_real_and_at_migration_head():
+    # Derive the target from the repository's migration scripts rather than a
+    # manually maintained revision string, so this gate follows the real head
+    # across future migrations instead of failing after the next one.
+    head = repository_alembic_head()
     with ENGINE.connect() as connection:
         assert connection.dialect.name == "postgresql"
         assert "PostgreSQL" in connection.execute(text("select version()")).scalar_one()
         revision = connection.execute(
             text("select version_num from alembic_version")
         ).scalar_one()
-    assert revision == MIGRATION_HEAD
+    assert revision == head
 
 
 def test_postgresql_unique_claim_race_has_one_completed_winner():
