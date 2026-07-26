@@ -16,6 +16,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine, select
 
+from app.database import repository_alembic_head
 from app.models import AgentDeployment, AuditEvent, StrategyAgent
 from app.services.auth import Principal
 from app.v1.credentials import PepperRegistry, issue_credential, rotate_credential
@@ -39,7 +40,6 @@ from app.v1.schemas import DraftDeploymentCreate, HeartbeatRequest
 POSTGRES_DSN = os.environ["PURP_TEST_POSTGRES_DSN"]
 ENGINE = create_engine(POSTGRES_DSN, pool_pre_ping=True)
 assert ENGINE.dialect.name == "postgresql"
-MIGRATION_HEAD = "74ac0c85427e"
 
 
 @dataclass(frozen=True)
@@ -139,13 +139,17 @@ def _principal(seed: SeededRuntime) -> RuntimePrincipal:
 
 
 def test_postgresql_service_is_real_and_at_migration_head():
+    # Derive the target from the repository's migration scripts rather than a
+    # manually maintained revision string, so this gate follows the real head
+    # across future migrations instead of failing after the next one.
+    head = repository_alembic_head()
     with ENGINE.connect() as connection:
         assert connection.dialect.name == "postgresql"
         assert "PostgreSQL" in connection.execute(text("select version()")).scalar_one()
         revision = connection.execute(
             text("select version_num from alembic_version")
         ).scalar_one()
-    assert revision == MIGRATION_HEAD
+    assert revision == head
 
 
 def test_postgresql_unique_claim_race_has_one_completed_winner():
@@ -352,6 +356,87 @@ def test_postgresql_pause_and_heartbeat_race_cannot_restore_owner_paused_authori
         deployment = session.get(AgentDeployment, seed.deployment_id)
         assert deployment is not None
         assert deployment.status == "paused"
+
+
+def test_postgresql_pause_and_heartbeat_race_never_deadlocks_over_many_iterations():
+    """Regression for the pause/heartbeat lock-order deadlock (SQLSTATE 40P01).
+
+    With pause and heartbeat sharing one global lock order (agent -> deployment),
+    the race must resolve cleanly every time: no deadlock (or any error) escapes,
+    both threads always finish (connections/transactions are released), a
+    committed pause is never silently reversed by the racing heartbeat, and the
+    deployment is left in a single valid state -- never partial.
+    """
+    iterations = 20
+    for iteration in range(iterations):
+        seed = _seed_runtime(credential=True)
+        principal = _principal(seed)
+        start = threading.Barrier(2)
+        failures: list[str] = []
+        lock = threading.Lock()
+
+        def pause_once() -> None:
+            try:
+                with Session(ENGINE) as session:
+                    agent = session.get(StrategyAgent, seed.agent_id)
+                    assert agent is not None
+                    start.wait(timeout=10)
+                    transition_owner_deployment(
+                        session,
+                        Principal(
+                            address=seed.owner,
+                            scopes=frozenset({"account:trade"}),
+                        ),
+                        agent,
+                        action="pause",
+                        idempotency_key=f"postgres-pause-loop-{uuid4().hex}",
+                    )
+            except BaseException as error:  # pragma: no cover - reported by assertion
+                with lock:
+                    failures.append(repr(error))
+
+        def heartbeat_once() -> None:
+            try:
+                with Session(ENGINE) as session:
+                    start.wait(timeout=10)
+                    accept_heartbeat(
+                        session,
+                        principal,
+                        HeartbeatRequest(
+                            runtime_boot_id=f"postgres-loop-{uuid4().hex}",
+                            sequence=1,
+                            runtime_status="healthy",
+                            runtime_language="python",
+                            uptime_seconds=1,
+                        ),
+                    )
+            except BaseException as error:  # pragma: no cover - reported by assertion
+                with lock:
+                    failures.append(repr(error))
+
+        workers = [
+            threading.Thread(target=pause_once),
+            threading.Thread(target=heartbeat_once),
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=20)
+
+        assert not failures, f"iteration {iteration}: {failures}"
+        assert all(not worker.is_alive() for worker in workers), (
+            f"iteration {iteration}: a worker hung (transaction not released)"
+        )
+        with Session(ENGINE) as session:
+            deployment = session.get(AgentDeployment, seed.deployment_id)
+            assert deployment is not None
+            assert deployment.status == "paused", (
+                f"iteration {iteration}: heartbeat reversed a committed pause"
+            )
+            agent = session.get(StrategyAgent, seed.agent_id)
+            assert agent is not None and agent.status == "paused", (
+                f"iteration {iteration}: agent state is partial/invalid"
+            )
 
 
 def test_postgresql_rotation_lock_mints_one_replacement_without_secret_persistence():

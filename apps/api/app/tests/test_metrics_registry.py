@@ -278,9 +278,17 @@ def test_reimporting_the_metrics_module_does_not_raise():
             setattr(obs_metrics, name, value)
 
 
-def test_building_the_app_twice_does_not_raise():
+def test_building_the_app_twice_does_not_raise(monkeypatch):
     """Constructing a second FastAPI app (and TestClient) that imports the
     already-imported metrics module must not raise DuplicateTimeseries."""
+    # Entering the real app's lifespan calls runtime_rate_limiter.startup(),
+    # which in CI would connect the shared singleton to the live Redis service
+    # and leak distributed rate-limit state into later runtime tests. This test
+    # does not exercise rate limiting, so keep startup a no-op (mirrors the
+    # existing pattern at test_v2_heartbeat.py:1101). The autouse conftest
+    # fixture also resets the singleton, but preventing the connection here keeps
+    # the shared singleton from ever entering Redis mode.
+    monkeypatch.setattr("app.main.runtime_rate_limiter.startup", lambda: None)
     second_app = FastAPI()
 
     @second_app.get("/probe")
