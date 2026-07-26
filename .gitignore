@@ -23,6 +23,16 @@ npm-debug.log*
 .env
 .env.local
 
+# WS4 database backups / restore artifacts — SENSITIVE, never commit.
+# Backups live outside the repo by default (PURP_BACKUP_DIR); these patterns
+# are a belt-and-braces guard in case a dump is ever written under the tree.
+backups/
+*.dump
+*.dump.meta.json
+*.pgdump
+*.pgdump.meta.json
+.pgpass
+
 # OS
 .DS_Store
 Thumbs.db

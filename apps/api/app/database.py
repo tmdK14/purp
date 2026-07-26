@@ -332,24 +332,30 @@ def _full_model_schema_present(existing: set[str]) -> bool:
     return True
 
 
-def diagnose_migration_state() -> dict:
+def diagnose_migration_state(target_engine=None) -> dict:
     """Report where the database actually is, without changing anything.
 
     Exists because the failure this guards against is silent: a database stamped
     at one revision while already holding tables from a later one fails
     `upgrade` with "table already exists", and the useful information — *which*
     revision, *which* tables — is nowhere in that error.
+
+    ``target_engine`` (WS4 restore-verify) lets a caller point the diagnosis at
+    an arbitrary engine — e.g. one bound to a freshly restored verification
+    database — instead of the process's live ``engine``. It defaults to the
+    live engine, so every existing caller is unchanged. Read-only either way.
     """
     from alembic.script import ScriptDirectory
     from alembic.runtime.migration import MigrationContext
 
+    eng = target_engine if target_engine is not None else engine
     cfg = _alembic_config()
     scripts = ScriptDirectory.from_config(cfg)
-    inspector = inspect(engine)
+    inspector = inspect(eng)
     tables = set(inspector.get_table_names())
     existing = _existing_objects(inspector)
 
-    with engine.connect() as connection:
+    with eng.connect() as connection:
         current = MigrationContext.configure(connection).get_current_revision()
 
     pending: list[dict] = []

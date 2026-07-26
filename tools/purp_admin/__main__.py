@@ -25,6 +25,9 @@ from .commands.controls import (
 )
 from .commands.login import login as login_command
 from .commands.logout import logout as logout_command
+from .commands.backup import run_backup_create, run_backup_verify
+from .commands.restore import run_restore_verify_cmd
+from .commands.recovery import run_recovery_report_cmd
 from .credentials import CredentialStoreUnavailable, KeychainCredentialStore, MemoryCredentialStore
 
 # Must match the server's default (`app/config.py::admin_callback_path`)
@@ -248,6 +251,60 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common_control_args(reconcile_cmd)
     reconcile_cmd.set_defaults(handler=_handle_reconcile, action="reconcile")
+
+    # ------------------------------------------------------------------
+    # WS4: local direct-execution commands (backup / restore / recovery).
+    # These do NOT call the API -- they operate on a database directly and
+    # are CLI-only (never exposed via the SDK or browser UI). They use their
+    # own flags, not the HTTP `_add_common_control_args` set.
+    # ------------------------------------------------------------------
+    backup = sub.add_parser("backup", help="Local PostgreSQL logical backups.").add_subparsers(
+        dest="subcommand", required=True
+    )
+    b_create = backup.add_parser("create", help="Build (and optionally run) a pg_dump backup.")
+    b_create.add_argument("--database-url", default=None, help="Source DB URL (default: configured).")
+    b_create.add_argument("--kind", choices=["full", "schema", "data"], default="full")
+    b_create.add_argument("--output-dir", default=None, help="Backup dir (default: PURP_BACKUP_DIR).")
+    b_create.add_argument("--reason", required=True)
+    b_create.add_argument("--environment", default=None, choices=["development", "staging", "production"])
+    b_create.add_argument("--confirm", "--yes", dest="confirm", action="store_true")
+    b_create.add_argument("--execute", action="store_true", help="Actually run pg_dump (else dry-run argv).")
+    b_create.add_argument("--json", action="store_true")
+    b_create.set_defaults(handler=run_backup_create)
+
+    b_verify = backup.add_parser("verify", help="Verify a dump against its checksum/metadata sidecar.")
+    b_verify.add_argument("--dump", required=True)
+    b_verify.add_argument("--meta", default=None, help="Sidecar path (default: <dump>.meta.json).")
+    b_verify.add_argument("--json", action="store_true")
+    b_verify.set_defaults(handler=run_backup_verify)
+
+    restore = sub.add_parser("restore", help="Restore-into-isolated-DB verification.").add_subparsers(
+        dest="subcommand", required=True
+    )
+    r_verify = restore.add_parser("verify", help="Restore into an isolated DB and run the verify chain.")
+    r_verify.add_argument("--dump", required=True)
+    r_verify.add_argument("--meta", default=None)
+    r_verify.add_argument("--target-url", required=True, help="Isolated restore target (never the live DB).")
+    r_verify.add_argument("--reason", required=True)
+    r_verify.add_argument("--environment", default=None, choices=["development", "staging", "production"])
+    r_verify.add_argument("--confirm", "--yes", dest="confirm", action="store_true")
+    r_verify.add_argument("--force-empty", action="store_true", help="Allow a non-marker-named Postgres target.")
+    r_verify.add_argument("--skip-restore-exec", action="store_true",
+                          help="Do not run pg_restore; target is already populated (e.g. SQLite drill).")
+    r_verify.add_argument("--json", action="store_true")
+    r_verify.set_defaults(handler=run_restore_verify_cmd)
+
+    recovery = sub.add_parser("recovery", help="Read-only recovery integrity report.").add_subparsers(
+        dest="subcommand", required=True
+    )
+    rec_report = recovery.add_parser("report", help="Run the integrity suite and emit a report.")
+    rec_report.add_argument("--database-url", default=None)
+    rec_report.add_argument("--environment", default=None, choices=["development", "staging", "production"])
+    rec_report.add_argument("--confirm", "--yes", dest="confirm", action="store_true")
+    rec_report.add_argument("--full", action="store_true", help="Un-redacted report (requires --output).")
+    rec_report.add_argument("--output", default=None, help="Write the report to this file.")
+    rec_report.add_argument("--json", action="store_true")
+    rec_report.set_defaults(handler=run_recovery_report_cmd)
 
     return parser
 

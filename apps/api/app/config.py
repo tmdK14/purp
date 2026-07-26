@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     # (see _resolve_database_url for Railway's injected DATABASE_URL).
     database_url: str = "sqlite:///./purp.db"
 
+    # Phase 6 WS4: directory for database backups (pg_dump artifacts + their
+    # metadata/checksums). Empty by default so nothing is ever written unless an
+    # operator opts in. Backups are SENSITIVE: they must live OUTSIDE the repo
+    # tree (this is intentionally not defaulted to a path under the checkout)
+    # and are never committed (see .gitignore). The backup/restore tooling reads
+    # this via the CLI; the API never touches it.
+    backup_dir: str = ""
+
     # Comma-separated list of enabled connector slugs. Available connectors:
     #   CEX: binance, bybit, coinbase-intl, bitget, kraken-futures
     #   DEX: hyperliquid, dydx, aster, lighter, variational, drift, trade-xyz
