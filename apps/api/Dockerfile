@@ -14,6 +14,14 @@ COPY app ./app
 COPY alembic.ini .
 COPY alembic ./alembic
 COPY start.py .
+# start_worker.py also ships here so a worker service can run the exact committed
+# worker command (`python start_worker.py`) from this image. Railway's builder in
+# this project always builds the default Dockerfile, so the separate
+# Dockerfile.worker cannot be selected; the API never runs this launcher. The
+# worker loops it starts are the same ones already imported by app.main, so no
+# extra dependencies are required. Venue signer SDKs remain absent, which keeps
+# a paper-only worker structurally unable to sign a live order.
+COPY start_worker.py .
 EXPOSE 8000
 # Launcher reads $PORT in Python (no shell expansion needed), so it works on
 # Railway/Render/etc. and locally (falls back to 8000).
