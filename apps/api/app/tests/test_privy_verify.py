@@ -198,18 +198,55 @@ def test_ignores_email_solana_and_other_entries():
     }
 
 
-def test_malformed_ethereum_address_skipped_safely():
+# Fail-closed contract: a claimed Ethereum wallet with a bad address must RAISE,
+# not be silently skipped (malformed data must not masquerade as an absent wallet).
+
+def test_ethereum_entry_missing_address_fails_closed():
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum"}])  # no address key
+    with pytest.raises(privy.PrivyAuthError) as ei:
+        privy.ethereum_linked_wallets({"linked_accounts": la})
+    assert ei.value.reason == privy.REASON_LINKED_ACCOUNTS
+
+
+def test_ethereum_entry_non_string_address_fails_closed():
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum", "address": None}])
+    with pytest.raises(privy.PrivyAuthError) as ei:
+        privy.ethereum_linked_wallets({"linked_accounts": la})
+    assert ei.value.reason == privy.REASON_LINKED_ACCOUNTS
+
+
+@pytest.mark.parametrize("bad_address", ["0xnothexnothexnothexnothexnothexnothexnoth",
+                                         "0xABC", "abc", "0x" + "a" * 41, ""])
+def test_ethereum_entry_malformed_address_fails_closed(bad_address):
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum", "address": bad_address}])
+    with pytest.raises(privy.PrivyAuthError) as ei:
+        privy.ethereum_linked_wallets({"linked_accounts": la})
+    assert ei.value.reason == privy.REASON_LINKED_ACCOUNTS
+
+
+def test_valid_ethereum_before_malformed_still_fails_closed():
+    # a good wallet followed by a malformed Ethereum wallet must still fail closed
     la = json.dumps([
-        {"type": "wallet", "chain_type": "ethereum", "address": "0xnothexnothex"},   # bad
-        {"type": "wallet", "chain_type": "ethereum", "address": "0xABC"},            # too short
-        {"type": "wallet", "chain_type": "ethereum", "address": None},               # not a string
         {"type": "wallet", "chain_type": "ethereum",
-         "address": "0xAbc0000000000000000000000000000000000004"},                   # good
+         "address": "0xAbc0000000000000000000000000000000000004"},
+        {"type": "wallet", "chain_type": "ethereum", "address": "0xBAD"},
     ])
-    # no raise; only the valid, normalized address is returned
-    assert privy.ethereum_linked_wallets({"linked_accounts": la}) == {
-        "0xabc0000000000000000000000000000000000004"
-    }
+    with pytest.raises(privy.PrivyAuthError):
+        privy.ethereum_linked_wallets({"linked_accounts": la})
+
+
+def test_malformed_ethereum_entry_error_leaks_no_address_or_account():
+    secret_address = "0xdeadbeefSECRETADDRESSdeadbeefdeadbe"  # malformed + secret-looking
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum",
+                      "address": secret_address, "note": "SECRET-ACCOUNT-DATA"}])
+    with pytest.raises(privy.PrivyAuthError) as ei:
+        privy.ethereum_linked_wallets({"linked_accounts": la})
+    err = ei.value
+    surface = " ".join([str(err), repr(err), err.reason, repr(getattr(err, "args", ()))])
+    assert secret_address not in surface
+    assert "SECRET-ACCOUNT-DATA" not in surface
+    assert str(err) == "privy token verification failed"
+    assert err.reason == privy.REASON_LINKED_ACCOUNTS
 
 
 # --- secret hygiene --------------------------------------------------------

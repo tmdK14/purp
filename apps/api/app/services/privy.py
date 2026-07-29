@@ -131,11 +131,15 @@ def ethereum_linked_wallets(identity_claims: dict) -> set[str]:
 
     `linked_accounts` is parsed ONLY here (post-verification) and must be: a string,
     valid JSON, an array, with object entries only -- otherwise `PrivyAuthError`
-    (`linked_accounts_malformed`). Ethereum wallets are entries with
-    `type == "wallet"` and snake_case `chain_type == "ethereum"` whose `address`
-    normalizes to a valid EVM address. Email / Solana / other non-Ethereum entries
-    are ignored; a wallet entry with a malformed address is skipped (fails safely,
-    never raises / 500).
+    (`linked_accounts_malformed`).
+
+    Fail-closed contract: an entry that CLAIMS to be an Ethereum wallet
+    (`type == "wallet"` and snake_case `chain_type == "ethereum"`) MUST carry a
+    valid normalized EVM `address`. A missing, non-string, or malformed address
+    raises `PrivyAuthError("linked_accounts_malformed")` -- it is NEVER silently
+    skipped, so malformed identity data cannot masquerade as a valid token that
+    merely lacks that wallet. Email / Solana / other non-Ethereum entries are
+    ignored. The exception stays generic and carries no address / account data.
     """
     raw = identity_claims.get("linked_accounts")
     if not isinstance(raw, str):
@@ -152,9 +156,11 @@ def ethereum_linked_wallets(identity_claims: dict) -> set[str]:
             raise PrivyAuthError(REASON_LINKED_ACCOUNTS)      # object entries only
         if entry.get("type") == "wallet" and entry.get("chain_type") == "ethereum":
             address = entry.get("address")
-            if isinstance(address, str):
-                normalized = address.strip().lower()
-                if _EVM_ADDRESS_RE.match(normalized):
-                    out.add(normalized)
-                # else: malformed Ethereum address -> skip (fail safely)
+            if not isinstance(address, str):
+                raise PrivyAuthError(REASON_LINKED_ACCOUNTS)  # missing / non-string -> fail closed
+            normalized = address.strip().lower()
+            if not _EVM_ADDRESS_RE.match(normalized):
+                raise PrivyAuthError(REASON_LINKED_ACCOUNTS)  # malformed EVM address -> fail closed
+            out.add(normalized)
+        # valid email / Solana / other non-Ethereum entries are ignored
     return out
