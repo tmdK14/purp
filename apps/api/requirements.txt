@@ -17,3 +17,7 @@ python-multipart>=0.0.18
 redis>=5.0,<6
 keyring>=25.0
 prometheus_client>=0.20
+# Privy hybrid login — local ES256 (P-256) token verification. Pins proven by the
+# Task 0 verification-key spike (apps/api/docs/privy-spike-report.md).
+PyJWT==2.13.0
+cryptography==49.0.0
