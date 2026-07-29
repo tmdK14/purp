@@ -123,8 +123,12 @@ async def privy_exchange(request: Request, session: Session = Depends(get_sessio
             identity_token=privy_id_token,
         )
     except PrivyExchangeError as exc:
-        # Only the fixed status/code/message; never the internal reason or any
-        # token / DID / sid / signature / binding / raw JWT-DB error.
+        # Every authentication failure returns the byte-identical canonical 401,
+        # independent of the (internal) cause. 400 / 409 / 503 keep their fixed
+        # code + public message. Never the internal reason or any token / DID / sid
+        # / signature / binding / raw JWT-DB error.
+        if exc.status_code == 401:
+            return _auth_failed_response()
         return JSONResponse(status_code=exc.status_code, content={"error": exc.code, "message": exc.message})
 
     return AuthSessionOut(

@@ -51,7 +51,8 @@ def _invalid_request() -> PrivyExchangeError:
 
 
 def _auth_failed() -> PrivyExchangeError:
-    return PrivyExchangeError(401, "AUTHENTICATION_FAILED", "authentication failed", "authentication_failed")
+    # Single canonical public 401 message for every authentication failure.
+    return PrivyExchangeError(401, "AUTHENTICATION_FAILED", "Authentication failed", "authentication_failed")
 
 
 def _mismatch() -> PrivyExchangeError:

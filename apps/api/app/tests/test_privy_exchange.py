@@ -380,7 +380,7 @@ def test_error_is_sanitized_and_leaks_no_secrets(make_token, db):
     surface = " ".join([str(err), repr(err), err.code, err.message, err.reason, access, identity, sig])
     for needle in (secret_did, "SECRET-SID", access, identity, sig, w.address.lower()):
         assert needle not in " ".join([str(err), repr(err), err.code, err.message, err.reason])
-    assert err.message == "authentication failed" and err.code == "AUTHENTICATION_FAILED"
+    assert err.message == "Authentication failed" and err.code == "AUTHENTICATION_FAILED"
     assert err.__cause__ is None  # no chained JWT/DB exception surfaced
 
 
@@ -578,3 +578,99 @@ def test_openapi_contains_route_request_schema_and_both_headers():
     assert set(req_schema["properties"].keys()) == {"address", "nonce", "signature"}
     header_params = {p["name"] for p in op.get("parameters", []) if p["in"] == "header"}
     assert {"authorization", "privy-id-token"} <= header_params
+
+
+CANONICAL_401 = {"error": "AUTHENTICATION_FAILED", "message": "Authentication failed"}
+
+
+def test_all_401_failures_return_byte_identical_response(client, make_token, db):
+    """Every authentication-failure cause returns the exact same 401 status + body,
+    so no cause is distinguishable and the internal reason is never exposed."""
+    responses = []
+
+    def post(headers, body):
+        return client.post("/auth/privy/exchange", json=body, headers=headers)
+
+    # 1. missing Authorization
+    _, headers, body = _valid_request(make_token, db)
+    responses.append(("missing_authorization", post({"privy-id-token": headers["privy-id-token"]}, body)))
+
+    # 2. malformed Bearer scheme
+    _, headers, body = _valid_request(make_token, db)
+    responses.append(("malformed_bearer",
+                      post({"Authorization": "Token abc", "privy-id-token": headers["privy-id-token"]}, body)))
+
+    # 3. empty Bearer value
+    _, headers, body = _valid_request(make_token, db)
+    responses.append(("empty_bearer",
+                      post({"Authorization": "Bearer    ", "privy-id-token": headers["privy-id-token"]}, body)))
+
+    # 4. missing privy-id-token
+    _, headers, body = _valid_request(make_token, db)
+    responses.append(("missing_identity_header", post({"Authorization": headers["Authorization"]}, body)))
+
+    # 5. empty privy-id-token
+    _, headers, body = _valid_request(make_token, db)
+    responses.append(("empty_identity_header",
+                      post({"Authorization": headers["Authorization"], "privy-id-token": ""}, body)))
+
+    # 6. invalid access token
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    _, identity = _tokens(make_token, w)
+    responses.append(("invalid_access_token",
+                      post({"Authorization": "Bearer not-a-jwt", "privy-id-token": identity},
+                           {"address": w.address, "nonce": nonce, "signature": sig})))
+
+    # 7. invalid identity token
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, _ = _tokens(make_token, w)
+    responses.append(("invalid_identity_token",
+                      post({"Authorization": f"Bearer {access}", "privy-id-token": "not-a-jwt"},
+                           {"address": w.address, "nonce": nonce, "signature": sig})))
+
+    # 8. DID mismatch (access sub != identity sub)
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum", "address": w.address}])
+    access = make_token(sub="did:privy:one")
+    identity = make_token(sub="did:privy:two", sid=None, extra={"linked_accounts": la})
+    responses.append(("did_mismatch",
+                      post({"Authorization": f"Bearer {access}", "privy-id-token": identity},
+                           {"address": w.address, "nonce": nonce, "signature": sig})))
+
+    # 9. unlinked wallet
+    w, other = Account.create(), Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w, linked_address=other.address)
+    responses.append(("unlinked_wallet",
+                      post({"Authorization": f"Bearer {access}", "privy-id-token": identity},
+                           {"address": w.address, "nonce": nonce, "signature": sig})))
+
+    # 10. invalid / unknown nonce
+    w = Account.create()
+    access, identity = _tokens(make_token, w)
+    responses.append(("invalid_nonce",
+                      post({"Authorization": f"Bearer {access}", "privy-id-token": identity},
+                           {"address": w.address, "nonce": "unknown-nonce", "signature": "0xabc"})))
+
+    # 11. reused nonce (after a successful exchange)
+    _, headers, body = _valid_request(make_token, db)
+    assert post(headers, body).status_code == 200
+    responses.append(("reused_nonce", post(headers, body)))
+
+    # 12. invalid signature
+    w, impostor = Account.create(), Account.create()
+    nonce, record = auth_svc.issue_nonce(db, w.address)
+    bad_sig = Account.sign_message(encode_defunct(text=record.message), impostor.key).signature.hex()
+    access, identity = _tokens(make_token, w)
+    responses.append(("invalid_signature",
+                      post({"Authorization": f"Bearer {access}", "privy-id-token": identity},
+                           {"address": w.address, "nonce": nonce, "signature": bad_sig})))
+
+    for label, r in responses:
+        assert r.status_code == 401, f"{label}: status {r.status_code}"
+        assert r.json() == CANONICAL_401, f"{label}: body {r.json()}"
+    # every body is literally identical
+    assert len({r.text for _, r in responses}) == 1
