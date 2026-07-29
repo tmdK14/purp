@@ -666,7 +666,13 @@ app.add_middleware(
     # pairing credentialed requests with a broad preview-subdomain origin regex.
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["*"],
+    # Explicit, audited inventory of the custom request headers the browser SPA
+    # (purp-app) actually sends -- Authorization + Content-Type + Idempotency-Key
+    # (lib/api.ts authHeaders / idempotentAuthHeaders) -- plus privy-id-token for
+    # the Privy exchange. No wildcard; no server-to-server headers (the SPA never
+    # sends X-Admin-Token / X-Purp-* / X-Metrics-Token). Starlette additionally
+    # safelists Accept / Accept-Language / Content-Language / Content-Type.
+    allow_headers=["authorization", "content-type", "idempotency-key", "privy-id-token"],
 )
 
 @app.middleware("http")
