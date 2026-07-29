@@ -1,0 +1,295 @@
+"""Service-level tests for the Privy exchange (app/services/privy_exchange.py).
+
+Covers success, association, nonce policy, signature, the 409 state machine,
+rollback, audit, session minting, and secret hygiene. Token fixtures use the real
+spike shape: access tokens carry `sid` + no `linked_accounts`; identity tokens
+carry `linked_accounts` (snake_case `chain_type`) + no `sid`.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from eth_account import Account
+from eth_account.messages import encode_defunct
+from pydantic import SecretStr
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from app.config import settings
+from app.models import AuditEvent, AuthNonce, PrivyIdentity, UserSession
+from app.services import auth as auth_svc
+from app.services import privy_exchange as px
+from app.services.privy_exchange import PrivyExchangeError, exchange_privy_session
+
+APP_ID = "app-123"
+
+
+@pytest.fixture()
+def db():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture(autouse=True)
+def _cfg(privy_keys, monkeypatch):
+    _, public_pem = privy_keys
+    monkeypatch.setattr(settings, "privy_app_id", APP_ID, raising=False)
+    monkeypatch.setattr(settings, "privy_verification_key", SecretStr(public_pem), raising=False)
+    monkeypatch.setattr(settings, "privy_identity_max_age_seconds", 300, raising=False)
+
+
+def _issue_and_sign(db, wallet):
+    nonce, record = auth_svc.issue_nonce(db, wallet.address)
+    signature = Account.sign_message(encode_defunct(text=record.message), wallet.key).signature.hex()
+    return nonce, signature
+
+
+def _tokens(make_token, wallet, did="did:privy:abc", linked_address=None, identity_sid=None):
+    la = json.dumps([
+        {"type": "wallet", "chain_type": "ethereum", "address": linked_address or wallet.address},
+    ])
+    access = make_token(sub=did)  # has sid, no linked_accounts
+    identity = make_token(sub=did, sid=identity_sid, extra={"linked_accounts": la})
+    return access, identity
+
+
+def _call(db, wallet, nonce, sig, access, identity, address=None):
+    return exchange_privy_session(
+        db, address=address or wallet.address, nonce=nonce, signature=sig,
+        access_token=access, identity_token=identity,
+    )
+
+
+def _nonce_used(db, nonce):
+    rec = db.exec(select(AuthNonce).where(AuthNonce.nonce_hash == auth_svc._hash(nonce))).first()
+    return rec.used_at is not None
+
+
+def _audit_actions(db):
+    return [e.action for e in db.exec(select(AuditEvent)).all()]
+
+
+# ---------------- success + association ----------------
+
+def test_first_login_binds_and_mints(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w)
+    token, us = _call(db, w, nonce, sig, access, identity)
+    assert token and us.address == w.address.lower()
+    binding = db.get(PrivyIdentity, "did:privy:abc")
+    assert binding is not None and binding.primary_wallet_address == w.address.lower()
+    assert _nonce_used(db, nonce)
+    assert "auth.privy.login" in _audit_actions(db)
+
+
+def test_second_login_same_wallet_updates_and_mints(make_token, db):
+    w = Account.create()
+    sessions = 0
+    first_verified = None
+    for _ in range(2):
+        nonce, sig = _issue_and_sign(db, w)
+        access, identity = _tokens(make_token, w)
+        token, us = _call(db, w, nonce, sig, access, identity)
+        sessions += 1
+        if first_verified is None:
+            first_verified = db.get(PrivyIdentity, "did:privy:abc").last_verified_at
+    assert sessions == 2
+    assert len(db.exec(select(PrivyIdentity)).all()) == 1  # single binding
+    assert len(db.exec(select(UserSession)).all()) == 2    # two sessions
+
+
+def test_identity_without_sid_is_accepted(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w, identity_sid=None)  # identity has no sid
+    token, _ = _call(db, w, nonce, sig, access, identity)
+    assert token
+
+
+# ---------------- association / token failures (no nonce consumed) ----------------
+
+def test_address_not_linked_401_nonce_untouched(make_token, db):
+    w, other = Account.create(), Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w, linked_address=other.address)  # w not linked
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, access, identity)
+    assert ei.value.status_code == 401
+    assert not _nonce_used(db, nonce)
+
+
+def test_bad_access_token_401_nonce_untouched(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    _, identity = _tokens(make_token, w)
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, "not-a-jwt", identity)
+    assert ei.value.status_code == 401
+    assert not _nonce_used(db, nonce)
+
+
+def test_sub_mismatch_401(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum", "address": w.address}])
+    access = make_token(sub="did:privy:one")
+    identity = make_token(sub="did:privy:two", sid=None, extra={"linked_accounts": la})
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, access, identity)
+    assert ei.value.status_code == 401
+    assert not _nonce_used(db, nonce)
+
+
+def test_sid_mismatch_401(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    # identity carries a sid that differs from the access sid -> reject
+    access, identity = _tokens(make_token, w, identity_sid="sid-DIFFERENT")
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, access, identity)
+    assert ei.value.status_code == 401
+    assert not _nonce_used(db, nonce)
+
+
+def test_malformed_address_is_invalid_request(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w)
+    with pytest.raises(PrivyExchangeError) as ei:
+        exchange_privy_session(db, address="not-an-address", nonce=nonce, signature=sig,
+                               access_token=access, identity_token=identity)
+    assert ei.value.status_code == 400 and ei.value.code == "INVALID_REQUEST"
+
+
+# ---------------- nonce + signature ----------------
+
+def test_invalid_signature_after_lock_401_nonce_untouched(make_token, db):
+    w, impostor = Account.create(), Account.create()
+    nonce, record = auth_svc.issue_nonce(db, w.address)
+    bad_sig = Account.sign_message(encode_defunct(text=record.message), impostor.key).signature.hex()
+    access, identity = _tokens(make_token, w)
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, bad_sig, access, identity)
+    assert ei.value.status_code == 401
+    assert not _nonce_used(db, nonce)  # rollback released lock, nonce unused
+
+
+def test_nonce_reused_after_success_401(make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w)
+    _call(db, w, nonce, sig, access, identity)  # 200
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, access, identity)  # reuse
+    assert ei.value.status_code == 401
+
+
+# ---------------- 409 state machine + audit + no-binding-change ----------------
+
+def test_different_wallet_same_did_conflicts_and_consumes_nonce(make_token, db):
+    w1, w2 = Account.create(), Account.create()
+    n1, s1 = _issue_and_sign(db, w1)
+    a1, i1 = _tokens(make_token, w1)
+    _call(db, w1, n1, s1, a1, i1)  # binds did -> w1
+
+    n2, s2 = _issue_and_sign(db, w2)
+    a2, i2 = _tokens(make_token, w2)  # same did, different wallet
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w2, n2, s2, a2, i2)
+    assert ei.value.status_code == 409 and ei.value.code == "PRIMARY_WALLET_MISMATCH"
+    assert _nonce_used(db, n2)  # 409 consumes the nonce
+    # no session for w2; binding unchanged; mismatch audit written
+    assert db.get(PrivyIdentity, "did:privy:abc").primary_wallet_address == w1.address.lower()
+    assert len(db.exec(select(UserSession)).all()) == 1
+    assert "auth.privy.primary_mismatch" in _audit_actions(db)
+
+
+def test_cross_did_same_wallet_generic_409_and_consumes_nonce(make_token, db):
+    w = Account.create()
+    n1, s1 = _issue_and_sign(db, w)
+    a1, i1 = _tokens(make_token, w, did="did:privy:one")
+    _call(db, w, n1, s1, a1, i1)  # binds wallet -> did:one
+
+    n2, s2 = _issue_and_sign(db, w)
+    a2, i2 = _tokens(make_token, w, did="did:privy:two")  # different DID, same wallet
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, n2, s2, a2, i2)
+    assert ei.value.status_code == 409
+    assert _nonce_used(db, n2)
+    # no new binding for did:two; wallet still owned by did:one
+    assert db.get(PrivyIdentity, "did:privy:two") is None
+    assert db.get(PrivyIdentity, "did:privy:one").primary_wallet_address == w.address.lower()
+
+
+def test_nonce_reused_after_conflict_401(make_token, db):
+    w1, w2 = Account.create(), Account.create()
+    n1, s1 = _issue_and_sign(db, w1)
+    a1, i1 = _tokens(make_token, w1)
+    _call(db, w1, n1, s1, a1, i1)
+    n2, s2 = _issue_and_sign(db, w2)
+    a2, i2 = _tokens(make_token, w2)
+    with pytest.raises(PrivyExchangeError):
+        _call(db, w2, n2, s2, a2, i2)  # 409 consumes n2
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w2, n2, s2, a2, i2)  # reuse -> 401
+    assert ei.value.status_code == 401
+
+
+def test_mismatch_audit_reason_is_fixed_and_leaks_nothing(make_token, db):
+    w1, w2 = Account.create(), Account.create()
+    n1, s1 = _issue_and_sign(db, w1)
+    a1, i1 = _tokens(make_token, w1)
+    _call(db, w1, n1, s1, a1, i1)
+    n2, s2 = _issue_and_sign(db, w2)
+    a2, i2 = _tokens(make_token, w2)
+    with pytest.raises(PrivyExchangeError):
+        _call(db, w2, n2, s2, a2, i2)
+    event = db.exec(
+        select(AuditEvent).where(AuditEvent.action == "auth.privy.primary_mismatch")
+    ).first()
+    assert event.metadata_json == '{"reason":"primary_wallet_mismatch"}'  # fixed, no wallet/DID/sid
+
+
+# ---------------- unexpected DB failure -> rollback + 503 ----------------
+
+def test_unexpected_db_failure_rolls_back_503_nonce_untouched(make_token, db, monkeypatch):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w)
+
+    def _boom(_addr):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(px, "build_session_token", _boom)  # fail during mint
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, access, identity)
+    assert ei.value.status_code == 503 and ei.value.code == "AUTH_SERVICE_UNAVAILABLE"
+    assert not _nonce_used(db, nonce)                       # rolled back -> nonce unused
+    assert db.get(PrivyIdentity, "did:privy:abc") is None   # no binding persisted
+    assert db.exec(select(UserSession)).all() == []         # no session persisted
+
+
+# ---------------- secret hygiene ----------------
+
+def test_error_is_sanitized_and_leaks_no_secrets(make_token, db):
+    w = Account.create()
+    secret_did = "did:privy:SECRET-DID-DO-NOT-LEAK"
+    nonce, sig = _issue_and_sign(db, w)
+    # unlinked address -> 401 path; use a secret-looking DID + sid in the tokens
+    la = json.dumps([{"type": "wallet", "chain_type": "ethereum", "address": Account.create().address}])
+    access = make_token(sub=secret_did, sid="SECRET-SID")
+    identity = make_token(sub=secret_did, sid=None, extra={"linked_accounts": la})
+    with pytest.raises(PrivyExchangeError) as ei:
+        _call(db, w, nonce, sig, access, identity)
+    err = ei.value
+    surface = " ".join([str(err), repr(err), err.code, err.message, err.reason, access, identity, sig])
+    for needle in (secret_did, "SECRET-SID", access, identity, sig, w.address.lower()):
+        assert needle not in " ".join([str(err), repr(err), err.code, err.message, err.reason])
+    assert err.message == "authentication failed" and err.code == "AUTHENTICATION_FAILED"
+    assert err.__cause__ is None  # no chained JWT/DB exception surfaced
