@@ -1,9 +1,19 @@
 """Wallet-signature authentication endpoints."""
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from sqlmodel import Session
 
+from ..config import settings
 from ..database import get_session
-from ..schemas import AuthMeOut, AuthNonceOut, AuthNonceRequest, AuthSessionOut, AuthVerifyRequest
+from ..schemas import (
+    AuthMeOut,
+    AuthNonceOut,
+    AuthNonceRequest,
+    AuthSessionOut,
+    AuthVerifyRequest,
+    PrivyExchangeRequest,
+)
 from ..services.auth import (
     Principal,
     audit,
@@ -14,8 +24,24 @@ from ..services.auth import (
     revoke_session,
     verify_signature,
 )
+from ..services.privy_exchange import PrivyExchangeError, exchange_privy_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _auth_failed_response() -> JSONResponse:
+    """Fixed, generic 401 for missing/empty/malformed token headers."""
+    return JSONResponse(
+        status_code=401, content={"error": "AUTHENTICATION_FAILED", "message": "Authentication failed"}
+    )
+
+
+def _invalid_request_response() -> JSONResponse:
+    """Fixed, generic 400 for malformed JSON / body / field types (never 422; no
+    Pydantic detail is exposed)."""
+    return JSONResponse(
+        status_code=400, content={"error": "INVALID_REQUEST", "message": "Invalid request"}
+    )
 
 
 @router.post("/nonce", response_model=AuthNonceOut)
@@ -29,6 +55,83 @@ def verify(req: AuthVerifyRequest, session: Session = Depends(get_session)):
     raw, record = verify_signature(session, req.address, req.nonce, req.signature)
     return AuthSessionOut(
         token=raw, address=record.address, scopes=record.scopes.split(","), expires_at=record.expires_at,
+    )
+
+
+@router.post(
+    "/privy/exchange",
+    response_model=AuthSessionOut,
+    responses={
+        400: {"description": "INVALID_REQUEST"},
+        401: {"description": "AUTHENTICATION_FAILED"},
+        404: {"description": "Not Found (Privy auth disabled)"},
+        409: {"description": "PRIMARY_WALLET_MISMATCH"},
+        429: {"description": "rate limited (mutation limiter)"},
+        503: {"description": "AUTH_SERVICE_UNAVAILABLE"},
+    },
+    # No body param (manual parsing below) AND headers read from the request rather
+    # than declared as FastAPI params -> the framework never auto-adds a 422, so the
+    # documented contract stays 400-only. The request schema + both required headers
+    # are documented explicitly via openapi_extra.
+    openapi_extra={
+        "parameters": [
+            {"name": "authorization", "in": "header", "required": True,
+             "schema": {"type": "string"}, "description": "Bearer <Privy access token>"},
+            {"name": "privy-id-token", "in": "header", "required": True,
+             "schema": {"type": "string"}, "description": "Privy identity token"},
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": PrivyExchangeRequest.model_json_schema()}},
+        },
+    },
+)
+async def privy_exchange(request: Request, session: Session = Depends(get_session)):
+    # Feature flag FIRST: disabled behaves like a non-existent route (generic 404),
+    # without parsing credentials, calling the exchange service, or touching the DB.
+    if not settings.privy_auth_enabled:
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+
+    authorization = request.headers.get("authorization")
+    privy_id_token = request.headers.get("privy-id-token")
+    # Required token headers -> fixed generic 401 (never reveal which/why).
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return _auth_failed_response()
+    access_token = authorization[len("bearer "):].strip()
+    if not access_token or not privy_id_token or not privy_id_token.strip():
+        return _auth_failed_response()
+
+    # Manual body validation so malformed JSON / fields / types -> 400 (never 422).
+    try:
+        body = await request.json()
+    except Exception:
+        return _invalid_request_response()
+    if not isinstance(body, dict):
+        return _invalid_request_response()
+    try:
+        req = PrivyExchangeRequest.model_validate(body)
+    except ValidationError:
+        return _invalid_request_response()  # do NOT expose Pydantic details
+
+    try:
+        raw_token, record = exchange_privy_session(
+            session,
+            address=req.address,
+            nonce=req.nonce,
+            signature=req.signature,
+            access_token=access_token,
+            identity_token=privy_id_token,
+        )
+    except PrivyExchangeError as exc:
+        # Only the fixed status/code/message; never the internal reason or any
+        # token / DID / sid / signature / binding / raw JWT-DB error.
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.code, "message": exc.message})
+
+    return AuthSessionOut(
+        token=raw_token,
+        address=record.address,
+        scopes=record.scopes.split(","),
+        expires_at=record.expires_at,
     )
 
 

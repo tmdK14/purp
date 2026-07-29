@@ -382,3 +382,199 @@ def test_error_is_sanitized_and_leaks_no_secrets(make_token, db):
         assert needle not in " ".join([str(err), repr(err), err.code, err.message, err.reason])
     assert err.message == "authentication failed" and err.code == "AUTHENTICATION_FAILED"
     assert err.__cause__ is None  # no chained JWT/DB exception surfaced
+
+
+# ==================== route tests: POST /auth/privy/exchange ====================
+
+@pytest.fixture()
+def client(db, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main_module
+    from app.database import get_session
+
+    monkeypatch.setattr(settings, "privy_auth_enabled", True, raising=False)
+    main_module._mutation_windows.clear()  # avoid cross-test limiter accumulation
+
+    def _override():
+        yield db
+
+    main_module.app.dependency_overrides[get_session] = _override
+    c = TestClient(main_module.app)  # no lifespan needed for these auth routes
+    yield c
+    main_module.app.dependency_overrides.clear()
+
+
+def _valid_request(make_token, db, wallet=None, did="did:privy:abc"):
+    wallet = wallet or Account.create()
+    nonce, sig = _issue_and_sign(db, wallet)
+    access, identity = _tokens(make_token, wallet, did=did)
+    headers = {"Authorization": f"Bearer {access}", "privy-id-token": identity}
+    body = {"address": wallet.address, "nonce": nonce, "signature": sig}
+    return wallet, headers, body
+
+
+def _route_exchange(client, make_token, db, wallet, did):
+    nonce, sig = _issue_and_sign(db, wallet)
+    access, identity = _tokens(make_token, wallet, did=did)
+    return client.post(
+        "/auth/privy/exchange",
+        json={"address": wallet.address, "nonce": nonce, "signature": sig},
+        headers={"Authorization": f"Bearer {access}", "privy-id-token": identity},
+    )
+
+
+def test_route_flag_off_returns_404_no_service_no_db(client, make_token, db, monkeypatch):
+    import app.api.routes_auth as routes
+
+    monkeypatch.setattr(settings, "privy_auth_enabled", False, raising=False)
+
+    def _spy(*a, **k):
+        raise AssertionError("exchange service must not be called when disabled")
+
+    monkeypatch.setattr(routes, "exchange_privy_session", _spy)
+    w, headers, body = _valid_request(make_token, db)
+    before = (len(db.exec(select(PrivyIdentity)).all()), len(db.exec(select(UserSession)).all()))
+    r = client.post("/auth/privy/exchange", json=body, headers=headers)
+    assert r.status_code == 404
+    after = (len(db.exec(select(PrivyIdentity)).all()), len(db.exec(select(UserSession)).all()))
+    assert before == after  # no binding/session mutation
+    assert not _nonce_used(db, body["nonce"])  # nonce untouched
+
+
+def test_route_happy_path_200_me_works_and_no_privy_leak(client, make_token, db):
+    w, headers, body = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json=body, headers=headers)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["token"] and data["address"] == w.address.lower()
+    assert set(data.keys()) == {"token", "address", "scopes", "expires_at"}
+    access = headers["Authorization"].split(" ", 1)[1]
+    assert access not in r.text and headers["privy-id-token"] not in r.text
+    assert "did:privy" not in r.text
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {data['token']}"})
+    assert me.status_code == 200 and me.json()["address"] == w.address.lower()
+
+
+def test_route_missing_authorization_is_structured_401(client, make_token, db):
+    _, headers, body = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json=body, headers={"privy-id-token": headers["privy-id-token"]})
+    assert r.status_code == 401
+    assert r.json() == {"error": "AUTHENTICATION_FAILED", "message": "Authentication failed"}
+
+
+def test_route_malformed_authorization_is_401(client, make_token, db):
+    _, headers, body = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json=body,
+                    headers={"Authorization": "Token abc", "privy-id-token": headers["privy-id-token"]})
+    assert r.status_code == 401 and r.json()["error"] == "AUTHENTICATION_FAILED"
+
+
+def test_route_empty_bearer_is_401(client, make_token, db):
+    _, headers, body = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json=body,
+                    headers={"Authorization": "Bearer    ", "privy-id-token": headers["privy-id-token"]})
+    assert r.status_code == 401
+
+
+def test_route_missing_privy_id_token_is_401(client, make_token, db):
+    _, headers, body = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json=body, headers={"Authorization": headers["Authorization"]})
+    assert r.status_code == 401 and r.json()["error"] == "AUTHENTICATION_FAILED"
+
+
+def test_route_malformed_json_is_400_never_422(client, make_token, db):
+    _, headers, _ = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", content=b"not json",
+                    headers={**headers, "Content-Type": "application/json"})
+    assert r.status_code == 400
+    assert r.json() == {"error": "INVALID_REQUEST", "message": "Invalid request"}
+
+
+def test_route_missing_body_fields_is_400_never_422(client, make_token, db):
+    _, headers, _ = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json={"nonce": "x"}, headers=headers)
+    assert r.status_code == 400 and r.json()["error"] == "INVALID_REQUEST"
+
+
+def test_route_wrong_type_body_is_400_never_422(client, make_token, db):
+    _, headers, _ = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange",
+                    json={"address": ["not", "a", "string"], "nonce": "n", "signature": "s"}, headers=headers)
+    assert r.status_code == 400 and r.json()["error"] == "INVALID_REQUEST"
+
+
+def test_route_service_401_mapping(client, make_token, db):
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    _, identity = _tokens(make_token, w)
+    r = client.post("/auth/privy/exchange",
+                    json={"address": w.address, "nonce": nonce, "signature": sig},
+                    headers={"Authorization": "Bearer not-a-jwt", "privy-id-token": identity})
+    assert r.status_code == 401 and r.json()["error"] == "AUTHENTICATION_FAILED"
+
+
+def test_route_503_mapping(client, make_token, db, monkeypatch):
+    import app.services.privy_exchange as pxmod
+
+    def _boom(_addr):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(pxmod, "build_session_token", _boom)
+    w, headers, body = _valid_request(make_token, db)
+    r = client.post("/auth/privy/exchange", json=body, headers=headers)
+    assert r.status_code == 503 and r.json()["error"] == "AUTH_SERVICE_UNAVAILABLE"
+
+
+def test_route_409_did_bound_other_wallet_hides_internal_reason(client, make_token, db):
+    w1, w2 = Account.create(), Account.create()
+    assert _route_exchange(client, make_token, db, w1, "did:privy:same").status_code == 200
+    r = _route_exchange(client, make_token, db, w2, "did:privy:same")
+    assert r.status_code == 409
+    assert r.json() == {"error": "PRIMARY_WALLET_MISMATCH", "message": "primary wallet mismatch"}
+    assert "did_bound_other_wallet" not in r.text and "wallet_bound_elsewhere" not in r.text
+
+
+def test_route_both_409_causes_have_identical_public_response(client, make_token, db):
+    wa1, wa2 = Account.create(), Account.create()
+    _route_exchange(client, make_token, db, wa1, "did:privy:A")
+    rA = _route_exchange(client, make_token, db, wa2, "did:privy:A")  # same DID, other wallet
+    wb = Account.create()
+    _route_exchange(client, make_token, db, wb, "did:privy:B1")
+    rB = _route_exchange(client, make_token, db, wb, "did:privy:B2")  # same wallet, other DID
+    assert rA.status_code == rB.status_code == 409
+    assert rA.json() == rB.json()  # indistinguishable public body
+    assert "did_bound_other_wallet" not in rA.text
+    assert "wallet_bound_elsewhere" not in rB.text
+
+
+def test_route_429_uses_existing_mutation_limiter(client, make_token, db, monkeypatch):
+    import app.main as main_module
+
+    main_module._mutation_windows.clear()
+    monkeypatch.setattr(settings, "mutation_rate_limit_per_minute", 1, raising=False)
+    _, headers, body = _valid_request(make_token, db)
+    first = client.post("/auth/privy/exchange", json=body, headers=headers)
+    assert first.status_code != 429  # first request counts
+    second = client.post("/auth/privy/exchange", json=body, headers=headers)
+    assert second.status_code == 429
+    assert second.json() == {"detail": "mutation rate limit exceeded"}  # existing limiter, not a new one
+
+
+def test_route_legacy_verify_still_works(client, db):
+    w = Account.create()
+    nonce, record = auth_svc.issue_nonce(db, w.address)
+    sig = Account.sign_message(encode_defunct(text=record.message), w.key).signature.hex()
+    r = client.post("/auth/verify", json={"address": w.address, "nonce": nonce, "signature": sig})
+    assert r.status_code == 200 and r.json()["token"]
+
+
+def test_openapi_contains_route_request_schema_and_both_headers():
+    import app.main as main_module
+
+    schema = main_module.app.openapi()
+    op = schema["paths"]["/auth/privy/exchange"]["post"]
+    req_schema = op["requestBody"]["content"]["application/json"]["schema"]
+    assert set(req_schema["properties"].keys()) == {"address", "nonce", "signature"}
+    header_params = {p["name"] for p in op.get("parameters", []) if p["in"] == "header"}
+    assert {"authorization", "privy-id-token"} <= header_params

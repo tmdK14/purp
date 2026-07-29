@@ -572,6 +572,12 @@ class AuthVerifyRequest(BaseModel):
     signature: str
 
 
+class PrivyExchangeRequest(BaseModel):
+    address: str
+    nonce: str
+    signature: str
+
+
 class AuthSessionOut(BaseModel):
     token: str
     address: str
