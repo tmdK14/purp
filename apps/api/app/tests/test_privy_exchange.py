@@ -74,6 +74,50 @@ def _audit_actions(db):
     return [e.action for e in db.exec(select(AuditEvent)).all()]
 
 
+def _mismatch_event(db):
+    return db.exec(
+        select(AuditEvent).where(AuditEvent.action == "auth.privy.primary_mismatch")
+    ).first()
+
+
+def _fresh_db():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    SQLModel.metadata.create_all(engine)
+    return Session(engine)
+
+
+def _trigger_did_bound_other_wallet(make_token, db) -> PrivyExchangeError:
+    """Same Privy DID, second (different) wallet -> did_bound_other_wallet."""
+    w1, w2 = Account.create(), Account.create()
+    n1, s1 = _issue_and_sign(db, w1)
+    a1, i1 = _tokens(make_token, w1, did="did:privy:same")
+    _call(db, w1, n1, s1, a1, i1)  # bind did:same -> w1
+    n2, s2 = _issue_and_sign(db, w2)
+    a2, i2 = _tokens(make_token, w2, did="did:privy:same")
+    try:
+        _call(db, w2, n2, s2, a2, i2)
+    except PrivyExchangeError as exc:
+        return exc
+    raise AssertionError("expected a 409 conflict")
+
+
+def _trigger_wallet_bound_elsewhere(make_token, db) -> PrivyExchangeError:
+    """Different Privy DID, same wallet -> wallet_bound_elsewhere."""
+    w = Account.create()
+    n1, s1 = _issue_and_sign(db, w)
+    a1, i1 = _tokens(make_token, w, did="did:privy:one")
+    _call(db, w, n1, s1, a1, i1)  # bind w -> did:one
+    n2, s2 = _issue_and_sign(db, w)
+    a2, i2 = _tokens(make_token, w, did="did:privy:two")
+    try:
+        _call(db, w, n2, s2, a2, i2)
+    except PrivyExchangeError as exc:
+        return exc
+    raise AssertionError("expected a 409 conflict")
+
+
 # ---------------- success + association ----------------
 
 def test_first_login_binds_and_mints(make_token, db):
@@ -208,6 +252,8 @@ def test_different_wallet_same_did_conflicts_and_consumes_nonce(make_token, db):
     assert db.get(PrivyIdentity, "did:privy:abc").primary_wallet_address == w1.address.lower()
     assert len(db.exec(select(UserSession)).all()) == 1
     assert "auth.privy.primary_mismatch" in _audit_actions(db)
+    # same DID already bound to another wallet -> did_bound_other_wallet
+    assert json.loads(_mismatch_event(db).metadata_json) == {"reason": "did_bound_other_wallet"}
 
 
 def test_cross_did_same_wallet_generic_409_and_consumes_nonce(make_token, db):
@@ -225,6 +271,8 @@ def test_cross_did_same_wallet_generic_409_and_consumes_nonce(make_token, db):
     # no new binding for did:two; wallet still owned by did:one
     assert db.get(PrivyIdentity, "did:privy:two") is None
     assert db.get(PrivyIdentity, "did:privy:one").primary_wallet_address == w.address.lower()
+    # selected wallet already bound to another DID -> wallet_bound_elsewhere
+    assert json.loads(_mismatch_event(db).metadata_json) == {"reason": "wallet_bound_elsewhere"}
 
 
 def test_nonce_reused_after_conflict_401(make_token, db):
@@ -241,19 +289,60 @@ def test_nonce_reused_after_conflict_401(make_token, db):
     assert ei.value.status_code == 401
 
 
-def test_mismatch_audit_reason_is_fixed_and_leaks_nothing(make_token, db):
-    w1, w2 = Account.create(), Account.create()
-    n1, s1 = _issue_and_sign(db, w1)
-    a1, i1 = _tokens(make_token, w1)
-    _call(db, w1, n1, s1, a1, i1)
-    n2, s2 = _issue_and_sign(db, w2)
-    a2, i2 = _tokens(make_token, w2)
-    with pytest.raises(PrivyExchangeError):
-        _call(db, w2, n2, s2, a2, i2)
-    event = db.exec(
-        select(AuditEvent).where(AuditEvent.action == "auth.privy.primary_mismatch")
-    ).first()
-    assert event.metadata_json == '{"reason":"primary_wallet_mismatch"}'  # fixed, no wallet/DID/sid
+def test_conflict_audit_reasons_map_to_correct_fixed_codes(make_token):
+    # each server-side audit reason is written for the correct conflict type
+    with _fresh_db() as db1:
+        _trigger_did_bound_other_wallet(make_token, db1)
+        assert json.loads(_mismatch_event(db1).metadata_json) == {"reason": "did_bound_other_wallet"}
+    with _fresh_db() as db2:
+        _trigger_wallet_bound_elsewhere(make_token, db2)
+        assert json.loads(_mismatch_event(db2).metadata_json) == {"reason": "wallet_bound_elsewhere"}
+
+
+def test_both_conflicts_public_error_is_indistinguishable(make_token):
+    with _fresh_db() as db1:
+        e1 = _trigger_did_bound_other_wallet(make_token, db1)
+    with _fresh_db() as db2:
+        e2 = _trigger_wallet_bound_elsewhere(make_token, db2)
+    # identical status, code, message, and generic string representation
+    assert (e1.status_code, e1.code, e1.message) == (e2.status_code, e2.code, e2.message)
+    assert (e1.status_code, e1.code) == (409, "PRIMARY_WALLET_MISMATCH")
+    assert str(e1) == str(e2)
+    # the exception itself never carries the distinguishing reason to the client...
+    # (reason lives only in the audit row, not the public error surface)
+    assert e1.reason == e2.reason  # the exception's public-facing reason is also identical
+    assert e1.reason == "primary_wallet_mismatch"
+
+
+def test_conflict_audit_metadata_has_no_sensitive_identifiers(make_token):
+    for trigger in (_trigger_did_bound_other_wallet, _trigger_wallet_bound_elsewhere):
+        with _fresh_db() as db:
+            trigger(make_token, db)
+            meta = _mismatch_event(db).metadata_json
+            parsed = json.loads(meta)
+            assert set(parsed.keys()) == {"reason"}  # ONLY the fixed reason
+            assert parsed["reason"] in {"did_bound_other_wallet", "wallet_bound_elsewhere"}
+            # no DID / wallet / sid / token / signature material in the metadata
+            for needle in ("did:privy", "0x", "sid", "eyJ", "signature"):
+                assert needle not in meta
+
+
+def test_both_conflicts_consume_nonce_no_session_no_binding_change(make_token):
+    # did_bound_other_wallet: nonce consumed, one session (from the first login), binding intact
+    with _fresh_db() as db1:
+        e1 = _trigger_did_bound_other_wallet(make_token, db1)
+        assert e1.status_code == 409
+        assert db1.get(PrivyIdentity, "did:privy:same").primary_wallet_address is not None
+        assert len(db1.exec(select(UserSession)).all()) == 1  # only the first (successful) login
+        used = [n.used_at is not None for n in db1.exec(select(AuthNonce)).all()]
+        assert used == [True, True]  # both nonces consumed (success + the 409)
+    # wallet_bound_elsewhere: no new binding for did:two, one session, both nonces consumed
+    with _fresh_db() as db2:
+        _trigger_wallet_bound_elsewhere(make_token, db2)
+        assert db2.get(PrivyIdentity, "did:privy:two") is None
+        assert len(db2.exec(select(UserSession)).all()) == 1
+        used = [n.used_at is not None for n in db2.exec(select(AuthNonce)).all()]
+        assert used == [True, True]
 
 
 # ---------------- unexpected DB failure -> rollback + 503 ----------------

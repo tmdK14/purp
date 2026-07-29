@@ -13,6 +13,8 @@ or logged by this module.
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
@@ -166,13 +168,20 @@ def exchange_privy_session(
         )
 
         if not is_match:
-            # DID bound elsewhere OR wallet bound to another DID -> identical 409.
+            # Distinguish the two causes in the SERVER-SIDE audit only, using fixed
+            # sanitized codes. The public 409 is IDENTICAL for both cases (see
+            # `_mismatch()`), so no wallet-ownership oracle is exposed. The metadata
+            # carries only the fixed reason -- no DID, wallet, sid, token, or signature.
+            if bound is not None and bound.primary_wallet_address != addr:
+                reason = "did_bound_other_wallet"   # this Privy DID already bound to another wallet
+            else:
+                reason = "wallet_bound_elsewhere"   # selected wallet already bound to another Privy DID
             session.add(
                 AuditEvent(
                     actor_address=addr,
                     action="auth.privy.primary_mismatch",
                     resource_type="session",
-                    metadata_json='{"reason":"primary_wallet_mismatch"}',
+                    metadata_json=json.dumps({"reason": reason}, separators=(",", ":")),
                 )
             )
             session.commit()  # durably consume the nonce + record the audit
