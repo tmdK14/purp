@@ -674,3 +674,72 @@ def test_all_401_failures_return_byte_identical_response(client, make_token, db)
         assert r.json() == CANONICAL_401, f"{label}: body {r.json()}"
     # every body is literally identical
     assert len({r.text for _, r in responses}) == 1
+
+
+@pytest.mark.asyncio
+async def test_route_offloads_exchange_keeping_event_loop_responsive(db, make_token, monkeypatch):
+    """The blocking exchange is offloaded to a worker thread, so the event loop
+    stays responsive while an exchange is mid-flight. Uses synchronization events
+    (no sleeps): a synchronous fake blocks in the worker thread; concurrently a
+    GET /health must complete promptly; then the fake is released and the exchange
+    completes. If the route stopped offloading (ran the blocking call on the loop),
+    /health could not be served while the fake is blocked."""
+    import asyncio
+    import threading
+
+    import httpx
+
+    import app.api.routes_auth as routes
+    import app.main as main_mod
+    from app.database import get_session
+    from app.services.auth import build_session_token
+
+    monkeypatch.setattr(settings, "privy_auth_enabled", True, raising=False)
+    main_mod._mutation_windows.clear()
+
+    def _override():
+        yield db
+
+    main_mod.app.dependency_overrides[get_session] = _override
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def _fake_exchange(session, *, address, nonce, signature, access_token, identity_token):
+        entered.set()  # signal we are inside the worker thread
+        assert release.wait(timeout=10), "fake exchange was never released"
+        raw, us = build_session_token(address)
+        session.add(us)
+        session.commit()
+        session.refresh(us)
+        return raw, us
+
+    monkeypatch.setattr(routes, "exchange_privy_session", _fake_exchange)
+
+    _, headers, body = _valid_request(make_token, db)
+    transport = httpx.ASGITransport(app=main_mod.app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            exchange_task = asyncio.create_task(
+                client.post("/auth/privy/exchange", json=body, headers=headers)
+            )
+            try:
+                # wait (off the loop) until the fake is blocking in the worker thread
+                await asyncio.to_thread(entered.wait, 5)
+                assert entered.is_set(), "exchange fake never entered the worker thread"
+                # the event loop must serve /health while the exchange is blocked
+                health = await asyncio.wait_for(client.get("/health"), timeout=5)
+                assert health.status_code == 200 and health.json()["status"] == "ok"
+                # release the worker; the exchange then completes successfully
+                release.set()
+                resp = await asyncio.wait_for(exchange_task, timeout=10)
+                assert resp.status_code == 200 and resp.json()["token"]
+            finally:
+                release.set()  # never leave a blocked worker thread dangling
+                if not exchange_task.done():
+                    try:
+                        await asyncio.wait_for(exchange_task, timeout=10)
+                    except BaseException:
+                        exchange_task.cancel()
+    finally:
+        main_mod.app.dependency_overrides.clear()

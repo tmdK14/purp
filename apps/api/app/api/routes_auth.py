@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlmodel import Session
+from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
 from ..database import get_session
@@ -41,6 +42,38 @@ def _invalid_request_response() -> JSONResponse:
     Pydantic detail is exposed)."""
     return JSONResponse(
         status_code=400, content={"error": "INVALID_REQUEST", "message": "Invalid request"}
+    )
+
+
+def _run_privy_exchange(
+    session: Session,
+    *,
+    address: str,
+    nonce: str,
+    signature: str,
+    access_token: str,
+    identity_token: str,
+) -> AuthSessionOut:
+    """Runs ENTIRELY in a worker thread (via ``run_in_threadpool``): the blocking
+    exchange -- DB round-trips, ``SELECT ... FOR UPDATE`` lock waits, EIP-191
+    recovery, and commit -- AND all ORM attribute access. Returns a plain
+    ``AuthSessionOut`` so no live ORM object crosses back to the event-loop thread.
+    ``PrivyExchangeError`` propagates out to the async route for translation, so
+    every public contract (401/400/409/503) stays identical.
+    """
+    raw_token, record = exchange_privy_session(
+        session,
+        address=address,
+        nonce=nonce,
+        signature=signature,
+        access_token=access_token,
+        identity_token=identity_token,
+    )
+    return AuthSessionOut(
+        token=raw_token,
+        address=record.address,
+        scopes=record.scopes.split(","),
+        expires_at=record.expires_at,
     )
 
 
@@ -113,8 +146,12 @@ async def privy_exchange(request: Request, session: Session = Depends(get_sessio
     except ValidationError:
         return _invalid_request_response()  # do NOT expose Pydantic details
 
+    # Offload the fully-synchronous, potentially lock-blocking exchange (and all ORM
+    # access) to a worker thread so the event loop stays responsive under nonce/lock
+    # contention. Only a plain AuthSessionOut crosses back to the loop.
     try:
-        raw_token, record = exchange_privy_session(
+        return await run_in_threadpool(
+            _run_privy_exchange,
             session,
             address=req.address,
             nonce=req.nonce,
@@ -130,13 +167,6 @@ async def privy_exchange(request: Request, session: Session = Depends(get_sessio
         if exc.status_code == 401:
             return _auth_failed_response()
         return JSONResponse(status_code=exc.status_code, content={"error": exc.code, "message": exc.message})
-
-    return AuthSessionOut(
-        token=raw_token,
-        address=record.address,
-        scopes=record.scopes.split(","),
-        expires_at=record.expires_at,
-    )
 
 
 @router.get("/me", response_model=AuthMeOut)
