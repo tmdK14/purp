@@ -55,37 +55,89 @@ def issue_nonce(session: Session, address: str) -> tuple[str, AuthNonce]:
     return nonce, record
 
 
-def verify_signature(session: Session, address: str, nonce: str, signature: str) -> tuple[str, UserSession]:
+def load_valid_nonce(
+    session: Session, address: str, nonce: str, *, for_update: bool = False
+) -> AuthNonce:
+    """Load and validate a single-use nonce for ``address``.
+
+    NO-commit / NO-mutation: does not consume (set ``used_at``), add, flush,
+    commit, or rollback -- the caller owns the transaction. Optionally locks the
+    row (``for_update``, PostgreSQL only) for the exchange task's serialized
+    transaction. Raises ``HTTPException(401)`` with the existing legacy messages
+    on an unknown / mismatched / already-used / expired nonce.
+    """
     address = normalize_address(address)
-    record = session.exec(select(AuthNonce).where(AuthNonce.nonce_hash == _hash(nonce))).first()
+    statement = select(AuthNonce).where(AuthNonce.nonce_hash == _hash(nonce))
+    if for_update:
+        bind = session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            statement = statement.with_for_update()
+    record = session.exec(statement).first()
     if record is None or record.address != address or record.used_at is not None:
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
         raise HTTPException(status_code=401, detail="invalid or used nonce")
     if _aware(record.expires_at) <= _now():
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
         raise HTTPException(status_code=401, detail="nonce expired")
+    return record
+
+
+def recover_signer(message: str, signature: str, expected_address: str) -> str:
+    """Recover the EIP-191 signer of ``message`` and require equality with
+    ``expected_address`` (already normalized). Returns the normalized recovered
+    address. Performs NO DB work and logs no sensitive values; preserves the
+    legacy generic 401 failures ("invalid signature" / "signature does not match
+    address").
+    """
     try:
         from eth_account import Account
         from eth_account.messages import encode_defunct
 
-        recovered = Account.recover_message(encode_defunct(text=record.message), signature=signature).lower()
+        recovered = Account.recover_message(
+            encode_defunct(text=message), signature=signature
+        ).lower()
     except Exception as exc:  # noqa: BLE001
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
         raise HTTPException(status_code=401, detail="invalid signature") from exc
-    if recovered != address:
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
+    if recovered != expected_address:
         raise HTTPException(status_code=401, detail="signature does not match address")
+    return recovered
 
-    record.used_at = _now()
+
+def build_session_token(address: str) -> tuple[str, UserSession]:
+    """Build an opaque Purp session for ``address``: fresh ``token_urlsafe(48)``
+    entropy, persisting only its SHA-256 hash, with the existing default scopes
+    (model default ``account:read,account:trade``) and ``auth_session_ttl_hours``
+    expiry. Returns ``(raw_token, UserSession)`` where the ``UserSession`` is
+    UNCOMMITTED and NOT added to any session -- the caller owns the transaction
+    (no add/flush/commit/rollback here).
+    """
     raw_token = secrets.token_urlsafe(48)
     user_session = UserSession(
         address=address,
         token_hash=_hash(raw_token),
         expires_at=_now() + timedelta(hours=settings.auth_session_ttl_hours),
     )
+    return raw_token, user_session
+
+
+def verify_signature(session: Session, address: str, nonce: str, signature: str) -> tuple[str, UserSession]:
+    # normalize_address raises 400 for a malformed address BEFORE any failure
+    # metric, exactly as before (the metric counts auth failures, not bad input).
+    address = normalize_address(address)
+    try:
+        record = load_valid_nonce(session, address, nonce)
+    except HTTPException:
+        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
+        raise
+    try:
+        recover_signer(record.message, signature, record.address)
+    except HTTPException:
+        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
+        raise
+
+    record.used_at = _now()
+    raw_token, user_session = build_session_token(record.address)
     session.add(record)
     session.add(user_session)
-    session.add(AuditEvent(actor_address=address, action="auth.login", resource_type="session"))
+    session.add(AuditEvent(actor_address=record.address, action="auth.login", resource_type="session"))
     session.commit()
     session.refresh(user_session)
     return raw_token, user_session
