@@ -731,3 +731,160 @@ def test_postgresql_concurrent_deposits_cannot_overshoot_capacity():
             assert not findings, [f"{f.check}: {f.message}" for f in findings]
     finally:
         app_settings.paper_deposits_enabled = original_flag
+
+
+def test_postgresql_privy_exchange_same_nonce_race_has_one_winner(monkeypatch):
+    """Two concurrent exchanges of the SAME request race on the real Postgres row
+    lock (`SELECT ... FOR UPDATE`) + `INSERT ... ON CONFLICT DO NOTHING`: exactly
+    one mints a session (200) and exactly one gets the sanitized 401. Nothing is
+    mocked -- real nonce load, EIP-191 recovery, binding insert, and commit run
+    against Postgres. Bounded repeat to also prove no deadlock/lock-timeout over
+    many iterations. Service-level (two independent real Postgres sessions), which
+    is faithful and avoids the HTTP mutation middleware; route-level 401-body
+    mapping is covered separately in test_privy_exchange.py.
+    """
+    import json
+    import time
+    from uuid import uuid4 as _uuid4
+
+    import jwt
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+    from pydantic import SecretStr
+
+    from app.config import settings
+    from app.models import AuthNonce, PrivyIdentity, UserSession
+    from app.services import auth as auth_svc
+    from app.services.auth import require_principal
+    from app.services.privy_exchange import PrivyExchangeError, exchange_privy_session
+
+    # Require a real PostgreSQL DB migrated THROUGH privy0001 -- never SQLite.
+    assert ENGINE.dialect.name == "postgresql"
+    assert repository_alembic_head() == "privy0001"
+    with ENGINE.connect() as _conn:
+        _db_revision = _conn.execute(text("select version_num from alembic_version")).scalar_one()
+    assert _db_revision == "privy0001"  # the disposable database is migrated through privy0001
+
+    priv = ec.generate_private_key(ec.SECP256R1())
+    priv_pem = priv.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    pub_pem = priv.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode()
+    monkeypatch.setattr(settings, "privy_app_id", "app-race", raising=False)
+    monkeypatch.setattr(settings, "privy_verification_key", SecretStr(pub_pem), raising=False)
+    monkeypatch.setattr(settings, "privy_auth_enabled", True, raising=False)
+    monkeypatch.setattr(settings, "privy_identity_max_age_seconds", 300, raising=False)
+
+    def _sign_token(did, extra=None, sid="sid-race"):
+        now = int(time.time())
+        payload = {"sub": did, "aud": "app-race", "iss": "privy.io", "iat": now, "exp": now + 600}
+        if sid is not None:
+            payload["sid"] = sid
+        if extra:
+            payload.update(extra)
+        return jwt.encode(payload, priv_pem, algorithm="ES256")
+
+    rounds = 15
+    for _ in range(rounds):
+        did = "did:privy:race-" + _uuid4().hex[:12]
+        wallet = Account.create()
+        addr = wallet.address.lower()
+        la = json.dumps([{"type": "wallet", "chain_type": "ethereum", "address": wallet.address}])
+        access_token = _sign_token(did)
+        identity_token = _sign_token(did, sid=None, extra={"linked_accounts": la})
+
+        with Session(ENGINE) as setup:
+            nonce, record = auth_svc.issue_nonce(setup, wallet.address)
+        signature = Account.sign_message(
+            encode_defunct(text=record.message), wallet.key
+        ).signature.hex()
+
+        start = threading.Barrier(2)
+        results: list[str] = []
+        won_tokens: list[str] = []
+        failures: list[str] = []
+        lock = threading.Lock()
+
+        def exchange_once() -> None:
+            try:
+                with Session(ENGINE) as session:  # independent session + connection
+                    start.wait(timeout=10)
+                    raw, _us = exchange_privy_session(
+                        session,
+                        address=wallet.address,
+                        nonce=nonce,
+                        signature=signature,
+                        access_token=access_token,
+                        identity_token=identity_token,
+                    )
+                with lock:
+                    results.append("session")
+                    won_tokens.append(raw)
+            except PrivyExchangeError as error:
+                # sanitized: fixed 401, canonical message, no secret value
+                with lock:
+                    results.append(error.code)
+                    if not (
+                        error.status_code == 401
+                        and error.code == "AUTHENTICATION_FAILED"
+                        and error.message == "Authentication failed"
+                        and error.reason == "authentication_failed"
+                        and error.__cause__ is None
+                    ):
+                        failures.append(f"unsanitized error: {error!r}")
+                    surface = f"{error} {error!r} {error.reason}"
+                    for secret in (access_token, identity_token, signature, did, addr):
+                        if secret in surface:
+                            failures.append("secret leaked in exchange error surface")
+            except BaseException as error:  # pragma: no cover - reported by assertion
+                with lock:
+                    failures.append(repr(type(error).__name__))  # type only; no value
+
+        workers = [threading.Thread(target=exchange_once) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=20)
+
+        assert not failures, failures
+        assert all(not worker.is_alive() for worker in workers)  # no deadlock / lock timeout
+        assert sorted(results) == ["AUTHENTICATION_FAILED", "session"]  # one 200, one 401
+
+        # post-race authoritative DB state
+        with Session(ENGINE) as session:
+            bindings = session.exec(
+                select(PrivyIdentity).where(PrivyIdentity.privy_user_id == did)
+            ).all()
+            assert len(bindings) == 1 and bindings[0].primary_wallet_address == addr
+            sessions = session.exec(
+                select(UserSession).where(UserSession.address == addr)
+            ).all()
+            assert len(sessions) == 1
+            logins = session.exec(
+                select(AuditEvent).where(
+                    AuditEvent.action == "auth.privy.login", AuditEvent.actor_address == addr
+                )
+            ).all()
+            assert len(logins) == 1
+            mismatches = session.exec(
+                select(AuditEvent).where(
+                    AuditEvent.action == "auth.privy.primary_mismatch",
+                    AuditEvent.actor_address == addr,
+                )
+            ).all()
+            assert len(mismatches) == 0
+            nonce_row = session.exec(
+                select(AuthNonce).where(AuthNonce.nonce_hash == auth_svc._hash(nonce))
+            ).first()
+            assert nonce_row.used_at is not None
+
+        # the winning Purp token authenticates via the /auth/me dependency
+        with Session(ENGINE) as session:
+            principal = require_principal(
+                authorization=f"Bearer {won_tokens[0]}", session=session
+            )
+            assert principal.address == addr

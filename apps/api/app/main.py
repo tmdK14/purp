@@ -25,7 +25,7 @@ from .api import (
     routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
     routes_marketplace, routes_markets, routes_venues, routes_wallets,
 )
-from .config import settings, validate_database_config, validate_metrics_config
+from .config import settings, validate_database_config, validate_metrics_config, validate_privy_config
 from .database import init_db
 from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_discovery import discover_wallets_once
@@ -113,6 +113,10 @@ async def lifespan(app: FastAPI):
     # Phase 6 WS5: a staging/production deployment must not silently run on
     # ephemeral SQLite or a localhost DB (accounting state would not persist).
     validate_database_config(settings)
+    # Privy hybrid login (V1): if enabled, PURP_PRIVY_APP_ID + the verification
+    # key must be set and the identity max age positive, else fail startup closed
+    # (before any DB init) rather than expose an exchange that can never verify.
+    validate_privy_config(settings)
     assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless
@@ -662,7 +666,13 @@ app.add_middleware(
     # pairing credentialed requests with a broad preview-subdomain origin regex.
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["*"],
+    # Explicit, audited inventory of the custom request headers the browser SPA
+    # (purp-app) actually sends -- Authorization + Content-Type + Idempotency-Key
+    # (lib/api.ts authHeaders / idempotentAuthHeaders) -- plus privy-id-token for
+    # the Privy exchange. No wildcard; no server-to-server headers (the SPA never
+    # sends X-Admin-Token / X-Purp-* / X-Metrics-Token). Starlette additionally
+    # safelists Accept / Accept-Language / Content-Language / Content-Type.
+    allow_headers=["authorization", "content-type", "idempotency-key", "privy-id-token"],
 )
 
 @app.middleware("http")

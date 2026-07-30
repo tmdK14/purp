@@ -95,3 +95,14 @@ def test_logout_is_idempotent_second_call_401_not_500(client, wallet_session_tok
     # token pointing at an already-revoked session row.
     second = client.post("/auth/logout", headers=h)
     assert second.status_code == 401
+
+
+def test_logout_204_has_no_body_and_needs_no_privy_token(client, wallet_session_token):
+    # Only the Purp opaque bearer is required -- logout revokes the Purp session and
+    # must NOT require a Privy access/identity token. The 204 carries no body.
+    h = {"Authorization": f"Bearer {wallet_session_token}"}  # no privy-id-token header
+    resp = client.post("/auth/logout", headers=h)
+    assert resp.status_code == 204
+    assert resp.content == b""  # 204, empty body
+    # and the session is genuinely revoked (no false success)
+    assert client.get("/auth/me", headers=h).status_code == 401
