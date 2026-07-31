@@ -151,6 +151,9 @@ class AgentVersion(SQLModel, table=True):
     source_repository: str = ""
     changelog: str = ""
     created_by: Optional[int] = Field(default=None, foreign_key="users.id")
+    # SHA-256 of the canonical strategy content, populated for live agents so
+    # a user approval can be bound to the exact version bytes it approved.
+    content_hash: str = Field(default="", index=True)
     created_at: datetime = Field(default_factory=utcnow)
     activated_at: Optional[datetime] = None
     retired_at: Optional[datetime] = None

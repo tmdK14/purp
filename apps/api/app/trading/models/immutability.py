@@ -1,0 +1,136 @@
+"""ORM-level append-only enforcement for the live-agent governance records.
+
+Governance rows -- risk mandates, effective risk authorizations, user
+approvals, and the content of a strategy version -- are the audit trail that a
+live agent was authorized to trade with real capital. They must be *append
+only*: a correction is a new, compensating record, never an edit or a delete of
+an existing one. Enforcing that only in service code would leave the guarantee
+one forgotten call site away from being false.
+
+This module installs a single ``before_flush`` listener on SQLAlchemy's
+``Session`` (SQLModel's ``Session`` is a subclass, so a class-level listener
+covers it too) that, for every registered model:
+
+* raises :class:`ImmutableRecordError` if a dirty instance has genuinely
+  changed any attribute outside that model's mutable whitelist, and
+* raises :class:`ImmutableRecordError` if a registered instance is being
+  deleted at all -- immutable records are never deleted.
+
+:data:`IMMUTABLE_MODELS` maps each guarded model to the *whitelist* of field
+names that may legitimately change after insert (empty for fully immutable
+records). Registration is idempotent, so importing this module more than once
+never stacks duplicate listeners.
+"""
+from __future__ import annotations
+
+from sqlalchemy import event
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.orm import Session
+
+from app.v1.models import AgentVersion
+
+from .live_agent import (
+    EffectiveRiskAuthorization,
+    RiskMandateVersion,
+    UserApproval,
+)
+
+
+class ImmutableRecordError(Exception):
+    """Raised when an append-only record is edited or deleted.
+
+    The message always names the model class and, for edits, the offending
+    field(s), so a failure is self-describing in logs and test output.
+    """
+
+    def __init__(
+        self,
+        model: type,
+        fields: tuple[str, ...] = (),
+        *,
+        deleted: bool = False,
+    ) -> None:
+        self.model = model
+        self.fields = fields
+        if deleted:
+            message = (
+                f"{model.__name__} is an append-only record and must never be "
+                "deleted; write a compensating record instead"
+            )
+        else:
+            field_list = ", ".join(fields)
+            message = (
+                f"{model.__name__} is immutable; refusing to change "
+                f"non-mutable field(s): {field_list}"
+            )
+        super().__init__(message)
+
+
+# Model -> whitelist of field names that may change after insert.
+# An empty frozenset means the record is fully immutable.
+IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
+    # The content of a strategy version is frozen; only its lifecycle markers
+    # (label and activation/retirement timestamps) move after insert.
+    AgentVersion: frozenset({"activated_at", "retired_at", "version_label"}),
+    RiskMandateVersion: frozenset(),
+    EffectiveRiskAuthorization: frozenset({"status"}),
+    UserApproval: frozenset(),
+}
+
+
+def _whitelist_for(obj: object) -> frozenset[str] | None:
+    """Return the mutable-field whitelist for ``obj``'s model, or ``None``."""
+    return IMMUTABLE_MODELS.get(type(obj))
+
+
+def _changed_fields(obj: object, whitelist: frozenset[str]) -> tuple[str, ...]:
+    """Return genuinely-changed, non-whitelisted attribute names of ``obj``."""
+    changed: list[str] = []
+    state = sa_inspect(obj)
+    for attr in state.attrs:
+        if attr.key in whitelist:
+            continue
+        history = attr.history
+        if not history.has_changes():
+            continue
+        # ``has_changes`` is True even for a set-to-same-value; only flag a
+        # value that actually differs so a no-op re-assignment is not an error.
+        old = history.deleted[0] if history.deleted else None
+        new = history.added[0] if history.added else None
+        if old != new:
+            changed.append(attr.key)
+    return tuple(changed)
+
+
+def _before_flush(session: Session, flush_context: object, instances: object) -> None:
+    for obj in session.dirty:
+        whitelist = _whitelist_for(obj)
+        if whitelist is None:
+            continue
+        if not session.is_modified(obj, include_collections=False):
+            continue
+        changed = _changed_fields(obj, whitelist)
+        if changed:
+            raise ImmutableRecordError(type(obj), changed)
+
+    for obj in session.deleted:
+        if _whitelist_for(obj) is not None:
+            raise ImmutableRecordError(type(obj), deleted=True)
+
+
+_REGISTERED = False
+
+
+def register_immutability_guard() -> None:
+    """Install the ``before_flush`` guard once; safe to call repeatedly."""
+    global _REGISTERED
+    if _REGISTERED:
+        return
+    if not event.contains(Session, "before_flush", _before_flush):
+        event.listen(Session, "before_flush", _before_flush)
+    _REGISTERED = True
+
+
+# Activate on import: importing the models package imports this module, so any
+# code that touches the live-agent models has the guard installed.
+register_immutability_guard()

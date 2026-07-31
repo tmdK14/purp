@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import settings  # noqa: E402
 from app import models  # noqa: E402,F401  (registers every table on the metadata)
+from app.trading import models as trading_models  # noqa: E402,F401  (live-trading domain tables)
 
 config = context.config
 if config.config_file_name is not None:
