@@ -12,7 +12,7 @@ import re
 import warnings
 from pathlib import Path
 
-from pydantic import SecretStr, model_validator
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Deprecated paper-simulation environment variables. The corresponding Settings
@@ -169,20 +169,6 @@ class Settings(BaseSettings):
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
 
-    # Privy hybrid login (V1). Disabled by default. When enabled, BOTH the app id
-    # and the dashboard-exported verification key are required -- enforced at
-    # startup by `validate_privy_config` (fails closed). The verification key is
-    # wrapped in `SecretStr` so it never appears in repr, logs, health output, or
-    # serialized config; read it intentionally via `.get_secret_value()`. Task 0
-    # proved the key is ES256/P-256, so only the verification key is needed for
-    # local token verification -- there is deliberately NO app secret / REST
-    # fallback in V1. Concrete env vars carry the `PURP_` prefix:
-    # PURP_PRIVY_AUTH_ENABLED / PURP_PRIVY_APP_ID / PURP_PRIVY_VERIFICATION_KEY /
-    # PURP_PRIVY_IDENTITY_MAX_AGE_SECONDS.
-    privy_auth_enabled: bool = False
-    privy_app_id: str = ""
-    privy_verification_key: SecretStr = SecretStr("")
-    privy_identity_max_age_seconds: int = 300
 
     # Global request body-size cap (memory-exhaustion guard). Applies to every
     # POST/PUT/PATCH across the whole app -- /auth, launchpad, investor, and
@@ -747,39 +733,6 @@ def validate_database_config(settings: "Settings") -> None:
             f"environment={settings.environment!r}; a real remote database is "
             "required in staging/production."
         )
-
-
-def validate_privy_config(settings: "Settings") -> None:
-    """Fail startup if Privy hybrid login is misconfigured.
-
-    Mirrors ``validate_metrics_config``/``validate_database_config`` (all called
-    from the lifespan). The identity-token max age must be positive. Enabling
-    Privy (``PURP_PRIVY_AUTH_ENABLED=true``) additionally requires BOTH
-    ``PURP_PRIVY_APP_ID`` and ``PURP_PRIVY_VERIFICATION_KEY``; a blank either way
-    is almost always an operator forgetting to configure it, so this fails closed
-    rather than serving an exchange endpoint that can never verify a token.
-
-    Security: error messages name the missing SETTING NAMES only. The verification
-    key value is never read into a message, log, or exception (its emptiness is
-    checked via ``.get_secret_value()`` but the value itself is never surfaced).
-    """
-    if settings.privy_identity_max_age_seconds <= 0:
-        raise ValueError(
-            "privy_identity_max_age_seconds must be greater than zero; set "
-            "PURP_PRIVY_IDENTITY_MAX_AGE_SECONDS to a positive number of seconds."
-        )
-    if settings.privy_auth_enabled:
-        missing = []
-        if not settings.privy_app_id:
-            missing.append("PURP_PRIVY_APP_ID")
-        if not settings.privy_verification_key.get_secret_value():
-            missing.append("PURP_PRIVY_VERIFICATION_KEY")
-        if missing:
-            raise ValueError(
-                "privy_auth_enabled=true requires "
-                + " and ".join(missing)
-                + " to be set (setting names shown; secret values are never logged)."
-            )
 
 
 settings = Settings()

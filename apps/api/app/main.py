@@ -22,7 +22,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from .api import (
-    routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
+    routes_agents, routes_alerts, routes_assets, routes_auth, routes_launchpad,
     routes_marketplace, routes_markets, routes_venues, routes_wallets,
 )
 from .config import settings, validate_database_config, validate_metrics_config
@@ -812,7 +812,11 @@ app.include_router(routes_alerts.router)
 app.include_router(routes_agents.router)
 app.include_router(routes_auth.router)
 app.include_router(routes_wallets.router)
-app.include_router(routes_execution.router)
+# Live-trading Plan 1: the legacy System B execution control plane
+# (routes_execution) is UNMOUNTED. Its services (services/execution.py,
+# services/reconciliation.py) are frozen donor code for Plan 2's venue
+# gateway and must be unreachable from the public API until then. The
+# release gate test_no_simulation_runtime.py asserts the routes stay off.
 app.include_router(routes_marketplace.router)
 app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)

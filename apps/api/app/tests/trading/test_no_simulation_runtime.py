@@ -122,6 +122,23 @@ def test_live_code_does_not_import_backtest_namespace() -> None:
     assert offenders == [], f"live code imports backtest namespace: {offenders}"
 
 
+def test_system_b_execution_routes_are_unmounted() -> None:
+    """The legacy System B execution control plane must be unreachable.
+
+    ``app/api/routes_execution.py`` (venue accounts with env-var credential
+    references, execution plans/intents, legacy reconcile) is frozen donor
+    code for Plan 2. Until the isolated live stack ships, none of its routes
+    may be mounted on the public API.
+    """
+    from app.main import app
+
+    mounted = {route.path for route in app.routes if hasattr(route, "path")}
+    execution_routes = {path for path in mounted if path.startswith("/execution")}
+    assert execution_routes == set(), (
+        f"legacy System B execution routes are publicly mounted: {sorted(execution_routes)}"
+    )
+
+
 def test_simulation_config_flags_are_removed() -> None:
     """The deprecated simulation flags are gone from active configuration."""
     from app.config import Settings
