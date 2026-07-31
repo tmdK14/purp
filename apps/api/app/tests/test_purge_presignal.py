@@ -54,19 +54,13 @@ def _observe(session, ts):
     session.commit()
 
 
-def test_refuses_to_purge_before_any_wallet_is_observed():
-    # Every snapshot would qualify and the gap would just re-accrue; worse, this
-    # would silently wipe history on a deployment whose seeds failed to load.
-    with Session(_engine()) as session:
-        vault = _vault(session)
-        _mark(session, vault, datetime.now(timezone.utc))
-        result = purge_presignal_vault_history(session)
-        assert result["ok"] is False
-        assert result["deleted"] == 0
-        assert session.exec(select(PaperVaultSnapshot)).all()
+def test_purge_is_retired_and_deletes_nothing():
+    """Live-trading Plan 1: the paper estate is archived read-only.
 
-
-def test_marks_before_the_first_observation_are_removed():
+    The pre-signal hygiene purge is retired — archived history is preserved
+    verbatim and the service must refuse to delete any of it, observed
+    wallets or not.
+    """
     with Session(_engine()) as session:
         vault = _vault(session)
         start = datetime.now(timezone.utc) - timedelta(hours=16)
@@ -74,34 +68,17 @@ def test_marks_before_the_first_observation_are_removed():
             _mark(session, vault, start + timedelta(hours=hour))
         _observe(session, start + timedelta(hours=10))
         result = purge_presignal_vault_history(session)
-        assert result["ok"] is True
-        assert result["deleted"] == 4
-        assert result["vaults_affected"] == [vault]
-        assert session.exec(select(PaperVaultSnapshot)).all() == []
+        assert result["ok"] is False
+        assert result["deleted"] == 0
+        assert "archived" in result["reason"]
+        assert len(session.exec(select(PaperVaultSnapshot)).all()) == 4
 
 
-def test_marks_after_the_first_observation_are_preserved():
-    # A real cash verdict has a cohort behind it and must survive, even though it
-    # looks identical to a no-signal mark on the snapshot row alone.
+def test_purge_is_retired_with_no_observations_too():
     with Session(_engine()) as session:
         vault = _vault(session)
-        start = datetime.now(timezone.utc) - timedelta(hours=16)
-        _mark(session, vault, start)
-        _observe(session, start + timedelta(hours=1))
-        _mark(session, vault, start + timedelta(hours=2), effective_voices=4.0,
-              contributing_wallets=5, target_allocation=-0.6)
+        _mark(session, vault, datetime.now(timezone.utc))
         result = purge_presignal_vault_history(session)
-        assert result["deleted"] == 1
-        assert result["snapshots_remaining"] == 1
-        survivor = session.exec(select(PaperVaultSnapshot)).one()
-        assert survivor.contributing_wallets == 5
-
-
-def test_purging_twice_is_a_no_op():
-    with Session(_engine()) as session:
-        vault = _vault(session)
-        start = datetime.now(timezone.utc) - timedelta(hours=16)
-        _mark(session, vault, start)
-        _observe(session, start + timedelta(hours=1))
-        assert purge_presignal_vault_history(session)["deleted"] == 1
-        assert purge_presignal_vault_history(session)["deleted"] == 0
+        assert result["ok"] is False
+        assert result["deleted"] == 0
+        assert session.exec(select(PaperVaultSnapshot)).all()

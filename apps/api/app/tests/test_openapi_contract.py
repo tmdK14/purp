@@ -326,19 +326,23 @@ def test_legacy_api_key_adapter_is_deprecated_but_retained(tmp_path):
                 assert not operation.get("deprecated"), f"{method.upper()} {path} must stay canonical"
 
 
-def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path):
+def test_contract_description_declares_the_disabled_execution_boundary(tmp_path):
+    """Live-trading Plan 1: the description must declare the non-trading state."""
     document = export_document(tmp_path)
     description = document["info"]["description"]
     # Substring checks like `"3.0" in description` are satisfied by "0.3.0" and
     # `"execution"` by "execution boundary", so they can never fail. These assert
-    # the actual normative Phase 3 sentences instead.
+    # the actual normative Plan 1 sentences instead.
     for phrase in (
-        "Phase 3 is paper-only.",
+        "Execution is deliberately disabled (live-trading Plan 1)",
+        "forward paper and shadow "
+        "simulation were removed",
         "The runtime protocol is frozen at version `3.0` with SDK `0.3.0`",
         "Protocol `2.0` (Phase 2) and every other protocol or SDK version fail "
         "closed with 426 `UPGRADE_REQUIRED`.",
-        "no endpoint reaches a live exchange or moves real funds",
+        "No endpoint reaches a live exchange or moves real funds",
         "stored credential bindings remain authoritative",
+        "Historical backtesting remains",
     ):
         assert phrase in description, f"API description omits {phrase!r}"
     # The published policy must match the code that enforces it, not just read well.
@@ -347,7 +351,7 @@ def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path)
     assert evaluate_compatibility("3.0", "0.3.0") is CompatibilityStatus.SUPPORTED
     assert evaluate_compatibility("2.0", "0.2.0") is CompatibilityStatus.UPGRADE_REQUIRED
     tags = {tag["name"]: tag["description"] for tag in document["tags"]}
-    assert "paper-only" in tags["runtime"]
+    assert "execution disabled" in tags["runtime"]
     assert "never able to execute a real-venue trade" in tags["runtime"]
 
 

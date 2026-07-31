@@ -211,8 +211,8 @@ async def lifespan(app: FastAPI):
 
 
 API_DESCRIPTION = (
-    "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault "
-    "foundation with Phase 3 paper-only custom runtime connectivity.\n\n"
+    "Purp's market intelligence and the versioned V1 agent-vault foundation, in the "
+    "live-trading Plan 1 non-trading state.\n\n"
     "Wallet-authenticated owners manage agents, immutable versions, deployments, vault risk "
     "configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. "
     "Independently authenticated runtime principals operate only under `/v1/runtime/*` using "
@@ -224,10 +224,12 @@ API_DESCRIPTION = (
     "`X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and "
     "`X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain "
     "authoritative.\n\n"
-    "Phase 3 is paper-only. Trade intents execute through the risk engine to simulated paper "
-    "fills only: `execution_mode` is always `paper` or `shadow`, never a real venue, and no "
-    "endpoint reaches a live exchange or moves real funds. Orders, fills, and positions are "
-    "simulated; there are no deposits, withdrawals, fee settlement, or public performance.\n\n"
+    "Execution is deliberately disabled (live-trading Plan 1): forward paper and shadow "
+    "simulation were removed, no live venue adapter is enabled yet, and every "
+    "position-changing path fails safely with a typed EXECUTION_DISABLED/"
+    "EXECUTION_UNAVAILABLE refusal. Historical backtesting remains. Paper-era records are "
+    "archived read-only; deposits and withdrawals are disabled until live USDG funding "
+    "ships. No endpoint reaches a live exchange or moves real funds.\n\n"
     "Error bodies differ by surface, and the contract declares which one each operation "
     "returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, "
     "`message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, "
@@ -246,11 +248,11 @@ app = FastAPI(
     version="1.0.0",
     description=API_DESCRIPTION,
     openapi_tags=[
-        {"name": "v1", "description": "Versioned V1 paper-agent and vault foundation."},
+        {"name": "v1", "description": "Versioned V1 agent and vault foundation (execution disabled in Plan 1)."},
         {
             "name": "runtime",
             "description": (
-                "Phase 3 custom runtime protocol endpoints; paper-only, authenticated by "
+                "Custom runtime protocol endpoints; execution disabled (Plan 1), authenticated by "
                 "deployment-bound agent keys, and never able to execute a real-venue trade."
             ),
         },

@@ -184,27 +184,19 @@ def purge_presignal_vault_history(session: Session) -> dict:
     Refuses to run before that observation exists: every snapshot would qualify,
     and the same gap would immediately re-accrue.
     """
-    first_observation = session.exec(select(func.min(WalletSnapshot.timestamp))).one()
-    if first_observation is None:
-        return {
-            "ok": False,
-            "reason": "no wallet observations yet; seed wallets before purging",
-            "deleted": 0,
-        }
-    stale = session.exec(select(PaperVaultSnapshot).where(
-        PaperVaultSnapshot.timestamp < first_observation
-    )).all()
-    affected = sorted({row.vault_id for row in stale})
-    for row in stale:
-        session.delete(row)
-    session.commit()
-    remaining = session.exec(select(func.count(PaperVaultSnapshot.id))).one()
+    # Live-trading Plan 1: the paper estate is archived read-only, so this
+    # hygiene purge is retired — archived history is preserved verbatim for
+    # audit and deleting any of it is a forbidden write. Its original purpose
+    # (keeping consumer marketplace metrics honest) is moot because paper
+    # performance is excluded from consumer output entirely.
+    del session
     return {
-        "ok": True,
-        "first_observation": first_observation,
-        "deleted": len(stale),
-        "vaults_affected": affected,
-        "snapshots_remaining": remaining,
+        "ok": False,
+        "reason": (
+            "retired: paper vault history is archived read-only "
+            "(live-trading Plan 1); nothing may be deleted"
+        ),
+        "deleted": 0,
     }
 
 

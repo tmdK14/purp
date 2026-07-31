@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
+import sqlalchemy
 from sqlmodel import Session, select
 
 from app.tests.conftest import assert_vault_invariants
@@ -93,12 +94,22 @@ def test_the_database_itself_rejects_a_negative_share_balance(world):
         session.rollback()
 
 
+# The archived paper ledger refuses ORM writes, so these tests inject
+# corruption with Core statements on the connection — modeling exactly what
+# the invariant checks exist to detect: damage that arrived outside the
+# application's guarded write paths.
+
+
 def test_paper_ledger_mismatch_is_found(world):
     seeded(world)
     with Session(world.engine) as session:
         balance = session.exec(select(PaperBalance)).one()
-        balance.balance = q(q(balance.balance) + Decimal("5"))
-        session.add(balance)
+        forged = q(q(balance.balance) + Decimal("5"))
+        session.connection().execute(
+            sqlalchemy.update(PaperBalance.__table__)
+            .where(PaperBalance.__table__.c.id == balance.id)
+            .values(balance=forged)
+        )
         session.commit()
     found = findings_of(world, "paper_balance_ledger")
     assert len(found) == 1
@@ -112,7 +123,11 @@ def test_missing_deposit_debit_is_found(world):
                 PaperBalanceEntry.entry_type == "deposit_debit"
             )
         ).one()
-        session.delete(entry)
+        session.connection().execute(
+            sqlalchemy.delete(PaperBalanceEntry.__table__).where(
+                PaperBalanceEntry.__table__.c.id == entry.id
+            )
+        )
         session.commit()
     checks = {f.check for f in findings_of(world)}
     assert "deposit_debited_once" in checks
@@ -126,8 +141,8 @@ def test_duplicate_withdrawal_credit_is_found(world):
                 PaperBalanceEntry.entry_type == "withdrawal_credit"
             )
         ).one()
-        session.add(
-            PaperBalanceEntry(
+        session.connection().execute(
+            sqlalchemy.insert(PaperBalanceEntry.__table__).values(
                 user_id=entry.user_id,
                 entry_type="withdrawal_credit",
                 amount=q(entry.amount),
@@ -135,6 +150,7 @@ def test_duplicate_withdrawal_credit_is_found(world):
                 reference_type=entry.reference_type,
                 reference_id=entry.reference_id,
                 idempotency_key="forged-duplicate",
+                created_at=entry.created_at,
             )
         )
         session.commit()
