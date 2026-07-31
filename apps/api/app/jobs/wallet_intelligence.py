@@ -17,13 +17,9 @@ from ..models import (
     PaperVault, StrategyListing, TrackedWallet, WalletCohort, WalletCohortMember,
     WalletFillEvent, WalletPositionSnapshot, WalletSnapshot,
 )
-from ..services.queries import get_rows
-from ..services.vault_selection import (
-    execution_cost_bps, rank_candidate_coins, route_venue,
-)
+from ..services.vault_selection import rank_candidate_coins
 from ..services.wallet_store import (
-    eligible_cohort_positions, latest_scores, record_cashflows, record_observation,
-    refresh_wallet_score, tick_paper_vault,
+    latest_scores, record_cashflows, record_observation, refresh_wallet_score,
 )
 from ..services.wallet_episodes import record_wallet_fills
 
@@ -50,36 +46,6 @@ def _persist_wallet_observation(
         )
         refresh_wallet_score(session, current, settings.wallet_min_observations)
     return cashflows, recorded
-
-
-def _tick_vaults() -> tuple[int, int, list, int]:
-    """Sync the vault universe and mark every vault once, in a worker thread.
-
-    Returns (vault_count, ticks, unpriced_coins, covered_coins).
-    """
-    with Session(engine) as session:
-        cohort = maintain_default_cohort(session)
-        rows = get_rows(session)
-        vaults, ranked = sync_vault_universe(session, cohort, rows)
-        # Resolved once for the whole pass; every vault reads the same cohort state.
-        coverage = eligible_cohort_positions(session, cohort)
-        ticks = 0
-        skipped: list = []
-        for vault in vaults:
-            row = route_venue(rows, vault.coin)
-            if row is None:
-                # No venue we can price and trust: skip rather than mark the vault
-                # against a stale price, which would fabricate a return.
-                skipped.append(vault.coin)
-                continue
-            tick_paper_vault(
-                session, vault, float(row["price"]),
-                annualized_funding=row.get("annualized_funding"),
-                execution_cost_bps=execution_cost_bps(row) or 0.0,
-                positions=coverage.get(vault.coin, []),
-            )
-            ticks += 1
-        return len(vaults), ticks, skipped, len(ranked)
 
 
 def _seed_wallets(session: Session) -> int:
@@ -374,10 +340,9 @@ async def collect_wallet_intelligence_once() -> dict:
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"lighter:{wallet.address}: {type(exc).__name__}: {exc}")
 
-    # Resolving the cohort reads every member's snapshots and each tick writes;
-    # keep the whole pass off the event loop like the per-wallet work above.
-    vault_count, ticks, skipped, covered = await asyncio.to_thread(_tick_vaults)
-
+    # Paper vaults are archived: the job no longer syncs the vault universe or
+    # marks vault NAV. It observes and scores wallets only. The vault-tick keys
+    # are retained at zero for callers that still read them (e.g. app.main).
     return {
         "ok": not errors,
         "seeded": seeded,
@@ -387,10 +352,10 @@ async def collect_wallet_intelligence_once() -> dict:
         "hyperliquid_wallets": len(hyperliquid_wallets),
         "lighter_wallets": len(lighter_wallets),
         "incomplete_lighter_logs": incomplete_lighter_logs,
-        "vaults_live": vault_count,
-        "vaults_ticked": ticks,
-        "vaults_unpriced": skipped,
-        "covered_coins": covered,
+        "vaults_live": 0,
+        "vaults_ticked": 0,
+        "vaults_unpriced": [],
+        "covered_coins": 0,
         "errors": errors,
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
     }

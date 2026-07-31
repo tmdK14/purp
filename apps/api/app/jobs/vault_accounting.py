@@ -1,6 +1,6 @@
 """Idempotent vault-accounting background jobs.
 
-Mirrors ``paper_engine``'s shape: ``run_vault_accounting_cycle`` is a callable
+``run_vault_accounting_cycle`` is a callable
 cycle of independently idempotent steps, each safe to run twice with the same
 ``now`` and safe under a second concurrent worker:
 
@@ -38,11 +38,13 @@ from ..v1.vaults.returns import compute_performance
 
 
 def _active_paper_vaults(session: Session) -> list[Vault]:
-    return list(
-        session.exec(
-            select(Vault).where(Vault.mode == "paper", Vault.status == "active")
-        ).all()
-    )
+    # Live-trading Plan 1: paper vaults are archived read-only — no NAV
+    # snapshots, no performance aggregation, no fee settlement may be written
+    # for them. The cycle keeps running (invariant checks remain valuable),
+    # but it iterates zero vaults until Plan 2 introduces live vaults with
+    # their own authoritative accounting inputs.
+    del session
+    return []
 
 
 def _periodic_snapshot(

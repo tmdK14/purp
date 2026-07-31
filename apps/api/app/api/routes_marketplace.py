@@ -33,19 +33,13 @@ def require_marketplace_admin(x_admin_token: str | None = Header(default=None)) 
 
 @router.post("/strategies", dependencies=[Depends(require_marketplace_admin)])
 def create_listing(req: StrategyListingCreateRequest, session: Session = Depends(get_session)):
-    if session.get(PaperVault, req.paper_vault_id) is None:
-        raise HTTPException(status_code=400, detail="paper vault not found")
-    if session.exec(select(StrategyListing).where(StrategyListing.slug == req.slug)).first():
-        raise HTTPException(status_code=409, detail="strategy slug already exists")
-    if req.status not in {"paper", "guarded_live", "paused", "closed"}:
-        raise HTTPException(status_code=400, detail="invalid strategy status")
-    listing = StrategyListing(**req.model_dump())
-    session.add(listing)
-    session.commit()
-    session.refresh(listing)
-    row = strategy_metrics(session, listing)
-    refresh_strategy_metrics_cache(session)
-    return row
+    # New strategy listings reference a paper vault, whose performance is
+    # archived simulated data. Creating new listings is disabled until live
+    # trading ships; the paper vault estate is frozen and read-only.
+    raise HTTPException(
+        status_code=409,
+        detail="strategy listing creation is disabled; paper vaults are archived",
+    )
 
 
 @router.get("/strategies", response_model=list[StrategyMarketplaceOut])
@@ -83,7 +77,9 @@ def list_strategies(
 @router.get("/strategies/{strategy_id}", response_model=StrategyMarketplaceOut)
 def strategy_detail(strategy_id: int, session: Session = Depends(get_session)):
     listing = session.get(StrategyListing, strategy_id)
-    if listing is None:
+    if listing is None or listing.status == "paper":
+        # Paper strategy performance is archived simulated data and is no
+        # longer served to consumers.
         raise HTTPException(status_code=404, detail="strategy not found")
     return strategy_metrics(session, listing)
 
@@ -116,7 +112,8 @@ def strategy_full_detail(strategy_id: int, session: Session = Depends(get_sessio
         return hit[1]
 
     listing = session.get(StrategyListing, strategy_id)
-    if listing is None:
+    if listing is None or listing.status == "paper":
+        # Paper strategy detail is archived simulated data; not served.
         raise HTTPException(status_code=404, detail="strategy not found")
     history = session.exec(select(PaperVaultSnapshot).where(
         PaperVaultSnapshot.vault_id == listing.paper_vault_id

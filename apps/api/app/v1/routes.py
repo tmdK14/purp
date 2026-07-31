@@ -1376,21 +1376,14 @@ def create_vault_endpoint(
     session: Session = Depends(get_session),
 ):
     require_scope(principal, "account:trade")
-    agent = _owned_agent(session, agent_id, principal)
-    try:
-        capacity = Decimal(request.capacity)
-    except InvalidOperation as exc:
-        raise HTTPException(status_code=422, detail="capacity must be a decimal string") from exc
-    if capacity < 0:
-        raise HTTPException(status_code=422, detail="capacity must be nonnegative")
-    return _vault_out(create_vault(
-        session,
-        agent=agent,
-        name=request.name,
-        capacity=capacity,
-        actor_id=principal.address,
-        idempotency_key=idempotency_key,
-    ))
+    # Vault creation is disabled while the platform holds its non-trading state.
+    # No new paper or live vaults are opened until live trading ships (Plan 1).
+    raise V1Error(
+        409,
+        ErrorCode.EXECUTION_DISABLED,
+        "New vault creation is disabled until live trading ships; the paper "
+        "vault estate is archived and no new vaults are opened.",
+    )
 
 
 @router.get(

@@ -10,7 +10,7 @@ from ..models import AgentDeployment, Market
 from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
-from .feature_flags import FeatureFlag, emergency_flag_state
+
 from .heartbeat import accept_heartbeat
 from .models import RuntimeEvent
 from .observability.metrics import RUNTIME_HEARTBEATS_TOTAL
@@ -464,13 +464,17 @@ def runtime_trade_intent(
         # A resolver failure raises uncaught -- fail closed, never fall back
         # to silently allowing the intent.
         if request.action in _RISK_INCREASING_ACTIONS:
-            state = emergency_flag_state(session, FeatureFlag.PAPER_TRADING, config=settings)
-            if not state.effective:
-                raise V1Error(
-                    409,
-                    ErrorCode.PAPER_TRADING_DISABLED,
-                    "Paper trading is disabled",
-                )
+            # Live-trading Plan 1: forward simulation was removed and no live
+            # adapter exists yet, so risk-increasing intents are refused
+            # unconditionally. Reduce/close intents keep flowing to the
+            # execution seam, which also refuses (EXECUTION_DISABLED) — the
+            # carve-out shape is preserved for when live execution ships.
+            raise V1Error(
+                409,
+                ErrorCode.EXECUTION_DISABLED,
+                "Execution is disabled: forward simulation was removed and "
+                "no live adapter is enabled",
+            )
             # Per-market admin kill switch (Phase 6 WS2 Task 10, control 8a):
             # additional to -- never a replacement for -- the global paper-
             # trading chokepoint above. Only open/increase is blocked here;

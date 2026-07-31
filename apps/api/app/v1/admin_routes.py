@@ -19,7 +19,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlmodel import Session, select
 
-from ..config import settings
 from ..database import get_session
 from ..models import AgentDeployment, Market, StrategyAgent
 from .admin_auth import AdminPrincipal, require_admin_principal
@@ -27,13 +26,7 @@ from .admin_controls import AdminControlRequest, execute_admin_control
 from .credentials import revoke_credential_in_transaction
 from .domain import DeploymentStatus, InvalidStateTransition, validate_transition
 from .errors import ErrorCode, V1Error, request_id
-from .feature_flags import (
-    EmergencyFlagState,
-    FeatureFlag,
-    emergency_flag_state,
-    set_emergency_flag_disabled_in_transaction,
-)
-from .models import AgentApiKey, FeatureFlagOverride, Vault, VaultRiskLimits, VaultRiskState
+from .models import AgentApiKey, Vault, VaultRiskLimits, VaultRiskState
 from .money import q
 from .reconciliation_diagnostics import (
     ReconciliationRunRequest,
@@ -247,18 +240,6 @@ def _lock_vault(session: Session, vault_id: int) -> Vault:
     ).one()
 
 
-def _effective_deposits_available(session: Session, vault: Vault) -> EmergencyFlagState:
-    """A vault only actually accepts deposits when BOTH the vault's own
-    `deposits_enabled` flag AND the global `paper_deposits_enabled` emergency
-    flag are on. Uses `emergency_flag_state`, the SAME resolver enforced by
-    the real gate (`vaults/deposits.py::_validate_deposit`), so this admin
-    display can never diverge from what a real deposit attempt would do.
-    Opening a single vault must never look like it bypasses a global
-    deposits-disabled flag.
-    """
-    return emergency_flag_state(session, FeatureFlag.PAPER_DEPOSITS, config=settings)
-
-
 def _deposits_close_apply(session: Session, vault: Vault) -> tuple[dict, dict, dict]:
     if not vault.deposits_enabled:
         raise V1Error(
@@ -291,21 +272,10 @@ def _deposits_open_apply(session: Session, vault: Vault) -> tuple[dict, dict, di
     session.add(vault)
     after = {"deposits_enabled": vault.deposits_enabled}
 
-    # Opening the vault never bypasses the global `paper_deposits_enabled`
-    # emergency flag: the response surfaces both the vault-local flag this
-    # control just set and the effective (both-gates) availability -- computed
-    # with the SAME `emergency_flag_state` resolver the real deposit gate
-    # enforces -- so a caller can never mistake "vault-open" for "actually
-    # accepting deposits" while the global flag is off, and this display can
-    # never diverge from real enforcement.
-    flag_state = _effective_deposits_available(session, vault)
     response_body = {
         "vault_id": vault.id,
         "action": "deposits_open",
         "deposits_enabled": vault.deposits_enabled,
-        "effective_deposits_available": bool(vault.deposits_enabled) and flag_state.effective,
-        "paper_deposits_env_baseline": flag_state.env_baseline,
-        "paper_deposits_global_override": flag_state.global_override,
     }
     return before, after, response_body
 
@@ -351,16 +321,9 @@ def admin_vault_deposits_close_endpoint(
     operation_id="adminVaultDepositsOpen",
     summary="Open a vault's deposits",
     description=(
-        "Sets the vault's `deposits_enabled` flag to true. The response "
-        "reports both the vault-local `deposits_enabled` value this control "
-        "just set and `effective_deposits_available`, which additionally "
-        "requires the global `paper_deposits_enabled` emergency flag (resolved "
-        "with the same `emergency_flag_state` the real deposit gate enforces) "
-        "-- opening one vault never overrides a global deposits-disabled flag, "
-        "and this display can never diverge from real enforcement. "
-        "`paper_deposits_env_baseline` and `paper_deposits_global_override` "
-        "are also surfaced so an operator can see why deposits are "
-        "unavailable when they are."
+        "Sets the vault's `deposits_enabled` flag to true, allowing new "
+        "deposit attempts on this vault. Idempotent: opening an already-open "
+        "vault under the same idempotency key replays the stored result."
     ),
 )
 def admin_vault_deposits_open_endpoint(
@@ -1059,343 +1022,6 @@ def admin_market_enable_endpoint(
         request_id=request_id(http_request),
     )
     return {**result.response_body, "replayed": result.replayed}
-
-
-# ---------------------------------------------------------------------------
-# Controls 9-11 (Task 11): per-flag emergency disable / enable for the three
-# enforced emergency flags (``paper_trading_enabled``, ``paper_deposits_enabled``,
-# ``paper_withdrawals_enabled``). These are dedicated operator endpoints on
-# top of the Task 7A enforcement foundation (``emergency_flag_state`` /
-# ``set_emergency_flag_disabled_in_transaction`` in ``feature_flags.py``) --
-# override resolution and writing are never reimplemented here. `apply()`
-# uses the NON-COMMITTING variant so the mutation, its own
-# `feature_flag.override[.cleared]` audit event, the framework's
-# `admin.flag.*` audit event, and the idempotency completion all land in the
-# framework's single commit (`execute_admin_control` step 8) -- see the
-# atomicity fix in feature_flags.py. Both human and machine admin may call
-# these (unlike the generic `PUT /v1/admin/feature-flags`, which Task 3
-# restricted to machine-admin only and which this task does not touch).
-# ---------------------------------------------------------------------------
-
-
-def _lock_emergency_override(session: Session, flag: FeatureFlag) -> FeatureFlagOverride | None:
-    """Lock the flag's global override row if one exists; `None` is a valid,
-    lockable "no override yet" target -- `apply()` never dereferences it, it
-    only uses `flag` (closed over separately) to call the Task 7A helpers.
-    """
-    return session.exec(
-        select(FeatureFlagOverride)
-        .where(
-            FeatureFlagOverride.flag_name == flag.value,
-            FeatureFlagOverride.subject_type == "global",
-            FeatureFlagOverride.subject_id == "*",
-        )
-        .with_for_update()
-    ).first()
-
-
-def _emergency_state_dict(state: EmergencyFlagState) -> dict[str, Any]:
-    return {
-        "env_baseline": state.env_baseline,
-        "global_override": state.global_override,
-        "effective": state.effective,
-    }
-
-
-def _emergency_flag_disable_apply(
-    session: Session,
-    _target: FeatureFlagOverride | None,
-    *,
-    flag: FeatureFlag,
-    admin: AdminPrincipal,
-    idempotency_key: str,
-) -> tuple[dict, dict, dict]:
-    """Narrow (disable) the flag via `set_emergency_flag_disabled`, reusing the
-    Task 7A write helper unchanged. Rejected with 409 if already disabled.
-
-    The framework's own idempotency key (the request's `Idempotency-Key`,
-    already the sole basis on which `execute_admin_control` decides whether
-    `apply()` is even invoked) is passed straight through as this write's
-    idempotency key too, so the audit trail this helper writes carries the
-    same identity as the outer admin-control audit event -- a fresh claim per
-    distinct request, never reused stale state from an unrelated call.
-    """
-    before_state = emergency_flag_state(session, flag, config=settings)
-    if before_state.global_override is False:
-        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, f"{flag.value} is already disabled")
-
-    before = _emergency_state_dict(before_state)
-    after_state = set_emergency_flag_disabled_in_transaction(
-        session,
-        flag,
-        disabled=True,
-        actor_id=admin.actor_id,
-        idempotency_key=idempotency_key,
-        config=settings,
-    )
-    after = _emergency_state_dict(after_state)
-    response_body = {"flag": flag.value, "action": "disable", **after}
-    return before, after, response_body
-
-
-def _emergency_flag_enable_apply(
-    session: Session,
-    _target: FeatureFlagOverride | None,
-    *,
-    flag: FeatureFlag,
-    admin: AdminPrincipal,
-    idempotency_key: str,
-) -> tuple[dict, dict, dict]:
-    """Clear the global override via `set_emergency_flag_disabled(disabled=False)`,
-    restoring the environment baseline. This can NEVER force-enable a flag the
-    environment has disabled -- the helper only ever clears the override row,
-    it never persists `enabled=True` (see `set_emergency_flag_disabled`'s own
-    docstring). Rejected with 409 if there is no override to clear.
-    """
-    before_state = emergency_flag_state(session, flag, config=settings)
-    if before_state.global_override is None:
-        raise V1Error(409, ErrorCode.IDEMPOTENCY_CONFLICT, f"{flag.value} is already enabled")
-
-    before = _emergency_state_dict(before_state)
-    after_state = set_emergency_flag_disabled_in_transaction(
-        session,
-        flag,
-        disabled=False,
-        actor_id=admin.actor_id,
-        idempotency_key=idempotency_key,
-        config=settings,
-    )
-    after = _emergency_state_dict(after_state)
-    response_body = {"flag": flag.value, "action": "enable", **after}
-    return before, after, response_body
-
-
-def _emergency_flag_endpoint(
-    *,
-    flag: FeatureFlag,
-    slug: str,
-    action: str,
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal,
-    idempotency_key: str,
-    session: Session,
-) -> dict:
-    # Deliberately the SAME endpoint identity for both `disable` and `enable`
-    # of one flag (not action-suffixed) -- the two actions share one
-    # idempotency-claim namespace per flag/principal/key. `audit_action`
-    # (folded into `canonical_payload["action"]` by `execute_admin_control`)
-    # is what then makes a reused key with the opposite action a genuine
-    # `IDEMPOTENCY_CONFLICT` rather than two independently-scoped claims that
-    # would never even see each other.
-    endpoint = f"/v1/admin/flags/{slug}"
-    apply_fn = (
-        _emergency_flag_disable_apply if action == "disable" else _emergency_flag_enable_apply
-    )
-    result = execute_admin_control(
-        session,
-        principal=admin,
-        endpoint=endpoint,
-        idempotency_key=idempotency_key,
-        request_payload=body.model_dump(mode="json"),
-        target_lock=lambda db: _lock_emergency_override(db, flag),
-        apply=lambda db, target: apply_fn(
-            db, target, flag=flag, admin=admin, idempotency_key=idempotency_key
-        ),
-        audit_action=f"admin.flag.{flag.name.lower()}.{action}",
-        resource_type="feature_flag",
-        resource_id=flag.value,
-        request_id=request_id(http_request),
-    )
-    return {**result.response_body, "replayed": result.replayed}
-
-
-@admin_controls_router.post(
-    "/flags/paper-trading/disable",
-    operation_id="adminFlagPaperTradingDisable",
-    summary="Disable paper trading (emergency kill switch)",
-    description=(
-        "Narrows the global `paper_trading_enabled` emergency flag to "
-        "disabled, blocking new `open`/`increase` runtime trade intents at "
-        "the chokepoint (`runtime_routes.py`). The response reports "
-        "`env_baseline`, `global_override`, and the final `effective` state, "
-        "computed with the same `emergency_flag_state` resolver the real "
-        "gate enforces. Rejected with 409 if already disabled."
-    ),
-)
-def admin_flag_paper_trading_disable_endpoint(
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-) -> dict:
-    return _emergency_flag_endpoint(
-        flag=FeatureFlag.PAPER_TRADING,
-        slug="paper-trading",
-        action="disable",
-        body=body,
-        http_request=http_request,
-        admin=admin,
-        idempotency_key=idempotency_key,
-        session=session,
-    )
-
-
-@admin_controls_router.post(
-    "/flags/paper-trading/enable",
-    operation_id="adminFlagPaperTradingEnable",
-    summary="Re-enable paper trading (clear the emergency override)",
-    description=(
-        "Clears the global `paper_trading_enabled` override, restoring the "
-        "environment baseline. Can NEVER force-enable trading if the "
-        "environment itself has it disabled -- only the override is cleared, "
-        "never forced to `true`. The response reports `env_baseline`, "
-        "`global_override`, and the final `effective` state. Rejected with "
-        "409 if there is no override to clear."
-    ),
-)
-def admin_flag_paper_trading_enable_endpoint(
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-) -> dict:
-    return _emergency_flag_endpoint(
-        flag=FeatureFlag.PAPER_TRADING,
-        slug="paper-trading",
-        action="enable",
-        body=body,
-        http_request=http_request,
-        admin=admin,
-        idempotency_key=idempotency_key,
-        session=session,
-    )
-
-
-@admin_controls_router.post(
-    "/flags/paper-deposits/disable",
-    operation_id="adminFlagPaperDepositsDisable",
-    summary="Disable paper deposits (emergency kill switch)",
-    description=(
-        "Narrows the global `paper_deposits_enabled` emergency flag to "
-        "disabled, blocking new deposits at the real deposit gate "
-        "(`vaults/deposits.py`). The response reports `env_baseline`, "
-        "`global_override`, and the final `effective` state. Rejected with "
-        "409 if already disabled."
-    ),
-)
-def admin_flag_paper_deposits_disable_endpoint(
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-) -> dict:
-    return _emergency_flag_endpoint(
-        flag=FeatureFlag.PAPER_DEPOSITS,
-        slug="paper-deposits",
-        action="disable",
-        body=body,
-        http_request=http_request,
-        admin=admin,
-        idempotency_key=idempotency_key,
-        session=session,
-    )
-
-
-@admin_controls_router.post(
-    "/flags/paper-deposits/enable",
-    operation_id="adminFlagPaperDepositsEnable",
-    summary="Re-enable paper deposits (clear the emergency override)",
-    description=(
-        "Clears the global `paper_deposits_enabled` override, restoring the "
-        "environment baseline. Can NEVER force-enable deposits if the "
-        "environment itself has them disabled. The response reports "
-        "`env_baseline`, `global_override`, and the final `effective` state. "
-        "Rejected with 409 if there is no override to clear."
-    ),
-)
-def admin_flag_paper_deposits_enable_endpoint(
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-) -> dict:
-    return _emergency_flag_endpoint(
-        flag=FeatureFlag.PAPER_DEPOSITS,
-        slug="paper-deposits",
-        action="enable",
-        body=body,
-        http_request=http_request,
-        admin=admin,
-        idempotency_key=idempotency_key,
-        session=session,
-    )
-
-
-@admin_controls_router.post(
-    "/flags/paper-withdrawals/disable",
-    operation_id="adminFlagPaperWithdrawalsDisable",
-    summary="Disable paper withdrawals (emergency kill switch)",
-    description=(
-        "Narrows the global `paper_withdrawals_enabled` emergency flag to "
-        "disabled, blocking new withdrawals at the real withdrawal gate "
-        "(`vaults/withdrawals.py`). The response reports `env_baseline`, "
-        "`global_override`, and the final `effective` state. Rejected with "
-        "409 if already disabled."
-    ),
-)
-def admin_flag_paper_withdrawals_disable_endpoint(
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-) -> dict:
-    return _emergency_flag_endpoint(
-        flag=FeatureFlag.PAPER_WITHDRAWALS,
-        slug="paper-withdrawals",
-        action="disable",
-        body=body,
-        http_request=http_request,
-        admin=admin,
-        idempotency_key=idempotency_key,
-        session=session,
-    )
-
-
-@admin_controls_router.post(
-    "/flags/paper-withdrawals/enable",
-    operation_id="adminFlagPaperWithdrawalsEnable",
-    summary="Re-enable paper withdrawals (clear the emergency override)",
-    description=(
-        "Clears the global `paper_withdrawals_enabled` override, restoring "
-        "the environment baseline. Can NEVER force-enable withdrawals if the "
-        "environment itself has them disabled. The response reports "
-        "`env_baseline`, `global_override`, and the final `effective` state. "
-        "Rejected with 409 if there is no override to clear."
-    ),
-)
-def admin_flag_paper_withdrawals_enable_endpoint(
-    body: AdminControlRequest,
-    http_request: Request,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-) -> dict:
-    return _emergency_flag_endpoint(
-        flag=FeatureFlag.PAPER_WITHDRAWALS,
-        slug="paper-withdrawals",
-        action="enable",
-        body=body,
-        http_request=http_request,
-        admin=admin,
-        idempotency_key=idempotency_key,
-        session=session,
-    )
 
 
 # ---------------------------------------------------------------------------

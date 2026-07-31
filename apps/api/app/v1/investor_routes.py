@@ -148,32 +148,14 @@ def deposit_endpoint(
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
-    from fastapi import Response
-
-    _vault_or_404(session, vault_id)
-    user = _investor(session, principal)
-    quoted = (
-        _parse_amount(request.quoted_share_price)
-        if request.quoted_share_price is not None
-        else None
+    # Paper deposits are archived: the paper balance and vault estate are
+    # read-only and accept no new capital while the platform is non-trading.
+    raise V1Error(
+        409,
+        ErrorCode.DEPOSITS_DISABLED,
+        "Paper deposits are disabled; the paper vault estate is archived and "
+        "read-only until live trading ships.",
     )
-    transaction, replayed = deposit_service.execute_deposit(
-        session,
-        vault_id=vault_id,
-        user=user,
-        amount=_parse_amount(request.amount),
-        idempotency_key=idempotency_key,
-        quoted_share_price=quoted,
-        now=_now(),
-    )
-    session.commit()
-    session.refresh(transaction)
-    body = _transaction_out(transaction, replayed=replayed)
-    if replayed:
-        from fastapi.responses import JSONResponse
-
-        return JSONResponse(status_code=200, content=body.model_dump(mode="json"))
-    return body
 
 
 @router.post(
@@ -223,26 +205,14 @@ def withdrawal_endpoint(
     idempotency_key: str = Depends(_idempotency_key),
     session: Session = Depends(get_session),
 ):
-    _vault_or_404(session, vault_id)
-    user = _investor(session, principal)
-    shares = _parse_amount(request.shares) if request.shares is not None else None
-    transaction, replayed = withdrawal_service.execute_withdrawal(
-        session,
-        vault_id=vault_id,
-        user=user,
-        shares_requested=shares,
-        withdraw_all=request.withdraw_all,
-        idempotency_key=idempotency_key,
-        now=_now(),
+    # Paper withdrawals are archived: the paper balance and vault estate are
+    # read-only. No shares can be burned for simulated cash any longer.
+    raise V1Error(
+        409,
+        ErrorCode.WITHDRAWALS_DISABLED,
+        "Paper withdrawals are disabled; the paper vault estate is archived "
+        "and read-only until live trading ships.",
     )
-    session.commit()
-    session.refresh(transaction)
-    body = _transaction_out(transaction, replayed=replayed)
-    if replayed:
-        from fastapi.responses import JSONResponse
-
-        return JSONResponse(status_code=200, content=body.model_dump(mode="json"))
-    return body
 
 
 

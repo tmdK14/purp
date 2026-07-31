@@ -51,7 +51,7 @@ from ..config import settings
 from . import events
 from .errors import ErrorCode, V1Error
 from .execution.interface import OrderRequest, OrderResult, adapter_for
-from .execution.paper import fill_direction
+from .execution.interface import fill_direction
 from .idempotency import (
     claim_idempotency,
     complete_idempotency,

@@ -168,8 +168,18 @@ def strategy_metrics_batch(
 
 
 def refresh_strategy_metrics_cache(session: Session) -> list[dict]:
-    """Rebuild the complete marketplace read model from committed DB state."""
-    listings = list(session.exec(select(StrategyListing)).all())
+    """Rebuild the marketplace read model from committed DB state.
+
+    Paper strategies are archived: their only performance source is paper vault
+    snapshots, which are frozen simulated results. They are excluded from the
+    consumer read model entirely, so ranked marketplace output never serves
+    simulated performance. Only genuinely live (non-paper) listings are served.
+    """
+    listings = [
+        listing
+        for listing in session.exec(select(StrategyListing)).all()
+        if listing.status != "paper"
+    ]
     rows = strategy_metrics_batch(session, listings)
     _strategy_list_cache["rows"] = rows
     _strategy_list_cache["built_at"] = time.time()

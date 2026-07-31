@@ -20,18 +20,14 @@ from sqlmodel import Session, select
 from ..collectors.hyperliquid import HyperliquidAdapter, normalize_wallet_fill
 from ..config import settings
 from ..database import engine
-from ..models import PaperVaultSnapshot, TrackedWallet, WalletFillEvent
-from ..services.queries import get_rows
-from ..services.vault_selection import execution_cost_bps, route_venue
+from ..models import TrackedWallet, WalletFillEvent
 from ..services.wallet_episodes import record_wallet_fills
 from ..v1.observability.logging import get_logger, log_event
 
 _log = get_logger(__name__)
 from ..services.wallet_store import (
-    eligible_cohort_positions, record_observation, refresh_wallet_score,
-    tick_paper_vault,
+    record_observation, refresh_wallet_score,
 )
-from .wallet_intelligence import maintain_default_cohort, sync_vault_universe
 
 
 WS_URL = "wss://api.hyperliquid.xyz/ws"
@@ -100,31 +96,9 @@ async def _process_fill_batch(
         wallet = record_observation(session, state)
         refresh_wallet_score(session, wallet, settings.wallet_min_observations)
 
-        cohort = maintain_default_cohort(session)
-        rows = get_rows(session)
-        vaults, _ = sync_vault_universe(session, cohort, rows)
-        coverage = eligible_cohort_positions(session, cohort)
-        for vault in vaults:
-            latest_tick = session.exec(select(PaperVaultSnapshot).where(
-                PaperVaultSnapshot.vault_id == vault.id
-            ).order_by(PaperVaultSnapshot.timestamp.desc())).first()
-            if latest_tick is not None:
-                latest_ts = latest_tick.timestamp
-                if latest_ts.tzinfo is None:
-                    latest_ts = latest_ts.replace(tzinfo=timezone.utc)
-                if (
-                    ingested_at - latest_ts
-                ).total_seconds() < max(0, settings.wallet_event_tick_min_seconds):
-                    continue
-            row = route_venue(rows, vault.coin)
-            if row is None:
-                continue
-            tick_paper_vault(
-                session, vault, float(row["price"]), observed_at=ingested_at,
-                annualized_funding=row.get("annualized_funding"),
-                execution_cost_bps=execution_cost_bps(row) or 0.0,
-                positions=coverage.get(vault.coin, []),
-            )
+        # Live-trading Plan 1: paper vaults are archived read-only. The event
+        # stream no longer creates or ticks vaults; it only records wallet
+        # observations and scores above.
     return added
 
 

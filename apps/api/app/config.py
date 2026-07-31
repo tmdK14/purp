@@ -9,10 +9,58 @@ from __future__ import annotations
 import json
 import os
 import re
+import warnings
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Deprecated paper-simulation environment variables. The corresponding Settings
+# fields were removed (paper trading is no longer a runtime mode). These names
+# are kept ONLY so an existing production environment that still sets them does
+# not break startup -- `env_prefix="PURP_"` + `extra="ignore"` means an unknown
+# PURP_* var is already ignored, but we additionally emit a clear deprecation
+# warning so operators know the variable does nothing and can remove it. None of
+# these ever activate any behavior again.
+DEPRECATED_SIMULATION_ENV_VARS: tuple[str, ...] = (
+    "PURP_PAPER_TRADING_ENABLED",
+    "PURP_SHADOW_MODE_ENABLED",
+    "PURP_PAPER_DEPOSITS_ENABLED",
+    "PURP_PAPER_WITHDRAWALS_ENABLED",
+    "PURP_V1_PAPER_INITIAL_BALANCE",
+    "PURP_ALLOW_MOCK_FALLBACK",
+)
+
+
+def warn_deprecated_simulation_env() -> None:
+    """Warn (once per construction) for any deprecated simulation env var set.
+
+    Compatibility only: these variables are ignored and activate no behavior.
+    Emits both a ``DeprecationWarning`` (for test/CI visibility) and a logger
+    warning (for operators reading deployment logs).
+    """
+    present = [name for name in DEPRECATED_SIMULATION_ENV_VARS if name in os.environ]
+    if not present:
+        return
+    # Lazy import: this runs during `Settings()` construction, which can happen
+    # at import time before logging is configured -- `log_event` degrades
+    # gracefully, and the import must not create a cycle with app.config.
+    from .v1.observability.logging import get_logger, log_event
+
+    logger = get_logger("app.config")
+    for name in present:
+        message = (
+            f"{name} is a deprecated paper-simulation setting; it is ignored and "
+            "activates no behavior. Remove it from the environment."
+        )
+        warnings.warn(message, DeprecationWarning, stacklevel=2)
+        log_event(
+            logger,
+            "WARNING",
+            "config.deprecated_simulation_env",
+            message,
+            variable=name,
+        )
 
 
 def resolve_seed_path(raw: str, here: Path) -> Path:
@@ -99,12 +147,6 @@ class Settings(BaseSettings):
     # HTTP client settings for collectors.
     http_timeout_seconds: float = 30.0
 
-    # Trust guard: when a venue returns no live data we must NEVER fabricate
-    # prices for traders. By default a failed venue is skipped (its stale rows
-    # age out / are flagged downstream). Synthetic fallback data is dev-only and
-    # must be opted into explicitly; it should never be enabled in production.
-    allow_mock_fallback: bool = False
-
     # Abuse guard for the collection endpoints. The blocking /jobs/collect-once is
     # admin-only (requires this token via X-Admin-Token; unset = endpoint disabled).
     # The public background /jobs/collect (UI "Refresh data") can't be hammered:
@@ -126,6 +168,21 @@ class Settings(BaseSettings):
     auth_nonce_ttl_seconds: int = 300
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
+
+    # Privy hybrid login (V1). Disabled by default. When enabled, BOTH the app id
+    # and the dashboard-exported verification key are required -- enforced at
+    # startup by `validate_privy_config` (fails closed). The verification key is
+    # wrapped in `SecretStr` so it never appears in repr, logs, health output, or
+    # serialized config; read it intentionally via `.get_secret_value()`. Task 0
+    # proved the key is ES256/P-256, so only the verification key is needed for
+    # local token verification -- there is deliberately NO app secret / REST
+    # fallback in V1. Concrete env vars carry the `PURP_` prefix:
+    # PURP_PRIVY_AUTH_ENABLED / PURP_PRIVY_APP_ID / PURP_PRIVY_VERIFICATION_KEY /
+    # PURP_PRIVY_IDENTITY_MAX_AGE_SECONDS.
+    privy_auth_enabled: bool = False
+    privy_app_id: str = ""
+    privy_verification_key: SecretStr = SecretStr("")
+    privy_identity_max_age_seconds: int = 300
 
     # Global request body-size cap (memory-exhaustion guard). Applies to every
     # POST/PUT/PATCH across the whole app -- /auth, launchpad, investor, and
@@ -339,14 +396,7 @@ class Settings(BaseSettings):
     agent_creation_enabled: bool = True
     custom_agents_enabled: bool = True
     template_agents_enabled: bool = True
-    paper_trading_enabled: bool = True
-    shadow_mode_enabled: bool = True
-    paper_deposits_enabled: bool = False
-    paper_withdrawals_enabled: bool = False
     developer_fees_enabled: bool = False
-    # Phase 4 paper-investor accounting. The initial balance is a decimal
-    # string because floats never enter a financial path, even in settings.
-    v1_paper_initial_balance: str = "10000"
     v1_nav_max_mark_age_seconds: int = 300
     v1_nav_snapshot_interval_seconds: int = 3600
     v1_deposit_quote_tolerance_bps: int = 50
@@ -477,6 +527,11 @@ class Settings(BaseSettings):
     # must not send it, so this defaults off and is an explicit deployment
     # opt-in (set once the host is served exclusively over HTTPS).
     security_hsts_enabled: bool = False
+
+    def model_post_init(self, __context: object) -> None:
+        # Surface (but never activate) any deprecated paper-simulation env var
+        # that a legacy deployment still sets. Runs once per Settings build.
+        warn_deprecated_simulation_env()
 
     @model_validator(mode="after")
     def _validate_environment(self) -> "Settings":
@@ -692,6 +747,39 @@ def validate_database_config(settings: "Settings") -> None:
             f"environment={settings.environment!r}; a real remote database is "
             "required in staging/production."
         )
+
+
+def validate_privy_config(settings: "Settings") -> None:
+    """Fail startup if Privy hybrid login is misconfigured.
+
+    Mirrors ``validate_metrics_config``/``validate_database_config`` (all called
+    from the lifespan). The identity-token max age must be positive. Enabling
+    Privy (``PURP_PRIVY_AUTH_ENABLED=true``) additionally requires BOTH
+    ``PURP_PRIVY_APP_ID`` and ``PURP_PRIVY_VERIFICATION_KEY``; a blank either way
+    is almost always an operator forgetting to configure it, so this fails closed
+    rather than serving an exchange endpoint that can never verify a token.
+
+    Security: error messages name the missing SETTING NAMES only. The verification
+    key value is never read into a message, log, or exception (its emptiness is
+    checked via ``.get_secret_value()`` but the value itself is never surfaced).
+    """
+    if settings.privy_identity_max_age_seconds <= 0:
+        raise ValueError(
+            "privy_identity_max_age_seconds must be greater than zero; set "
+            "PURP_PRIVY_IDENTITY_MAX_AGE_SECONDS to a positive number of seconds."
+        )
+    if settings.privy_auth_enabled:
+        missing = []
+        if not settings.privy_app_id:
+            missing.append("PURP_PRIVY_APP_ID")
+        if not settings.privy_verification_key.get_secret_value():
+            missing.append("PURP_PRIVY_VERIFICATION_KEY")
+        if missing:
+            raise ValueError(
+                "privy_auth_enabled=true requires "
+                + " and ".join(missing)
+                + " to be set (setting names shown; secret values are never logged)."
+            )
 
 
 settings = Settings()

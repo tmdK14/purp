@@ -19,7 +19,7 @@ from ..schemas import (
     PaperVaultTickRequest, WalletLeaderboardEntry, WalletObservationRequest,
 )
 from ..services.wallet_store import (
-    latest_scores, record_observation, refresh_wallet_score, tick_paper_vault,
+    latest_scores, record_observation, refresh_wallet_score,
 )
 
 router = APIRouter(tags=["wallet-intelligence"])
@@ -128,25 +128,20 @@ def create_cohort(req: CohortCreateRequest, session: Session = Depends(get_sessi
 
 @router.post("/paper-vaults", dependencies=[Depends(require_wallet_admin)])
 def create_paper_vault(req: PaperVaultCreateRequest, session: Session = Depends(get_session)):
-    if session.get(WalletCohort, req.cohort_id) is None:
-        raise HTTPException(status_code=400, detail="cohort not found")
-    if session.exec(select(PaperVault).where(PaperVault.slug == req.slug)).first():
-        raise HTTPException(status_code=409, detail="vault slug already exists")
-    data = req.model_dump()
-    data["coin"] = req.coin.upper()
-    vault = PaperVault(**data)
-    session.add(vault)
-    session.commit()
-    session.refresh(vault)
-    return vault
+    # Live-trading Plan 1: paper vaults are archived read-only.
+    raise HTTPException(
+        status_code=409,
+        detail="paper vaults are archived: forward simulation was removed",
+    )
 
 
 @router.post("/paper-vaults/{vault_id}/tick", dependencies=[Depends(require_wallet_admin)])
 def paper_vault_tick(vault_id: int, req: PaperVaultTickRequest, session: Session = Depends(get_session)):
-    vault = session.get(PaperVault, vault_id)
-    if vault is None:
-        raise HTTPException(status_code=404, detail="paper vault not found")
-    return tick_paper_vault(session, vault, req.price, req.observed_at)
+    # Live-trading Plan 1: paper vaults are archived read-only.
+    raise HTTPException(
+        status_code=409,
+        detail="paper vaults are archived: forward simulation was removed",
+    )
 
 
 @router.get("/paper-vaults", response_model=list[PaperVaultOut])

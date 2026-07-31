@@ -375,6 +375,18 @@ def raise_alerts(
     return alerts
 
 
+def _latest_deployment_id(session: Session, agent_id: int) -> int | None:
+    """Most recent deployment for an agent (relocated from the deleted paper engine)."""
+    from ...models import AgentDeployment  # local import: top-level models are heavy
+
+    return session.exec(
+        select(AgentDeployment.id)
+        .where(AgentDeployment.agent_id == agent_id)
+        .order_by(AgentDeployment.id.desc())
+        .limit(1)
+    ).first()
+
+
 def _emit_alert_event(session: Session, finding: InvariantFinding) -> None:
     """Best-effort runtime event; the alert row is the durable record."""
     if finding.vault_id is None:
@@ -382,7 +394,6 @@ def _emit_alert_event(session: Session, finding: InvariantFinding) -> None:
     vault = session.get(Vault, finding.vault_id)
     if vault is None:
         return
-    from ...jobs.paper_engine import _latest_deployment_id
     from ..models import RuntimeEvent
     from ..redaction import redact_bounded_details
 

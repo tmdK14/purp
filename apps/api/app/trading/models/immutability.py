@@ -27,7 +27,8 @@ from sqlalchemy import event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
-from app.v1.models import AgentVersion
+from app.models import AuditEvent, PaperVault, PaperVaultSnapshot
+from app.v1.models import AgentVersion, PaperBalance, PaperBalanceEntry
 
 from .live_agent import (
     EffectiveRiskAuthorization,
@@ -66,6 +67,25 @@ class ImmutableRecordError(Exception):
         super().__init__(message)
 
 
+class ArchivedRecordError(Exception):
+    """Raised when an archived (frozen, read-only) record is written to.
+
+    The paper/shadow trading estate is retained for audit but must never take
+    another write: no inserts, no edits, no deletes. Reads remain allowed. The
+    message names the model and the attempted operation so the failure is
+    self-describing in logs and test output.
+    """
+
+    def __init__(self, model: type, operation: str) -> None:
+        self.model = model
+        self.operation = operation
+        super().__init__(
+            f"{model.__name__} is an archived, read-only record; "
+            f"refusing to {operation} it. Paper records are preserved for "
+            "audit only and can no longer be written."
+        )
+
+
 # Model -> whitelist of field names that may change after insert.
 # An empty frozenset means the record is fully immutable.
 IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
@@ -75,7 +95,27 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     RiskMandateVersion: frozenset(),
     EffectiveRiskAuthorization: frozenset({"status"}),
     UserApproval: frozenset(),
+    # Audit facts are append-only: corrections are compensating records,
+    # never edits (live-trading Plan 1 Task 6).
+    AuditEvent: frozenset(),
 }
+
+
+# Fully frozen, read-only archive: the paper/shadow trading estate. These rows
+# are kept for audit but must never take another write of any kind -- no
+# inserts, no edits, no deletes. Reads are unaffected. The tables are NOT
+# dropped; only application (ORM) writes are refused, at flush time.
+ARCHIVED_MODELS: tuple[type, ...] = (
+    PaperBalance,
+    PaperBalanceEntry,
+    PaperVault,
+    PaperVaultSnapshot,
+)
+_ARCHIVED_SET: frozenset[type] = frozenset(ARCHIVED_MODELS)
+
+
+def _is_archived(obj: object) -> bool:
+    return type(obj) in _ARCHIVED_SET
 
 
 def _whitelist_for(obj: object) -> frozenset[str] | None:
@@ -103,7 +143,20 @@ def _changed_fields(obj: object, whitelist: frozenset[str]) -> tuple[str, ...]:
 
 
 def _before_flush(session: Session, flush_context: object, instances: object) -> None:
+    # Archived records refuse every write: a pending insert is caught here
+    # before it can reach the database.
+    for obj in session.new:
+        if _is_archived(obj):
+            raise ArchivedRecordError(type(obj), "insert")
+
     for obj in session.dirty:
+        if _is_archived(obj):
+            if not session.is_modified(obj, include_collections=False):
+                continue
+            # Any genuine change to an archived row is refused (empty whitelist).
+            if _changed_fields(obj, frozenset()):
+                raise ArchivedRecordError(type(obj), "update")
+            continue
         whitelist = _whitelist_for(obj)
         if whitelist is None:
             continue
@@ -114,6 +167,8 @@ def _before_flush(session: Session, flush_context: object, instances: object) ->
             raise ImmutableRecordError(type(obj), changed)
 
     for obj in session.deleted:
+        if _is_archived(obj):
+            raise ArchivedRecordError(type(obj), "delete")
         if _whitelist_for(obj) is not None:
             raise ImmutableRecordError(type(obj), deleted=True)
 

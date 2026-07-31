@@ -1,8 +1,9 @@
 """Trust guard regression tests for the collection job.
 
 The cardinal rule: purp must NEVER persist or serve fabricated prices to traders.
-A venue that returns no live data is skipped (reported degraded), not faked —
-unless synthetic fallback is explicitly enabled for local development.
+A venue that returns no live data is always skipped (reported degraded), never
+faked. Synthetic fallback is no longer configurable at all -- the collector fails
+closed unconditionally.
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
-from app import config
 from app.collectors.base import BasePerpAdapter
 from app.jobs import collect_snapshots as J
 from app.models import MarketSnapshot
@@ -48,8 +48,7 @@ def _snapshot_count(engine) -> int:
         return len(s.exec(select(MarketSnapshot)).all())
 
 
-def test_failed_venue_persists_no_mock_data(isolated_db, monkeypatch):
-    monkeypatch.setattr(config.settings, "allow_mock_fallback", False)
+def test_failed_venue_persists_no_mock_data(isolated_db):
     result = asyncio.run(J.collect_once())
 
     assert result["snapshots_written"] == 0
@@ -57,10 +56,11 @@ def test_failed_venue_persists_no_mock_data(isolated_db, monkeypatch):
     assert result["venue_status"]["broken"]["ok"] is False
 
 
-def test_mock_only_when_explicitly_enabled(isolated_db, monkeypatch):
-    monkeypatch.setattr(config.settings, "allow_mock_fallback", True)
+def test_synthetic_fallback_is_never_allowed(isolated_db):
+    # There is no longer any configuration escape hatch: a venue returning no
+    # live data is always skipped and flagged, never backfilled with mock data.
     result = asyncio.run(J.collect_once())
 
-    # Dev-only escape hatch: synthetic data is allowed solely when opted in.
-    assert result["snapshots_written"] > 0
-    assert result["venue_status"]["broken"]["mock"] is True
+    assert result["snapshots_written"] == 0
+    assert _snapshot_count(isolated_db) == 0
+    assert result["venue_status"]["broken"]["reason"] == "no live data"

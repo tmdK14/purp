@@ -39,7 +39,7 @@ from ..schemas.launchpad import (
     SourceCreateRequest, SourceOut, SubscriptionOut, SubscriptionRequest,
 )
 from ..services import (
-    agent_creator, agent_live, agent_network, agent_runtime, evidence, llm, route_generator,
+    agent_creator, agent_network, agent_runtime, evidence, llm, route_generator,
     route_testing, source_ingestion,
 )
 from ..services.auth import Principal, audit, require_principal, require_scope
@@ -1055,141 +1055,27 @@ def create_deployment(
     principal: Principal = Depends(require_principal),
     session: Session = Depends(get_session),
 ):
-    """Deploy the approved route version in paper, shadow, or live mode.
+    """Refuse every new deployment (Plan 1 of the live-trading program).
 
-    A mode is refused here rather than silently downgraded: an agent the user
-    believes is live must never be quietly paper-trading, and vice versa.
-
-    Shadow (§21 Phase 7) sits between the two. It runs the entire live path and
-    stops immediately before submission, so the bridge is exercised against real
-    market data before it is trusted with an order. Live additionally requires
-    every gate in `agent_live.evaluate_readiness` — including a shadow history,
-    which is the one gate configuration alone cannot satisfy.
+    Forward paper and shadow execution were removed, and live execution has no
+    adapter until Plan 2 wires the isolated live stack (venue gateway, signer,
+    emergency controller). A deployment that cannot execute must not be
+    created: the request fails here with a typed refusal instead of ever
+    falling back to simulation.
     """
     require_scope(principal, "account:trade")
-    agent = _owned_agent(session, agent_id, principal)
+    _owned_agent(session, agent_id, principal)
 
-    mode_flag = {
-        "paper": FeatureFlag.PAPER_TRADING,
-        "shadow": FeatureFlag.SHADOW_MODE,
-        "live": FeatureFlag.RESTRICTED_LIVE,
-    }.get(req.mode)
-    if mode_flag is not None and not resolve_feature_flag(
-        session,
-        mode_flag,
-        FeatureContext(user_id=principal.address, agent_id=agent.id),
-        config=settings,
-    ):
-        raise HTTPException(status_code=404, detail=f"feature disabled: {mode_flag.value}")
-
-    if req.mode not in agent_live.MODES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"mode must be one of {', '.join(agent_live.MODES)}",
-        )
-
-    if req.mode in ("shadow", "live"):
-        if req.trading_account_id is None:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{req.mode} mode requires a connected venue account",
-            )
-        account = session.get(AgentTradingAccount, req.trading_account_id)
-        if account is None or account.owner_address.lower() != principal.address.lower():
-            # 404 rather than 403: a 403 would confirm the account id exists.
-            raise HTTPException(status_code=404, detail="venue account not found")
-
-    if req.mode == "live":
-        # Readiness is evaluated against a provisional deployment so the caller
-        # gets every blocker at once, rather than discovering them one failed
-        # deploy at a time.
-        probe = AgentDeployment(
-            agent_id=agent.id, route_version_id=agent.approved_route_version_id or 0,
-            spec_hash="", owner_address=principal.address, mode="live",
-            trading_account_id=req.trading_account_id,
-        )
-        readiness = agent_live.evaluate_readiness(session, probe, agent)
-        if not readiness.allowed:
-            raise HTTPException(
-                status_code=403,
-                detail={
-                    "message": "this agent is not cleared for live trading",
-                    **readiness.as_dict(),
-                },
-            )
-
-    version = (
-        session.get(AgentRouteVersion, agent.approved_route_version_id)
-        if agent.approved_route_version_id
-        else None
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "EXECUTION_UNAVAILABLE",
+            "message": (
+                "new deployments are disabled: forward simulation was removed "
+                "and live execution is not yet enabled"
+            ),
+        },
     )
-    if version is None or version.approved_at is None:
-        raise HTTPException(
-            status_code=400, detail="approve a tested route before deploying this agent"
-        )
-
-    if req.idempotency_key:
-        existing = session.exec(
-            select(AgentDeployment).where(
-                AgentDeployment.agent_id == agent_id,
-                AgentDeployment.idempotency_key == req.idempotency_key,
-            )
-        ).first()
-        if existing is not None:
-            return _deployment_out(session, existing)
-
-    running = len(session.exec(
-        select(AgentDeployment.id).where(
-            AgentDeployment.owner_address == principal.address,
-            AgentDeployment.status == "running",
-        )
-    ).all())
-    if running >= settings.agent_max_deployments_per_owner:
-        raise HTTPException(
-            status_code=400,
-            detail=f"you already have {running} running agents, the maximum for this account",
-        )
-
-    spec = json.loads(version.spec_json)
-    now = utcnow()
-    deployment = AgentDeployment(
-        agent_id=agent_id, route_version_id=version.id, spec_hash=version.spec_hash,
-        owner_address=principal.address,
-        # A generated key when the client supplies none: the unique index is on
-        # (agent_id, idempotency_key), so two keyless deployments of the same
-        # agent would collide and 500 rather than both being created.
-        idempotency_key=req.idempotency_key or uuid4().hex,
-        mode=req.mode, starting_equity_usd=req.starting_equity_usd,
-        equity_usd=req.starting_equity_usd, peak_equity_usd=req.starting_equity_usd,
-        day_start_equity_usd=req.starting_equity_usd,
-        day_started_on=now.strftime("%Y-%m-%d"),
-        trading_account_id=req.trading_account_id,
-        evaluation_interval_seconds=spec.get("evaluation_interval_seconds", 3600),
-        # Due immediately, so the first cycle happens without waiting an interval.
-        next_run_at=now,
-    )
-    session.add(deployment)
-    session.flush()
-    agent.status = {
-        "paper": "paper",
-        "shadow": "shadow",
-        "live": "restricted_live",
-    }[req.mode]
-    agent.updated_at = now
-    session.add(agent)
-    session.add(AgentConversationMessage(
-        agent_id=agent_id, role="system",
-        content=f"Deployed in {req.mode} mode against {version.spec_hash[:12]} "
-                f"with ${req.starting_equity_usd:,.0f}.",
-        action="deployed", action_ref=str(deployment.id),
-    ))
-    audit(
-        session, principal, "launchpad.deployment.create", "deployment", str(deployment.id),
-        mode=req.mode, spec_hash=version.spec_hash,
-    )
-    session.commit()
-    session.refresh(deployment)
-    return _deployment_out(session, deployment)
 
 
 @router.get(
@@ -1961,18 +1847,23 @@ def live_readiness(
         raise HTTPException(status_code=404, detail="deployment not found")
     _owned_agent(session, deployment.agent_id, principal)
 
-    readiness = agent_live.evaluate_readiness(session, deployment)
-    drifts = agent_live.detect_drift(session, deployment)
+    # Plan 1 (live-trading program): the legacy readiness bridge (System B)
+    # is frozen donor code and the shadow-history gate no longer exists.
+    # Until the isolated live stack ships (Plans 2-3), nothing is ready and
+    # the single blocker is the absence of live execution itself.
     return {
-        **readiness.as_dict(),
+        "allowed": False,
         "mode": deployment.mode,
-        # An empty list means "no evidence of drift", never "verified in
-        # agreement" — there may simply be no reconciliation to compare against.
-        "drift": [
-            {"coin": d.coin, "intended_usd": d.intended_usd, "venue_usd": d.venue_usd,
-             "delta_usd": d.delta_usd}
-            for d in drifts
+        "blockers": [
+            {
+                "code": "EXECUTION_UNAVAILABLE",
+                "message": (
+                    "live execution is not yet enabled: forward simulation was "
+                    "removed and the live venue stack has not shipped"
+                ),
+            }
         ],
+        "drift": [],
     }
 
 

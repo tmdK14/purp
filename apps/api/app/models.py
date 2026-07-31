@@ -747,8 +747,9 @@ class RouteTest(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
     route_version_id: int = Field(foreign_key="agent_route_versions.id", index=True)
-    # historical | replay | forward_paper. Surfaced in the UI on every number:
-    # a historical result and a replay result are not comparable evidence.
+    # historical | replay. Surfaced in the UI on every number: a historical
+    # result and a replay result are not comparable evidence. (The forward
+    # simulation test type was removed in live-trading Plan 1.)
     test_type: str = Field(default="historical", index=True)
     status: str = Field(default="queued", index=True)  # queued | running | complete | failed
     error: str = ""

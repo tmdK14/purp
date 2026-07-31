@@ -59,7 +59,7 @@ class RouteReviseRequest(BaseModel):
 
 
 class RouteTestRequest(BaseModel):
-    # forward_paper belongs to the runtime (Phase 4), not to this endpoint.
+    # Historical backtesting only; forward simulation was removed (Plan 1).
     test_type: Literal["historical", "replay"] = "historical"
 
 

@@ -1,9 +1,15 @@
-"""Simulated execution for V1 paper and shadow vaults.
+"""V1 execution seam: no simulation, no live adapter yet (Plan 1 state).
 
-There is deliberately no real-venue adapter in this package, and the absence is
-enforced rather than merely observed: ``test_phase3_execution_adapter`` walks
-every module here -- sub-packages included, which is exactly where a scan that
-read only this directory would have missed one -- for a symbol matching a live
-or real execution adapter, and ``adapter_for`` serves an allowlist of two
-simulated modes with no fallthrough.
+Forward paper and shadow execution were removed by Plan 1 of the live-trading
+program. This package now holds only:
+
+- ``interface`` -- the execution contract; ``adapter_for`` refuses every mode
+  with ``EXECUTION_DISABLED`` until Plan 2 wires the live-only port
+  (``app.trading.ports.execution``);
+- ``model`` -- pre-trade market-impact estimation used by risk validation
+  (fill synthesis was deleted with the simulated adapters).
+
+The release gate ``app/tests/trading/test_no_simulation_runtime.py`` enforces
+that no simulated adapter is importable and that unavailable execution fails
+safely with a typed error instead of falling back to simulation.
 """
