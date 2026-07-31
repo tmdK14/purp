@@ -39,7 +39,9 @@ _SECRET_PATTERNS = (
 )
 _SENSITIVE_FIELD = re.compile(
     r"(?i)(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
-    r"token|token_hash|secret|password|plaintext|pepper|key_hash)$"
+    r"token|token_hash|secret|password|plaintext|pepper|key_hash|"
+    # Live-trading Plan 1: raw signing material must never reach audit logs.
+    r"private[_-]?key|signing[_-]?key|mnemonic|seed[_-]?phrase|credential)$"
 )
 
 
