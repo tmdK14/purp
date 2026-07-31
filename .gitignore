@@ -36,3 +36,5 @@ backups/
 # OS
 .DS_Store
 Thumbs.db
+
+.plan1-*.txt
