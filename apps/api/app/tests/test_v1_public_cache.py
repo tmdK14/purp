@@ -32,16 +32,30 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.database import get_session
 from app.main import app
-from app.models import StrategyAgent
+from app.models import StrategyAgent, UserSession
+from app.services.auth import _hash
 from app.v1.models import User, Vault
 from app.v1.money import q
 from app.v1.public_routes import public_router
 
-from app.tests.test_phase4_deposits import auth, world  # noqa: F401
 from app.tests.test_v1_public_explore import (  # noqa: F401
     client as explore_client,
     seeded_marketplace,
 )
+
+
+# Plan 1 archived the paper deposit path; the former ``world`` fixture imported
+# from ``test_phase4_deposits`` set the removed ``paper_deposits_enabled`` flag
+# and can no longer be collected. This test only needs an authenticated investor
+# to read ``GET /v1/portfolio``, so it uses a self-contained fixture here.
+_PORTFOLIO_INVESTOR = "0x" + "b2" * 20
+_PORTFOLIO_TOKEN = "cache-portfolio-token"
+
+
+def auth(extra: dict | None = None) -> dict:
+    headers = {"Authorization": f"Bearer {_PORTFOLIO_TOKEN}"}
+    headers.update(extra or {})
+    return headers
 
 
 FIXED_NOW = datetime(2026, 7, 24, 12, 0, tzinfo=timezone.utc)
@@ -175,11 +189,38 @@ def test_enumeration_covers_every_known_public_path():
 # --- 2. authenticated /v1/portfolio keeps its own no-store header ----------
 
 
-def test_portfolio_still_no_store(world):
+@pytest.fixture()
+def portfolio_client(engine):
+    """An authenticated investor with an active session, enough to read
+    ``GET /v1/portfolio`` (empty portfolio, no deposits required)."""
+    with Session(engine) as session:
+        session.add(User(wallet_address=_PORTFOLIO_INVESTOR))
+        session.add(
+            UserSession(
+                address=_PORTFOLIO_INVESTOR,
+                token_hash=_hash(_PORTFOLIO_TOKEN),
+                scopes="account:read,account:trade",
+                expires_at=datetime.now(timezone.utc) + timedelta(days=365),
+            )
+        )
+        session.commit()
+
+    def override():
+        with Session(engine) as inner:
+            yield inner
+
+    app.dependency_overrides[get_session] = override
+    value = TestClient(app)
+    value.engine = engine
+    yield value
+    app.dependency_overrides.clear()
+
+
+def test_portfolio_still_no_store(portfolio_client):
     """Untouched by this task: ``v1_investor_routes.router`` is a separate
     router from ``public_router``, so the new router-level dependency never
     reaches it."""
-    response = world.get("/v1/portfolio", headers=auth())
+    response = portfolio_client.get("/v1/portfolio", headers=auth())
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
 

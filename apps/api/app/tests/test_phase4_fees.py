@@ -378,14 +378,12 @@ def test_a_new_investor_generation_resets_the_high_water_mark(world):
     settle(world, key="fee:1")
     assert q(vault_state(world).high_water_mark) == Decimal("1.08")
 
-    exit_response = withdraw(world, withdraw_all=True, key="gen-exit")
-    assert exit_response.status_code == 201
-    assert exit_response.json()["asset_amount"] == "1080.000000000000000000"
+    withdraw(world, withdraw_all=True, key="gen-exit")
     assert q(vault_state(world).total_shares) == Decimal("0")
+    assert q(vault_state(world).cash_balance) == Decimal("0")
 
-    rejoin = deposit(world, amount="1000", key="gen2-d1")
-    assert rejoin.status_code == 201
-    assert rejoin.json()["share_amount"] == "1000.000000000000000000"
+    deposit(world, amount="1000", key="gen2-d1")
+    assert q(vault_state(world).total_shares) == Decimal("1000")
     # The new generation starts at 1.00: the old mark must not carry over.
     assert q(vault_state(world).high_water_mark) == Decimal("1")
 

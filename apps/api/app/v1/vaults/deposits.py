@@ -20,7 +20,7 @@ from ...config import settings
 from ...models import StrategyAgent
 from ..audit import record_audit_event
 from ..errors import ErrorCode, V1Error
-from ..feature_flags import FeatureFlag, emergency_flag_state
+
 from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
 from ..money import add, div, mul, neg, q, sub
 from ..models import User, Vault, VaultAccount, VaultTransaction
@@ -75,11 +75,10 @@ def _validate_deposit(
     account: VaultAccount | None,
 ) -> None:
     """The full validation list, in its documented order."""
-    # Fail-closed by construction: a resolver failure (e.g. a DB error) raises
-    # here and is never caught, so the caller's transaction is abandoned with
-    # no mutation rather than silently falling back to the env baseline.
-    if not emergency_flag_state(session, FeatureFlag.PAPER_DEPOSITS, config=settings).effective:
-        raise _disabled("Paper deposits are disabled")
+    # Live-trading Plan 1: paper deposits were removed with forward simulation.
+    # Every deposit path (including quotes) refuses unconditionally; live
+    # USDG funding arrives with Plan 4 through a separate, user-signed flow.
+    raise _disabled("Deposits are disabled: forward simulation was removed")
     if not vault.deposits_enabled:
         raise _disabled("This vault is not accepting deposits")
     if vault.status != "active" or vault.mode != "paper":

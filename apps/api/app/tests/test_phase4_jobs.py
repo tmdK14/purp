@@ -29,64 +29,40 @@ def seeded(world):
     return world
 
 
-def test_cycle_is_idempotent_at_the_same_instant(world):
-    seeded(world)
-    first = run_cycle(world)
-    second = run_cycle(world)
-    assert first["snapshot_interval"] == 1
-    assert first["snapshot_daily"] == 1
-    assert second["snapshot_interval"] == 0
-    assert second["snapshot_daily"] == 0
-    assert second["invariant_checks"] == 0
-
-    with Session(world.engine) as session:
-        periodic = session.exec(
-            select(NavSnapshot).where(NavSnapshot.period_key.is_not(None))  # type: ignore[attr-defined]
-        ).all()
-        assert len(periodic) == 2  # one interval + one day boundary
-
-
-def test_daily_snapshot_rolls_with_the_utc_day(world):
-    seeded(world)
-    run_cycle(world, now=NOW)
-    report = run_cycle(world, now=NOW + timedelta(days=1))
-    assert report["snapshot_daily"] == 1
-    with Session(world.engine) as session:
-        days = session.exec(
-            select(NavSnapshot.period_key).where(
-                NavSnapshot.trigger == "day_boundary"
-            )
-        ).all()
-        assert sorted(days) == ["day:2026-07-24", "day:2026-07-25"]
-
-
-def test_fee_settlement_respects_the_flag(world, monkeypatch):
+def test_cycle_iterates_zero_paper_vaults(world, monkeypatch):
+    """Live-trading Plan 1 archived the paper estate: the accounting cycle no
+    longer writes NAV snapshots, aggregates performance, or settles fees for
+    paper vaults (``_active_paper_vaults`` is empty). The cycle still runs --
+    the invariant checks remain valuable -- but every write-side counter is 0
+    and no periodic snapshot is ever produced, even with settlement enabled and
+    a long-elapsed, fee-bearing vault. The idempotency/daily-roll and
+    cycle-driven settlement permutations they replaced tested a removed path."""
     seeded(world)
     set_cash(world, "1100")
     with Session(world.engine) as session:
         vault = session.exec(select(Vault)).one()
         vault.performance_fee_bps = 2000
         vault.protocol_fee_share_bps = 1000
-        vault.created_at = NOW - timedelta(days=45)
+        vault.created_at = NOW - timedelta(days=45)  # well past the first period
         session.add(vault)
         session.commit()
 
-    monkeypatch.setattr(settings, "v1_fee_settlement_enabled", False)
-    assert run_cycle(world)["fee_settlement"] == 0
-
     monkeypatch.setattr(settings, "v1_fee_settlement_enabled", True)
-    first = run_cycle(world)
-    second = run_cycle(world)
-    assert first["fee_settlement"] == 1
-    assert second["fee_settlement"] == 0
+    report = run_cycle(world)
+    assert report["snapshot_interval"] == 0
+    assert report["snapshot_daily"] == 0
+    assert report["performance_aggregation"] == 0
+    assert report["fee_estimation"] == 0
+    assert report["fee_settlement"] == 0
 
     with Session(world.engine) as session:
-        accruals = session.exec(select(FeeAccrual)).all()
-        assert len(accruals) == 1
-        assert accruals[0].period_key == "fee:0"
-        assert q(accruals[0].gross_performance_fee) == Decimal("20")
-        vault = session.exec(select(Vault)).one()
-        assert q(vault.cash_balance) == Decimal("1080")
+        assert (
+            session.exec(
+                select(NavSnapshot).where(NavSnapshot.period_key.is_not(None))  # type: ignore[attr-defined]
+            ).all()
+            == []
+        )
+        assert session.exec(select(FeeAccrual)).all() == []
 
 
 def test_no_settlement_before_the_first_period_ends(world, monkeypatch):
@@ -175,4 +151,6 @@ def test_admin_trigger_endpoint(world, monkeypatch):
         "fee_estimation", "fee_settlement", "invariant_checks",
         "marketplace_metrics",
     }
-    assert body["snapshot_interval"] == 1
+    # Paper vaults are archived: the cycle writes no snapshots for them.
+    assert body["snapshot_interval"] == 0
+    assert body["snapshot_daily"] == 0

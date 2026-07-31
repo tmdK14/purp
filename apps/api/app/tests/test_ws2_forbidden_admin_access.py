@@ -222,10 +222,12 @@ def _mint_wallet_bearer(engine, *, address: str = "0x" + "c" * 40) -> str:
 def test_admin_endpoint_enumeration_is_non_empty():
     """The walked set of admin endpoints must be non-empty (guards against a
     vacuous sweep that would trivially "pass" by testing nothing), and must
-    include every one of the 14 WS2 admin controls (agent pause/resume, vault
-    deposits close/open, close-only set/clear, key revoke/revoke-all, market
-    disable/enable, the three emergency-flag pairs, performance-under-review
-    mark/clear, NAV recalculate, and reconciliation run)."""
+    include every one of the surviving WS2 admin controls (agent pause/resume,
+    vault deposits close/open, close-only set/clear, key revoke/revoke-all,
+    market disable/enable, performance-under-review mark/clear, NAV recalculate,
+    and reconciliation run). Plan 1 removed the three paper emergency-flag pairs
+    (paper-trading/paper-deposits/paper-withdrawals), so they are no longer
+    expected in the walked route table."""
     assert len(ALL_ADMIN_ENDPOINTS) > 0
     assert len(SWEPT_ADMIN_ENDPOINTS) >= 14
 
@@ -240,12 +242,6 @@ def test_admin_endpoint_enumeration_is_non_empty():
         ("POST", "/v1/admin/agents/{agent_id}/keys/revoke-all"),
         ("POST", "/v1/admin/markets/{market_id}/disable"),
         ("POST", "/v1/admin/markets/{market_id}/enable"),
-        ("POST", "/v1/admin/flags/paper-trading/disable"),
-        ("POST", "/v1/admin/flags/paper-trading/enable"),
-        ("POST", "/v1/admin/flags/paper-deposits/disable"),
-        ("POST", "/v1/admin/flags/paper-deposits/enable"),
-        ("POST", "/v1/admin/flags/paper-withdrawals/disable"),
-        ("POST", "/v1/admin/flags/paper-withdrawals/enable"),
         ("POST", "/v1/admin/agents/{agent_id}/performance/under-review/mark"),
         ("POST", "/v1/admin/agents/{agent_id}/performance/under-review/clear"),
         ("POST", "/v1/admin/vaults/{vault_id}/nav/recalculate"),

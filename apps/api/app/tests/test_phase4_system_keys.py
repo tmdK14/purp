@@ -67,7 +67,11 @@ def test_client_cannot_claim_a_system_key(world, hostile_key):
         assert session.exec(select(VaultTransaction)).all() == []
 
 
-def test_normal_client_keys_remain_accepted(world):
+def test_normal_client_keys_pass_the_reservation_guard(world):
+    """The ``sys:`` reservation must not over-reject ordinary keys. A normal key
+    is never bounced with the reserved-namespace 422; it reaches the endpoint,
+    which now refuses with the archival ``DEPOSITS_DISABLED`` (the deposit flow
+    that once returned 201 was removed with the paper estate)."""
     grant(world)
     for key in ("ordinary-key-1", "system-adjacent", "sys-without-colon-8chars"):
         response = world.post(
@@ -75,7 +79,8 @@ def test_normal_client_keys_remain_accepted(world):
             headers=auth({"Idempotency-Key": key}),
             json={"amount": "20"},
         )
-        assert response.status_code == 201, (key, response.text)
+        assert response.status_code == 409, (key, response.text)
+        assert response.json()["code"] == "DEPOSITS_DISABLED", (key, response.text)
 
 
 # --- settlement and reversal write only sys:-prefixed transaction keys ------

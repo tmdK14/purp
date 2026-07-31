@@ -9,11 +9,12 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, insert as sa_insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel
 
@@ -89,6 +90,23 @@ def session_for(database: Path) -> Session:
     return Session(engine)
 
 
+_MIGRATED_NOW = datetime(2026, 7, 24, tzinfo=timezone.utc)
+
+
+def _core_insert(session: Session, model, **values):
+    """Insert a row with Core so the archival flush guard is bypassed.
+
+    :class:`PaperBalance` / :class:`PaperBalanceEntry` are archived, so an ORM
+    add would be refused by the process-wide ``before_flush`` guard (with
+    ``ArchivedRecordError``) whenever another test in the run has registered it,
+    masking the *database* constraint these tests exist to prove. A Core
+    ``insert()`` on the connection is the sanctioned seam: it never reaches the
+    flush guard but still exercises the migrated schema's real CHECK/UNIQUE
+    constraints, which is exactly what is under test.
+    """
+    session.connection().execute(sa_insert(model.__table__).values(**values))
+
+
 @pytest.fixture()
 def migrated(tmp_path) -> Path:
     database = tmp_path / "phase4.db"
@@ -121,43 +139,54 @@ def test_fee_accrual_columns_exist(migrated):
 
 def test_paper_balance_rejects_negative(migrated):
     with session_for(migrated) as session:
-        session.add(PaperBalance(user_id=1, balance=Decimal("-1")))
         with pytest.raises(IntegrityError, match="ck_paper_balance_nonnegative"):
+            _core_insert(
+                session, PaperBalance, user_id=1, balance=Decimal("-1"),
+                created_at=_MIGRATED_NOW, updated_at=_MIGRATED_NOW,
+            )
             session.commit()
 
 
 def test_paper_balance_is_unique_per_user(migrated):
     with session_for(migrated) as session:
-        session.add(PaperBalance(user_id=1, balance=Decimal("1")))
-        session.add(PaperBalance(user_id=1, balance=Decimal("2")))
+        _core_insert(
+            session, PaperBalance, user_id=1, balance=Decimal("1"),
+            created_at=_MIGRATED_NOW, updated_at=_MIGRATED_NOW,
+        )
         with pytest.raises(IntegrityError, match="user_id|uq_paper_balance_user"):
+            _core_insert(
+                session, PaperBalance, user_id=1, balance=Decimal("2"),
+                created_at=_MIGRATED_NOW, updated_at=_MIGRATED_NOW,
+            )
             session.commit()
 
 
 def test_paper_balance_entry_rejects_an_unknown_type(migrated):
     with session_for(migrated) as session:
-        session.add(
-            PaperBalanceEntry(
-                user_id=1, entry_type="teleport", amount=Decimal("1"),
-                balance_after=Decimal("1"), idempotency_key="k",
-            )
-        )
         with pytest.raises(IntegrityError, match="ck_paper_balance_entry_type"):
+            _core_insert(
+                session, PaperBalanceEntry, user_id=1, entry_type="teleport",
+                amount=Decimal("1"), balance_after=Decimal("1"),
+                idempotency_key="k", created_at=_MIGRATED_NOW,
+            )
             session.commit()
 
 
 def test_paper_balance_entry_idempotency_is_unique(migrated):
     with session_for(migrated) as session:
-        for _ in range(2):
-            session.add(
-                PaperBalanceEntry(
-                    user_id=1, entry_type="admin_grant", amount=Decimal("5"),
-                    balance_after=Decimal("5"), idempotency_key="grant-1",
-                )
-            )
+        _core_insert(
+            session, PaperBalanceEntry, user_id=1, entry_type="admin_grant",
+            amount=Decimal("5"), balance_after=Decimal("5"),
+            idempotency_key="grant-1", created_at=_MIGRATED_NOW,
+        )
         with pytest.raises(
             IntegrityError, match="idempotency_key|uq_paper_balance_entry_idempotency"
         ):
+            _core_insert(
+                session, PaperBalanceEntry, user_id=1, entry_type="admin_grant",
+                amount=Decimal("5"), balance_after=Decimal("5"),
+                idempotency_key="grant-1", created_at=_MIGRATED_NOW,
+            )
             session.commit()
 
 

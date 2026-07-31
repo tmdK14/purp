@@ -10,11 +10,12 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, insert as sa_insert, inspect, text
 from sqlmodel import Session, SQLModel
 
 from app import models as _legacy_models  # noqa: F401 - registers strategy_agents
@@ -145,8 +146,16 @@ def orm_session(database: Path) -> Session:
 def test_exact_round_trip_through_the_migrated_schema(fresh_head, value):
     from app.v1.money import q
 
+    now = datetime(2026, 7, 24, tzinfo=timezone.utc)
     with orm_session(fresh_head) as session:
-        session.add(PaperBalance(id=None, user_id=1, balance=q(abs(value))))
+        # PaperBalance is archived: seed it with a Core insert so the
+        # process-wide flush guard (registered when any sibling test imports it)
+        # cannot mask this test's decimal-fidelity check with a refusal.
+        session.connection().execute(
+            sa_insert(PaperBalance.__table__).values(
+                user_id=1, balance=q(abs(value)), created_at=now, updated_at=now
+            )
+        )
         vault = Vault(agent_id=1, name="rt", mode="paper", status="active",
                       cash_balance=q(value))
         session.add(vault)

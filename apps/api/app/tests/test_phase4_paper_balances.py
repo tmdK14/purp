@@ -1,8 +1,12 @@
-"""Ledger-backed paper USDC balances: grants, debits, credits, idempotency.
+"""Paper USDC balances are archived, read-only.
 
-The ledger is authoritative: after every sequence the cached row must equal
-the sum of its entries, and no path may drive a balance negative or apply the
-same mutation twice.
+Live-trading Plan 1 froze the paper estate. The ``paper_balances`` and
+``paper_balance_entries`` tables are retained for audit but take no further
+write: the mutating helpers (``credit`` / ``debit`` / ``admin_grant``) refuse
+with a typed ``EXECUTION_DISABLED`` before touching the database, the initial
+grant is retired to a no-op, and only reads remain. These tests pin the
+refusals and the read-only behavior; the ledger-mutation, grant-sequence and
+idempotency permutations they replaced tested a removed path.
 """
 from __future__ import annotations
 
@@ -56,11 +60,6 @@ def user(session):
 
 
 @pytest.fixture()
-def deposits_enabled(monkeypatch):
-    monkeypatch.setattr(settings, "paper_deposits_enabled", True)
-
-
-@pytest.fixture()
 def client(engine, user):
     with Session(engine) as session:
         session.add(
@@ -87,156 +86,82 @@ def client(engine, user):
     app.dependency_overrides.clear()
 
 
-def entries_sum(session, user_id: int) -> Decimal:
-    rows = session.exec(
-        select(PaperBalanceEntry.amount).where(PaperBalanceEntry.user_id == user_id)
-    ).all()
-    total = Decimal(0)
-    for amount in rows:
-        total += Decimal(amount)
-    return total
+def entries_of(session, user_id: int) -> list[PaperBalanceEntry]:
+    return list(
+        session.exec(
+            select(PaperBalanceEntry).where(PaperBalanceEntry.user_id == user_id)
+        ).all()
+    )
 
 
-def balance_of(session, user_id: int) -> Decimal:
-    row = session.exec(
-        select(PaperBalance).where(PaperBalance.user_id == user_id)
-    ).one()
-    return Decimal(row.balance)
+# --- the archival read-only surface ----------------------------------------
 
 
-# --- initial grant ---------------------------------------------------------
-
-
-def test_initial_grant_applies_exactly_once(session, user, deposits_enabled):
+def test_initial_grant_is_retired_to_a_read_only_zero(session, user):
+    """The one-time grant is gone: ``ensure_initial_grant`` seeds nothing and
+    returns a transient zero-balance row, twice."""
     first = paper_balances.ensure_initial_grant(session, user.id)
     second = paper_balances.ensure_initial_grant(session, user.id)
     session.commit()
-    assert Decimal(first.balance) == Decimal("10000")
-    assert Decimal(second.balance) == Decimal("10000")
-    entries = session.exec(
-        select(PaperBalanceEntry).where(
-            PaperBalanceEntry.user_id == user.id,
-            PaperBalanceEntry.entry_type == "initial_grant",
-        )
-    ).all()
-    assert len(entries) == 1
-    assert balance_of(session, user.id) == entries_sum(session, user.id)
+    assert Decimal(first.balance) == Decimal("0")
+    assert Decimal(second.balance) == Decimal("0")
+    # No row and no ledger entry were ever created.
+    assert session.exec(select(PaperBalance)).all() == []
+    assert entries_of(session, user.id) == []
 
 
-def test_initial_grant_is_suppressed_while_deposits_are_off(session, user, monkeypatch):
-    monkeypatch.setattr(settings, "paper_deposits_enabled", False)
-    balance = paper_balances.ensure_initial_grant(session, user.id)
-    session.commit()
-    assert Decimal(balance.balance) == Decimal("0")
-    assert entries_sum(session, user.id) == Decimal("0")
-
-
-def test_get_balance_grants_nothing(session, user, deposits_enabled):
+def test_get_balance_grants_nothing(session, user):
     balance = paper_balances.get_balance(session, user.id)
     session.commit()
     assert Decimal(balance.balance) == Decimal("0")
+    assert session.exec(select(PaperBalance)).all() == []
 
 
-# --- debits and credits ----------------------------------------------------
+# --- every mutation is refused with a typed error --------------------------
 
 
-def test_debit_below_zero_is_rejected_and_leaves_no_entry(session, user, deposits_enabled):
-    paper_balances.ensure_initial_grant(session, user.id)
+def test_credit_is_refused(session, user):
+    with pytest.raises(V1Error) as caught:
+        paper_balances.credit(
+            session, user_id=user.id, amount=Decimal("100"),
+            entry_type="withdrawal_credit", idempotency_key="c1",
+        )
+    assert caught.value.code == ErrorCode.EXECUTION_DISABLED
+    assert caught.value.status_code == 409
+    session.commit()
+    assert entries_of(session, user.id) == []
+
+
+def test_debit_is_refused(session, user):
     with pytest.raises(V1Error) as caught:
         paper_balances.debit(
-            session,
-            user_id=user.id,
-            amount=Decimal("10001"),
-            entry_type="deposit_debit",
-            idempotency_key="over",
+            session, user_id=user.id, amount=Decimal("100"),
+            entry_type="deposit_debit", idempotency_key="d1",
         )
-    assert caught.value.code == ErrorCode.INSUFFICIENT_BALANCE
+    assert caught.value.code == ErrorCode.EXECUTION_DISABLED
     session.commit()
-    assert balance_of(session, user.id) == Decimal("10000")
-    debits = session.exec(
-        select(PaperBalanceEntry).where(
-            PaperBalanceEntry.user_id == user.id,
-            PaperBalanceEntry.entry_type == "deposit_debit",
-        )
-    ).all()
-    assert debits == []
+    assert entries_of(session, user.id) == []
 
 
-def test_duplicate_debit_key_replays_without_a_second_debit(session, user, deposits_enabled):
-    paper_balances.ensure_initial_grant(session, user.id)
-    paper_balances.debit(
-        session,
-        user_id=user.id,
-        amount=Decimal("100"),
-        entry_type="deposit_debit",
-        idempotency_key="dep-1",
-    )
+def test_admin_grant_is_refused_and_writes_no_ledger_or_audit(session, user):
     with pytest.raises(V1Error) as caught:
-        paper_balances.debit(
+        paper_balances.admin_grant(
             session,
             user_id=user.id,
-            amount=Decimal("100"),
-            entry_type="deposit_debit",
-            idempotency_key="dep-1",
+            amount=Decimal("250"),
+            idempotency_key="grant-1",
+            note="promo",
+            actor="admin",
         )
-    assert caught.value.code == ErrorCode.IDEMPOTENCY_REPLAY
+    assert caught.value.code == ErrorCode.EXECUTION_DISABLED
     session.commit()
-    assert balance_of(session, user.id) == Decimal("9900")
-
-
-def test_credit_and_debit_amounts_must_be_positive(session, user):
-    for amount in (Decimal("0"), Decimal("-5")):
-        with pytest.raises(V1Error):
-            paper_balances.credit(
-                session, user_id=user.id, amount=amount,
-                entry_type="admin_grant", idempotency_key=f"c{amount}",
-            )
-        with pytest.raises(V1Error):
-            paper_balances.debit(
-                session, user_id=user.id, amount=amount,
-                entry_type="deposit_debit", idempotency_key=f"d{amount}",
-            )
-
-
-def test_ledger_and_cache_agree_after_a_sequence(session, user, deposits_enabled):
-    paper_balances.ensure_initial_grant(session, user.id)
-    paper_balances.debit(
-        session, user_id=user.id, amount=Decimal("123.456789012345678901"),
-        entry_type="deposit_debit", idempotency_key="s1",
+    assert entries_of(session, user.id) == []
+    assert (
+        session.exec(
+            select(AuditEvent).where(AuditEvent.action == "paper_balance.grant")
+        ).all()
+        == []
     )
-    paper_balances.credit(
-        session, user_id=user.id, amount=Decimal("23.5"),
-        entry_type="withdrawal_credit", idempotency_key="s2",
-    )
-    paper_balances.debit(
-        session, user_id=user.id, amount=Decimal("1"),
-        entry_type="deposit_debit", idempotency_key="s3",
-    )
-    session.commit()
-    assert balance_of(session, user.id) == entries_sum(session, user.id)
-    # 10000 - 123.456789012345678901 + 23.5 - 1, quantized at 18 dp
-    assert balance_of(session, user.id) == Decimal("9899.043210987654321099")
-
-
-# --- admin grants ----------------------------------------------------------
-
-
-def test_admin_grant_writes_ledger_and_audit(session, user):
-    entry = paper_balances.admin_grant(
-        session,
-        user_id=user.id,
-        amount=Decimal("250"),
-        idempotency_key="grant-1",
-        note="promo",
-        actor="admin",
-    )
-    session.commit()
-    assert Decimal(entry.balance_after) == Decimal("250")
-    audit = session.exec(
-        select(AuditEvent).where(AuditEvent.action == "paper_balance.grant")
-    ).all()
-    assert len(audit) == 1
-    assert audit[0].resource_id == str(entry.id)
 
 
 # --- HTTP endpoints --------------------------------------------------------
@@ -246,26 +171,25 @@ def auth() -> dict[str, str]:
     return {"Authorization": f"Bearer {INVESTOR_TOKEN}"}
 
 
-def test_read_endpoint_applies_the_initial_grant(client, deposits_enabled):
+def test_read_endpoint_reports_a_read_only_zero(client):
     response = client.get("/v1/paper-balance", headers=auth())
     assert response.status_code == 200
     body = response.json()
-    assert body["balance"] == "10000.000000000000000000"
+    assert body["balance"] == "0.000000000000000000"
     assert body["currency"] == "PAPER_USDC"
-    assert body["initial_granted"] is True
-    # A second read must not grant again.
+    # The initial grant is retired: no grant is ever applied.
+    assert body["initial_granted"] is False
     again = client.get("/v1/paper-balance", headers=auth())
-    assert again.json()["balance"] == "10000.000000000000000000"
+    assert again.json()["balance"] == "0.000000000000000000"
 
 
 def test_read_endpoint_requires_auth(client):
     assert client.get("/v1/paper-balance").status_code == 401
 
 
-def test_admin_grant_endpoint_requires_admin(client, monkeypatch):
-    """A wallet session is denied with the generic, non-revealing admin-auth
-    failure (Phase 6 WS2 Task 3: `require_admin_principal` replaces the
-    retired `Principal(is_admin=True)` check)."""
+def test_admin_grant_endpoint_is_disabled(client, monkeypatch):
+    """A wallet session is denied with the generic admin-auth failure; a valid
+    admin credential now meets the archival refusal rather than granting."""
     monkeypatch.setattr(settings, "admin_token", "phase4-admin-token")
     denied = client.post(
         "/v1/admin/paper-grants",
@@ -274,25 +198,18 @@ def test_admin_grant_endpoint_requires_admin(client, monkeypatch):
     )
     assert denied.status_code == 401
 
-    granted = client.post(
+    refused = client.post(
         "/v1/admin/paper-grants",
         headers={"X-Admin-Token": "phase4-admin-token", "Idempotency-Key": "grant-http-1"},
         json={"user_id": client.user_id, "amount": "50", "note": ""},
     )
-    assert granted.status_code == 200
-    assert granted.json()["balance_after"] == "50.000000000000000000"
-
-    replayed = client.post(
-        "/v1/admin/paper-grants",
-        headers={"X-Admin-Token": "phase4-admin-token", "Idempotency-Key": "grant-http-1"},
-        json={"user_id": client.user_id, "amount": "50", "note": ""},
-    )
-    assert replayed.status_code == 200
-    assert replayed.json()["replayed"] is True
-    assert replayed.json()["balance_after"] == "50.000000000000000000"
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "EXECUTION_DISABLED"
 
 
-def test_admin_grant_endpoint_rejects_unknown_user_and_bad_amounts(client, monkeypatch):
+def test_admin_grant_endpoint_still_validates_before_refusing(client, monkeypatch):
+    """Unknown user and malformed amount are caught before the archival refusal,
+    so the endpoint never leaks the disabled state as a 404/422 confusion."""
     monkeypatch.setattr(settings, "admin_token", "phase4-admin-token")
     headers = {"X-Admin-Token": "phase4-admin-token", "Idempotency-Key": "grant-http-2"}
     missing = client.post(
@@ -314,7 +231,7 @@ def test_no_endpoint_accepts_a_client_balance(client):
     assert set(PaperGrantRequest.model_fields) == {"user_id", "amount", "note"}
 
 
-def test_read_endpoint_sets_private_no_store(client, deposits_enabled):
+def test_read_endpoint_sets_private_no_store(client):
     """An authenticated balance must never be served from a shared cache."""
     response = client.get("/v1/paper-balance", headers=auth())
     assert response.status_code == 200

@@ -500,33 +500,24 @@ def test_runtime_text_normalization_removes_all_control_characters(client):
             ]
         ),
     )
-    intent = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("intent-controls"),
-        json=_intent_payload(
-            client_intent_id="client-controls",
-            reason=controls,
-            metadata={"label": controls},
-        ),
-    )
+    # The trade-intent branch was dropped: Plan 1 refuses risk-increasing intents
+    # before persistence, so no TradeIntent row exists to normalize. The shared
+    # runtime-text normalizer is proven on the decision and log paths, which
+    # persist through the identical pipeline.
     assert decision.status_code == 201
     assert logs.status_code == 201
-    assert intent.status_code == 201
 
     with Session(client.engine) as session:
         stored_decision = session.exec(select(V1AgentDecision)).one()
         stored_event = session.exec(
             select(RuntimeEvent).where(RuntimeEvent.event_type == "runtime.logs")
         ).one()
-        stored_intent = session.exec(select(TradeIntent)).one()
         stored_text = [
             stored_decision.summary,
             stored_decision.reasoning,
             stored_decision.evidence[0]["label"],
             stored_event.payload["logs"][0]["message"],
             stored_event.payload["logs"][0]["metadata"]["label"],
-            stored_intent.reason,
-            stored_intent.metadata_["label"],
         ]
         assert all(
             unicodedata.category(character) not in {"Cc", "Cf"}
@@ -1097,59 +1088,52 @@ def test_configured_log_item_limit_is_enforced_before_persistence(client, monkey
         assert session.exec(select(RuntimeEvent)).all() == []
 
 
-def test_live_intent_is_paper_only_server_linked_and_executes_through_risk(client):
-    # Phase 3: a non-readiness intent is orchestrated through the risk engine to
-    # paper execution. It is approved, an Order and a RiskDecision are created,
-    # and the intent is server-attributed to the authenticated deployment.
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("intent-0001"),
-        json=_intent_payload(),
-    )
+# The "live intent executes through risk to paper execution" test was removed:
+# Plan 1 refuses every risk-increasing intent with EXECUTION_DISABLED and no
+# order is ever produced. The canonical refusal assertion lives in
+# ``test_phase3_trade_intents.py::test_risk_increasing_intent_is_refused_execution_disabled``.
+#
+# The idempotency/conflict tests below now drive the *reduce/close* path, which
+# Plan 1 still routes through the orchestration (risk decides, then the execution
+# seam refuses): a close with no open position is a durable risk rejection, so
+# the idempotency claim, client-intent binding and deployment-key binding are all
+# exercised exactly as before — only the terminal outcome is a rejection rather
+# than a fill.
 
-    assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["risk_decision"]["decision"] == "approved"
-    assert body["order_id"] is not None
-    with Session(client.engine) as session:
-        intent = session.exec(select(TradeIntent)).one()
-        assert (intent.agent_id, intent.agent_version_id, intent.deployment_id, intent.vault_id) == (
-            client.seeded["agent_id"],
-            client.seeded["version_id"],
-            client.seeded["deployment_id"],
-            client.seeded["vault_id"],
-        )
-        assert intent.metadata_["execution_enabled"] is True
-        assert intent.is_readiness_test is False
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.decision == "approved"
-        assert decision.trade_intent_id == intent.id
-        order = session.exec(select(Order)).one()
-        assert order.trade_intent_id == intent.id
-        assert order.execution_mode == "paper"
+
+def _close_intent(**overrides) -> dict:
+    """A reduce/close intent: not risk-increasing, so it flows through the
+    orchestration rather than being refused at the execution-disabled gate.
+    ``notional_usd`` is dropped because a close may not carry a sizing method."""
+    payload = {k: v for k, v in _intent_payload(**overrides).items() if k != "notional_usd"}
+    payload["action"] = "close"
+    return payload
 
 
 def test_duplicate_intent_has_explicit_payload_bound_replay_and_one_execution(client):
     headers = client.runtime_headers("intent-duplicate-1")
-    assert client.post("/v1/runtime/trade-intents", headers=headers, json=_intent_payload()).status_code == 201
-    replay = client.post("/v1/runtime/trade-intents", headers=headers, json=_intent_payload())
+    first = client.post("/v1/runtime/trade-intents", headers=headers, json=_close_intent())
+    # A close with no open position is a durable risk rejection (422), not a fill.
+    assert first.status_code == 422, first.text
+    replay = client.post("/v1/runtime/trade-intents", headers=headers, json=_close_intent())
     conflict = client.post(
         "/v1/runtime/trade-intents",
         headers=headers,
-        json=_intent_payload(side="short"),
+        json=_close_intent(side="short"),
     )
 
     assert replay.status_code == 409
     assert replay.json()["code"] == "IDEMPOTENCY_REPLAY"
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
-    # A replayed key must execute exactly once: one intent, one decision, one
-    # order -- the second and third calls create nothing.
+    # A replayed key is decided exactly once: one intent, one claim, one decision
+    # -- the second and third calls create nothing. No order in the non-trading
+    # state.
     with Session(client.engine) as session:
         assert len(session.exec(select(TradeIntent)).all()) == 1
         assert len(session.exec(select(IdempotencyRecord)).all()) == 1
         assert len(session.exec(select(RiskDecision)).all()) == 1
-        assert len(session.exec(select(Order)).all()) == 1
+        assert session.exec(select(Order)).all() == []
 
 
 def test_completed_intent_is_classified_before_mutable_semantic_validation(
@@ -1197,16 +1181,17 @@ def test_completed_intent_is_classified_before_mutable_semantic_validation(
 
 
 def test_client_intent_identifier_cannot_be_rebound_to_another_durable_key(client):
-    assert client.post(
+    first = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-client-first"),
-        json=_intent_payload(),
-    ).status_code == 201
+        json=_close_intent(),
+    )
+    assert first.status_code == 422, first.text  # durable risk rejection
 
     conflict = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-client-second"),
-        json=_intent_payload(),
+        json=_close_intent(),
     )
 
     assert conflict.status_code == 409
@@ -1218,11 +1203,12 @@ def test_client_intent_identifier_cannot_be_rebound_to_another_durable_key(clien
 
 def test_rotated_credential_cannot_reuse_a_deployment_intent_key(client):
     shared_key = "intent-deployment-shared"
-    assert client.post(
+    first = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers(shared_key),
-        json=_intent_payload(client_intent_id="before-rotation"),
-    ).status_code == 201
+        json=_close_intent(client_intent_id="before-rotation"),
+    )
+    assert first.status_code == 422, first.text  # durable risk rejection
 
     generated = generate_agent_key("paper", settings.pepper_registry)
     with Session(client.engine) as session:
@@ -1244,7 +1230,7 @@ def test_rotated_credential_cannot_reuse_a_deployment_intent_key(client):
     response = client.post(
         "/v1/runtime/trade-intents",
         headers=_headers(generated.plaintext, shared_key),
-        json=_intent_payload(client_intent_id="after-rotation"),
+        json=_close_intent(client_intent_id="after-rotation"),
     )
 
     assert response.status_code == 409
@@ -1366,11 +1352,13 @@ def test_secret_shaped_runtime_identifier_is_rejected_without_echo_or_storage(
 
 def test_live_intent_unavailable_market_rolls_back_without_partial_claim(client):
     # An absent market fails hard in load_risk_context before any decision
-    # exists, so nothing durable is written: no intent, no claim.
+    # exists, so nothing durable is written: no intent, no claim. Driven through
+    # the reduce/close path (Plan 1 refuses open intents at the execution-disabled
+    # gate before the context loader ever runs).
     unsupported = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-unsupported"),
-        json=_intent_payload(client_intent_id="unsupported", market="ETH-PERP"),
+        json=_close_intent(client_intent_id="unsupported", market="ETH-PERP"),
     )
 
     assert unsupported.status_code == 409
@@ -1380,32 +1368,12 @@ def test_live_intent_unavailable_market_rolls_back_without_partial_claim(client)
         assert session.exec(select(IdempotencyRecord)).all() == []
 
 
-def test_live_intent_stale_market_is_a_durable_risk_rejection(client):
-    # A stale market is a risk-rule rejection (STALE_MARKET_DATA), which -- unlike
-    # an infrastructure failure -- is a recorded fact: the intent is persisted as
-    # rejected with its decision, and idempotency is completed.
-    with Session(client.engine) as session:
-        snapshot = session.exec(select(MarketSnapshot)).one()
-        snapshot.timestamp = datetime.now(timezone.utc) - timedelta(hours=1)
-        session.add(snapshot)
-        session.commit()
-    queries._cache = {"rows": None, "built_at": 0.0}
-    stale = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("intent-stale"),
-        json=_intent_payload(client_intent_id="stale"),
-    )
-
-    assert stale.status_code == 422
-    assert stale.json()["code"] == "RISK_REJECTED"
-    assert stale.json()["details"]["reason_code"] == "STALE_MARKET_DATA"
-    with Session(client.engine) as session:
-        intent = session.exec(select(TradeIntent)).one()
-        assert intent.status == "rejected"
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.reason_code == "STALE_MARKET_DATA"
-        claim = session.exec(select(IdempotencyRecord)).one()
-        assert claim.status == "completed"
+# The stale-market durable-rejection test was removed: it drove an ``open``
+# intent, which Plan 1 refuses with EXECUTION_DISABLED before the risk engine
+# runs, so STALE_MARKET_DATA is unreachable through it. The risk engine's
+# stale-market rule is covered in ``test_phase3_risk_*``; the durable-rejection
+# endpoint shape (intent persisted rejected + completed claim) is covered by the
+# reduce/close rejection in the idempotency tests above.
 
 
 def test_readiness_intent_is_flagged_bounded_and_server_evidence_linked(client):
@@ -1488,7 +1456,7 @@ def test_structural_intents_reject_nonpaper_environment(client):
     response = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-live-denied"),
-        json=_intent_payload(),
+        json=_close_intent(),
     )
 
     assert response.status_code == 409
@@ -1528,11 +1496,28 @@ def test_restricted_live_runtime_cannot_run_automated_readiness_intent(client):
 def test_public_intent_projection_always_excludes_readiness_rows(client):
     from app.v1 import runtime_telemetry
 
-    ordinary = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("intent-public-projection"),
-        json=_intent_payload(client_intent_id="public-projection"),
-    )
+    # The ordinary (non-readiness) intent is seeded directly: Plan 1 refuses
+    # open intents at the endpoint, but the projection's job -- exclude readiness
+    # rows, include ordinary ones -- is unchanged and is what is under test.
+    with Session(client.engine) as session:
+        ordinary = TradeIntent(
+            agent_id=client.seeded["agent_id"],
+            agent_version_id=client.seeded["version_id"],
+            deployment_id=client.seeded["deployment_id"],
+            vault_id=client.seeded["vault_id"],
+            client_intent_id="public-projection",
+            idempotency_key="public-projection-key",
+            market="BTC-PERP",
+            action="open",
+            side="long",
+            status="received",
+            is_readiness_test=False,
+        )
+        session.add(ordinary)
+        session.commit()
+        session.refresh(ordinary)
+        ordinary_id = ordinary.id
+
     readiness = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("intent-readiness-projection"),
@@ -1542,12 +1527,11 @@ def test_public_intent_projection_always_excludes_readiness_rows(client):
             readiness_run_id=client.seeded["readiness_run_id"],
         ),
     )
-    assert ordinary.status_code == 201
     assert readiness.status_code == 201
 
     with Session(client.engine) as session:
         visible = session.exec(runtime_telemetry.public_trade_intents_statement()).all()
-        assert [intent.id for intent in visible] == [ordinary.json()["id"]]
+        assert [intent.id for intent in visible] == [ordinary_id]
 
 
 def test_readiness_cleanup_cancels_in_place_and_retains_evidence_references(client):

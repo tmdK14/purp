@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import insert as sa_insert
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
@@ -15,25 +16,32 @@ def _engine():
     return engine
 
 
-def _vault(session):
+# PaperVault / PaperVaultSnapshot are archived read-only: once the ORM archival
+# guard is registered anywhere in the pytest process it refuses ORM inserts of
+# them. These pre-existing archival rows are seeded with Core ``insert()`` (the
+# flush guard never sees a Core statement). WalletCohort is not archived and
+# stays on the ORM.
+def _vault(session) -> int:
     cohort = WalletCohort(slug="top", name="Top")
     session.add(cohort)
     session.commit()
     session.refresh(cohort)
-    vault = PaperVault(slug="btc", name="BTC", coin="BTC", cohort_id=cohort.id)
-    session.add(vault)
+    result = session.execute(
+        sa_insert(PaperVault.__table__).values(
+            slug="btc", name="BTC", coin="BTC", cohort_id=cohort.id,
+        )
+    )
     session.commit()
-    session.refresh(vault)
-    return vault
+    return int(result.inserted_primary_key[0])
 
 
-def _mark(session, vault, ts, **overrides):
+def _mark(session, vault_id, ts, **overrides):
     row = dict(
-        vault_id=vault.id, timestamp=ts, price=100.0, raw_verdict=0.0,
+        vault_id=vault_id, timestamp=ts, price=100.0, raw_verdict=0.0,
         target_allocation=0.0, effective_voices=0.0, contributing_wallets=0,
     )
     row.update(overrides)
-    session.add(PaperVaultSnapshot(**row))
+    session.execute(sa_insert(PaperVaultSnapshot.__table__).values(**row))
     session.commit()
 
 
@@ -68,7 +76,7 @@ def test_marks_before_the_first_observation_are_removed():
         result = purge_presignal_vault_history(session)
         assert result["ok"] is True
         assert result["deleted"] == 4
-        assert result["vaults_affected"] == [vault.id]
+        assert result["vaults_affected"] == [vault]
         assert session.exec(select(PaperVaultSnapshot)).all() == []
 
 

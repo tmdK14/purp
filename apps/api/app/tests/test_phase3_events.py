@@ -247,53 +247,34 @@ def _stream_event_rows(body: str) -> list[dict]:
 # --- Step 1: ordered arrival of the trade lifecycle on the real SSE stream --
 
 
-def test_approved_intent_streams_its_lifecycle_in_order(client, monkeypatch):
-    monkeypatch.setattr(sse, "V1_STREAM_MAX_SECONDS", 0)
-    ticket = _mint_ticket(client)
+def _close_intent(**overrides) -> dict:
+    """A reduce/close intent (no sizing method): Plan 1 routes reduce/close
+    through the orchestration, so it produces the received -> rejected SSE chain
+    a risk-increasing ``open`` no longer can (an open is refused at the
+    execution-disabled gate before any event is emitted)."""
+    payload = {k: v for k, v in _intent(**overrides).items() if k != "notional_usd"}
+    payload["action"] = "close"
+    return payload
 
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("events-order-1"),
-        json=_intent(),
-    )
-    assert response.status_code == 201, response.text
 
-    stream = client.get(
-        f"/v1/agents/{client.seeded['agent_id']}/events?ticket={ticket}"
-    )
-    assert stream.status_code == 200, stream.text
-    event_types = [row["event_type"] for row in _stream_event_rows(stream.text)]
-
-    # The first three are a fixed, unconditional sequence.
-    assert event_types[:3] == [
-        "runtime.intent.received",
-        "runtime.risk.approved",
-        "runtime.order.submitted",
-    ]
-    # The paper adapter may fill fully or partially; either is a valid fourth
-    # step, but one of the two must be present immediately after submission.
-    assert event_types[3] in {"runtime.order.fill", "runtime.order.partial_fill"}
-    # A fresh vault has no prior position, so the fifth step is an open (or, if
-    # the adapter fills across more than one lot, a change) -- never a close.
-    assert event_types[4] in {"runtime.position.opened", "runtime.position.changed"}
-    assert "runtime.position.closed" not in event_types
+# The approved-lifecycle SSE test was removed: Plan 1 emits no order/fill/position
+# events (forward execution is disabled). The retained SSE property -- that the
+# non-fill lifecycle (received -> rejected) arrives in order on the real owner
+# stream -- is pinned by the reduce/close rejection test below.
 
 
 def test_rejected_intent_streams_the_rejection_not_the_execution_chain(client, monkeypatch):
     monkeypatch.setattr(sse, "V1_STREAM_MAX_SECONDS", 0)
-    with Session(client.engine) as session:
-        limits = session.get(VaultRiskLimits, client.seeded["vault_id"])
-        limits.max_order_notional = Decimal("50")
-        session.add(limits)
-        session.commit()
     ticket = _mint_ticket(client)
 
+    # A reduce/close with no open position is a durable risk rejection, so it
+    # streams the received -> rejected chain and nothing from execution.
     response = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("events-reject-1"),
-        json=_intent(notional_usd="100"),
+        json=_close_intent(),
     )
-    assert response.status_code == 422
+    assert response.status_code == 422, response.text
 
     stream = client.get(
         f"/v1/agents/{client.seeded['agent_id']}/events?ticket={ticket}"
@@ -315,12 +296,15 @@ def test_leaked_key_in_intent_reason_is_redacted_on_the_stream(client, monkeypat
     monkeypatch.setattr(sse, "V1_STREAM_MAX_SECONDS", 0)
     ticket = _mint_ticket(client)
 
+    # Driven through the reduce/close path so a ``runtime.intent.received`` event
+    # is emitted (an open is refused before any event). The received event still
+    # carries the intent's stated ``reason`` through the redaction pipe.
     response = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("events-redact-1"),
-        json=_intent(reason=f"leaked key inline: {_LEAKED_KEY} do not repeat this"),
+        json=_close_intent(reason=f"leaked key inline: {_LEAKED_KEY} do not repeat this"),
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 422, response.text
 
     stream = client.get(
         f"/v1/agents/{client.seeded['agent_id']}/events?ticket={ticket}"

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import insert as sa_insert
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine
 
@@ -17,20 +18,31 @@ def _engine():
     return engine
 
 
+# PaperVault is archived read-only: once the ORM archival guard is registered
+# anywhere in the pytest process it refuses ORM inserts of it. The pre-existing
+# vault row is seeded with a Core ``insert()`` (the flush guard never sees a Core
+# statement). StrategyListing / WalletCohort are not archived and stay on the ORM.
+def _add_paper_vault(session, *, slug, coin, cohort_id) -> int:
+    result = session.execute(
+        sa_insert(PaperVault.__table__).values(
+            slug=slug, name=coin, coin=coin, cohort_id=cohort_id,
+        )
+    )
+    session.commit()
+    return int(result.inserted_primary_key[0])
+
+
 def _setup(session):
     cohort = WalletCohort(slug="top", name="Top", min_skill_score=50, min_observations=2)
     session.add(cohort)
     session.commit()
     session.refresh(cohort)
-    vault = PaperVault(slug="btc", name="BTC", coin="BTC", cohort_id=cohort.id)
-    session.add(vault)
-    session.commit()
-    session.refresh(vault)
-    listing = StrategyListing(slug="btc", name="BTC", paper_vault_id=vault.id)
+    vault_id = _add_paper_vault(session, slug="btc", coin="BTC", cohort_id=cohort.id)
+    listing = StrategyListing(slug="btc", name="BTC", paper_vault_id=vault_id)
     session.add(listing)
     session.commit()
     session.refresh(listing)
-    return cohort, vault, listing
+    return cohort, vault_id, listing
 
 
 def _wallet(session, cohort, addr, *, skill, enabled=True):

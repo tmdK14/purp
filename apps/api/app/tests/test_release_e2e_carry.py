@@ -302,45 +302,33 @@ def test_release_carry_pause_resume_and_risk_rejection(client):
     assert reactivated.status_code == 200, reactivated.text
     assert reactivated.json() == []
 
-    # Precondition for step 7: a *live* (risk-evaluated) trade intent requires
-    # the deployment in the ``running`` state (risk rule 4,
-    # ``rule_deployment_running`` -> ``DEPLOYMENT_NOT_RUNNING``). ``resume``
-    # returns the intermediate ``starting`` state; a real runtime reaches
-    # ``running`` only after the readiness/connect loop, which this local E2E
-    # does not drive. Documented minimal mechanism: set the steady-state the
-    # resumed runtime converges to directly, so the risk engine is exercised on
-    # the notional rule rather than short-circuiting on lifecycle state. Without
-    # this, the intent is still a 422 structured rejection, but with reason_code
-    # ``DEPLOYMENT_NOT_RUNNING`` instead of the risk-limit code under test.
+    # Bring the resumed deployment to its steady ``running`` state so the intent
+    # reaches the trade-intent endpoint proper rather than short-circuiting on
+    # lifecycle state.
     with Session(client.engine) as session:
         deployment = session.get(AgentDeployment, seeded["deployment_id"])
         deployment.status = "running"
         session.add(deployment)
         session.commit()
 
-    # 7. A live, risk-violating trade intent returns a structured rejection.
-    # notional_usd=100 exceeds the seeded max_order_notional=50.
-    rejected = client.post(
+    # 7. Live-trading Plan 1: forward simulation was removed and no live adapter
+    # is enabled, so a risk-increasing (open) trade intent is refused with a
+    # structured ``EXECUTION_DISABLED`` before the risk engine or any persistence
+    # runs. (Under the pre-Plan-1 design this was a MAX_ORDER_EXCEEDED risk
+    # rejection; the developer-facing surface the carry depends on is now the
+    # execution-disabled refusal, which fires regardless of the risk limits.)
+    refused = client.post(
         "/v1/runtime/trade-intents",
         headers=runtime_headers(credential, idempotency_key="carry-risk-reject-1"),
         json=_intent(notional_usd="100"),
     )
-    assert rejected.status_code == 422, rejected.text
-    reject_body = rejected.json()
-    assert reject_body["code"] == "RISK_REJECTED"
-    details = reject_body["details"]
-    assert details["reason_code"] == "MAX_ORDER_EXCEEDED"
-    assert details["limit_value"] == "50.000000000000000000"
-    assert details["requested_value"] == "100.000000000000000000"
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "EXECUTION_DISABLED"
 
-    # The rejection is durable: the intent is recorded ``rejected`` with its
-    # decision and no order was ever created.
+    # Nothing durable is written by the refusal: no intent, no decision, no order.
     from app.v1.models import Order, RiskDecision, TradeIntent
 
     with Session(client.engine) as session:
-        intent = session.exec(select(TradeIntent)).one()
-        assert intent.status == "rejected"
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.decision == "rejected"
-        assert decision.reason_code == "MAX_ORDER_EXCEEDED"
+        assert session.exec(select(TradeIntent)).all() == []
+        assert session.exec(select(RiskDecision)).all() == []
         assert session.exec(select(Order)).all() == []

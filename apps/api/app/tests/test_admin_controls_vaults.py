@@ -1,9 +1,11 @@
 """TDD coverage for admin controls 3-4 (Phase 6 WS2 Task 7): vault deposits close/open.
 
-Close must block a real deposit attempt on that vault. Open must report both
-the vault-local `deposits_enabled` value and the effective (both-gates)
-availability, and must never make deposits look available when the global
-`paper_deposits_enabled` feature flag is off.
+Close/open toggle the vault-local ``deposits_enabled`` flag. Plan 1 archived the
+paper deposit path (the ``/v1/vaults/{id}/deposits`` endpoint now refuses
+unconditionally with ``DEPOSITS_DISABLED``) and removed the global
+``PAPER_DEPOSITS`` emergency flag together with the ``effective_deposits_available``
+field, so the surviving coverage is the vault-local control itself: its state
+change, idempotency, reason validation, audit, and admin-principal gating.
 """
 from __future__ import annotations
 
@@ -25,7 +27,6 @@ from app.services.auth import _hash
 from app.v1 import admin_routes
 from app.v1.admin_credentials import mint_admin_session
 from app.v1.credentials import generate_agent_key
-from app.v1.feature_flags import FeatureFlag, set_emergency_flag_disabled, set_feature_override
 from app.v1.models import AgentApiKey, AgentVersion, IdempotencyRecord, User, Vault
 from app.v1.money import q
 
@@ -71,7 +72,6 @@ def client(monkeypatch):
     monkeypatch.setattr(settings, "agent_key_pepper", "task7-runtime-pepper")
     monkeypatch.setattr(settings, "agent_key_pepper_version", 1)
     monkeypatch.setattr(settings, "agent_key_previous_peppers_json", "{}")
-    monkeypatch.setattr(settings, "paper_deposits_enabled", True)
 
     snapshot = queries.RowsCacheSnapshot(rows=[_market_row()], age_seconds=0.0, generation=1)
     monkeypatch.setattr(queries, "get_rows_snapshot", lambda session: snapshot)
@@ -189,21 +189,18 @@ def _body(reason: str = VALID_REASON, confirm: bool = True) -> dict:
 
 
 def _investor_deposit_attempt(client, vault_id: int, *, key: str):
+    # Plan 1 archived the paper balance ledger (credit/debit refuse), so no
+    # balance is seeded: the deposit endpoint refuses unconditionally before it
+    # would ever price a mint. A valid investor bearer is still minted so the
+    # request reaches the endpoint's typed refusal rather than an auth error.
     raw = "investor-" + secrets.token_urlsafe(24)
     with Session(client.engine) as session:
-        user = _get_or_create_user(session, INVESTOR)
+        _get_or_create_user(session, INVESTOR)
         session.add(UserSession(
             address=INVESTOR, token_hash=_hash(raw),
             scopes="account:read,account:trade",
             expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
         ))
-        session.flush()
-        from app.v1.vaults import paper_balances
-
-        paper_balances.credit(
-            session, user_id=user.id, amount=Decimal("10000"),
-            entry_type="admin_grant", idempotency_key=f"seed-{key}",
-        )
         session.commit()
 
     return client.post(
@@ -233,12 +230,17 @@ def test_close_then_deposit_attempt_is_rejected(client):
         vault = session.get(Vault, vault_id)
         assert vault.deposits_enabled is False
 
+    # Plan 1: the paper deposit path is archived, so a deposit is refused
+    # unconditionally with DEPOSITS_DISABLED regardless of the vault-local flag.
     deposit_resp = _investor_deposit_attempt(client, vault_id, key="task7-deposit-after-close")
     assert deposit_resp.status_code == 409, deposit_resp.text
     assert deposit_resp.json()["code"] == "DEPOSITS_DISABLED"
 
 
-def test_open_returns_local_and_effective_availability(client):
+def test_open_returns_local_deposits_enabled(client):
+    # The global PAPER_DEPOSITS emergency flag and the response's
+    # `effective_deposits_available` field were removed in Plan 1; the surviving
+    # contract is the vault-local `deposits_enabled` toggle and its persistence.
     vault_id = _seed_vault(client.engine, deposits_enabled=False)
 
     resp = client.post(
@@ -249,122 +251,11 @@ def test_open_returns_local_and_effective_availability(client):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["deposits_enabled"] is True
-    assert body["effective_deposits_available"] is True
+    assert "effective_deposits_available" not in body
 
     with Session(client.engine) as session:
         vault = session.get(Vault, vault_id)
         assert vault.deposits_enabled is True
-
-
-def test_open_does_not_override_global_deposits_disabled(client):
-    vault_id = _seed_vault(client.engine, deposits_enabled=False)
-
-    with Session(client.engine) as session:
-        state = set_emergency_flag_disabled(
-            session,
-            FeatureFlag.PAPER_DEPOSITS,
-            disabled=True,
-            actor_id="test-setup",
-            idempotency_key="task7-global-off",
-            config=settings,
-        )
-        assert state.effective is False
-
-    resp = client.post(
-        f"/v1/admin/vaults/{vault_id}/deposits/open",
-        headers=_headers(admin_token=ADMIN_TOKEN, key="task7-open-global-off"),
-        json=_body(),
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["deposits_enabled"] is True
-    assert body["effective_deposits_available"] is False
-
-    with Session(client.engine) as session:
-        vault = session.get(Vault, vault_id)
-        assert vault.deposits_enabled is True
-
-
-def test_open_effective_availability_matches_real_deposit_gate(client):
-    """Reproduction test for the High finding: the admin `open` response's
-    `effective_deposits_available` must be computed with the SAME resolver
-    (`emergency_flag_state`) the real deposit gate enforces, so the admin
-    display can never diverge from real enforcement.
-
-    Before this fix, `_effective_deposits_available` used
-    `resolve_feature_flag` with an agent-scoped `FeatureContext`, which honors
-    a PER-AGENT database override. The real gate (`_validate_deposit`) uses
-    `emergency_flag_state`, which enforces ONLY the env baseline and the
-    GLOBAL override -- it does not consult per-agent overrides at all. So a
-    per-agent override disabling PAPER_DEPOSITS made the admin display say
-    "unavailable" while a real deposit on that same vault still succeeded --
-    exactly the High finding. This test disables PAPER_DEPOSITS for the
-    vault's agent only (not globally), opens the vault via the admin
-    control, and asserts the admin display and a real deposit attempt now
-    agree (both available, matching the emergency-flag-only real gate).
-    """
-    vault_id = _seed_vault(client.engine, deposits_enabled=False)
-
-    with Session(client.engine) as session:
-        vault = session.get(Vault, vault_id)
-        agent_id = vault.agent_id
-        set_feature_override(
-            session,
-            flag=FeatureFlag.PAPER_DEPOSITS,
-            subject_type="agent",
-            subject_id=str(agent_id),
-            enabled=False,
-            actor_id="test-setup",
-            idempotency_key="task7-repro-agent-override-off",
-        )
-
-    resp = client.post(
-        f"/v1/admin/vaults/{vault_id}/deposits/open",
-        headers=_headers(admin_token=ADMIN_TOKEN, key="task7-repro-open"),
-        json=_body(),
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["deposits_enabled"] is True
-    # The real gate ignores per-agent overrides, so a real deposit succeeds --
-    # the admin display must agree, not report "unavailable".
-    assert body["effective_deposits_available"] is True
-
-    deposit_resp = _investor_deposit_attempt(client, vault_id, key="task7-repro-deposit")
-    assert deposit_resp.status_code == 201, deposit_resp.text
-
-
-def test_open_reports_unavailable_when_global_emergency_override_disabled(client):
-    """Companion coverage: a GLOBAL emergency override (the one the real gate
-    DOES enforce) must still make the admin display report unavailable, and a
-    real deposit attempt must still be rejected.
-    """
-    vault_id = _seed_vault(client.engine, deposits_enabled=False)
-
-    with Session(client.engine) as session:
-        state = set_emergency_flag_disabled(
-            session,
-            FeatureFlag.PAPER_DEPOSITS,
-            disabled=True,
-            actor_id="test-setup",
-            idempotency_key="task7-global-off",
-            config=settings,
-        )
-        assert state.effective is False
-
-    resp = client.post(
-        f"/v1/admin/vaults/{vault_id}/deposits/open",
-        headers=_headers(admin_token=ADMIN_TOKEN, key="task7-open-global-off-2"),
-        json=_body(),
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["deposits_enabled"] is True
-    assert body["effective_deposits_available"] is False
-
-    deposit_resp = _investor_deposit_attempt(client, vault_id, key="task7-global-off-deposit")
-    assert deposit_resp.status_code == 409, deposit_resp.text
-    assert deposit_resp.json()["code"] == "DEPOSITS_DISABLED"
 
 
 def test_close_is_idempotent(client):

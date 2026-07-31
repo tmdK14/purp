@@ -12,6 +12,7 @@ from app.main import app
 from app.models import AgentDeployment, AuditEvent, UserSession
 from app.services.auth import _hash
 from app.v1.models import AgentApiKey, Vault
+from app.v1.money import q
 
 
 OWNER = "0x" + "a" * 40
@@ -68,6 +69,29 @@ def create_agent(client, key: str = "agent-create-1") -> dict:
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _seed_vault(client, agent_id: int, *, status: str = "draft", **overrides) -> int:
+    """Insert a Vault directly.
+
+    Plan 1 archived the paper vault estate and disabled the ``POST
+    /v1/agents/{id}/vaults`` creation endpoint (409 EXECUTION_DISABLED). ``Vault``
+    itself is a live V1 model (not one of the archived paper models), so seeding
+    a pre-existing vault row is the supported way to exercise the still-live
+    state-transition and risk-limit endpoints that operate on an existing vault.
+    """
+    values = dict(
+        agent_id=agent_id, name="Seeded Vault", mode="paper", status=status,
+        capacity=q(Decimal("100000.25")), share_price=q(Decimal("1")),
+        deposits_enabled=True, withdrawals_enabled=True,
+    )
+    values.update(overrides)
+    with Session(client.engine) as session:
+        vault = Vault(**values)
+        session.add(vault)
+        session.commit()
+        session.refresh(vault)
+        return vault.id
 
 
 def test_v1_agent_creation_is_authenticated_and_idempotent(client):
@@ -149,33 +173,38 @@ def test_versions_keys_and_vaults_use_v1_contracts(client):
         stored = session.exec(select(AgentApiKey)).one()
         assert plaintext not in str(stored.model_dump())
 
+    # Plan 1: vault creation is disabled (the paper vault estate is archived),
+    # so the create endpoint refuses with a typed 409 EXECUTION_DISABLED.
     vault_response = client.post(
         f"/v1/agents/{agent['id']}/vaults",
         headers=headers("vault-create-1"),
         json={"name": "Risk Cat Vault", "capacity": "100000.25"},
     )
-    assert vault_response.status_code == 201, vault_response.text
-    vault = vault_response.json()
+    assert vault_response.status_code == 409, vault_response.text
+    assert vault_response.json()["code"] == "EXECUTION_DISABLED"
+
+    # The VaultOut read contract still holds for a pre-existing vault: decimal
+    # fields serialize as strings.
+    vault_id = _seed_vault(client, agent["id"], capacity=q(Decimal("100000.25")))
+    read = client.get(f"/v1/vaults/{vault_id}", headers=headers("vault-read-1"))
+    assert read.status_code == 200, read.text
+    vault = read.json()
     assert Decimal(vault["capacity"]) == Decimal("100000.25")
     assert isinstance(vault["share_price"], str)
 
 
 def test_vault_state_transitions_are_enforced_by_backend(client):
     agent = create_agent(client)
-    vault = client.post(
-        f"/v1/agents/{agent['id']}/vaults",
-        headers=headers("vault-state-create"),
-        json={"name": "Transitions", "capacity": "100"},
-    ).json()
+    vault_id = _seed_vault(client, agent["id"], status="draft")
     for target in ("active", "closing", "closed"):
         response = client.post(
-            f"/v1/vaults/{vault['id']}/state",
+            f"/v1/vaults/{vault_id}/state",
             headers=headers(f"vault-state-{target}"),
             json={"status": target},
         )
         assert response.status_code == 200, response.text
     invalid = client.post(
-        f"/v1/vaults/{vault['id']}/state",
+        f"/v1/vaults/{vault_id}/state",
         headers=headers("vault-state-invalid"),
         json={"status": "active"},
     )
@@ -184,13 +213,9 @@ def test_vault_state_transitions_are_enforced_by_backend(client):
 
 def test_vault_risk_limits_use_decimal_strings_and_are_audited(client):
     agent = create_agent(client)
-    vault = client.post(
-        f"/v1/agents/{agent['id']}/vaults",
-        headers=headers("risk-vault-create"),
-        json={"name": "Risk Limits", "capacity": "1000"},
-    ).json()
+    vault_id = _seed_vault(client, agent["id"], status="draft")
     response = client.put(
-        f"/v1/vaults/{vault['id']}/risk-limits",
+        f"/v1/vaults/{vault_id}/risk-limits",
         headers=headers("risk-limits-set-1"),
         json={
             "max_leverage": "2.5",

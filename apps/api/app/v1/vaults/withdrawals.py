@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 from ...config import settings
 from ..audit import record_audit_event
 from ..errors import ErrorCode, V1Error
-from ..feature_flags import FeatureFlag, emergency_flag_state
+
 from ..idempotency import _ensure_sqlite_outer_transaction, is_expected_unique_violation
 from ..money import add, q, sub
 from ..models import User, Vault, VaultAccount, VaultTransaction
@@ -82,10 +82,11 @@ def _resolve_shares(
 def _validate_withdrawal(
     session: Session, *, vault: Vault, user: User, result: NavResult
 ) -> None:
-    # Fail-closed: a resolver failure raises uncaught, so the caller's
-    # transaction is abandoned with no mutation.
-    if not emergency_flag_state(session, FeatureFlag.PAPER_WITHDRAWALS, config=settings).effective:
-        raise _disabled("Paper withdrawals are disabled")
+    # Live-trading Plan 1: paper withdrawals were removed with forward
+    # simulation. Every withdrawal path (including quotes) refuses
+    # unconditionally; live withdrawals arrive with Plan 4 behind the
+    # halted/flat/reconciled readiness gates.
+    raise _disabled("Withdrawals are disabled: forward simulation was removed")
     if not vault.withdrawals_enabled:
         raise _disabled("This vault is not processing withdrawals")
     if vault.mode != "paper":

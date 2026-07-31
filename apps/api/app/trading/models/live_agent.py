@@ -88,10 +88,14 @@ class LiveAgent(SQLModel, table=True):
             "venue_account_index",
             unique=True,
         ),
+        # One live agent per strategy agent. Declared as a unique *index* so
+        # the ORM metadata matches the live01agent01 migration exactly and
+        # `alembic check` stays clean.
+        Index("uq_live_agent_agent_id", "agent_id", unique=True),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    agent_id: int = Field(foreign_key="strategy_agents.id", unique=True)
+    agent_id: int = Field(foreign_key="strategy_agents.id")
     environment: str
     state: str = Field(default=AgentState.DRAFT.value, index=True)
     # Dedicated Lighter sub-account / API-key indices. Null until provisioned.

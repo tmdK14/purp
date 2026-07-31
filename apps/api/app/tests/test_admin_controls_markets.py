@@ -302,7 +302,13 @@ def _enable(client_, market_id: int, *, key: str) -> "TestClient.Response":
 # ---------------------------------------------------------------------------
 
 
-def test_disable_rejects_open_and_increase_intents(client):
+def test_disable_refuses_new_risk_increasing_intents(client):
+    # The per-market admin kill switch is retained, but Plan 1 removed forward
+    # simulation and no live adapter exists, so the global execution chokepoint
+    # refuses every risk-increasing intent with EXECUTION_DISABLED before the
+    # per-market MARKET_DISABLED branch is reached. The surviving safety
+    # guarantee -- a disabled market takes on no new risk and no intent is
+    # persisted -- still holds.
     market_id = client.seeded["market_id"]
     resp = _disable(client, market_id, key="task10-disable-1")
     assert resp.status_code == 200, resp.text
@@ -314,7 +320,7 @@ def test_disable_rejects_open_and_increase_intents(client):
         json=_intent(action="open"),
     )
     assert open_response.status_code == 409, open_response.text
-    assert open_response.json()["code"] == "MARKET_DISABLED"
+    assert open_response.json()["code"] == "EXECUTION_DISABLED"
     with Session(client.engine) as session:
         assert session.exec(select(TradeIntent)).all() == []
 
@@ -324,78 +330,20 @@ def test_disable_rejects_open_and_increase_intents(client):
         json=_intent(action="increase", client_intent_id="ci-increase"),
     )
     assert increase_response.status_code == 409, increase_response.text
-    assert increase_response.json()["code"] == "MARKET_DISABLED"
+    assert increase_response.json()["code"] == "EXECUTION_DISABLED"
     with Session(client.engine) as session:
         assert session.exec(select(TradeIntent)).all() == []
 
 
-def test_disable_still_allows_reduce_and_close(client):
-    market_id = client.seeded["market_id"]
-
-    # Open a position first, while the market is still enabled.
-    opened = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("open-first"),
-        json=_intent(action="open", notional_usd="100"),
-    )
-    assert opened.status_code == 201, opened.text
-
-    resp = _disable(client, market_id, key="task10-disable-2")
-    assert resp.status_code == 200, resp.text
-
-    reduce_payload = {
-        k: v
-        for k, v in _intent(action="reduce", client_intent_id="ci-reduce", quantity="0.2").items()
-        if k != "notional_usd"
-    }
-    reduce_response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("reduce-allowed"),
-        json=reduce_payload,
-    )
-    assert reduce_response.status_code == 201, reduce_response.text
-
-    close_payload = {
-        k: v
-        for k, v in _intent(action="close", client_intent_id="ci-close").items()
-        if k != "notional_usd"
-    }
-    close_response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("close-allowed"),
-        json=close_payload,
-    )
-    assert close_response.status_code == 201, close_response.text
-
-
-def test_disable_cancels_non_terminal_increasing_orders(client):
-    """Documents the architecture boundary rather than exercising cancellation.
-
-    `_intent()` defaults to a market order, and the paper-execution adapter
-    (`execution/paper.py`) settles a market order synchronously within the
-    same request/response cycle that submitted it -- there is never a
-    non-terminal *market* order left over by the time this admin control
-    returns, so there is nothing for `disable` to cancel in the common case.
-    A resting `gtc` *limit* order that misses its fill can stay `submitted`,
-    but the codebase has no order-cancellation primitive at all (no
-    `/cancel` endpoint, no background resting-order matcher) for ANY actor --
-    inventing one is shared execution architecture this task is not
-    authorised to add. This test pins the synchronous-settlement fact the
-    rationale depends on: after an `open`, no order is left `submitted`.
-    """
-    from app.v1.models import Order
-
-    opened = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("sync-open"),
-        json=_intent(action="open", notional_usd="100"),
-    )
-    assert opened.status_code == 201, opened.text
-
-    with Session(client.engine) as session:
-        orders = session.exec(select(Order)).all()
-        assert orders, "expected the open to have created an order"
-        assert all(order.status != "submitted" for order in orders)
+# Plan 1 removed forward paper simulation, so two tests here no longer describe
+# any code path and are deleted rather than converted:
+#   * ``test_disable_still_allows_reduce_and_close`` asserted the reduce/close
+#     carve-out settled a *simulated* fill (201). Nothing settles now -- the
+#     execution seam refuses every mode -- so there is no permissive behavior
+#     left to assert and no safety assertion is lost by removal.
+#   * ``test_disable_cancels_non_terminal_increasing_orders`` pinned the paper
+#     execution adapter's synchronous market-order settlement, a mechanism that
+#     was deleted with the adapter.
 
 
 def test_enable_clears_only_admin_disabled(client):
