@@ -43,6 +43,21 @@ from .live_agent import (
     RiskMandateVersion,
     UserApproval,
 )
+from .signer import (
+    CredentialLifecycleEvent,
+    EmergencyExitAttempt,
+    HaltIncident,
+    HealthQuorumObservation,
+    RecoveryDecision,
+    RecoveryObservation,
+    RevocationRecord,
+    RiskEvaluationRecord,
+    SignerDecisionRecord,
+    SignerPolicy,
+    SigningDomainVerification,
+    SigningRequestRecord,
+    WrappedCredentialRef,
+)
 
 
 class ImmutableRecordError(Exception):
@@ -128,6 +143,23 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
         }
     ),
     ReconciliationIncident: frozenset({"resolved", "resolution", "resolved_at"}),
+    # Signer / halt / emergency / recovery (live-trading Plan 3). Append-only
+    # facts are fully frozen; operational rows expose a narrow status whitelist.
+    CredentialLifecycleEvent: frozenset(),
+    SigningRequestRecord: frozenset(),
+    SignerDecisionRecord: frozenset(),
+    RiskEvaluationRecord: frozenset(),
+    HealthQuorumObservation: frozenset(),
+    EmergencyExitAttempt: frozenset(),
+    RecoveryObservation: frozenset(),
+    RecoveryDecision: frozenset(),
+    SigningDomainVerification: frozenset(),
+    SignerPolicy: frozenset({"status", "disabled_at"}),
+    WrappedCredentialRef: frozenset({"status"}),
+    HaltIncident: frozenset({"resolved", "resolved_at"}),
+    RevocationRecord: frozenset(
+        {"status", "venue_confirmed", "user_action_required", "updated_at"}
+    ),
 }
 
 
