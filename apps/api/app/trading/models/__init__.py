@@ -6,6 +6,7 @@ any code that imports these models cannot bypass the append-only guarantee.
 """
 from __future__ import annotations
 
+from .coordination import AgentWorkflowLock
 from .execution import (
     BalanceSnapshot,
     OrderIntent,
@@ -27,6 +28,7 @@ from .live_agent import (
 )
 
 __all__ = [
+    "AgentWorkflowLock",
     "EffectiveRiskAuthorization",
     "LiveAgent",
     "RiskMandateVersion",
