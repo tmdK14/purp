@@ -1,0 +1,22 @@
+{
+  "name": "@purp/client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generated, typed browser client for the Purp /v1/live API. The only supported client for the live-agent surface; consumed by apps/app and apps/web.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/generated/schema.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../../openapi/openapi.json -o src/generated/schema.ts",
+    "check:drift": "node scripts/check-drift.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.5.0"
+  }
+}
