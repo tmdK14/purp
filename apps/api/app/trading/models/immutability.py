@@ -58,6 +58,31 @@ from .signer import (
     SigningRequestRecord,
     WrappedCredentialRef,
 )
+from .funding import (
+    ChainTransaction,
+    DepositIntent,
+    DepositReconciliation,
+    VerifiedContractRegistry,
+    WithdrawalIntent,
+    WithdrawalReadinessCheck,
+)
+from .fees import (
+    CreationFeeEvent,
+    FeeCollectionAttempt,
+    FeeCorrection,
+    FeeEvent,
+    FeeLedgerEntry,
+    HwmState,
+    RealizationEvent,
+    RefundObligation,
+)
+from .compliance import EligibilityDecision, WalletScreeningDecision
+from .notifications import (
+    EmailVerification,
+    NotificationDeliveryAttempt,
+    NotificationEvent,
+    PushSubscription,
+)
 
 
 class ImmutableRecordError(Exception):
@@ -160,6 +185,36 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     RevocationRecord: frozenset(
         {"status", "venue_confirmed", "user_action_required", "updated_at"}
     ),
+    # ------------------------------------------------------------------- #
+    # Plan 4 — funding, fees/accounting, compliance, notifications.
+    # Append-only facts are fully frozen; operational rows expose a narrow
+    # status/observation whitelist.
+    # ------------------------------------------------------------------- #
+    VerifiedContractRegistry: frozenset({"status", "verified_at"}),
+    DepositIntent: frozenset({"state", "tx_hash", "updated_at"}),
+    ChainTransaction: frozenset(
+        {
+            "sender", "to_address", "decoded_method", "decoded_amount_base_units",
+            "success", "confirmations", "finality_satisfied", "reorged", "updated_at",
+        }
+    ),
+    DepositReconciliation: frozenset(),
+    WithdrawalReadinessCheck: frozenset(),
+    WithdrawalIntent: frozenset({"state", "updated_at"}),
+    CreationFeeEvent: frozenset(),
+    RefundObligation: frozenset({"status", "refund_tx_hash", "updated_at"}),
+    FeeLedgerEntry: frozenset(),
+    HwmState: frozenset(),
+    RealizationEvent: frozenset(),
+    FeeEvent: frozenset({"obligation_state", "updated_at"}),
+    FeeCollectionAttempt: frozenset(),
+    FeeCorrection: frozenset(),
+    EligibilityDecision: frozenset(),
+    WalletScreeningDecision: frozenset(),
+    EmailVerification: frozenset({"status", "verified_at", "attempts", "updated_at"}),
+    PushSubscription: frozenset({"status", "last_tested_at", "revoked_at", "updated_at"}),
+    NotificationEvent: frozenset({"final_status", "updated_at"}),
+    NotificationDeliveryAttempt: frozenset(),
 }
 
 

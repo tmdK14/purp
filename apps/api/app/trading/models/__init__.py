@@ -41,8 +41,53 @@ from .signer import (
     SigningRequestRecord,
     WrappedCredentialRef,
 )
+from .funding import (
+    ChainTransaction,
+    DepositIntent,
+    DepositReconciliation,
+    VerifiedContractRegistry,
+    WithdrawalIntent,
+    WithdrawalReadinessCheck,
+)
+from .fees import (
+    CreationFeeEvent,
+    FeeCollectionAttempt,
+    FeeCorrection,
+    FeeEvent,
+    FeeLedgerEntry,
+    HwmState,
+    RealizationEvent,
+    RefundObligation,
+)
+from .compliance import EligibilityDecision, WalletScreeningDecision
+from .notifications import (
+    EmailVerification,
+    NotificationDeliveryAttempt,
+    NotificationEvent,
+    PushSubscription,
+)
 
 __all__ = [
+    "ChainTransaction",
+    "DepositIntent",
+    "DepositReconciliation",
+    "VerifiedContractRegistry",
+    "WithdrawalIntent",
+    "WithdrawalReadinessCheck",
+    "CreationFeeEvent",
+    "FeeCollectionAttempt",
+    "FeeCorrection",
+    "FeeEvent",
+    "FeeLedgerEntry",
+    "HwmState",
+    "RealizationEvent",
+    "RefundObligation",
+    "EligibilityDecision",
+    "WalletScreeningDecision",
+    "EmailVerification",
+    "NotificationDeliveryAttempt",
+    "NotificationEvent",
+    "PushSubscription",
     "AgentWorkflowLock",
     "CredentialLifecycleEvent",
     "EmergencyExitAttempt",
