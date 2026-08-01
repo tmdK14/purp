@@ -1965,6 +1965,11 @@
       },
       "AuthNonceRequest": {
         "properties": {
+          "action": {
+            "default": "sign-in",
+            "title": "Action",
+            "type": "string"
+          },
           "address": {
             "title": "Address",
             "type": "string"
@@ -2010,6 +2015,11 @@
       },
       "AuthVerifyRequest": {
         "properties": {
+          "action": {
+            "default": "sign-in",
+            "title": "Action",
+            "type": "string"
+          },
           "address": {
             "title": "Address",
             "type": "string"
@@ -15539,6 +15549,24 @@
     "/auth/nonce": {
       "post": {
         "operationId": "nonce_auth_nonce_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -15580,6 +15608,24 @@
     "/auth/verify": {
       "post": {
         "operationId": "verify_auth_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

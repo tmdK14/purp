@@ -4972,6 +4972,11 @@ export interface components {
         };
         /** AuthNonceRequest */
         AuthNonceRequest: {
+            /**
+             * Action
+             * @default sign-in
+             */
+            action: string;
             /** Address */
             address: string;
         };
@@ -4991,6 +4996,11 @@ export interface components {
         };
         /** AuthVerifyRequest */
         AuthVerifyRequest: {
+            /**
+             * Action
+             * @default sign-in
+             */
+            action: string;
             /** Address */
             address: string;
             /** Nonce */
@@ -10826,7 +10836,9 @@ export interface operations {
     nonce_auth_nonce_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                origin?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10859,7 +10871,9 @@ export interface operations {
     verify_auth_verify_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                origin?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
