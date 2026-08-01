@@ -1,6 +1,6 @@
 """live-trading plan 3: signer, halt, emergency, recovery persistence
 
-Revision ID: de9f79db165a
+Revision ID: live04sigemg01
 Revises: live03coord01
 Create Date: 2026-08-01 14:45:25.190623
 """

@@ -37,6 +37,27 @@ class EmergencyControllerClient(Protocol):
     def exposure_status(self, *, agent_id: str) -> dict: ...
 
 
+class NonceStore(Protocol):
+    """Replay-nonce store. Production uses shared/persistent storage so a
+    gateway restart cannot let a prior nonce replay."""
+
+    def seen(self, nonce: str) -> bool: ...
+    def remember(self, nonce: str) -> None: ...
+
+
+class InMemoryNonceStore:
+    """Default in-process store. Production should inject a persistent store."""
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+
+    def seen(self, nonce: str) -> bool:
+        return nonce in self._seen
+
+    def remember(self, nonce: str) -> None:
+        self._seen.add(nonce)
+
+
 class GatewayError(Exception):
     def __init__(self, code: str, message: str) -> None:
         self.code = code
@@ -76,12 +97,15 @@ class EmergencyGateway:
         controller: EmergencyControllerClient,
         auth_token: str,
         rate_limit_per_minute: int = 30,
+        nonce_store: NonceStore | None = None,
     ) -> None:
         self._controller = controller
         self._auth_token = auth_token
         self._rate = rate_limit_per_minute
-        self._seen_nonces: set[str] = set()
-        self._calls: list[float] = []
+        self._nonces = nonce_store or InMemoryNonceStore()
+        # Per-principal call windows so an unauthenticated flood cannot exhaust a
+        # legitimate operator's emergency budget.
+        self._calls: dict[str, list[float]] = {}
 
     def _authenticate(self, request: GatewayRequest) -> None:
         if request.operation in _MUTATING:
@@ -91,19 +115,24 @@ class EmergencyGateway:
                 raise GatewayError("UNAUTHENTICATED", "invalid auth token")
             if not request.nonce:
                 raise GatewayError("INVALID_REQUEST", "replay nonce required")
-            if request.nonce in self._seen_nonces:
+            if self._nonces.seen(request.nonce):
                 raise GatewayError("REPLAYED", "nonce already used")
-            self._seen_nonces.add(request.nonce)
+            self._nonces.remember(request.nonce)
 
-    def _rate_limit(self, now: float) -> None:
-        self._calls = [t for t in self._calls if now - t < 60.0]
-        if len(self._calls) >= self._rate:
+    def _rate_limit(self, principal: str, now: float) -> None:
+        window = [t for t in self._calls.get(principal, []) if now - t < 60.0]
+        if len(window) >= self._rate:
             raise GatewayError("RATE_LIMITED", "too many requests")
-        self._calls.append(now)
+        window.append(now)
+        self._calls[principal] = window
 
-    def handle(self, request: GatewayRequest, *, now: float = 0.0) -> dict:
-        self._rate_limit(now)
+    def handle(self, request: GatewayRequest, *, now: float) -> dict:
+        # Authenticate FIRST so an unauthenticated flood cannot deny a legitimate
+        # halt; then rate-limit per authenticated principal (or per agent for the
+        # unauthenticated read operations).
         self._authenticate(request)
+        principal = request.auth_token if request.operation in _MUTATING else request.agent_id
+        self._rate_limit(principal, now)
         if request.operation == "halt":
             return self._controller.halt(agent_id=request.agent_id, reason=request.reason)
         if request.operation == "revoke_credential":

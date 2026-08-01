@@ -3,6 +3,7 @@
 -- mainnet have SEPARATE databases or schemas and SEPARATE roles). Neither role
 -- may read or write user / strategy / mandate / balance / order / fill / fee
 -- records directly; each may only READ the verification records it needs and
+-- READ the verification + venue-order/position/balance rows it needs, and
 -- APPEND to its own tables.
 --
 -- Apply with a privileged migration/admin role, NOT from the services.

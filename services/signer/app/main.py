@@ -188,7 +188,7 @@ class SignerService:
                 )
                 try:
                     holder["key"] = unwrap_credential(st.wrapped_credential, kms=self._kms, context=ctx)
-                except (KmsUnavailable, Exception):
+                except Exception:  # fail closed on any unwrap failure (incl. KmsUnavailable)
                     return _fin(self._state, _reject(rid, RejectionCode.KMS_UNWRAP_FAILED, st.policy_version))
 
                 # compare-and-set immediately before signing: the generation must
