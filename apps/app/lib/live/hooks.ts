@@ -15,7 +15,14 @@ import { useLive } from "./provider";
 type S = Schemas;
 
 function q<T>(key: unknown[], path: string, query?: Record<string, string | number | boolean>) {
-  return useQuery<T>({ queryKey: key, queryFn: () => purp.get<T>(path, { query }) });
+  // Live-agent reads NEVER fire before an authenticated session exists (public
+  // and login routes, or pre-login, issue no requests).
+  const { hasSession } = useLive();
+  return useQuery<T>({
+    queryKey: key,
+    queryFn: () => purp.get<T>(path, { query }),
+    enabled: hasSession,
+  });
 }
 
 // --- reads ---------------------------------------------------------------- //
