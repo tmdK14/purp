@@ -19,7 +19,11 @@
     // @/components/loading — falls through to apps/web. That keeps the backend
     // contract single-source instead of forking a copy that drifts, and means
     // the routes moved over from apps/web needed no import rewrites at all.
-    "paths": { "@/*": ["./*", "../web/*"] }
+    "paths": {
+      "@/*": ["./*", "../web/*"],
+      "@purp/client": ["../../packages/purp-client/src/index.ts"],
+      "@purp/client/schema": ["../../packages/purp-client/src/generated/schema.ts"]
+    }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]
