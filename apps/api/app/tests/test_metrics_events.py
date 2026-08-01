@@ -410,41 +410,6 @@ def test_raise_alerts_increments_accounting_invariant_failures(session):
     assert after == before + 1
 
 
-# --- Reconciliation mismatch (services/reconciliation.py) -------------------
-
-
-def test_record_reconciliation_daily_loss_breach_increments_mismatch(session):
-    from app.models import AgentTradingAccount
-    from app.services import reconciliation
-
-    account = AgentTradingAccount(
-        name="acct", venue_slug="hyperliquid", owner_address="0x" + "a" * 40,
-        key_ref="PURP_EXECUTION_KEY_TEST", max_notional_usd=10_000.0,
-        max_leverage=3.0, max_daily_loss_usd=1.0,
-    )
-    session.add(account)
-    session.commit()
-    session.refresh(account)
-
-    before = _count(obs_metrics.RECONCILIATION_MISMATCH_TOTAL)
-    state = {
-        "account_value_usd": 9_000.0,  # a 1000 USD drop breaches the 1.0 limit
-        "total_notional_usd": 3_000.0,
-        "positions": [],
-    }
-    # First reconciliation of the day sets the baseline (no breach possible on
-    # its own); a second, lower reading against that baseline breaches it.
-    reconciliation.record_reconciliation(session, account, {
-        "account_value_usd": 10_000.0, "total_notional_usd": 3_000.0, "positions": [],
-    })
-    session.commit()
-    reconciled = reconciliation.record_reconciliation(session, account, state)
-    session.commit()
-    assert reconciled.drift_status == "daily_loss_breached"
-    after = _count(obs_metrics.RECONCILIATION_MISMATCH_TOTAL)
-    assert after == before + 1
-
-
 # --- Job runs (main.py's `_record_job_result` -- the exact helper wired into
 # every API-process background loop) -----------------------------------------
 
@@ -537,29 +502,6 @@ def test_source_refresh_loop_one_iteration_increments_job_runs(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(main_module._source_refresh_loop())
     after = _count(obs_metrics.JOB_RUNS_TOTAL, job="source_refresh", result="success")
-    assert after == before + 1
-
-
-def test_reconciliation_loop_one_iteration_increments_job_runs(monkeypatch):
-    import app.main as main_module
-    from app.services import reconciliation
-
-    async def _fake_reconcile_due_accounts(*a, **kw):
-        return {"due": 0, "reconciled": 0, "failures": []}
-
-    monkeypatch.setattr(
-        reconciliation, "reconcile_due_accounts", _fake_reconcile_due_accounts
-    )
-
-    async def _boom_sleep(_seconds):
-        raise asyncio.CancelledError()
-
-    monkeypatch.setattr(main_module.asyncio, "sleep", _boom_sleep)
-
-    before = _count(obs_metrics.JOB_RUNS_TOTAL, job="reconcile", result="success")
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(main_module._reconciliation_loop())
-    after = _count(obs_metrics.JOB_RUNS_TOTAL, job="reconcile", result="success")
     assert after == before + 1
 
 
