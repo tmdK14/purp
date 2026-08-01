@@ -25,7 +25,7 @@ export function Eligibility() {
     <section data-testid="eligibility" aria-label="Eligibility">
       <div data-testid="eligibility-state" className="text-xs font-semibold">{data.state}</div>
       <p className="text-[11px] text-muted">{ACTION[data.state] ?? "Not eligible."}</p>
-      {data.expires_at && <p className="text-[11px] text-muted/70">Expires: {new Date(data.expires_at).toISOString().slice(0, 10)}</p>}
+      {data.expires_at && <p className="text-[11px] text-muted">Expires: {new Date(data.expires_at).toISOString().slice(0, 10)}</p>}
       {/* Deliberately NO detailed screening/sanctions evidence is rendered. */}
     </section>
   );

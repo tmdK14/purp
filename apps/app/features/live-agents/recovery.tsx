@@ -70,7 +70,7 @@ export function Recovery({ agentId }: { agentId: number }) {
           Manual recovery only — security/credential/integrity/compliance incident.
         </p>
       )}
-      <p className="mt-1 text-[11px] text-muted/70">Recovery is decided by the backend; this UI never resumes locally.</p>
+      <p className="mt-1 text-[11px] text-muted">Recovery is decided by the backend; this UI never resumes locally.</p>
     </section>
   );
 }

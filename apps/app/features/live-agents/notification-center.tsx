@@ -30,7 +30,7 @@ export function NotificationCenter() {
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-[11px] text-muted/70">A failed notification delivery does not stop emergency handling.</p>
+      <p className="mt-1 text-[11px] text-muted">A failed notification delivery does not stop emergency handling.</p>
     </section>
   );
 }

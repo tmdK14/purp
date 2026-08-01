@@ -120,7 +120,7 @@ export function Funding({ agentId, connectedWallet, connectedChainId }: {
           >
             Sign in wallet
           </button>
-          <p className="mt-1 text-muted/70">Calls are backend-generated (approve + deposit); the browser never builds calldata.</p>
+          <p className="mt-1 text-muted">Calls are backend-generated (approve + deposit); the browser never builds calldata.</p>
         </div>
       )}
 

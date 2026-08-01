@@ -71,7 +71,7 @@ export function StrategyVersions({ agentId }: { agentId: number }) {
           {create.isPending ? "Creating…" : "New version"}
         </button>
       </div>
-      <p className="mt-1 text-[11px] text-muted/70">
+      <p className="mt-1 text-[11px] text-muted">
         A strategy edit while running creates an immutable new version; activation applies at the next decision cycle.
       </p>
     </section>

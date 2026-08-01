@@ -56,7 +56,7 @@ export function WalletManager() {
 
   return (
     <section data-testid="wallet-manager" aria-label="Wallet management">
-      <p className="text-[11px] text-muted/70">
+      <p className="text-[11px] text-muted">
         Your authentication wallet is separate from the wallet and network you use for a Robinhood Chain deposit.
       </p>
       <ul className="mt-2 space-y-1">

@@ -91,7 +91,7 @@ export function CreationFlow({ agentId }: { agentId: number }) {
         <dt>Mandate</dt><dd data-testid="has-mandate">{hasMandate ? "yes" : "no"}</dd>
         <dt>Provisioned</dt><dd data-testid="provisioned">{provisioned ? "yes" : "no"}</dd>
       </dl>
-      <p className="mt-1 text-[10px] text-muted/70">
+      <p className="mt-1 text-[10px] text-muted">
         Progress is restored from your saved agent on reload; retries never create duplicate drafts or fee intents.
       </p>
     </section>

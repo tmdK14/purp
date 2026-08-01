@@ -12,7 +12,7 @@ type Backtest = Schemas["LiveBacktestOut"];
  * never combined with live-agent dashboard metrics. */
 function HistoricalLabels() {
   return (
-    <ul data-testid="backtest-labels" className="text-[11px] text-muted/80">
+    <ul data-testid="backtest-labels" className="text-[11px] text-muted">
       <li>Historical data only.</li>
       <li>Not live execution.</li>
       <li>Not predictive.</li>

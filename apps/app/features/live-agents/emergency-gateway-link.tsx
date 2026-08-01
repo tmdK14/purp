@@ -27,7 +27,7 @@ export function EmergencyGatewayLink({
       >
         Open emergency gateway ↗
       </a>
-      <p className="mt-1 text-[11px] text-muted/70">
+      <p className="mt-1 text-[11px] text-muted">
         The gateway exposes only authenticated halt, credential revocation, incident status, and
         remaining exposure. This app does not proxy those privileged operations.
       </p>

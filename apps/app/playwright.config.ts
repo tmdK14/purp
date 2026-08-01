@@ -14,4 +14,12 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Serve the built static export. Every /v1 request is mocked per-test via
+  // page.route (see e2e/fixtures.ts); no real backend or mainnet tx is involved.
+  webServer: {
+    command: "node e2e/static-server.mjs",
+    url: "http://localhost:3001/",
+    reuseExistingServer: !process.env.CI,
+    timeout: 60_000,
+  },
 });

@@ -81,7 +81,7 @@ export function Activation({ agentId }: { agentId: number }) {
           {(activate.error as any)?.code ?? "Activation rejected"}
         </p>
       )}
-      <p className="mt-1 text-[11px] text-muted/70">
+      <p className="mt-1 text-[11px] text-muted">
         Mainnet activation stays disabled while any BLOCKED_REQUIRED external gate is unresolved.
       </p>
     </section>

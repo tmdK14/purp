@@ -41,7 +41,7 @@ export function CreationFee({ agentId }: { agentId: number }) {
           </p>
         )}
         {/* Never imply live-ready from fee settlement. */}
-        <p data-testid="not-live-ready" className="mt-1 text-[11px] text-muted/70">
+        <p data-testid="not-live-ready" className="mt-1 text-[11px] text-muted">
           Paying the creation fee does not make the agent live-ready.
         </p>
       </div>

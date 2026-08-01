@@ -54,7 +54,7 @@ export function ReadinessPanel({ agentId }: { agentId: number }) {
                 </span>
               )}
               {b.last_checked && (
-                <time className="text-muted/70" dateTime={b.last_checked}>
+                <time className="text-muted" dateTime={b.last_checked}>
                   {new Date(b.last_checked).toISOString().slice(0, 10)}
                 </time>
               )}
@@ -62,7 +62,7 @@ export function ReadinessPanel({ agentId }: { agentId: number }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[11px] text-muted/70">
+      <p className="mt-2 text-[11px] text-muted">
         Activation is controlled by the backend. Mainnet remains disabled while any
         BLOCKED_REQUIRED external gate is unresolved.
       </p>

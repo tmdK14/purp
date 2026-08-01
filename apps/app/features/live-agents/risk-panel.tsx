@@ -93,7 +93,7 @@ export function RiskPanel({ agentId }: { agentId: number }) {
           Step 2 · Authorize deployment
         </button>
       </div>
-      <p className="mt-1 text-[11px] text-muted/70">
+      <p className="mt-1 text-[11px] text-muted">
         Risk reductions apply immediately (a compliance-required reduction is flagged and refreshes exposure + incident state).
       </p>
     </section>

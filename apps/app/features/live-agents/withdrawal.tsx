@@ -26,7 +26,7 @@ export function Withdrawal({ agentId }: { agentId: number }) {
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-[11px] text-muted/70">Withdrawals are user-signed to your own L1 address; the trading signer never signs one.</p>
+      <p className="mt-1 text-[11px] text-muted">Withdrawals are user-signed to your own L1 address; the trading signer never signs one.</p>
     </section>
   );
 }
