@@ -21,7 +21,7 @@ from typing import Optional
 from sqlalchemy import BigInteger, CheckConstraint, Column, String, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
-from app.v1.models import decimal_field, optional_decimal_field, utcnow
+from app.v1.models import decimal_field, utcnow
 
 _ENV_CHECK = "environment IN ('testnet','mainnet')"
 

@@ -15,7 +15,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.trading.models.funding import DepositIntent, DepositReconciliation
 from app.trading.models.fees import FeeLedgerEntry
@@ -40,6 +40,35 @@ def _advance(intent: DepositIntent, target: DepositState, now: datetime) -> None
     assert_deposit_transition(DepositState(intent.state), target)
     intent.state = target.value
     intent.updated_at = now
+
+
+# The canonical forward path a deposit walks to settlement. settle_deposit
+# advances one valid step at a time from wherever the intent currently is, so
+# the persisted state reaches SETTLED only through legal transitions.
+_CANONICAL_PATH = (
+    DepositState.CREATED, DepositState.AWAITING_WALLET, DepositState.USER_SIGNED,
+    DepositState.SUBMITTED, DepositState.CHAIN_CONFIRMED, DepositState.LIGHTER_PENDING,
+    DepositState.SETTLED,
+)
+
+
+def _drive_to_settled(intent: DepositIntent, now: datetime) -> bool:
+    """Advance the intent step-by-step to SETTLED via legal transitions.
+
+    Returns True iff the intent ends in SETTLED. If the current state is not on
+    the canonical forward path (e.g. REORGED/MANUAL_REVIEW/FAILED/EXPIRED), no
+    transition is made and False is returned — settlement is refused rather than
+    silently asserted.
+    """
+    current = DepositState(intent.state)
+    if current == DepositState.SETTLED:
+        return True
+    if current not in _CANONICAL_PATH:
+        return False
+    start = _CANONICAL_PATH.index(current)
+    for nxt in _CANONICAL_PATH[start + 1:]:
+        _advance(intent, nxt, now)  # each consecutive pair is a legal transition
+    return DepositState(intent.state) == DepositState.SETTLED
 
 
 def settle_deposit(
@@ -87,16 +116,37 @@ def settle_deposit(
         session.commit()
         return SettlementResult(settled=False, state=DepositState(intent.state), unmet=unmet)
 
-    # All twelve conditions hold: advance to SETTLED through the required states.
-    for target in (
-        DepositState.CHAIN_CONFIRMED, DepositState.LIGHTER_PENDING, DepositState.SETTLED,
-    ):
-        if DepositState(intent.state) != target:
-            try:
-                _advance(intent, target, now)
-            except Exception:
-                # already past this state
-                continue
+    # All twelve conditions hold. Idempotency: if this deposit was already
+    # settled, do NOT write a second CLEAN reconciliation or a duplicate DEPOSIT
+    # cash-flow ledger entry — return the existing settled state unchanged.
+    already_settled = (
+        DepositState(intent.state) == DepositState.SETTLED
+        or session.exec(
+            select(DepositReconciliation).where(
+                DepositReconciliation.deposit_intent_id == intent.id,
+                DepositReconciliation.outcome == "CLEAN",
+            )
+        ).first()
+        is not None
+    )
+    if already_settled:
+        if DepositState(intent.state) != DepositState.SETTLED:
+            # A CLEAN reconciliation exists but the state lags: converge it.
+            _drive_to_settled(intent, now)
+            session.add(intent)
+            session.commit()
+        return SettlementResult(settled=True, state=DepositState(intent.state), unmet=None)
+
+    # Advance the persisted state to SETTLED through legal transitions only.
+    if not _drive_to_settled(intent, now):
+        # Not on the canonical path (e.g. REORGED/MANUAL_REVIEW): refuse to
+        # settle rather than falsely reporting success.
+        session.add(intent)
+        session.commit()
+        return SettlementResult(
+            settled=False, state=DepositState(intent.state), unmet=None
+        )
+
     session.add(intent)
     session.add(
         DepositReconciliation(
@@ -109,7 +159,8 @@ def settle_deposit(
             reconciliation_ref=f"deposit:{intent.id}:settled",
         )
     )
-    # Record ONLY an external cash-flow ledger entry. No risk authority changes.
+    # Record ONLY an external cash-flow ledger entry, exactly once. No risk
+    # authority changes.
     session.add(
         FeeLedgerEntry(
             environment=intent.environment,
@@ -124,7 +175,7 @@ def settle_deposit(
         )
     )
     session.commit()
-    return SettlementResult(settled=True, state=DepositState.SETTLED, unmet=None)
+    return SettlementResult(settled=True, state=DepositState(intent.state), unmet=None)
 
 
 def reconcile_external_funding(

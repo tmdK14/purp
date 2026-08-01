@@ -157,11 +157,34 @@ def test_full_verification_settles_and_records_external_cash_flow(session):
     intent, _ = create_deposit_intent(session, _request(), now=NOW)
     res = settle_deposit(session, intent, _observed(), deposit_method_name="deposit", now=NOW)
     assert res.settled and res.state.value == "SETTLED"
+    # The PERSISTED intent state reached SETTLED via legal transitions.
+    session.refresh(intent)
+    assert intent.state == "SETTLED"
     ledger = session.exec(select(FeeLedgerEntry)).all()
     assert len(ledger) == 1
     assert ledger[0].entry_type == "DEPOSIT"
     assert ledger[0].is_external_cash_flow is True
     assert ledger[0].amount == Decimal("20")
+
+
+def test_settlement_is_idempotent_no_double_credit(session):
+    # Re-driving settle_deposit (retry / at-least-once worker / reorg re-check)
+    # must not duplicate the DEPOSIT cash-flow ledger entry.
+    from app.trading.models.fees import FeeLedgerEntry
+    from app.trading.models.funding import DepositReconciliation
+    _add_verified_entry(session)
+    intent, _ = create_deposit_intent(session, _request(), now=NOW)
+    for _ in range(3):
+        res = settle_deposit(session, intent, _observed(), deposit_method_name="deposit", now=NOW)
+        assert res.settled and res.state.value == "SETTLED"
+    ledger = session.exec(
+        select(FeeLedgerEntry).where(FeeLedgerEntry.entry_type == "DEPOSIT")
+    ).all()
+    assert len(ledger) == 1  # exactly one 20 USDG credit, not three
+    clean = session.exec(
+        select(DepositReconciliation).where(DepositReconciliation.outcome == "CLEAN")
+    ).all()
+    assert len(clean) == 1
 
 
 def test_lighter_increase_without_intent_is_external_funding_incident(session):
