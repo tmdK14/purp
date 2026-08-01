@@ -8,7 +8,10 @@ API and the isolated signer must run identically:
 - protected order-type and reduce-only validation (``order_validation``);
 - mandate and effective-limit calculation (``mandate``);
 - protective precision and slippage quantization (``precision``);
-- rejection codes (``codes``).
+- rejection codes (``codes``);
+- deposit lifecycle state machine (``funding_states``, Plan 4);
+- high-water-mark performance-fee accounting (``fees``, Plan 4; governed by its
+  own ``ACCOUNTING_RULESET_VERSION``).
 
 The API may evaluate early for UX, but the signer independently rebuilds the
 context from authoritative records and reruns these exact functions. Every
