@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from hashlib import sha256
 from typing import Optional
 
 
@@ -26,7 +27,18 @@ class BlockerStatus(StrEnum):
     SATISFIED = "SATISFIED"
     BLOCKED = "BLOCKED"
     PENDING = "PENDING"
-    UNKNOWN = "UNKNOWN"
+    STALE = "STALE"
+    UNAVAILABLE = "UNAVAILABLE"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+@dataclass(frozen=True, slots=True)
+class GateEvidence:
+    """Authoritative evidence for one gate, from real records."""
+
+    status: BlockerStatus
+    evidence_ref: Optional[str] = None
+    last_checked: Optional[datetime] = None
 
 
 class ReadinessState(StrEnum):
@@ -81,10 +93,20 @@ class ReadinessReport:
     display_state: str
     environment: str
     blockers: tuple[Blocker, ...]
+    snapshot_version: str = ""
 
     @property
     def unmet(self) -> tuple[Blocker, ...]:
         return tuple(b for b in self.blockers if b.status is not BlockerStatus.SATISFIED)
+
+
+def _snapshot_version(environment: str, blockers: tuple[Blocker, ...]) -> str:
+    """Immutable hash of the readiness result so activation binds to it exactly."""
+    h = sha256()
+    h.update(environment.encode())
+    for b in sorted(blockers, key=lambda x: x.code):
+        h.update(f"|{b.code}:{b.status}:{b.evidence_ref or ''}".encode())
+    return h.hexdigest()
 
 
 # Lifecycle states that are runtime/operational and independent of launch
@@ -99,30 +121,48 @@ def aggregate_readiness(
     *,
     lifecycle_state: str,
     requested_environment: str,
-    satisfied_gates: frozenset[str],
+    satisfied_gates: Optional[frozenset[str]] = None,
+    gate_evidence: Optional[dict[str, GateEvidence]] = None,
     evidence: Optional[dict[str, str]] = None,
     now: Optional[datetime] = None,
 ) -> ReadinessReport:
-    """Build the authoritative readiness report.
+    """Build the authoritative readiness report from real evidence records.
 
-    ``satisfied_gates`` is the set of gate codes proven satisfied by authoritative
-    records. Any gate not in the set is BLOCKED (fail closed). External /
-    BLOCKED_REQUIRED gates stay BLOCKED unless proven by recorded external
-    evidence — a config/frontend flag can never place them in ``satisfied_gates``.
+    Provide ``gate_evidence`` (per-gate status + evidence ref, the authoritative
+    form) and/or the simpler ``satisfied_gates`` set. A gate is SATISFIED only
+    when current evidence exists; a user-actionable gate with no evidence is
+    PENDING; an external / BLOCKED_REQUIRED gate with no executed evidence record
+    stays BLOCKED. No config/frontend flag can synthesize evidence — only records
+    passed here (built from the DB) can move a gate to SATISFIED, and external
+    gates require an executed-evidence record.
     """
     evidence = evidence or {}
+    gate_evidence = gate_evidence or {}
+    satisfied_gates = satisfied_gates or frozenset()
     blockers: list[Blocker] = []
     for code, ext, req in MAINNET_GATE_CODES:
-        satisfied = code in satisfied_gates
+        ev = gate_evidence.get(code)
+        if ev is not None:
+            status = ev.status
+            evidence_ref = ev.evidence_ref
+            last_checked = ev.last_checked or now
+        elif code in satisfied_gates:
+            status = BlockerStatus.SATISFIED
+            evidence_ref = evidence.get(code)
+            last_checked = now
+        else:
+            # No evidence: external/BLOCKED_REQUIRED -> BLOCKED; user gate -> PENDING.
+            status = BlockerStatus.BLOCKED if ext else BlockerStatus.PENDING
+            evidence_ref = evidence.get(code)
+            last_checked = now
+        # An external gate can never be SATISFIED without an executed-evidence ref.
+        if ext and status is BlockerStatus.SATISFIED and not evidence_ref:
+            status = BlockerStatus.BLOCKED
         blockers.append(
             Blocker(
-                code=code,
-                status=BlockerStatus.SATISFIED if satisfied else BlockerStatus.BLOCKED,
-                evidence_ref=evidence.get(code),
-                last_checked=now,
-                externally_verifiable=ext,
-                blocked_required=req,
-                user_action_available=(not ext) and (not satisfied),
+                code=code, status=status, evidence_ref=evidence_ref, last_checked=last_checked,
+                externally_verifiable=ext, blocked_required=req,
+                user_action_available=(not ext) and status is not BlockerStatus.SATISFIED,
             )
         )
 
@@ -138,10 +178,12 @@ def aggregate_readiness(
     else:
         display_state = lifecycle_state
 
+    blockers_t = tuple(blockers)
     return ReadinessReport(
         lifecycle_state=lifecycle_state,
         readiness_state=readiness_state,
         display_state=display_state,
         environment=requested_environment,
-        blockers=tuple(blockers),
+        blockers=blockers_t,
+        snapshot_version=_snapshot_version(requested_environment, blockers_t),
     )

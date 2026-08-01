@@ -146,6 +146,7 @@ def agent_readiness(ctx: LiveAgentContext = Depends(live_agent_context)) -> S.Li
     return S.LiveReadinessOut(
         lifecycle_state=report.lifecycle_state, readiness_state=report.readiness_state,
         display_state=report.display_state, environment=report.environment,
+        snapshot_version=report.snapshot_version,
         blockers=[
             S.LiveBlockerOut(
                 code=b.code, status=b.status, evidence_ref=b.evidence_ref,

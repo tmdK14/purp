@@ -43,6 +43,7 @@ class LiveReadinessOut(_Out):
     readiness_state: str
     display_state: str
     environment: str
+    snapshot_version: str
     blockers: list[LiveBlockerOut]
 
 
@@ -407,6 +408,7 @@ class LiveActivationIn(_Out):
     mandate_version_id: int
     effective_risk_authorization_id: int
     confirmations: dict  # each risk acknowledged separately; validated server-side
+    readiness_snapshot_version: Optional[str] = None  # binds to an immutable readiness result
 
 
 class LiveHaltIn(_Out):

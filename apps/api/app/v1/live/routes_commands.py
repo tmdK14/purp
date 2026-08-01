@@ -162,6 +162,12 @@ def request_activation(
         lifecycle_state=ctx.live_agent.state, requested_environment=body.environment,
         satisfied_gates=_satisfied_gates(ctx), now=_now(),
     )
+    # Activation binds to an immutable readiness snapshot: if the client submitted
+    # a snapshot version, it must match the current one (else readiness changed).
+    if body.readiness_snapshot_version is not None and (
+        body.readiness_snapshot_version != report.snapshot_version
+    ):
+        raise to_http_exception(LiveApiError(LiveErrorCode.VERSION_STALE, "readiness snapshot changed"))
     if report.readiness_state is ReadinessState.BLOCKED:
         # No admin/flag/dev override exists. Mainnet stays blocked while any
         # BLOCKED_REQUIRED gate is unmet.
