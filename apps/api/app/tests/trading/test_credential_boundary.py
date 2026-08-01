@@ -16,18 +16,23 @@ import pytest
 
 APP_ROOT = pathlib.Path(__file__).resolve().parents[2]  # apps/api/app
 
-# Frozen System B donor files still containing env-var credential operations.
-# Each is unmounted (see test_no_simulation_runtime + unreachability check
-# below) and will be deleted in the Plan 2 retirement commit, at which point
-# this set becomes empty.
-SYSTEM_B_QUARANTINE = {
+# System B was deleted in the Plan 2 retirement commit, so the quarantine is
+# now empty: NO runtime file may contain a venue private-key credential
+# operation. ``test_system_b_files_are_deleted`` pins the removal.
+SYSTEM_B_QUARANTINE: set[str] = set()
+
+SYSTEM_B_FILES = (
     "services/execution.py",
     "services/reconciliation.py",
     "services/agent_live.py",
     "jobs/execution_reconciliation.py",
     "api/routes_execution.py",
-    "schemas/__init__.py",  # legacy ExecutionAccount schemas carry `key_ref`
-}
+)
+
+
+def test_system_b_files_are_deleted() -> None:
+    still_present = [f for f in SYSTEM_B_FILES if (APP_ROOT / f).exists()]
+    assert still_present == [], f"System B donor files still present: {still_present}"
 
 # Dangerous *operations* (not mere nouns, so redaction patterns and docstrings
 # that merely mention "private key" do not false-positive).

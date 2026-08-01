@@ -35,7 +35,6 @@ SECURITY_CRITICAL_FALSE = [
     "public_live_enabled",
     "agent_live_trading_enabled",
     "agent_network_enabled",   # Phase 6 WS7: flipped True -> False
-    "execution_enabled",
 ]
 
 # Product surface that is ON for V1. Plan 1: paper_trading_enabled and

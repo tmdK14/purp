@@ -154,13 +154,6 @@ class Settings(BaseSettings):
     admin_token: str = ""
     manual_collect_cooldown_seconds: int = 60
 
-    # Legacy System B execution settings. Frozen donor code (unmounted; deleted
-    # in the Plan 2 retirement commit) still reads these; no new code may. The
-    # credential is never persisted and never referenced here.
-    execution_enabled: bool = False
-    execution_network: str = "testnet"  # testnet | mainnet
-    execution_sync_interval_seconds: int = 15
-
     # Live-trading Plan 2: the Robinhood Chain Lighter environment selector.
     # Chooses the venue base URL only; never holds or references a credential.
     # Signing/read-auth live behind the Plan 3 signer ports.
@@ -406,8 +399,9 @@ class Settings(BaseSettings):
     # is what a deployment that only wants the read APIs should set.
     agent_worker_enabled: bool = True
     agent_worker_interval_seconds: int = 60
-    # Live agent execution is a separate, later opt-in from `execution_enabled`:
-    # a venue key being present must not by itself let an agent trade with it.
+    # Legacy live-agent gate (System B was removed in Plan 2). Retained only as
+    # a safety-audit flag: `v1/recovery/integrity.py` asserts it stays False so a
+    # stray live flag is surfaced. No code path enables live trading in Plan 2.
     agent_live_trading_enabled: bool = False
     # Ceiling on concurrently running deployments per owner, so one account
     # cannot saturate the worker.

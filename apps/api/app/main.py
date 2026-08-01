@@ -63,10 +63,10 @@ runtime_rate_limiter = RuntimeRateLimiter(
 
 # D4 bounded `job` catalog for `purp_job_runs_total`/`purp_job_duration_seconds`/
 # `purp_job_last_success_timestamp` -- API-process background loops only.
-# `agent_worker`/`source_refresh`/`reconcile` ARE included: these loops are
+# `agent_worker`/`source_refresh` ARE included: these loops are
 # started directly in THIS process's `lifespan` (gated by settings, and
 # `agent_worker`/`source_refresh` are on by default), so they are just as
-# blind without instrumentation as the other five API-process jobs below.
+# blind without instrumentation as the other API-process jobs below.
 # `start_worker.py` runs its own copies of these same loops in a separate
 # process; the counters recorded here reflect API-process executions ONLY --
 # they are not a substitute for scraping the worker process, which remains
@@ -75,7 +75,7 @@ runtime_rate_limiter = RuntimeRateLimiter(
 _JOB_CATALOG: frozenset[str] = frozenset(
     {
         "collect", "janitor", "wallet_intelligence", "wallet_discovery",
-        "agent_worker", "source_refresh", "reconcile",
+        "agent_worker", "source_refresh",
     }
 )
 
@@ -168,16 +168,9 @@ async def lifespan(app: FastAPI):
         and settings.agent_source_refresh_interval_seconds > 0
         else None
     )
-    # Position reconciliation is tied to *agent* live trading rather than
-    # `execution_enabled`: it is what makes a live agent's venue comparison
-    # fresh, and without it `agent_live` refuses every order. Paper-only
-    # deployments never need it and do not pay for it.
-    reconcile_task = (
-        asyncio.create_task(_reconciliation_loop())
-        if settings.agent_live_trading_enabled
-        and settings.agent_live_max_reconciliation_age_seconds > 0
-        else None
-    )
+    # Live-trading Plan 2: the System B position-reconciliation loop is retired.
+    # Authoritative reconciliation moves to the new Lighter reconciler
+    # (app/trading/reconciliation); no startup hook reaches the frozen donor code.
     try:
         yield
     finally:
@@ -189,8 +182,6 @@ async def lifespan(app: FastAPI):
                 pass
         if agent_task:
             agent_task.cancel()
-        if reconcile_task:
-            reconcile_task.cancel()
         if source_task:
             source_task.cancel()
         if janitor_task:
@@ -1427,61 +1418,6 @@ async def _source_refresh_loop() -> None:
                 duration_seconds=time.perf_counter() - job_started,
             )
         await asyncio.sleep(settings.agent_source_refresh_interval_seconds)
-
-
-async def _reconciliation_loop() -> None:
-    """Keep every venue account's position comparison fresh.
-
-    This loop synchronises order *lifecycles*, which is a different question from
-    "does the venue agree about what we hold". Without a scheduled position
-    comparison an account is only reconciled when an operator asks, so it goes
-    stale on its own — and `agent_live` then refuses to trade, which is safe but
-    means a live agent silently stops working.
-
-    Refresh runs at half the staleness limit so accounts are normally reconciled
-    before they would block an order rather than after.
-    """
-    from sqlmodel import Session
-
-    from .database import engine
-    from .services import reconciliation
-
-    max_age = settings.agent_live_max_reconciliation_age_seconds
-    interval = max(30, max_age // 4) if max_age > 0 else 300
-    while True:
-        job_started = time.perf_counter()
-        job_result = "failure"
-        try:
-            # Awaited directly rather than pushed to a thread: the venue calls are
-            # async httpx and the surrounding queries are small, matching
-            # `_execution_sync_loop`. A fresh session per pass — this loop lives
-            # for the process lifetime and must not hold one open across it.
-            with Session(engine) as session:
-                result = await reconciliation.reconcile_due_accounts(
-                    session, max_age_seconds=max_age or 900
-                )
-            if result["reconciled"] or result["failures"]:
-                log_event(
-                    _log, "INFO", "job.reconcile.completed",
-                    "position reconciliation pass completed",
-                    job="reconcile", result="success",
-                    due=result["due"], reconciled=result["reconciled"],
-                    # `redact_bounded_details` (via `log_event`) redacts and bounds
-                    # this list; it may otherwise carry venue/account error text.
-                    failures=result["failures"][:5],
-                )
-            job_result = "success"
-        except Exception as exc:  # noqa: BLE001
-            log_event(
-                _log, "ERROR", "job.reconcile.loop_warning", str(exc),
-                job="reconcile", result="failure", error_code=type(exc).__name__,
-            )
-        finally:
-            _record_job_result(
-                "reconcile", result=job_result,
-                duration_seconds=time.perf_counter() - job_started,
-            )
-        await asyncio.sleep(interval)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

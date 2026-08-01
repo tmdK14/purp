@@ -1,5 +1,17 @@
 # Simulation-Removal Inventory (Plan 1)
 
+> **Plan 2 update (2026-08-01):** System B was **retired**. The five donor
+> files (`services/execution.py`, `services/reconciliation.py`,
+> `services/agent_live.py`, `jobs/execution_reconciliation.py`,
+> `api/routes_execution.py`) and their dead schemas/config/tests were deleted
+> after the new Lighter adapter + authoritative reconciler replaced their
+> behavior. The legacy tables (`agent_trading_accounts`, `execution_intents`,
+> `execution_fills`, `position_reconciliations`) are **retained** (no writers
+> remain); their removal is deferred to a later explicit migration after
+> retention/rollback review. `test_credential_boundary` now enforces an empty
+> quarantine and asserts the donor files are gone.
+
+
 **Date:** 2026-08-01
 **Scope:** Backend (`apps/api`). Frontend removal is Plan 5 (`purp-app` repo).
 **Policy:** Archive, do not destroy. Historical backtesting is preserved.

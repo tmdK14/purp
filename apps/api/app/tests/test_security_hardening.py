@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.api import routes_execution, routes_marketplace, routes_wallets
+from app.api import routes_marketplace, routes_wallets
 from app.config import settings
 from app.database import get_session
 from app.main import app
@@ -210,7 +210,6 @@ FIX_WAVE_ADMIN_TOKEN = "task2-fixwave-admin-token-xyz789"
 _FIX_WAVE_HELPERS = {
     "routes_wallets.require_wallet_admin": routes_wallets.require_wallet_admin,
     "routes_marketplace.require_marketplace_admin": routes_marketplace.require_marketplace_admin,
-    "routes_execution.require_execution_admin": routes_execution.require_execution_admin,
     # Phase 6 WS2 Task 3: `main.require_admin` is now a thin `Depends()`
     # passthrough to the explicit machine-admin dependency; the constant-time
     # comparison itself lives in `require_machine_admin`.

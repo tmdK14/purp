@@ -1107,7 +1107,6 @@ def test_lifespan_cancels_and_awaits_runtime_health_monitor(monkeypatch):
     monkeypatch.setattr(settings, "wallet_auto_collect", False)
     monkeypatch.setattr(settings, "wallet_discovery_enabled", False)
     monkeypatch.setattr(settings, "wallet_event_stream", False)
-    monkeypatch.setattr(settings, "execution_enabled", False)
     monkeypatch.setattr(settings, "launchpad_enabled", False)
     monkeypatch.setattr(settings, "agent_source_refresh_enabled", False)
     monkeypatch.setattr(settings, "agent_live_trading_enabled", False)

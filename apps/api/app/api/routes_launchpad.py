@@ -28,7 +28,7 @@ from ..models import (
     AgentActivityEvent, AgentAlert, AgentConversationMessage, AgentDecision, AgentDeployment,
     AgentMessage, AgentMetricSnapshot, AgentNetworkPermission, AgentPositionSnapshot,
     AgentProfileVersion, AgentRoute, AgentRouteVersion, AgentRun, AgentSignalSubscription,
-    AgentSource, AgentTradingAccount, RouteTest, StrategyAgent, utcnow,
+    AgentSource, RouteTest, StrategyAgent, utcnow,
 )
 from ..schemas.launchpad import (
     ActivityOut, AgentCreateRequest, AgentDetailOut, AgentSummaryOut, AlertOut, ControlsRequest,
