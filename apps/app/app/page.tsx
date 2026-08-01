@@ -1,25 +1,25 @@
-import Link from "next/link";
+"use client";
+import React from "react";
+import { useAgents } from "@/lib/live/hooks";
 
-/**
- * The public Explore listing showed retired agents and their historical
- * performance. It has been taken offline while the runtime is rebuilt for live
- * trading. The route is kept so existing links resolve to an intentional,
- * truthful state instead of a 404.
- */
-export default function LaunchpadPage() {
+export default function Home() {
+  const { data, isLoading, isError } = useAgents();
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 py-24 text-center">
-      <h1 className="text-lg font-semibold text-ink">Explore is unavailable</h1>
-      <p className="mt-3 text-sm leading-relaxed text-muted">
-        The agent Launchpad is being rebuilt for live trading. The public agent
-        listing is offline while that work is underway.
-      </p>
-      <Link
-        href="/create"
-        className="mt-6 rounded-lg border border-edge px-4 py-2 text-sm text-ink hover:border-accent/50"
-      >
-        About the rebuild
-      </Link>
-    </div>
+    <main className="mx-auto max-w-3xl p-6" data-testid="agents-home">
+      <h1 className="text-lg font-semibold">Your live agents</h1>
+      {isLoading && <p className="text-sm text-muted">Loading…</p>}
+      {isError && <p className="text-sm text-muted">Sign in to view your agents.</p>}
+      <ul className="mt-3 space-y-2">
+        {(data ?? []).map((a) => (
+          <li key={a.id} data-testid="agent-item" className="flex items-center justify-between rounded border p-2 text-sm">
+            <span>Agent #{a.id} · {a.environment} · <span data-testid="agent-state">{a.display_state}</span></span>
+            <a data-testid={`open-${a.id}`} href={`/agent?id=${a.id}`} className="rounded bg-black px-2 py-1 text-xs text-white">Open</a>
+          </li>
+        ))}
+        {(data ?? []).length === 0 && !isLoading && (
+          <li className="text-sm text-muted">No live agents yet. <a href="/create" className="underline">Create one</a>.</li>
+        )}
+      </ul>
+    </main>
   );
 }

@@ -1,25 +1,54 @@
-import Link from "next/link";
+"use client";
+import React from "react";
+import { useQueryParam } from "@/lib/use-query-param";
+import { Dashboard } from "@/features/live-agents/dashboard";
+import { KillSwitch } from "@/features/live-agents/kill-switch";
+import { ExecutionTimeline } from "@/features/live-agents/execution-timeline";
+import { ReadinessPanel } from "@/features/live-agents/readiness-panel";
+import { RiskPanel } from "@/features/live-agents/risk-panel";
+import { StrategyVersions } from "@/features/live-agents/strategy-versions";
+import { CreationFee } from "@/features/live-agents/creation-fee";
+import { Funding } from "@/features/live-agents/funding";
+import { Recovery } from "@/features/live-agents/recovery";
+import { Revocation } from "@/features/live-agents/revocation";
+import { Withdrawal } from "@/features/live-agents/withdrawal";
+import { Eligibility } from "@/features/live-agents/eligibility";
+import { EmailVerification } from "@/features/live-agents/email-verification";
+import { PushSubscriptions } from "@/features/live-agents/push";
+import { NotificationCenter } from "@/features/live-agents/notification-center";
+import { WalletManager } from "@/features/wallets/wallet-manager";
+import { EmergencyGatewayLink } from "@/features/live-agents/emergency-gateway-link";
 
-/**
- * Public agent detail previously rendered an agent's historical, simulated
- * performance. It has been taken offline while the runtime is rebuilt for live
- * trading. The route is kept so existing links resolve to an intentional,
- * truthful state instead of a 404.
- */
-export default function PublicAgentPage() {
+export default function AgentWorkspace() {
+  const id = useQueryParam("id");
+  if (!id) {
+    return (
+      <main className="mx-auto max-w-4xl p-6" data-testid="agent-workspace">
+        <p className="text-sm text-muted">Select an agent from your <a href="/" className="underline">agents list</a>.</p>
+      </main>
+    );
+  }
+  const agentId = Number(id);
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 py-24 text-center">
-      <h1 className="text-lg font-semibold text-ink">Agent profiles are unavailable</h1>
-      <p className="mt-3 text-sm leading-relaxed text-muted">
-        Public agent pages are offline while the Launchpad is rebuilt for live
-        trading.
-      </p>
-      <Link
-        href="/"
-        className="mt-6 rounded-lg border border-edge px-4 py-2 text-sm text-ink hover:border-accent/50"
-      >
-        Back
-      </Link>
-    </div>
+    <main className="mx-auto max-w-4xl space-y-6 p-6" data-testid="agent-workspace">
+      {/* Emergency controls stay at the very top and are always visible. */}
+      <KillSwitch agentId={agentId} />
+      <EmergencyGatewayLink />
+      <Dashboard agentId={agentId} />
+      <ExecutionTimeline agentId={agentId} />
+      <ReadinessPanel agentId={agentId} />
+      <RiskPanel agentId={agentId} />
+      <StrategyVersions agentId={agentId} />
+      <CreationFee agentId={agentId} />
+      <Funding agentId={agentId} />
+      <Recovery agentId={agentId} />
+      <Revocation agentId={agentId} />
+      <Withdrawal agentId={agentId} />
+      <Eligibility />
+      <EmailVerification />
+      <PushSubscriptions />
+      <NotificationCenter />
+      <WalletManager />
+    </main>
   );
 }
