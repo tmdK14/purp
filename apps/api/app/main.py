@@ -40,6 +40,9 @@ from .v1 import investor_routes as v1_investor_routes
 from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
+from .v1.live import routes_commands as v1_live_commands
+from .v1.live import routes_read as v1_live_read
+from .v1.live.errors import LiveApiError
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
 from .v1.observability import metrics as obs_metrics
@@ -411,6 +414,13 @@ _mutation_windows: dict[str, deque[float]] = defaultdict(deque)
 @app.exception_handler(V1Error)
 async def handle_v1_error(request: Request, error: V1Error):  # noqa: ANN201
     return error_response(request, error)
+
+
+@app.exception_handler(LiveApiError)
+async def handle_live_api_error(request: Request, error: LiveApiError):  # noqa: ANN201
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(status_code=error.status_code, content=error.to_envelope())
 
 
 @app.exception_handler(RequestValidationError)
@@ -811,6 +821,10 @@ app.include_router(v1_admin_login.router)
 app.include_router(v1_investor_routes.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)
+# Live-trading Plan 5: versioned live-agent HTTP surface exposing the Plan 3/4
+# domain services (read projections + explicit commands with HTTP idempotency).
+app.include_router(v1_live_read.router)
+app.include_router(v1_live_commands.router)
 app.include_router(routes_launchpad.router)
 
 

@@ -21,14 +21,14 @@ class _Out(BaseModel):
 # --------------------------------------------------------------------------- #
 # Agent state, readiness, summary/detail
 # --------------------------------------------------------------------------- #
-class AgentStateOut(_Out):
+class LiveAgentStateOut(_Out):
     lifecycle_state: str
     readiness_state: str
     display_state: str
     environment: str
 
 
-class BlockerOut(_Out):
+class LiveBlockerOut(_Out):
     code: str
     status: str
     evidence_ref: Optional[str] = None
@@ -38,15 +38,15 @@ class BlockerOut(_Out):
     user_action_available: bool
 
 
-class ReadinessOut(_Out):
+class LiveReadinessOut(_Out):
     lifecycle_state: str
     readiness_state: str
     display_state: str
     environment: str
-    blockers: list[BlockerOut]
+    blockers: list[LiveBlockerOut]
 
 
-class AgentSummaryOut(_Out):
+class LiveAgentSummaryOut(_Out):
     id: int
     environment: str
     lifecycle_state: str
@@ -55,10 +55,10 @@ class AgentSummaryOut(_Out):
     updated_at: datetime
 
 
-class AgentDetailOut(_Out):
+class LiveAgentDetailOut(_Out):
     id: int
     environment: str
-    state: AgentStateOut
+    state: LiveAgentStateOut
     active_strategy_version_id: Optional[int] = None
     active_mandate_version_id: Optional[int] = None
     venue_account_index: Optional[int] = None
@@ -69,7 +69,7 @@ class AgentDetailOut(_Out):
 # --------------------------------------------------------------------------- #
 # Versions / risk / provisioning
 # --------------------------------------------------------------------------- #
-class StrategyVersionOut(_Out):
+class LiveStrategyVersionOut(_Out):
     id: int
     version_number: int
     version_label: str
@@ -78,7 +78,7 @@ class StrategyVersionOut(_Out):
     created_at: datetime
 
 
-class MandateVersionOut(_Out):
+class LiveMandateVersionOut(_Out):
     id: int
     version_number: int
     content_hash: str
@@ -89,7 +89,7 @@ class MandateVersionOut(_Out):
     created_at: datetime
 
 
-class EffectiveRiskOut(_Out):
+class LiveEffectiveRiskOut(_Out):
     id: int
     mandate_version_id: int
     approved_limit: str
@@ -99,7 +99,7 @@ class EffectiveRiskOut(_Out):
     created_at: datetime
 
 
-class ProvisioningOut(_Out):
+class LiveProvisioningOut(_Out):
     environment: str
     subaccount_bound: bool
     subaccount_index: Optional[int] = None
@@ -111,7 +111,7 @@ class ProvisioningOut(_Out):
 # --------------------------------------------------------------------------- #
 # Execution reads
 # --------------------------------------------------------------------------- #
-class PositionOut(_Out):
+class LivePositionOut(_Out):
     market: str
     signed_size: str
     avg_entry_price: str
@@ -121,7 +121,7 @@ class PositionOut(_Out):
     observed_at: datetime
 
 
-class BalanceOut(_Out):
+class LiveBalanceOut(_Out):
     collateral: str
     available_balance: str
     total_asset_value: str
@@ -129,7 +129,7 @@ class BalanceOut(_Out):
     reconciliation_fresh: bool
 
 
-class OrderOut(_Out):
+class LiveOrderOut(_Out):
     client_order_index: int
     market: str
     side: str
@@ -147,7 +147,7 @@ class OrderOut(_Out):
     resolved_at: Optional[datetime] = None
 
 
-class FillOut(_Out):
+class LiveFillOut(_Out):
     client_order_index: int
     market: str
     size: str
@@ -160,7 +160,7 @@ class FillOut(_Out):
 # --------------------------------------------------------------------------- #
 # Timeline
 # --------------------------------------------------------------------------- #
-class TimelineEventOut(_Out):
+class LiveTimelineEventOut(_Out):
     event_type: str
     occurred_at: datetime
     summary: str
@@ -170,21 +170,21 @@ class TimelineEventOut(_Out):
     reference: Optional[str] = None
 
 
-class TimelineOut(_Out):
-    events: list[TimelineEventOut]
+class LiveTimelineOut(_Out):
+    events: list[LiveTimelineEventOut]
 
 
 # --------------------------------------------------------------------------- #
 # Reconciliation / incidents / emergency / recovery / withdrawal
 # --------------------------------------------------------------------------- #
-class ReconciliationOut(_Out):
+class LiveReconciliationOut(_Out):
     fresh: bool
     last_reconciled_at: Optional[datetime] = None
     open_incident_count: int
     unknown_order_count: int
 
 
-class IncidentOut(_Out):
+class LiveIncidentOut(_Out):
     id: int
     kind: str
     reason: str
@@ -194,7 +194,7 @@ class IncidentOut(_Out):
     resolved_at: Optional[datetime] = None
 
 
-class EmergencyStatusOut(_Out):
+class LiveEmergencyStatusOut(_Out):
     state: str
     remaining_exposure: str
     current_emergency_slippage_bps: Optional[str] = None
@@ -205,21 +205,21 @@ class EmergencyStatusOut(_Out):
     stale_pricing: bool
 
 
-class RecoveryGateOut(_Out):
+class LiveRecoveryGateOut(_Out):
     code: str
     satisfied: bool
 
 
-class RecoveryStatusOut(_Out):
+class LiveRecoveryStatusOut(_Out):
     mode: str  # manual | automatic
     stability_seconds_required: int
     stability_seconds_elapsed: int
     timer_reset: bool
     manual_only: bool
-    gates: list[RecoveryGateOut]
+    gates: list[LiveRecoveryGateOut]
 
 
-class WithdrawalConditionOut(_Out):
+class LiveWithdrawalConditionOut(_Out):
     condition_code: str
     ok: bool
     current_value: str
@@ -227,23 +227,23 @@ class WithdrawalConditionOut(_Out):
     manual_review: bool
 
 
-class WithdrawalReadinessOut(_Out):
+class LiveWithdrawalReadinessOut(_Out):
     ready: bool
     requires_manual_review: bool
-    conditions: list[WithdrawalConditionOut]
+    conditions: list[LiveWithdrawalConditionOut]
 
 
 # --------------------------------------------------------------------------- #
 # Funding / creation fee / fees
 # --------------------------------------------------------------------------- #
-class FundingCallOut(_Out):
+class LiveFundingCallOut(_Out):
     kind: Literal["approve", "deposit"]
     to: str
     selector: str
     calldata: str
 
 
-class FundingIntentOut(_Out):
+class LiveFundingIntentOut(_Out):
     intent_id: int
     environment: str
     chain_id: int
@@ -257,10 +257,10 @@ class FundingIntentOut(_Out):
     registry_version: int
     expires_at: datetime
     state: str
-    calls: list[FundingCallOut]
+    calls: list[LiveFundingCallOut]
 
 
-class DepositStatusOut(_Out):
+class LiveDepositStatusOut(_Out):
     intent_id: int
     state: str
     tx_hash: Optional[str] = None
@@ -269,7 +269,7 @@ class DepositStatusOut(_Out):
     unmet_condition: Optional[str] = None
 
 
-class CreationFeeOut(_Out):
+class LiveCreationFeeOut(_Out):
     fee_intent_id: str
     environment: str
     amount_base_units: int  # exactly 20_000_000
@@ -279,7 +279,7 @@ class CreationFeeOut(_Out):
     live_ready: bool  # always false on fee settlement alone
 
 
-class FeeObligationOut(_Out):
+class LiveFeeObligationOut(_Out):
     fee_event_id: int
     realization_event_id: int
     performance_fee: str
@@ -288,7 +288,7 @@ class FeeObligationOut(_Out):
     created_at: datetime
 
 
-class HwmOut(_Out):
+class LiveHwmOut(_Out):
     hwm_value: str
     cumulative_performance: str
     hwm_version: int
@@ -298,7 +298,7 @@ class HwmOut(_Out):
 # --------------------------------------------------------------------------- #
 # Eligibility / notifications
 # --------------------------------------------------------------------------- #
-class EligibilityOut(_Out):
+class LiveEligibilityOut(_Out):
     state: str  # APPROVED / REJECTED / UNKNOWN / MANUAL_REVIEW / EXPIRED / PROVIDER_UNAVAILABLE
     reason_class: Optional[str] = None  # generic class only; never detailed screening data
     policy_version: Optional[int] = None
@@ -306,25 +306,25 @@ class EligibilityOut(_Out):
     checked_at: Optional[datetime] = None
 
 
-class EmailReadinessOut(_Out):
+class LiveEmailReadinessOut(_Out):
     verified: bool
     status: Optional[str] = None
     expires_at: Optional[datetime] = None
 
 
-class PushReadinessOut(_Out):
+class LivePushReadinessOut(_Out):
     ready: bool
     tested_device_count: int
 
 
-class NotificationReadinessOut(_Out):
-    email: EmailReadinessOut
-    push: PushReadinessOut
+class LiveNotificationReadinessOut(_Out):
+    email: LiveEmailReadinessOut
+    push: LivePushReadinessOut
     eligibility_approved: bool
     mainnet_notification_ready: bool
 
 
-class NotificationOut(_Out):
+class LiveNotificationOut(_Out):
     id: int
     incident_id: str
     event_type: str
@@ -335,14 +335,14 @@ class NotificationOut(_Out):
     created_at: datetime
 
 
-class NotificationListOut(_Out):
-    notifications: list[NotificationOut]
+class LiveNotificationListOut(_Out):
+    notifications: list[LiveNotificationOut]
 
 
 # --------------------------------------------------------------------------- #
 # Backtest (clearly historical)
 # --------------------------------------------------------------------------- #
-class BacktestOut(_Out):
+class LiveBacktestOut(_Out):
     id: int
     status: str
     # Mandatory truthful labeling — never expected/predicted performance.
@@ -358,24 +358,24 @@ class BacktestOut(_Out):
 # --------------------------------------------------------------------------- #
 # Command request bodies (state-changing; all require Idempotency-Key)
 # --------------------------------------------------------------------------- #
-class AgentDraftIn(_Out):
+class LiveAgentDraftIn(_Out):
     environment: Literal["testnet", "mainnet"]
     strategy_agent_id: int
 
 
-class StrategyVersionIn(_Out):
+class LiveStrategyVersionIn(_Out):
     version_label: str = Field(default="", max_length=120)
     strategy_config: dict
 
 
-class BacktestIn(_Out):
+class LiveBacktestIn(_Out):
     strategy_version_id: int
     market: str
     start: datetime
     end: datetime
 
 
-class MandateIn(_Out):
+class LiveMandateIn(_Out):
     max_leverage: str
     max_position_notional_per_market: str
     max_total_deployed_margin: str
@@ -386,22 +386,22 @@ class MandateIn(_Out):
     max_emergency_slippage_bps: str
 
 
-class AdditionalRiskIn(_Out):
+class LiveAdditionalRiskIn(_Out):
     mandate_version_id: int
     additional_deployed_margin: str
 
 
-class FundingIntentIn(_Out):
+class LiveFundingIntentIn(_Out):
     amount_base_units: int
     intent_nonce: str
     user_wallet: str
 
 
-class TrackDepositIn(_Out):
+class LiveTrackDepositIn(_Out):
     tx_hash: str
 
 
-class ActivationIn(_Out):
+class LiveActivationIn(_Out):
     environment: Literal["testnet", "mainnet"]
     strategy_version_id: int
     mandate_version_id: int
@@ -409,33 +409,33 @@ class ActivationIn(_Out):
     confirmations: dict  # each risk acknowledged separately; validated server-side
 
 
-class HaltIn(_Out):
+class LiveHaltIn(_Out):
     reason: str = Field(max_length=200)
 
 
-class RecoveryActionIn(_Out):
+class LiveRecoveryActionIn(_Out):
     mode: Literal["manual", "automatic"]
 
 
-class EmailVerifyRequestIn(_Out):
+class LiveEmailVerifyRequestIn(_Out):
     email: str = Field(max_length=254)
 
 
-class EmailVerifyConfirmIn(_Out):
+class LiveEmailVerifyConfirmIn(_Out):
     token: str
 
 
-class PushRegisterIn(_Out):
+class LivePushRegisterIn(_Out):
     provider: str
     endpoint_ref: str
 
 
-class PushTestIn(_Out):
+class LivePushTestIn(_Out):
     provider: str
     endpoint_ref: str
 
 
-class CommandAcceptedOut(_Out):
+class LiveCommandAcceptedOut(_Out):
     ok: bool = True
     operation_reference: str
     state: Optional[str] = None

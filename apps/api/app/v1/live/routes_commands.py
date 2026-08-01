@@ -42,9 +42,9 @@ def _now() -> datetime:
 # --------------------------------------------------------------------------- #
 # Create agent draft
 # --------------------------------------------------------------------------- #
-@router.post("/agents", response_model=S.AgentDetailOut, status_code=201)
+@router.post("/agents", response_model=S.LiveAgentDetailOut, status_code=201)
 def create_draft(
-    body: S.AgentDraftIn,
+    body: S.LiveAgentDraftIn,
     principal: Principal = Depends(require_wallet_principal),
     user_id: int = Depends(require_user),
     session: Session = Depends(get_session),
@@ -76,9 +76,9 @@ def create_draft(
     except LiveApiError as e:
         raise to_http_exception(e)
     la = session.get(LiveAgent, data["id"])
-    detail = S.AgentDetailOut(
+    detail = S.LiveAgentDetailOut(
         id=la.id, environment=la.environment,
-        state=S.AgentStateOut(lifecycle_state=la.state, readiness_state="BLOCKED",
+        state=S.LiveAgentStateOut(lifecycle_state=la.state, readiness_state="BLOCKED",
                               display_state=la.state, environment=la.environment),
         active_strategy_version_id=la.active_strategy_version_id,
         active_mandate_version_id=la.active_mandate_version_id,
@@ -94,7 +94,7 @@ def create_draft(
 # --------------------------------------------------------------------------- #
 @router.post("/agents/{agent_id}/funding/intents", status_code=201)
 def create_funding_intent(
-    body: S.FundingIntentIn,
+    body: S.LiveFundingIntentIn,
     ctx: LiveAgentContext = Depends(live_agent_context),
     key: str = Depends(idempotency_key_header),
 ):
@@ -143,9 +143,9 @@ def create_funding_intent(
 # --------------------------------------------------------------------------- #
 # Activation (mainnet blocked; no override)
 # --------------------------------------------------------------------------- #
-@router.post("/agents/{agent_id}/activation", response_model=S.CommandAcceptedOut)
+@router.post("/agents/{agent_id}/activation", response_model=S.LiveCommandAcceptedOut)
 def request_activation(
-    body: S.ActivationIn,
+    body: S.LiveActivationIn,
     ctx: LiveAgentContext = Depends(live_agent_context),
     key: str = Depends(idempotency_key_header),
 ):
@@ -186,9 +186,9 @@ def request_activation(
 # --------------------------------------------------------------------------- #
 # Halt (always available)
 # --------------------------------------------------------------------------- #
-@router.post("/agents/{agent_id}/halt", response_model=S.CommandAcceptedOut)
+@router.post("/agents/{agent_id}/halt", response_model=S.LiveCommandAcceptedOut)
 def request_halt(
-    body: S.HaltIn,
+    body: S.LiveHaltIn,
     ctx: LiveAgentContext = Depends(live_agent_context),
     key: str = Depends(idempotency_key_header),
 ):
@@ -211,9 +211,9 @@ def request_halt(
 # --------------------------------------------------------------------------- #
 # Email verification request / confirm
 # --------------------------------------------------------------------------- #
-@router.post("/email-verification/request", response_model=S.CommandAcceptedOut)
+@router.post("/email-verification/request", response_model=S.LiveCommandAcceptedOut)
 def email_verify_request(
-    body: S.EmailVerifyRequestIn,
+    body: S.LiveEmailVerifyRequestIn,
     user_id: int = Depends(require_user),
     session: Session = Depends(get_session),
     key: str = Depends(idempotency_key_header),
@@ -241,9 +241,9 @@ def email_verify_request(
         raise to_http_exception(e)
 
 
-@router.post("/email-verification/confirm", response_model=S.CommandAcceptedOut)
+@router.post("/email-verification/confirm", response_model=S.LiveCommandAcceptedOut)
 def email_verify_confirm(
-    body: S.EmailVerifyConfirmIn,
+    body: S.LiveEmailVerifyConfirmIn,
     user_id: int = Depends(require_user),
     session: Session = Depends(get_session),
     key: str = Depends(idempotency_key_header),
@@ -270,17 +270,29 @@ def email_verify_confirm(
 # --------------------------------------------------------------------------- #
 # Mark notification read (explicit command, not a generic PATCH)
 # --------------------------------------------------------------------------- #
-@router.post("/notifications/{notification_id}/read", response_model=S.CommandAcceptedOut)
+@router.post("/notifications/{notification_id}/read", response_model=S.LiveCommandAcceptedOut)
 def mark_notification_read(
     notification_id: int,
     user_id: int = Depends(require_user),
     session: Session = Depends(get_session),
+    key: str = Depends(idempotency_key_header),
 ):
-    row = session.get(NotificationEvent, notification_id)
-    if row is None or row.user_id != user_id:
-        raise to_http_exception(LiveApiError(LiveErrorCode.AGENT_NOT_FOUND, "notification not found"))
-    row.final_status = "READ"
-    row.updated_at = _now()
-    session.add(row)
-    session.commit()
-    return {"ok": True, "operation_reference": f"notification:{notification_id}:read"}
+    try:
+        def execute() -> CommandResult:
+            row = session.get(NotificationEvent, notification_id)
+            if row is None or row.user_id != user_id:
+                raise LiveApiError(LiveErrorCode.AGENT_NOT_FOUND, "notification not found")
+            row.final_status = "READ"
+            row.updated_at = _now()
+            session.add(row)
+            session.commit()
+            ref = f"notification:{notification_id}:read"
+            return CommandResult(status=200, body={"ok": True, "operation_reference": ref},
+                                 domain_key=ref, operation_reference=ref)
+        _, data = run_idempotent(
+            session, user_id=user_id, operation="mark_notification_read", key=key,
+            payload={"notification_id": notification_id}, execute=execute,
+        )
+        return data
+    except LiveApiError as e:
+        raise to_http_exception(e)
