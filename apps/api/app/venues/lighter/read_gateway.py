@@ -1,0 +1,97 @@
+"""Typed Lighter read gateway (Plan 2).
+
+Turns raw venue reads into the typed DTOs in :mod:`types`. Public reads
+(market metadata) go direct; authenticated reads (account, orders, trades) go
+through a :class:`~app.signer.port.ReadAuthPort`, whose production default fails
+closed — so authenticated reads are disabled in production without weakening the
+credential boundary, while fixture-backed tests fully exercise the parsing.
+
+This gateway never signs or submits; it is read-only.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from app.signer.port import ReadAuthPort, require_read_auth
+
+from .client import LighterReadClient
+from .types import (
+    MarketMeta,
+    VenueBalance,
+    VenueFill,
+    VenueOrderView,
+    VenuePosition,
+    parse_order_book_details,
+)
+
+# Default API key index used to derive a read-only auth token for a subaccount.
+_DEFAULT_READ_API_KEY_INDEX = 2
+
+
+@dataclass(frozen=True, slots=True)
+class AccountSnapshot:
+    balance: VenueBalance
+    positions: tuple[VenuePosition, ...]
+
+
+class LighterReadGateway:
+    def __init__(self, *, client: LighterReadClient, read_auth: ReadAuthPort | None) -> None:
+        self._client = client
+        self._read_auth = read_auth
+
+    async def get_market_snapshot(self) -> dict[str, MarketMeta]:
+        """Public read: current market metadata keyed by symbol."""
+        body = await self._client.get("orderBookDetails")
+        return parse_order_book_details(body)
+
+    def _auth(self, account_index: int) -> str:
+        port = require_read_auth(self._read_auth)
+        return port.read_token(
+            account_index=account_index, api_key_index=_DEFAULT_READ_API_KEY_INDEX
+        )
+
+    async def get_account_snapshot(self, *, account_index: int) -> AccountSnapshot:
+        """Authenticated read: collateral + open positions for one subaccount."""
+        token = self._auth(account_index)
+        body = await self._client.get(
+            "account", params={"by": "index", "value": account_index}, auth_token=token
+        )
+        account = body.get("account", body)
+        positions = tuple(
+            VenuePosition.from_wire(p) for p in account.get("positions", [])
+        )
+        return AccountSnapshot(
+            balance=VenueBalance.from_wire(account), positions=positions
+        )
+
+    async def get_order(
+        self, *, account_index: int, client_order_index: int
+    ) -> VenueOrderView | None:
+        """Authenticated read: resolve one order by its client_order_index.
+
+        Checks active then inactive orders; returns ``None`` if the venue has
+        no record (the caller treats absence-after-transmit as UNKNOWN, never
+        as 'never sent').
+        """
+        token = self._auth(account_index)
+        for path in ("accountActiveOrders", "accountInactiveOrders"):
+            body = await self._client.get(
+                path, params={"by": "index", "value": account_index}, auth_token=token
+            )
+            for row in body.get("orders", []):
+                view = VenueOrderView.from_wire(row)
+                if view.client_order_index == client_order_index:
+                    return view
+        return None
+
+    async def list_recent_fills(self, *, account_index: int) -> list[VenueFill]:
+        """Authenticated read: recent fills, de-duplicated by venue trade_id."""
+        token = self._auth(account_index)
+        body = await self._client.get(
+            "trades", params={"by": "index", "value": account_index}, auth_token=token
+        )
+        seen: dict[int, VenueFill] = {}
+        for row in body.get("trades", []):
+            fill = VenueFill.from_wire(row)
+            seen.setdefault(fill.trade_id, fill)
+        return list(seen.values())
