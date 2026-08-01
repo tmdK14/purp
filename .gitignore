@@ -38,3 +38,6 @@ backups/
 Thumbs.db
 
 .plan1-*.txt
+
+# editable-install build metadata
+*.egg-info/

@@ -17,3 +17,7 @@ python-multipart>=0.0.18
 redis>=5.0,<6
 keyring>=25.0
 prometheus_client>=0.20
+
+# Shared deterministic trading-core (canonical contracts, risk rules,
+# mandate/effective-limit, precision) used identically by API and signer.
+-e ../../packages/purp_trading_core

@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "purp-trading-core"
+version = "0.1.0"
+description = "Shared, deterministic trading-core logic used identically by the Purp API and the isolated signer: canonical signer contracts, risk rules, mandate/effective-limit calculation, protected order + reduce-only validation, precision/slippage, rejection codes, and canonical hashing."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["purp_trading_core*"]
