@@ -90,7 +90,11 @@ function buildUrl(baseUrl: string, path: string, query?: RequestOptions["query"]
 }
 
 export function createPurpClient(config: PurpClientConfig) {
-  const doFetch = config.fetchImpl ?? fetch;
+  // Resolve fetch at CALL time, not creation time: a module-level client created
+  // before a test harness (e.g. MSW) patches globalThis.fetch must still use the
+  // patched implementation, and production picks up the real global fetch.
+  const doFetch: typeof fetch = (input: any, init?: any) =>
+    (config.fetchImpl ?? globalThis.fetch)(input, init);
 
   async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
