@@ -1,0 +1,14 @@
+{
+  "code": 200,
+  "trades": [
+    {"trade_id": 700001, "order_index": 500003, "client_order_index": 100003,
+     "market_id": 0, "is_ask": 0, "price": 200450, "size": 2000,
+     "taker_fee": 100, "maker_fee": 0, "timestamp": 1784301100000},
+    {"trade_id": 700002, "order_index": 500003, "client_order_index": 100003,
+     "market_id": 0, "is_ask": 0, "price": 200480, "size": 1000,
+     "taker_fee": 50, "maker_fee": 0, "timestamp": 1784301101000},
+    {"trade_id": 700001, "order_index": 500003, "client_order_index": 100003,
+     "market_id": 0, "is_ask": 0, "price": 200450, "size": 2000,
+     "taker_fee": 100, "maker_fee": 0, "timestamp": 1784301100000}
+  ]
+}

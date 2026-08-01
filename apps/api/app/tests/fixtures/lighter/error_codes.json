@@ -1,0 +1,9 @@
+{
+  "21100": "account not found",
+  "21104": "invalid nonce",
+  "21109": "api key not found",
+  "21111": "account is in pre-liquidation and the transaction doesn't increase the account health",
+  "21112": "account is in liquidation",
+  "21120": "invalid signature",
+  "21134": "invalid fee"
+}

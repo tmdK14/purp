@@ -1,0 +1,17 @@
+{
+  "code": 200,
+  "orders": [
+    {"order_index": 500002, "client_order_index": 100002, "market_id": 0,
+     "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
+     "remaining_base_amount": 0, "type": 0, "time_in_force": 0,
+     "reduce_only": 0, "status": 3, "expiry": 1922000000000},
+    {"order_index": 500003, "client_order_index": 100003, "market_id": 0,
+     "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
+     "remaining_base_amount": 2000, "type": 0, "time_in_force": 0,
+     "reduce_only": 0, "status": 10, "expiry": 1922000000000},
+    {"order_index": 500004, "client_order_index": 100004, "market_id": 0,
+     "is_ask": 1, "price": 199000, "initial_base_amount": 8000,
+     "remaining_base_amount": 8000, "type": 0, "time_in_force": 0,
+     "reduce_only": 1, "status": 6, "expiry": 1922000000000}
+  ]
+}
