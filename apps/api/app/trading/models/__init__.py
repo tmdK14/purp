@@ -6,6 +6,14 @@ any code that imports these models cannot bypass the append-only guarantee.
 """
 from __future__ import annotations
 
+from .execution import (
+    BalanceSnapshot,
+    OrderIntent,
+    PositionSnapshot,
+    ReconciliationIncident,
+    VenueFill,
+    VenueOrder,
+)
 from .immutability import (
     IMMUTABLE_MODELS,
     ImmutableRecordError,
@@ -23,6 +31,12 @@ __all__ = [
     "LiveAgent",
     "RiskMandateVersion",
     "UserApproval",
+    "OrderIntent",
+    "VenueOrder",
+    "VenueFill",
+    "PositionSnapshot",
+    "BalanceSnapshot",
+    "ReconciliationIncident",
     "IMMUTABLE_MODELS",
     "ImmutableRecordError",
     "register_immutability_guard",

@@ -196,7 +196,7 @@ def test_venue_fill_rejects_float():
 
 
 def test_venue_position_from_wire_and_signed_size():
-    account = _load("account_snapshot.json")["account"]
+    account = _load("account_snapshot.json")["accounts"][0]
     pos = VenuePosition.from_wire(account["positions"][0])
     assert pos.market_id == 0
     assert pos.symbol == "ETH"
@@ -250,7 +250,7 @@ def test_venue_position_rejects_float():
 
 
 def test_venue_balance_from_wire():
-    account = _load("account_snapshot.json")["account"]
+    account = _load("account_snapshot.json")["accounts"][0]
     bal = VenueBalance.from_wire(account)
     assert bal.account_index == 900001
     assert bal.collateral == Decimal("1025.400000")

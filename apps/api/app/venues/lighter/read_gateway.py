@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from app.signer.port import ReadAuthPort, require_read_auth
 
 from .client import LighterReadClient
+from .errors import LighterMalformedResponse
 from .types import (
     MarketMeta,
     VenueBalance,
@@ -51,12 +52,23 @@ class LighterReadGateway:
         )
 
     async def get_account_snapshot(self, *, account_index: int) -> AccountSnapshot:
-        """Authenticated read: collateral + open positions for one subaccount."""
+        """Read collateral + open positions for one subaccount.
+
+        The venue returns ``{"accounts": [{...}]}`` (confirmed live on the RH
+        testnet, contract §3). On testnet this endpoint is public, but Purp
+        always routes it through the read-auth port so the production credential
+        boundary is uniform; the production default therefore fails closed.
+        """
         token = self._auth(account_index)
         body = await self._client.get(
             "account", params={"by": "index", "value": account_index}, auth_token=token
         )
-        account = body.get("account", body)
+        accounts = body.get("accounts")
+        if not accounts:
+            raise LighterMalformedResponse(
+                f"account response for {account_index} has no 'accounts' entry"
+            )
+        account = accounts[0]
         positions = tuple(
             VenuePosition.from_wire(p) for p in account.get("positions", [])
         )

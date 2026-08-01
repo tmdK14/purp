@@ -30,6 +30,14 @@ from sqlalchemy.orm import Session
 from app.models import AuditEvent, PaperVault, PaperVaultSnapshot
 from app.v1.models import AgentVersion, PaperBalance, PaperBalanceEntry
 
+from .execution import (
+    BalanceSnapshot,
+    OrderIntent,
+    PositionSnapshot,
+    ReconciliationIncident,
+    VenueFill,
+    VenueOrder,
+)
 from .live_agent import (
     EffectiveRiskAuthorization,
     RiskMandateVersion,
@@ -98,6 +106,28 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     # Audit facts are append-only: corrections are compensating records,
     # never edits (live-trading Plan 1 Task 6).
     AuditEvent: frozenset(),
+    # Execution ledger (live-trading Plan 2 Task 5). The intent, fills, and the
+    # position/balance observations are frozen facts. A VenueOrder's lifecycle
+    # (state/fills/timestamps) moves; a ReconciliationIncident's resolution moves.
+    OrderIntent: frozenset(),
+    VenueFill: frozenset(),
+    PositionSnapshot: frozenset(),
+    BalanceSnapshot: frozenset(),
+    VenueOrder: frozenset(
+        {
+            "state",
+            "venue_order_index",
+            "cumulative_filled_qty",
+            "remaining_cancelled_qty",
+            "average_fill_price",
+            "final_venue_status",
+            "submitted_at",
+            "acknowledged_at",
+            "resolved_at",
+            "updated_at",
+        }
+    ),
+    ReconciliationIncident: frozenset({"resolved", "resolution", "resolved_at"}),
 }
 
 
