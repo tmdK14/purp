@@ -73,7 +73,7 @@ function stamp(iso: string) {
   };
 }
 
-// Signed dollars, kept precise: paper trades size against a 100-unit book, so a
+// Signed dollars, kept precise: the historical book is sized to 100 units, so a
 // realized leg is often cents. usd() would round those to "$0".
 function signedUsd(v: number) {
   const sign = v > 0 ? "+" : v < 0 ? "−" : "";
@@ -272,7 +272,7 @@ function DetailContent() {
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-bold leading-none text-ink">{s.coin} vault</h1>
           <span className="rounded border border-amber-400/25 bg-amber-400/5 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-amber-300">
-            {s.paper ? "Paper" : s.status.replace("_", " ")}
+            Historical
           </span>
         </div>
         <div className="mt-1 font-mono text-[11px] text-muted">{s.name}</div>
@@ -310,8 +310,8 @@ function DetailContent() {
         </div>
       </section>
 
-      <div className="mt-4 rounded-xl border border-dashed border-edge bg-card/50 px-4 py-3 text-center font-mono text-[11px] uppercase tracking-wider text-muted">
-        Deposits closed · paper only
+      <div className="mt-4 rounded-xl border border-dashed border-edge bg-card/50 px-4 py-3 text-center font-mono text-[11px] leading-relaxed tracking-wider text-muted">
+        Historical research · not live trading · not predictive · not a guarantee of future results
       </div>
 
       <Panel
@@ -452,7 +452,7 @@ function DetailContent() {
   );
 }
 
-/** Every paper trade the vault has taken, newest first.
+/** Every historical trade the vault has taken, newest first.
  *
  * Derived server-side from the same snapshot history the charts run on, so the
  * ledger and the NAV line can never tell different stories. Realized PnL lands
@@ -539,7 +539,7 @@ function TradeLedger({ trades, coin }: { trades: StrategyTrade[]; coin: string }
             </button>
           ) : null}
 
-          <Caption>Paper fills marked at the tick price · realized PnL vs. average entry</Caption>
+          <Caption>Historical fills marked at the tick price · realized PnL vs. average entry · not live and not predictive</Caption>
         </>
       )}
     </Panel>

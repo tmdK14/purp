@@ -284,7 +284,7 @@ export const api = {
   },
   deployAgent: (
     token: string, id: number,
-    body: { mode?: "paper" | "shadow" | "live"; starting_equity_usd?: number; idempotency_key?: string },
+    body: { mode?: "live"; starting_equity_usd?: number; idempotency_key?: string },
   ) =>
     getJson<AgentDeployment>(`/launchpad/agents/${id}/deployments`, {
       method: "POST", headers: authHeaders(token), body: JSON.stringify(body),

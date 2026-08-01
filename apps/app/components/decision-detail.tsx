@@ -70,11 +70,6 @@ function DecisionDetail({
             <h3 className="text-sm font-semibold text-ink">
               {decision.symbol} {decision.side && `· ${decision.side}`}
             </h3>
-            {decision.paper && (
-              <span className="rounded-full border border-sky-500/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-sky-400">
-                Paper
-              </span>
-            )}
           </div>
           <p className="mt-1 text-[11px] text-muted">
             {new Date(decision.created_at).toLocaleString()}

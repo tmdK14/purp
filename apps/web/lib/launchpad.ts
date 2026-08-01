@@ -102,7 +102,6 @@ export const STATUS_LABEL: Record<AgentStatus, string> = {
   routing: "Designing routes",
   testing: "Testing",
   ready: "Ready to deploy",
-  paper: "Paper trading",
   live: "Live",
   paused: "Paused",
   failed: "Failed",
@@ -114,23 +113,21 @@ export const STATUS_TONE: Record<AgentStatus, string> = {
   routing: "text-accent",
   testing: "text-amber-400",
   ready: "text-emerald-400",
-  paper: "text-sky-400",
   live: "text-emerald-400",
   paused: "text-muted",
   failed: "text-rose-400",
 };
 
-/** Paper and live results must be unmistakably distinct (§2). */
+/** Backtest methods. Both are historical, run over collected data — not live,
+ *  not predictive, and not a guarantee of future results. */
 export const TEST_LABEL: Record<TestType, string> = {
-  historical: "Historical simulation",
-  replay: "Replay test",
-  forward_paper: "Forward paper test",
+  historical: "Historical backtest",
+  replay: "Replay backtest",
 };
 
 export const TEST_BLURB: Record<TestType, string> = {
-  historical: "Rules evaluated over collected history. Quickest signal, weakest evidence.",
-  replay: "Reconstructed using only what was observable at each decision point.",
-  forward_paper: "Run against live data with no capital at risk.",
+  historical: "Historical backtest over collected data. Not live and not predictive.",
+  replay: "Reconstructed using only what was observable at each decision point. Historical, not live.",
 };
 
 export function pct(value: number | null | undefined, digits = 2): string {

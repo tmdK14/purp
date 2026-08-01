@@ -237,8 +237,7 @@ export interface StrategyMarketplace {
   slug: string;
   name: string;
   description: string;
-  status: "paper" | "guarded_live" | "paused" | "closed";
-  paper: boolean;
+  status: "guarded_live" | "paused" | "closed";
   risk_tier: string;
   coin: string;
   track_days: number;
@@ -385,7 +384,7 @@ export interface ExecutionIntent {
 
 export type AgentStatus =
   | "draft" | "profiling" | "routing" | "testing" | "ready"
-  | "paper" | "live" | "paused" | "failed";
+  | "live" | "paused" | "failed";
 
 export interface AgentProfile {
   id: number;
@@ -422,7 +421,6 @@ export interface AgentControls {
   use_news?: boolean;
   consult_other_agents?: boolean;
   require_trade_approval?: boolean;
-  mode?: "paper" | "live";
 }
 
 export interface ValidationIssue {
@@ -443,8 +441,10 @@ export interface RouteValidation {
 }
 
 /** Which method produced a result. Historical and replay numbers are NOT
- *  comparable evidence, so every surface that shows one must show this too. */
-export type TestType = "historical" | "replay" | "forward_paper";
+ *  comparable evidence, so every surface that shows one must show this too.
+ *  Both are historical backtests over collected data — not live, not
+ *  predictive, and not a guarantee of future results. */
+export type TestType = "historical" | "replay";
 
 export interface RouteTest {
   id: number;
@@ -559,7 +559,6 @@ export interface ExploreAgent {
   name: string;
   description: string;
   status: "running" | "paused";
-  mode: "paper" | "shadow" | "live";
   owner_label: string;
   markets: string[];
   strategy: string;
@@ -597,7 +596,6 @@ export interface AgentPosition {
   mark_price: number | null;
   unrealized_pnl_usd: number;
   opened_at: string | null;
-  paper: boolean;
   status: string;
 }
 
@@ -622,9 +620,9 @@ export interface AgentDeployment {
   agent_id: number;
   route_version_id: number;
   spec_hash: string;
-  /** Paper and live results must be unmistakably distinguishable (§2). */
-  // Shadow runs the full live path and stops before submitting.
-  mode: "paper" | "shadow" | "live";
+  /** Live runtime. Paper and shadow modes have been removed while the live
+   *  product is rebuilt. */
+  mode: "live";
   status: DeploymentStatus;
   status_reason: string;
   starting_equity_usd: number;
@@ -686,7 +684,6 @@ export interface AgentDecision {
   slippage_usd: number;
   realized_pnl_usd: number;
   portfolio_after: Record<string, unknown>;
-  paper: boolean;
   created_at: string;
 }
 
