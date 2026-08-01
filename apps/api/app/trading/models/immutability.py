@@ -77,6 +77,7 @@ from .fees import (
     RefundObligation,
 )
 from .compliance import EligibilityDecision, WalletScreeningDecision
+from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .notifications import (
     EmailVerification,
     NotificationDeliveryAttempt,
@@ -215,6 +216,10 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     PushSubscription: frozenset({"status", "last_tested_at", "revoked_at", "updated_at"}),
     NotificationEvent: frozenset({"final_status", "updated_at"}),
     NotificationDeliveryAttempt: frozenset(),
+    # Plan 5 — explicit ownership / subaccount bindings (append-only; only the
+    # lifecycle status field moves).
+    LiveAgentOwnershipBinding: frozenset({"transfer_state", "updated_at"}),
+    LiveAgentSubaccountBinding: frozenset({"status", "provisioning_evidence", "updated_at"}),
 }
 
 

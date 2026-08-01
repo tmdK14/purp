@@ -66,8 +66,11 @@ from .notifications import (
     NotificationEvent,
     PushSubscription,
 )
+from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 
 __all__ = [
+    "LiveAgentOwnershipBinding",
+    "LiveAgentSubaccountBinding",
     "ChainTransaction",
     "DepositIntent",
     "DepositReconciliation",
