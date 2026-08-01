@@ -31,7 +31,6 @@ from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_discovery import discover_wallets_once
 from .jobs.wallet_intelligence import collect_wallet_intelligence_once
 from .jobs.wallet_events import wallet_event_stream_loop
-from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .jobs.runtime_health import runtime_health_loop
 from .schemas import CollectResult
@@ -76,7 +75,7 @@ runtime_rate_limiter = RuntimeRateLimiter(
 _JOB_CATALOG: frozenset[str] = frozenset(
     {
         "collect", "janitor", "wallet_intelligence", "wallet_discovery",
-        "execution_sync", "agent_worker", "source_refresh", "reconcile",
+        "agent_worker", "source_refresh", "reconcile",
     }
 )
 
@@ -145,11 +144,9 @@ async def lifespan(app: FastAPI):
         if settings.wallet_event_stream
         else None
     )
-    execution_task = (
-        asyncio.create_task(_execution_sync_loop())
-        if settings.execution_enabled and settings.execution_sync_interval_seconds > 0
-        else None
-    )
+    # Live-trading Plan 2: the System B execution-sync loop is retired. Order
+    # lifecycle sync moves to the new authoritative Lighter reconciler; no
+    # startup hook may reach the frozen donor code.
     agent_task = (
         asyncio.create_task(agent_worker_loop())
         if settings.launchpad_enabled
@@ -206,8 +203,6 @@ async def lifespan(app: FastAPI):
             wallet_discovery_task.cancel()
         if wallet_event_task:
             wallet_event_task.cancel()
-        if execution_task:
-            execution_task.cancel()
 
 
 API_DESCRIPTION = (
@@ -1073,16 +1068,6 @@ async def agent_worker_once_endpoint():
     return await asyncio.to_thread(run_due_deployments_once)
 
 
-@app.post(
-    "/jobs/execution-sync-once",
-    tags=["jobs"],
-    dependencies=[Depends(require_admin)],
-)
-async def execution_sync_once_endpoint():
-    """Synchronize all nonterminal live order intents now."""
-    return await sync_open_execution_intents_once()
-
-
 # In-memory status for the fire-and-forget collector. Single-process only, which
 # matches the current single Uvicorn worker; resets on restart.
 _collect_state: dict = {"running": False, "started_at": None, "finished_at": None, "last": None}
@@ -1396,32 +1381,6 @@ def _refresh_marketplace_read_cache() -> None:
         _log, "INFO", "job.marketplace.cache_refreshed", "marketplace read cache refreshed",
         job="marketplace", result="success", cached_vaults=len(rows),
     )
-
-
-async def _execution_sync_loop() -> None:
-    while True:
-        job_started = time.perf_counter()
-        job_result = "failure"
-        try:
-            result = await sync_open_execution_intents_once()
-            if result["synced"] or result["failed"]:
-                log_event(
-                    _log, "INFO", "job.execution.sync_completed",
-                    "execution intent sync completed",
-                    job="execution_sync", result="success",
-                    synced=result["synced"], failed=result["failed"],
-                )
-            job_result = "success"
-        except Exception as exc:  # noqa: BLE001
-            log_event(
-                _log, "ERROR", "job.execution.loop_warning", str(exc),
-                job="execution_sync", result="failure", error_code=type(exc).__name__,
-            )
-        finally:
-            _record_job_result(
-                "execution_sync", result=job_result, duration_seconds=time.perf_counter() - job_started
-            )
-        await asyncio.sleep(settings.execution_sync_interval_seconds)
 
 
 async def _source_refresh_loop() -> None:

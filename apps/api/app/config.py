@@ -154,12 +154,17 @@ class Settings(BaseSettings):
     admin_token: str = ""
     manual_collect_cooldown_seconds: int = 60
 
-    # Live execution is an explicit deployment opt-in. Keys are never persisted;
-    # trading accounts store only the name of a PURP_EXECUTION_KEY_* environment
-    # variable containing a pre-approved venue agent key.
+    # Legacy System B execution settings. Frozen donor code (unmounted; deleted
+    # in the Plan 2 retirement commit) still reads these; no new code may. The
+    # credential is never persisted and never referenced here.
     execution_enabled: bool = False
     execution_network: str = "testnet"  # testnet | mainnet
     execution_sync_interval_seconds: int = 15
+
+    # Live-trading Plan 2: the Robinhood Chain Lighter environment selector.
+    # Chooses the venue base URL only; never holds or references a credential.
+    # Signing/read-auth live behind the Plan 3 signer ports.
+    lighter_environment: str = "testnet"  # testnet | mainnet
 
     # Wallet-signature sessions. Nonces and opaque session-token hashes live in
     # the database; raw tokens are only returned once. The public mutation rate
