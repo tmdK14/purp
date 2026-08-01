@@ -78,6 +78,7 @@ from .fees import (
 )
 from .compliance import EligibilityDecision, WalletScreeningDecision
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
+from .backtest import LiveBacktest
 from .notifications import (
     EmailVerification,
     NotificationDeliveryAttempt,
@@ -220,6 +221,7 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     # lifecycle status field moves).
     LiveAgentOwnershipBinding: frozenset({"transfer_state", "updated_at"}),
     LiveAgentSubaccountBinding: frozenset({"status", "provisioning_evidence", "updated_at"}),
+    LiveBacktest: frozenset({"status", "result_json", "updated_at"}),
 }
 
 

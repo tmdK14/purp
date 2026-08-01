@@ -29,6 +29,7 @@ from app.v1.live.errors import LiveApiError, LiveErrorCode
 from app.v1.live.idempotency import CommandResult, run_idempotent
 from app.v1.money import qs
 from app.v1.models import AgentVersion
+from app.trading.models.backtest import LiveBacktest
 from app.trading.models.live_agent import (
     EffectiveRiskAuthorization,
     LiveAgent,
@@ -337,3 +338,56 @@ def _provisioning_out(ctx: LiveAgentContext) -> S.LiveProvisioningOut:
 @router.get("/agents/{agent_id}/provisioning", response_model=S.LiveProvisioningOut)
 def provisioning_status(ctx: LiveAgentContext = Depends(live_agent_context)):
     return _provisioning_out(ctx)
+
+
+# --------------------------------------------------------------------------- #
+# Historical backtests (strictly historical, non-predictive)
+# --------------------------------------------------------------------------- #
+def _backtest_out(b: LiveBacktest) -> S.LiveBacktestOut:
+    return S.LiveBacktestOut(
+        id=b.id, status=b.status, result_summary=(b.result_json or None),
+        created_at=b.created_at,
+    )
+
+
+@router.post("/agents/{agent_id}/backtests", response_model=S.LiveBacktestOut, status_code=201)
+def create_backtest(
+    body: S.LiveBacktestIn,
+    ctx: LiveAgentContext = Depends(live_agent_context),
+    key: str = Depends(idempotency_key_header),
+):
+    try:
+        def execute() -> CommandResult:
+            bt = LiveBacktest(
+                live_agent_id=ctx.live_agent.id, environment=ctx.live_agent.environment,
+                strategy_version_id=body.strategy_version_id, market=body.market,
+                period_start=body.start, period_end=body.end, status="PENDING",
+                result_json={},
+            )
+            ctx.session.add(bt)
+            ctx.session.commit()
+            ctx.session.refresh(bt)
+            return CommandResult(status=201, body={"id": bt.id},
+                                 domain_key=f"backtest:{bt.id}", operation_reference=f"backtest:{bt.id}")
+        _, data = run_idempotent(ctx.session, user_id=ctx.user_id, operation="create_backtest",
+                                 key=key, payload=body.model_dump(), execute=execute,
+                                 agent_id=ctx.live_agent.id)
+        return _backtest_out(ctx.session.get(LiveBacktest, data["id"]))
+    except LiveApiError as e:
+        raise to_http_exception(e)
+
+
+@router.get("/agents/{agent_id}/backtests", response_model=list[S.LiveBacktestOut])
+def list_backtests(ctx: LiveAgentContext = Depends(live_agent_context)):
+    rows = ctx.session.exec(
+        select(LiveBacktest).where(LiveBacktest.live_agent_id == ctx.live_agent.id)
+    ).all()
+    return [_backtest_out(b) for b in rows]
+
+
+@router.get("/agents/{agent_id}/backtests/{backtest_id}", response_model=S.LiveBacktestOut)
+def get_backtest(backtest_id: int, ctx: LiveAgentContext = Depends(live_agent_context)):
+    b = ctx.session.get(LiveBacktest, backtest_id)
+    if b is None or b.live_agent_id != ctx.live_agent.id:
+        raise to_http_exception(LiveApiError(LiveErrorCode.AGENT_NOT_FOUND, "backtest not found"))
+    return _backtest_out(b)

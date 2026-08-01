@@ -88,3 +88,20 @@ def test_mandate_requires_idempotency_key(h):
     uid, aid, c = _owner(h)
     r = c.post(f"/v1/live/agents/{aid}/mandates", json=_MANDATE)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "VALIDATION_ERROR"
+
+
+def test_backtest_is_labeled_historical_and_non_predictive(h):
+    uid, aid, c = _owner(h)
+    r = c.post(f"/v1/live/agents/{aid}/backtests",
+               json={"strategy_version_id": 1, "market": "BTC", "start": "2026-01-01T00:00:00Z",
+                     "end": "2026-02-01T00:00:00Z"},
+               headers={"Idempotency-Key": "bt-123456"})
+    assert r.status_code == 201
+    body = r.json()
+    # Mandatory truthful labeling — never expected/predicted performance.
+    assert body["is_historical"] is True and body["based_on_past_data"] is True
+    assert body["not_live_execution"] is True and body["not_a_prediction"] is True
+    assert body["not_a_guarantee"] is True
+    bid = body["id"]
+    got = c.get(f"/v1/live/agents/{aid}/backtests/{bid}").json()
+    assert got["id"] == bid and got["is_historical"] is True

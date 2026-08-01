@@ -67,8 +67,10 @@ from .notifications import (
     PushSubscription,
 )
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
+from .backtest import LiveBacktest
 
 __all__ = [
+    "LiveBacktest",
     "LiveAgentOwnershipBinding",
     "LiveAgentSubaccountBinding",
     "ChainTransaction",
