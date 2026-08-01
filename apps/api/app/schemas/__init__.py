@@ -458,6 +458,7 @@ class PaperVaultOut(BaseModel):
 
 class AuthNonceRequest(BaseModel):
     address: str
+    action: str = "sign-in"
 
 
 class AuthNonceOut(BaseModel):
@@ -470,6 +471,7 @@ class AuthVerifyRequest(BaseModel):
     address: str
     nonce: str
     signature: str
+    action: str = "sign-in"
 
 
 class AuthSessionOut(BaseModel):

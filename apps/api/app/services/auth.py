@@ -9,10 +9,34 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, Header, HTTPException
 from sqlmodel import Session, select
 
+from sqlalchemy import update
+
 from ..config import settings
 from ..database import get_session
 from ..models import AuditEvent, AuthNonce, UserSession
 from ..v1.observability.metrics import AUTH_FAILURES_TOTAL
+from .auth_challenge import Challenge, ChallengeError, build_challenge, verify_challenge
+
+
+def _canonical_origin() -> str:
+    return f"https://{settings.auth_domain}"
+
+
+def allowed_origins() -> frozenset[str]:
+    """Origins the hardened challenge accepts (canonical + app subdomain + dev)."""
+    d = settings.auth_domain
+    return frozenset({
+        f"https://{d}", f"https://app.{d}", f"https://www.{d}",
+        "http://localhost:3000", "http://localhost:3001",
+    })
+
+
+def _content_hash(*, address, domain, origin, action, nonce_hash, issued_at, expires_at, session_ref) -> str:
+    canonical = "|".join([
+        address, domain, origin, action, nonce_hash,
+        issued_at.isoformat(), expires_at.isoformat(), session_ref or "",
+    ])
+    return _hash(canonical)
 
 
 def _now() -> datetime:
@@ -38,54 +62,138 @@ def normalize_address(address: str) -> str:
     return value
 
 
-def issue_nonce(session: Session, address: str) -> tuple[str, AuthNonce]:
+def issue_nonce(
+    session: Session,
+    address: str,
+    *,
+    origin: str | None = None,
+    action: str = "sign-in",
+    session_ref: str | None = None,
+) -> tuple[str, AuthNonce]:
+    """Issue a hardened EIP-191 challenge binding domain/origin/wallet/nonce/
+    issued-at/expiry/action. This is the ONLY challenge path (no weaker fallback)."""
     address = normalize_address(address)
+    origin = origin or _canonical_origin()
     nonce = secrets.token_urlsafe(24)
-    expires = _now() + timedelta(seconds=settings.auth_nonce_ttl_seconds)
-    message = (
-        f"Sign in to {settings.auth_domain}\n\n"
-        f"Address: {address}\nNonce: {nonce}\n"
-        f"Expires: {expires.isoformat()}\n"
-        "This request will not trigger a blockchain transaction."
+    nonce_hash = _hash(nonce)
+    issued = _now()
+    expires = issued + timedelta(seconds=settings.auth_nonce_ttl_seconds)
+    challenge = build_challenge(
+        domain=settings.auth_domain, origin=origin, wallet_address=address,
+        nonce=nonce, issued_at=issued, expires_at=expires, action=action,
+        session_id=session_ref,
     )
-    record = AuthNonce(address=address, nonce_hash=_hash(nonce), message=message, expires_at=expires)
+    content_hash = _content_hash(
+        address=address, domain=settings.auth_domain, origin=origin, action=action,
+        nonce_hash=nonce_hash, issued_at=issued, expires_at=expires, session_ref=session_ref,
+    )
+    record = AuthNonce(
+        address=address, nonce_hash=nonce_hash, message=challenge.message(),
+        expires_at=expires, domain=settings.auth_domain, origin=origin, action=action,
+        issued_at=issued, content_hash=content_hash, session_ref=session_ref,
+    )
     session.add(record)
     session.commit()
     session.refresh(record)
     return nonce, record
 
 
-def verify_signature(session: Session, address: str, nonce: str, signature: str) -> tuple[str, UserSession]:
+def _fail(detail: str):
+    AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
+    raise HTTPException(status_code=401, detail=detail)
+
+
+def verify_signature(
+    session: Session,
+    address: str,
+    nonce: str,
+    signature: str,
+    *,
+    origin: str | None = None,
+    action: str = "sign-in",
+) -> tuple[str, UserSession]:
+    """Verify a hardened EIP-191 challenge, consume the nonce atomically, and
+    rotate to a fresh authenticated session."""
     address = normalize_address(address)
+    request_origin = origin or _canonical_origin()
     record = session.exec(select(AuthNonce).where(AuthNonce.nonce_hash == _hash(nonce))).first()
     if record is None or record.address != address or record.used_at is not None:
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
-        raise HTTPException(status_code=401, detail="invalid or used nonce")
+        _fail("invalid or used nonce")
     if _aware(record.expires_at) <= _now():
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
-        raise HTTPException(status_code=401, detail="nonce expired")
+        _fail("nonce expired")
+
+    # The persisted row must not have been tampered with.
+    expected_content = _content_hash(
+        address=record.address, domain=record.domain, origin=record.origin,
+        action=record.action, nonce_hash=record.nonce_hash,
+        issued_at=_aware(record.issued_at), expires_at=_aware(record.expires_at),
+        session_ref=record.session_ref,
+    )
+    if record.content_hash and record.content_hash != expected_content:
+        _fail("challenge content mismatch")
+
+    # Recover the signer over the EXACT signed message.
     try:
         from eth_account import Account
         from eth_account.messages import encode_defunct
 
-        recovered = Account.recover_message(encode_defunct(text=record.message), signature=signature).lower()
+        recovered = Account.recover_message(
+            encode_defunct(text=record.message), signature=signature
+        ).lower()
     except Exception as exc:  # noqa: BLE001
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
+        _fail("invalid signature")
         raise HTTPException(status_code=401, detail="invalid signature") from exc
-    if recovered != address:
-        AUTH_FAILURES_TOTAL.labels(kind="wallet").inc()
-        raise HTTPException(status_code=401, detail="signature does not match address")
 
-    record.used_at = _now()
+    # Independently confirm every bound field.
+    challenge = Challenge(
+        domain=record.domain, origin=record.origin, wallet_address=record.address,
+        nonce=nonce, issued_at=_aware(record.issued_at or record.created_at),
+        expires_at=_aware(record.expires_at), action=record.action,
+        session_id=record.session_ref,
+    )
+    try:
+        verify_challenge(
+            challenge, expected_domain=settings.auth_domain,
+            allowed_origins=frozenset({request_origin}) & allowed_origins(),
+            expected_wallet=address, expected_action=action, now=_now(),
+            nonce_seen=lambda n: False, recovered_wallet=recovered,
+        )
+    except ChallengeError as exc:
+        _fail(f"challenge rejected: {exc.code}")
+
+    # Consume the nonce ATOMICALLY so simultaneous verification cannot double-spend.
+    consumed = session.execute(
+        update(AuthNonce)
+        .where(AuthNonce.id == record.id, AuthNonce.used_at.is_(None))
+        .values(used_at=_now())
+    )
+    if consumed.rowcount == 0:
+        _fail("nonce already consumed")
+
+    # Never silently bind a wallet to a different user: the wallet identity is
+    # unique. Get-or-create the User for this wallet; never reassign.
+    from ..v1.models import User
+
+    user = session.exec(select(User).where(User.wallet_address == address)).first()
+    if user is None:
+        user = User(wallet_address=address, display_name="")
+        session.add(user)
+
+    # Session rotation: invalidate any pre-authentication session reference, then
+    # mint a fresh authenticated session.
+    if record.session_ref:
+        revoke_session(session, record.session_ref)
+
     raw_token = secrets.token_urlsafe(48)
     user_session = UserSession(
-        address=address,
-        token_hash=_hash(raw_token),
+        address=address, token_hash=_hash(raw_token),
         expires_at=_now() + timedelta(hours=settings.auth_session_ttl_hours),
     )
-    session.add(record)
     session.add(user_session)
-    session.add(AuditEvent(actor_address=address, action="auth.login", resource_type="session"))
+    session.add(AuditEvent(
+        actor_address=address, action="auth.login", resource_type="session",
+        metadata_json=f'{{"origin":"{record.origin}","action":"{record.action}"}}',
+    ))
     session.commit()
     session.refresh(user_session)
     return raw_token, user_session

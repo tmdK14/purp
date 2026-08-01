@@ -1,5 +1,5 @@
-"""Wallet-signature authentication endpoints."""
-from fastapi import APIRouter, Depends, Response
+"""Wallet-signature authentication endpoints (hardened EIP-191)."""
+from fastapi import APIRouter, Depends, Header, Response
 from sqlmodel import Session
 
 from ..database import get_session
@@ -19,14 +19,24 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/nonce", response_model=AuthNonceOut)
-def nonce(req: AuthNonceRequest, session: Session = Depends(get_session)):
-    raw, record = issue_nonce(session, req.address)
+def nonce(
+    req: AuthNonceRequest,
+    session: Session = Depends(get_session),
+    origin: str | None = Header(default=None),
+):
+    raw, record = issue_nonce(session, req.address, origin=origin, action=req.action)
     return AuthNonceOut(nonce=raw, message=record.message, expires_at=record.expires_at)
 
 
 @router.post("/verify", response_model=AuthSessionOut)
-def verify(req: AuthVerifyRequest, session: Session = Depends(get_session)):
-    raw, record = verify_signature(session, req.address, req.nonce, req.signature)
+def verify(
+    req: AuthVerifyRequest,
+    session: Session = Depends(get_session),
+    origin: str | None = Header(default=None),
+):
+    raw, record = verify_signature(
+        session, req.address, req.nonce, req.signature, origin=origin, action=req.action
+    )
     return AuthSessionOut(
         token=raw, address=record.address, scopes=record.scopes.split(","), expires_at=record.expires_at,
     )

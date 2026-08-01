@@ -485,6 +485,13 @@ class AuthNonce(SQLModel, table=True):
     expires_at: datetime = Field(index=True)
     used_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
+    # Plan 5 hardened EIP-191 challenge binding.
+    domain: str = Field(default="")
+    origin: str = Field(default="")
+    action: str = Field(default="sign-in")
+    issued_at: Optional[datetime] = Field(default=None)
+    content_hash: str = Field(default="", index=True)
+    session_ref: Optional[str] = Field(default=None)
 
 
 class UserSession(SQLModel, table=True):
