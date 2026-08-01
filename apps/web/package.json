@@ -7,12 +7,17 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "scan:secrets": "node scripts/scan-bundle-secrets.mjs out",
+    "scan:no-paper": "node ../../scripts/scan-no-paper.mjs",
+    "check:client-drift": "node ../../packages/purp-client/scripts/check-drift.mjs",
     "pages:build": "next build",
     "pages:preview": "next build && wrangler pages dev out",
-    "pages:deploy": "next build && wrangler pages deploy out",
-    "scan:no-paper": "node ../../scripts/scan-no-paper.mjs"
+    "pages:deploy": "next build && wrangler pages deploy out"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.59.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.25.0",
     "next": "^14.2.35",
@@ -22,13 +27,22 @@
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/jest-dom": "^6.5.0",
+    "@testing-library/react": "^16.0.1",
+    "@testing-library/user-event": "^14.5.2",
     "@types/node": "20.14.10",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.0",
+    "@vitejs/plugin-react": "^4.3.2",
     "autoprefixer": "10.4.19",
+    "jsdom": "^25.0.1",
+    "msw": "^2.4.9",
     "postcss": "8.4.39",
     "tailwindcss": "3.4.6",
     "typescript": "5.5.3",
+    "vitest": "^2.1.2",
     "wrangler": "4.42.0"
   }
 }
