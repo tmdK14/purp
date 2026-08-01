@@ -107,12 +107,18 @@ class OrderPreparationGateway:
         request: OrderPreparationRequest,
         *,
         market_meta: MarketMeta,
+        lease: "FencedLease | None" = None,
+        now: "datetime | None" = None,
     ) -> PreparedOrder:
-        # Plan 3 wiring TODO: the caller must hold the per-agent fencing lease and
-        # this method must call agent_lock.validate(lease) before allocating the
-        # client_order_index and before persisting, so a stale worker cannot
-        # prepare an order after losing its lease. Not enforced here because no
-        # production caller reaches preparation in Plan 2.
+        # Plan 3 fencing: when a per-agent lease is supplied, validate it before
+        # allocating the client_order_index and before persisting, so a stale
+        # worker cannot prepare an order after losing its lease. The isolated
+        # signer independently re-reads and re-validates the fencing generation
+        # (including a pre-send compare-and-set) as the authoritative check.
+        if lease is not None:
+            from app.trading.coordination.agent_lock import validate as _validate_lease
+
+            _validate_lease(session, lease, now or datetime.now(timezone.utc))
         is_ask = request.side == "sell"
 
         # 1) Protected-order validation (marketable_limit, reduce-only reversal,

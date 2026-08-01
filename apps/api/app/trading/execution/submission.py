@@ -58,11 +58,12 @@ class VenueSubmissionGateway:
     async def submit(
         self, session: Session, order: VenueOrder, signed: SignedOrderRequest
     ) -> SubmissionOutcome:
-        # Plan 3 wiring TODO: the caller must hold the per-agent fencing lease and
-        # this method must call agent_lock.validate(lease) before transmitting and
-        # again before applying the acknowledgement, so a stale worker cannot
-        # submit or record a result after losing its lease. Not enforced here
-        # because this gateway has no production wiring in Plan 2.
+        # Plan 3: sign-and-submit now happens INSIDE the isolated signer
+        # boundary (services/signer VenueSigner), which independently re-reads
+        # the fencing generation and applies a pre-send compare-and-set. This
+        # Plan 2 gateway is retained only for the local, non-signing test path
+        # and remains NOT production-wired (no route or worker constructs it);
+        # a production submission cannot occur here.
         # Refuse anything that is not a freshly SIGNED order. This is what makes
         # a duplicate queue delivery or a worker restart safe: a SUBMITTED,
         # ACKNOWLEDGED, or UNKNOWN order cannot transition back to SUBMITTED, so
