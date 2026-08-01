@@ -212,6 +212,42 @@
         "title": "ActivityPageOut",
         "type": "object"
       },
+      "AddWalletNonceRequest": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "AddWalletNonceRequest",
+        "type": "object"
+      },
+      "AddWalletVerifyRequest": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "nonce",
+          "signature"
+        ],
+        "title": "AddWalletVerifyRequest",
+        "type": "object"
+      },
       "AdminControlRequest": {
         "description": "Base request body every admin-control endpoint extends.",
         "properties": {
@@ -10648,6 +10684,19 @@
         "title": "RegimeSummary",
         "type": "object"
       },
+      "RemoveWalletRequest": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "RemoveWalletRequest",
+        "type": "object"
+      },
       "RiskDecisionOut": {
         "properties": {
           "decision": {
@@ -14045,6 +14094,28 @@
         "title": "VenueOut",
         "type": "object"
       },
+      "WalletBindingOut": {
+        "properties": {
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "title": "Verified At"
+          },
+          "wallet_address": {
+            "title": "Wallet Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_address",
+          "is_primary",
+          "verified_at"
+        ],
+        "title": "WalletBindingOut",
+        "type": "object"
+      },
       "WalletLeaderboardEntry": {
         "properties": {
           "active_days": {
@@ -14186,6 +14257,22 @@
           "reason"
         ],
         "title": "WalletLeaderboardEntry",
+        "type": "object"
+      },
+      "WalletListOut": {
+        "properties": {
+          "wallets": {
+            "items": {
+              "$ref": "#/components/schemas/WalletBindingOut"
+            },
+            "title": "Wallets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "wallets"
+        ],
+        "title": "WalletListOut",
         "type": "object"
       },
       "WalletObservationRequest": {
@@ -15659,6 +15746,266 @@
           }
         },
         "summary": "Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/wallets": {
+      "get": {
+        "operationId": "get_wallets_auth_wallets_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Wallets",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/wallets/nonce": {
+      "post": {
+        "description": "Issue an add-wallet challenge for a NEW wallet, bound to the current\nsession (action='add-wallet'). Requires an authenticated session.",
+        "operationId": "add_wallet_nonce_auth_wallets_nonce_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddWalletNonceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthNonceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Wallet Nonce",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/wallets/remove": {
+      "post": {
+        "operationId": "delete_wallet_auth_wallets_remove_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveWalletRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Wallet",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/wallets/verify": {
+      "post": {
+        "description": "Verify a fresh signature from the new wallet and attach it to the current\nuser. A wallet already bound to another user is rejected.",
+        "operationId": "add_wallet_verify_auth_wallets_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddWalletVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Wallet Verify",
         "tags": [
           "auth"
         ]

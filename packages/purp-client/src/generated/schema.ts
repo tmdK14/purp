@@ -287,6 +287,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/wallets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Wallets */
+        get: operations["get_wallets_auth_wallets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wallets/nonce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Wallet Nonce
+         * @description Issue an add-wallet challenge for a NEW wallet, bound to the current
+         *     session (action='add-wallet'). Requires an authenticated session.
+         */
+        post: operations["add_wallet_nonce_auth_wallets_nonce_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wallets/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete Wallet */
+        post: operations["delete_wallet_auth_wallets_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wallets/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Wallet Verify
+         * @description Verify a fresh signature from the new wallet and attach it to the current
+         *     user. A wallet already bound to another user is rejected.
+         */
+        post: operations["add_wallet_verify_auth_wallets_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cohorts": {
         parameters: {
             query?: never;
@@ -4273,6 +4349,20 @@ export interface components {
             items: components["schemas"]["ActivityItemOut"][];
             /** Next Cursor */
             next_cursor: number | null;
+        };
+        /** AddWalletNonceRequest */
+        AddWalletNonceRequest: {
+            /** Address */
+            address: string;
+        };
+        /** AddWalletVerifyRequest */
+        AddWalletVerifyRequest: {
+            /** Address */
+            address: string;
+            /** Nonce */
+            nonce: string;
+            /** Signature */
+            signature: string;
         };
         /**
          * AdminControlRequest
@@ -8726,6 +8816,11 @@ export interface components {
             /** Thin Liquidity */
             thin_liquidity: number;
         };
+        /** RemoveWalletRequest */
+        RemoveWalletRequest: {
+            /** Address */
+            address: string;
+        };
         /** RiskDecisionOut */
         RiskDecisionOut: {
             /**
@@ -10079,6 +10174,15 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** WalletBindingOut */
+        WalletBindingOut: {
+            /** Is Primary */
+            is_primary: boolean;
+            /** Verified At */
+            verified_at: unknown;
+            /** Wallet Address */
+            wallet_address: string;
+        };
         /** WalletLeaderboardEntry */
         WalletLeaderboardEntry: {
             /** Active Days */
@@ -10121,6 +10225,11 @@ export interface components {
             venue_slug: string;
             /** Wallet Id */
             wallet_id: number;
+        };
+        /** WalletListOut */
+        WalletListOut: {
+            /** Wallets */
+            wallets: components["schemas"]["WalletBindingOut"][];
         };
         /** WalletObservationRequest */
         WalletObservationRequest: {
@@ -10890,6 +10999,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthSessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_wallets_auth_wallets_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_wallet_nonce_auth_wallets_nonce_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                origin?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWalletNonceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthNonceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_wallet_auth_wallets_remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveWalletRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_wallet_verify_auth_wallets_verify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                origin?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWalletVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletListOut"];
                 };
             };
             /** @description Validation Error */

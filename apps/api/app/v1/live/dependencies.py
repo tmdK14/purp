@@ -26,7 +26,14 @@ def to_http_exception(err: LiveApiError) -> HTTPException:
 
 
 def resolve_user_id(session: Session, address: str) -> int | None:
-    """Map an authenticated wallet address to the consumer user id (lowercased)."""
+    """Map an authenticated wallet to its authoritative user via the wallet-binding
+    model, so any of a user's verified wallets resolves the SAME user (and thus
+    the same agent ownership). Falls back to the legacy User row for safety."""
+    from app.services.wallet_binding import resolve_user_id_for_wallet
+
+    uid = resolve_user_id_for_wallet(session, address)
+    if uid is not None:
+        return uid
     user = session.exec(
         select(User).where(User.wallet_address == address.lower())
     ).first()

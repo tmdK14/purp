@@ -170,14 +170,13 @@ def verify_signature(
     if consumed.rowcount == 0:
         _fail("nonce already consumed")
 
-    # Never silently bind a wallet to a different user: the wallet identity is
-    # unique. Get-or-create the User for this wallet; never reassign.
-    from ..v1.models import User
+    # Resolve the authoritative user via the wallet-binding model (any verified
+    # wallet resolves the SAME user). First sign-in creates the identity + its
+    # ACTIVE primary binding; a wallet already bound to another user is never
+    # reassigned.
+    from .wallet_binding import ensure_primary_identity
 
-    user = session.exec(select(User).where(User.wallet_address == address)).first()
-    if user is None:
-        user = User(wallet_address=address, display_name="")
-        session.add(user)
+    ensure_primary_identity(session, address, _now())
 
     # Session rotation: invalidate any pre-authentication session reference, then
     # mint a fresh authenticated session.
@@ -197,6 +196,72 @@ def verify_signature(
     session.commit()
     session.refresh(user_session)
     return raw_token, user_session
+
+
+def verify_add_wallet(
+    session: Session,
+    *,
+    current_user_id: int,
+    address: str,
+    nonce: str,
+    signature: str,
+    origin: str | None = None,
+) -> "UserWalletBinding":  # type: ignore[name-defined]
+    """Verify a fresh signature from a NEW wallet (action='add-wallet') and attach
+    it to the current authenticated user. Does NOT mint a session."""
+    from .wallet_binding import add_wallet
+
+    address = normalize_address(address)
+    request_origin = origin or _canonical_origin()
+    record = session.exec(select(AuthNonce).where(AuthNonce.nonce_hash == _hash(nonce))).first()
+    if record is None or record.address != address or record.used_at is not None:
+        _fail("invalid or used nonce")
+    if record.action != "add-wallet":
+        _fail("challenge action is not add-wallet")
+    if _aware(record.expires_at) <= _now():
+        _fail("nonce expired")
+    try:
+        from eth_account import Account
+        from eth_account.messages import encode_defunct
+
+        recovered = Account.recover_message(
+            encode_defunct(text=record.message), signature=signature
+        ).lower()
+    except Exception as exc:  # noqa: BLE001
+        _fail("invalid signature")
+        raise HTTPException(status_code=401, detail="invalid signature") from exc
+
+    challenge = Challenge(
+        domain=record.domain, origin=record.origin, wallet_address=record.address,
+        nonce=nonce, issued_at=_aware(record.issued_at or record.created_at),
+        expires_at=_aware(record.expires_at), action=record.action,
+        session_id=record.session_ref,
+    )
+    try:
+        verify_challenge(
+            challenge, expected_domain=settings.auth_domain,
+            allowed_origins=frozenset({request_origin}) & allowed_origins(),
+            expected_wallet=address, expected_action="add-wallet", now=_now(),
+            nonce_seen=lambda n: False, recovered_wallet=recovered,
+        )
+    except ChallengeError as exc:
+        _fail(f"challenge rejected: {exc.code}")
+
+    consumed = session.execute(
+        update(AuthNonce)
+        .where(AuthNonce.id == record.id, AuthNonce.used_at.is_(None))
+        .values(used_at=_now())
+    )
+    if consumed.rowcount == 0:
+        _fail("nonce already consumed")
+
+    binding = add_wallet(session, user_id=current_user_id, new_address=address, now=_now())
+    session.add(AuditEvent(
+        actor_address=address, action="auth.add_wallet", resource_type="wallet_binding",
+        resource_id=str(binding.id),
+    ))
+    session.commit()
+    return binding
 
 
 @dataclass(frozen=True)

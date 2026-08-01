@@ -130,6 +130,48 @@ class User(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class UserWalletBinding(SQLModel, table=True):
+    """Authoritative user↔wallet binding (Plan 5 multi-wallet identity).
+
+    One user may hold multiple ACTIVE wallet bindings. A wallet is ACTIVE for at
+    most one user (a partial-unique index makes silent reassignment impossible).
+    Adding a wallet requires an explicit, session-authenticated add-wallet flow
+    plus a fresh signature from the wallet being added; the primary wallet never
+    changes automatically; the last ACTIVE wallet cannot be removed.
+    """
+
+    __tablename__ = "user_wallet_bindings"
+    __table_args__ = (
+        # A wallet is ACTIVE for at most one user.
+        Index(
+            "uq_wallet_binding_active",
+            "wallet_address",
+            unique=True,
+            sqlite_where=text("status='ACTIVE'"),
+            postgresql_where=text("status='ACTIVE'"),
+        ),
+        # One primary per user.
+        Index(
+            "uq_wallet_binding_primary",
+            "user_id",
+            unique=True,
+            sqlite_where=text("status='ACTIVE' AND is_primary=1"),
+            postgresql_where=text("status='ACTIVE' AND is_primary"),
+        ),
+        CheckConstraint("status IN ('ACTIVE','REMOVED')", name="ck_wallet_binding_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    wallet_address: str = Field(index=True)
+    is_primary: bool = Field(default=False)
+    status: str = Field(default="ACTIVE", index=True)
+    binding_version: int = Field(default=1)
+    verified_at: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
 class AgentVersion(SQLModel, table=True):
     __tablename__ = "agent_versions"
     __table_args__ = (
