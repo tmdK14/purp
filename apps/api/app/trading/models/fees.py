@@ -74,6 +74,9 @@ class RefundObligation(SQLModel, table=True):
     obligation_key: str
     environment: str = Field(index=True)
     user_id: int = Field(index=True)
+    # Plan 5 blocker 2: a refund obligation references the exact agent + fee event.
+    live_agent_id: Optional[int] = Field(default=None, index=True)
+    creation_fee_event_id: Optional[int] = Field(default=None, index=True)
     fee_intent_id: Optional[str] = Field(default=None, index=True)
     amount_base_units: int = Field(sa_column=Column(BigInteger(), nullable=False))
     reason: str

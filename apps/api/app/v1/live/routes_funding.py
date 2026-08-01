@@ -318,7 +318,7 @@ def creation_fee_status(
     # and take the most recent step event.
     events = ctx.session.exec(
         select(CreationFeeEvent).where(
-            CreationFeeEvent.user_id == ctx.user_id,
+            CreationFeeEvent.live_agent_id == ctx.live_agent.id,
             CreationFeeEvent.environment == env,
         )
     ).all()
@@ -331,7 +331,7 @@ def creation_fee_status(
     latest = max(events, key=lambda e: (e.created_at, e.id))
     refund = ctx.session.exec(
         select(RefundObligation).where(
-            RefundObligation.user_id == ctx.user_id,
+            RefundObligation.live_agent_id == ctx.live_agent.id,
             RefundObligation.environment == env,
             RefundObligation.fee_intent_id == latest.fee_intent_id,
         )
@@ -358,10 +358,14 @@ def open_creation_fee(
 ):
     try:
         def execute() -> CommandResult:
-            ev = open_fee_intent(
-                ctx.session, fee_intent_id=body.fee_intent_id,
-                environment=ctx.live_agent.environment, user_id=ctx.user_id, now=_now(),
-            )
+            try:
+                ev = open_fee_intent(
+                    ctx.session, fee_intent_id=body.fee_intent_id,
+                    environment=ctx.live_agent.environment, user_id=ctx.user_id,
+                    live_agent_id=ctx.live_agent.id, now=_now(),
+                )
+            except CreationFeeError as err:
+                raise LiveApiError(LiveErrorCode.VALIDATION_ERROR, str(err)) from err
             ref = f"creation_fee:{ev.fee_intent_id}:{ev.step}"
             return CommandResult(
                 status=201,
@@ -394,7 +398,8 @@ def track_creation_fee(
                 ev = advance_step(
                     ctx.session, fee_intent_id=body.fee_intent_id,
                     environment=ctx.live_agent.environment, user_id=ctx.user_id,
-                    step=body.step, now=_now(), tx_hash=body.tx_hash,
+                    live_agent_id=ctx.live_agent.id, step=body.step, now=_now(),
+                    tx_hash=body.tx_hash,
                 )
             except CreationFeeError as err:
                 raise LiveApiError(LiveErrorCode.VALIDATION_ERROR, str(err)) from err
@@ -427,7 +432,7 @@ def refund_obligations(
 ) -> list[LiveRefundObligationOut]:
     rows = ctx.session.exec(
         select(RefundObligation).where(
-            RefundObligation.user_id == ctx.user_id,
+            RefundObligation.live_agent_id == ctx.live_agent.id,
             RefundObligation.environment == ctx.live_agent.environment,
         )
     ).all()
@@ -456,7 +461,7 @@ def withdrawal_readiness(
     env = ctx.live_agent.environment
     owed = ctx.session.exec(
         select(RefundObligation).where(
-            RefundObligation.user_id == ctx.user_id,
+            RefundObligation.live_agent_id == ctx.live_agent.id,
             RefundObligation.environment == env,
             RefundObligation.status == "REFUND_OWED",
         )

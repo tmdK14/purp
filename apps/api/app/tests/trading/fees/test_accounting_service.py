@@ -130,23 +130,23 @@ def test_safe_but_no_mechanism_defers(session):
 
 # --- creation fee ----------------------------------------------------------- #
 def test_creation_fee_step_is_idempotent(session):
-    a = open_fee_intent(session, fee_intent_id="fi1", environment="mainnet", user_id=1, now=NOW)
-    b = open_fee_intent(session, fee_intent_id="fi1", environment="mainnet", user_id=1, now=NOW)
+    a = open_fee_intent(session, fee_intent_id="fi1", environment="mainnet", user_id=1, live_agent_id=1, now=NOW)
+    b = open_fee_intent(session, fee_intent_id="fi1", environment="mainnet", user_id=1, live_agent_id=1, now=NOW)
     assert a.id == b.id
     assert a.amount_base_units == CREATION_FEE_BASE_UNITS == 20_000_000
 
 
 def test_failure_after_payment_without_auto_refund_is_owed_not_refunded(session):
-    open_fee_intent(session, fee_intent_id="fi2", environment="mainnet", user_id=1, now=NOW)
+    open_fee_intent(session, fee_intent_id="fi2", environment="mainnet", user_id=1, live_agent_id=1, now=NOW)
     ob = fail_after_payment(
-        session, fee_intent_id="fi2", environment="mainnet", user_id=1,
+        session, fee_intent_id="fi2", environment="mainnet", user_id=1, live_agent_id=1,
         reason="provisioning_failed", auto_refund_supported=False, now=NOW,
     )
     assert ob.status == "REFUND_OWED"  # never described as a completed refund
     assert ob.refund_tx_hash is None
     # idempotent
     ob2 = fail_after_payment(
-        session, fee_intent_id="fi2", environment="mainnet", user_id=1,
+        session, fee_intent_id="fi2", environment="mainnet", user_id=1, live_agent_id=1,
         reason="provisioning_failed", auto_refund_supported=False, now=NOW,
     )
     assert ob2.id == ob.id

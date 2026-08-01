@@ -221,12 +221,12 @@ def test_creation_fee_status_live_ready_false_and_refund_distinct(h):
     aid = h.seed_agent(owner_user_id=uid, owner_address="0xowner",
                        environment="mainnet", subaccount_index=1)
     h.session.add(CreationFeeEvent(
-        fee_intent_id="fi-1", environment="mainnet", user_id=uid,
+        fee_intent_id="fi-1", environment="mainnet", user_id=uid, live_agent_id=aid,
         step="SETTLEMENT_VERIFIED", amount_base_units=20_000_000, created_at=NOW,
     ))
     # an OWED refund must never be reported as refunded
     h.session.add(RefundObligation(
-        obligation_key="ob-1", environment="mainnet", user_id=uid, fee_intent_id="fi-1",
+        obligation_key="ob-1", environment="mainnet", user_id=uid, live_agent_id=aid, fee_intent_id="fi-1",
         amount_base_units=20_000_000, reason="failure", status="REFUND_OWED",
         created_at=NOW, updated_at=NOW,
     ))
@@ -247,11 +247,11 @@ def test_creation_fee_status_refunded_distinct_from_owed(h):
     aid = h.seed_agent(owner_user_id=uid, owner_address="0xowner",
                        environment="mainnet", subaccount_index=1)
     h.session.add(CreationFeeEvent(
-        fee_intent_id="fi-2", environment="mainnet", user_id=uid,
+        fee_intent_id="fi-2", environment="mainnet", user_id=uid, live_agent_id=aid,
         step="FEE_FINALIZED", amount_base_units=20_000_000, created_at=NOW,
     ))
     h.session.add(RefundObligation(
-        obligation_key="ob-2", environment="mainnet", user_id=uid, fee_intent_id="fi-2",
+        obligation_key="ob-2", environment="mainnet", user_id=uid, live_agent_id=aid, fee_intent_id="fi-2",
         amount_base_units=20_000_000, reason="failure", status="REFUNDED",
         refund_tx_hash="0xrefund", created_at=NOW, updated_at=NOW,
     ))
@@ -300,7 +300,7 @@ def test_refund_obligations_owed_not_labelled_refunded(h):
     aid = h.seed_agent(owner_user_id=uid, owner_address="0xowner",
                        environment="mainnet", subaccount_index=1)
     h.session.add(RefundObligation(
-        obligation_key="ob-owed", environment="mainnet", user_id=uid,
+        obligation_key="ob-owed", environment="mainnet", user_id=uid, live_agent_id=aid,
         amount_base_units=20_000_000, reason="failure", status="REFUND_OWED",
         created_at=NOW, updated_at=NOW,
     ))
@@ -341,7 +341,7 @@ def test_withdrawal_readiness_fee_obligation_triggers_manual_review(h):
     aid = h.seed_agent(owner_user_id=uid, owner_address="0xowner",
                        environment="mainnet", state="HALTED", subaccount_index=1)
     h.session.add(RefundObligation(
-        obligation_key="ob-mr", environment="mainnet", user_id=uid,
+        obligation_key="ob-mr", environment="mainnet", user_id=uid, live_agent_id=aid,
         amount_base_units=20_000_000, reason="failure", status="REFUND_OWED",
         created_at=NOW, updated_at=NOW,
     ))

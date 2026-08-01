@@ -40,12 +40,33 @@ def _record_step(
     fee_intent_id: str,
     environment: str,
     user_id: int,
+    live_agent_id: int,
     step: str,
-    live_agent_id: Optional[int] = None,
     tx_hash: Optional[str] = None,
     detail: Optional[str] = None,
     now: datetime,
 ) -> CreationFeeEvent:
+    if live_agent_id is None:
+        raise CreationFeeError("live_agent_id is required for creation-fee events")
+    # A fee_intent_id belongs to exactly ONE agent: any existing event for this
+    # fee_intent_id must share the same agent (never cross-agent).
+    prior = session.exec(
+        select(CreationFeeEvent).where(CreationFeeEvent.fee_intent_id == fee_intent_id)
+    ).all()
+    for p in prior:
+        if p.live_agent_id is not None and p.live_agent_id != live_agent_id:
+            raise CreationFeeError("fee_intent_id already bound to a different agent")
+    # One payment transaction cannot satisfy two agents.
+    if tx_hash is not None:
+        clashing = session.exec(
+            select(CreationFeeEvent).where(
+                CreationFeeEvent.tx_hash == tx_hash,
+                CreationFeeEvent.environment == environment,
+            )
+        ).all()
+        for c in clashing:
+            if c.live_agent_id is not None and c.live_agent_id != live_agent_id:
+                raise CreationFeeError("payment tx already applied to a different agent")
     # Idempotent: (fee_intent_id, step) is unique; return the existing row.
     existing = session.exec(
         select(CreationFeeEvent).where(
@@ -67,20 +88,20 @@ def _record_step(
     return ev
 
 
-def open_fee_intent(session, *, fee_intent_id, environment, user_id, now) -> CreationFeeEvent:
+def open_fee_intent(session, *, fee_intent_id, environment, user_id, live_agent_id, now) -> CreationFeeEvent:
     return _record_step(
         session, fee_intent_id=fee_intent_id, environment=environment,
-        user_id=user_id, step="FEE_INTENT", now=now,
+        user_id=user_id, live_agent_id=live_agent_id, step="FEE_INTENT", now=now,
     )
 
 
-def advance_step(session, *, fee_intent_id, environment, user_id, step, now,
-                 live_agent_id=None, tx_hash=None, detail=None) -> CreationFeeEvent:
+def advance_step(session, *, fee_intent_id, environment, user_id, live_agent_id, step, now,
+                 tx_hash=None, detail=None) -> CreationFeeEvent:
     if step not in _STEP_ORDER:
         raise CreationFeeError(f"unknown creation-fee step {step!r}")
     return _record_step(
         session, fee_intent_id=fee_intent_id, environment=environment, user_id=user_id,
-        step=step, live_agent_id=live_agent_id, tx_hash=tx_hash, detail=detail, now=now,
+        live_agent_id=live_agent_id, step=step, tx_hash=tx_hash, detail=detail, now=now,
     )
 
 
@@ -90,18 +111,22 @@ def fail_after_payment(
     fee_intent_id: str,
     environment: str,
     user_id: int,
+    live_agent_id: int,
     reason: str,
     auto_refund_supported: bool,
     refund_tx_hash: Optional[str] = None,
     now: datetime,
 ) -> RefundObligation:
     """Record the failure and either an automatic refund or an immutable
-    REFUND_OWED obligation. Idempotent by obligation key."""
-    _record_step(
+    REFUND_OWED obligation, referencing the exact agent + fee event. Idempotent
+    by obligation key (which includes the agent)."""
+    if live_agent_id is None:
+        raise CreationFeeError("live_agent_id is required")
+    failed_event = _record_step(
         session, fee_intent_id=fee_intent_id, environment=environment,
-        user_id=user_id, step="FAILED", detail=reason, now=now,
+        user_id=user_id, live_agent_id=live_agent_id, step="FAILED", detail=reason, now=now,
     )
-    obligation_key = f"creation_fee_refund:{environment}:{fee_intent_id}"
+    obligation_key = f"creation_fee_refund:{environment}:{live_agent_id}:{fee_intent_id}"
     existing = session.exec(
         select(RefundObligation).where(RefundObligation.obligation_key == obligation_key)
     ).first()
@@ -114,13 +139,15 @@ def fail_after_payment(
         status, tx = "REFUND_OWED", None
     ob = RefundObligation(
         obligation_key=obligation_key, environment=environment, user_id=user_id,
+        live_agent_id=live_agent_id, creation_fee_event_id=failed_event.id,
         fee_intent_id=fee_intent_id, amount_base_units=CREATION_FEE_BASE_UNITS,
         reason=reason, status=status, refund_tx_hash=tx, created_at=now, updated_at=now,
     )
     session.add(ob)
     _record_step(
         session, fee_intent_id=fee_intent_id, environment=environment,
-        user_id=user_id, step="REFUND_OWED" if status == "REFUND_OWED" else "FAILED",
+        user_id=user_id, live_agent_id=live_agent_id,
+        step="REFUND_OWED" if status == "REFUND_OWED" else "FAILED",
         detail=f"refund status={status}", now=now,
     )
     session.commit()
