@@ -21,4 +21,4 @@ into the isolated signer environment with no heavy transitive dependencies.
 
 # Bump on ANY change to the enforced rules, contracts, or calculations here.
 # Recorded in every RiskEvaluation and SignerDecision.
-RULESET_VERSION = "1.0.0"
+RULESET_VERSION = "1.1.0"  # evaluator rules + emergency planner now part of the enforced set
