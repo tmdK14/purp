@@ -182,6 +182,7 @@ def _create_baseline_tables(target_engine) -> None:
     historical.create_all(target_engine, checkfirst=True)
 
     markets_pre_existing = "markets" in set(inspect(target_engine).get_table_names())
+    auth_nonces_pre_existing = "auth_nonces" in set(inspect(target_engine).get_table_names())
     SQLModel.metadata.create_all(
         target_engine,
         tables=[
@@ -203,6 +204,21 @@ def _create_baseline_tables(target_engine) -> None:
         if "admin_disabled" in markets_columns:
             with target_engine.begin() as conn:
                 conn.execute(text("ALTER TABLE markets DROP COLUMN admin_disabled"))
+    # live08authhard01 (Plan 5) adds the hardened-challenge columns to the
+    # pre-Alembic ``auth_nonces`` baseline table. A freshly-created baseline
+    # built from today's model would wrongly carry them and make live08 re-add
+    # (and fail on) columns that already exist — strip them so the synthetic
+    # baseline matches the true historical shape (never from a pre-existing DB).
+    if not auth_nonces_pre_existing:
+        an_columns = {c["name"] for c in inspect(target_engine).get_columns("auth_nonces")}
+        _an_added = ("domain", "origin", "action", "issued_at", "content_hash", "session_ref")
+        if any(col in an_columns for col in _an_added):
+            with target_engine.begin() as conn:
+                # Drop the dependent index before its column (SQLite requirement).
+                conn.execute(text("DROP INDEX IF EXISTS ix_auth_nonces_content_hash"))
+                for col in _an_added:
+                    if col in an_columns:
+                        conn.execute(text(f"ALTER TABLE auth_nonces DROP COLUMN {col}"))
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
