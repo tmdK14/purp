@@ -11,25 +11,32 @@ import { useEffectiveRisk, useAuthorizeAdditionalRisk } from "@/lib/live/hooks";
  * the effective limit — only an explicit additional-risk authorization deploys
  * it. A reduction takes effect immediately.
  */
+// Every parameter the user is approving must be an explicit, user-controlled
+// value — never a hidden fabricated default. Defaults are pre-filled but editable.
+const MANDATE_FIELDS = [
+  ["max_total_deployed_margin", "Max total deployed margin", "1000"],
+  ["max_leverage", "Max leverage", "3"],
+  ["max_position_notional_per_market", "Max notional / market", "1000"],
+  ["max_single_order_notional", "Max single-order notional", "500"],
+  ["daily_loss_halt", "Daily-loss halt", "200"],
+  ["max_drawdown", "Max drawdown", "300"],
+  ["normal_slippage_bps", "Normal slippage (bps)", "10"],
+  ["max_emergency_slippage_bps", "Max emergency slippage (bps)", "50"],
+] as const;
+
 export function RiskPanel({ agentId }: { agentId: number }) {
   const qc = useQueryClient();
   const risk = useEffectiveRisk(agentId);
   const authorize = useAuthorizeAdditionalRisk(agentId);
-  const [proposed, setProposed] = useState("");
+  const [fields, setFields] = useState<Record<string, string>>(
+    () => Object.fromEntries(MANDATE_FIELDS.map(([k, , def]) => [k, def]))
+  );
+  const setField = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
 
   const createMandate = useMutation({
-    mutationFn: (max_total_deployed_margin: string) =>
+    mutationFn: () =>
       purp.post<{ id: number }>(`/v1/live/agents/${agentId}/mandates`, {
-        body: {
-          max_leverage: "3",
-          max_position_notional_per_market: "1000",
-          max_total_deployed_margin,
-          max_single_order_notional: "500",
-          daily_loss_halt: "200",
-          max_drawdown: "300",
-          normal_slippage_bps: "10",
-          max_emergency_slippage_bps: "50",
-        },
+        body: { ...fields },
         idempotencyKey: newIdempotencyKey(),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["live", "agents", agentId, "effective-risk"] }),
@@ -62,17 +69,25 @@ export function RiskPanel({ agentId }: { agentId: number }) {
         </p>
       )}
 
+      <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="mandate-fields">
+        {MANDATE_FIELDS.map(([k, label]) => (
+          <label key={k} className="text-[11px] text-muted">
+            {label}
+            <input
+              aria-label={label}
+              data-testid={`mandate-${k}`}
+              value={fields[k]}
+              onChange={(e) => setField(k, e.target.value)}
+              className="mt-0.5 w-full rounded border px-2 py-1 text-xs text-foreground"
+            />
+          </label>
+        ))}
+      </div>
       <div className="mt-2 flex items-center gap-2">
-        <input
-          aria-label="Proposed ceiling"
-          value={proposed}
-          onChange={(e) => setProposed(e.target.value)}
-          className="w-32 rounded border px-2 py-1 text-xs"
-        />
         <button
           type="button"
           data-testid="approve-mandate"
-          onClick={() => createMandate.mutate(proposed)}
+          onClick={() => createMandate.mutate()}
           className="rounded border px-2 py-1 text-xs"
         >
           Step 1 · Approve mandate

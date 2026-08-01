@@ -34,8 +34,9 @@ test.describe("Live-agent lifecycle (testnet, mainnet-blocked)", () => {
   test("kill-switch stays visible and shows exposure while an incident is active", async ({ page, mockApi }) => {
     await mockApi({
       [`GET /v1/live/agents/${AGENT_ID}/emergency-status`]: (r) =>
-        json(r, { agent_id: AGENT_ID, state: "EMERGENCY_EXIT_INCOMPLETE", incident_active: true,
-          remaining_exposure: "1250.5", open_positions: 1, open_orders: 2 }),
+        json(r, { state: "EMERGENCY_EXIT_INCOMPLETE", remaining_exposure: "1250.5",
+          signer_available: true, venue_available: true, stale_pricing: true, next_retry_at: null,
+          current_emergency_slippage_bps: null, max_approved_slippage_bps: null }),
     });
     await page.goto("/agent/?id=1");
     const kill = page.getByTestId("kill-switch");

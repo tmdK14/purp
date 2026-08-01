@@ -16,7 +16,7 @@
  * - a 401 triggers `onSessionExpired` (never silently swallowed).
  */
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PurpApiError, purp, apiBaseUrl } from "../purp";
 
 export type Environment = "testnet" | "mainnet";
@@ -48,7 +48,18 @@ function readIdentity(): { token: string | null; address: string | null } {
 }
 
 function makeQueryClient(onSessionExpired: () => void) {
+  const on401 = (err: unknown) => {
+    if (err instanceof PurpApiError && err.status === 401) {
+      onSessionExpired();
+      return true;
+    }
+    return false;
+  };
   return new QueryClient({
+    // A 401 on a COMMAND (halt/activation/recovery/revocation) must route the
+    // user to re-auth exactly like a 401 on a read — never be swallowed into a
+    // generic mutation error.
+    mutationCache: new MutationCache({ onError: (err) => { on401(err); } }),
     defaultOptions: {
       queries: {
         staleTime: 0, // authoritative financial state is never optimistic

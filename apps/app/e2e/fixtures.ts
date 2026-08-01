@@ -44,9 +44,12 @@ export const fixtures = {
       { code: "EMERGENCY_AUTHORITY_GRANTED", status: "PENDING", blocked_required: false, user_action_available: true },
     ],
   }),
+  // Matches LiveEmergencyStatusOut: no exposure, signer/venue healthy, pricing
+  // fresh, no pending retry → the kill-switch is dormant but still rendered.
   emergencyStatus: () => ({
-    agent_id: AGENT_ID, incident_active: false, halt_requested: false,
-    remaining_exposure: "0", open_positions: 0, open_orders: 0, emergency_exit_complete: true,
+    state: "IDLE", remaining_exposure: "0", signer_available: true, venue_available: true,
+    stale_pricing: false, current_emergency_slippage_bps: null, max_approved_slippage_bps: null,
+    next_retry_at: null,
   }),
 };
 
@@ -75,8 +78,9 @@ export const test = base.extend<{ mockApi: (overrides?: ApiMap) => Promise<void>
         [`GET /v1/live/agents/${AGENT_ID}/withdrawal-readiness`]: (r) =>
           json(r, { agent_id: AGENT_ID, ready: false, conditions: [] }),
         // Wallet identity: one primary wallet distinct from any funding wallet.
+        // Shape matches the WalletList contract ({ wallets: WalletBinding[] }).
         "GET /auth/wallets": (r) =>
-          json(r, [{ wallet_address: "0xowner", is_primary: true, status: "ACTIVE", verified_at: "2026-08-01T00:00:00Z" }]),
+          json(r, { wallets: [{ wallet_address: "0xowner", is_primary: true, verified_at: "2026-08-01T00:00:00Z" }] }),
       };
       const map = { ...defaults, ...overrides };
       // Intercept ALL API traffic (production host is baked into the export at

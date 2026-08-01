@@ -15,7 +15,16 @@ export function KillSwitch({ agentId }: { agentId: number }) {
   const remaining = data?.remaining_exposure ?? "0";
   const hasExposure = remaining !== "0" && remaining !== "0.000000000000000000";
   const incomplete = data?.state === "EMERGENCY_EXIT_INCOMPLETE";
-  const alwaysVisible = hasExposure || incomplete || data?.state === "EMERGENCY_EXIT";
+  // Stay visible for ANY unresolved condition per the contract: exposure, an
+  // incomplete/in-progress emergency exit, stale pricing (reconciliation not
+  // trusted), or a pending retry (an emergency action is still in flight — its
+  // result is not yet known).
+  const alwaysVisible =
+    hasExposure ||
+    incomplete ||
+    data?.state === "EMERGENCY_EXIT" ||
+    data?.stale_pricing === true ||
+    !!data?.next_retry_at;
 
   return (
     <div

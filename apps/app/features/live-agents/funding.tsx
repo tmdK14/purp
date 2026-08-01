@@ -36,17 +36,27 @@ export function Funding({ agentId, connectedWallet, connectedChainId }: {
   connectedWallet?: string;
   connectedChainId?: number;
 }) {
-  const { environment } = useLive();
+  const { environment, hasSession } = useLive();
   const [amount, setAmount] = useState("");
   const [wallet, setWallet] = useState("");
   const [intent, setIntent] = useState<FundingIntent | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
 
+  // Base units are exact integers. Never coerce through JS Number where a large
+  // value (18-dp tokens, or 6-dp above ~9e9) would silently round — reject any
+  // amount that would lose precision instead of corrupting the money path.
+  const amountRaw = amount.trim();
+  const amountValid =
+    /^[0-9]+$/.test(amountRaw) &&
+    amountRaw !== "0" &&
+    Number.isSafeInteger(Number(amountRaw)) &&
+    String(Number(amountRaw)) === amountRaw;
+
   const create = useMutation({
     mutationFn: () =>
       purp.post<FundingIntent>(`/v1/live/agents/${agentId}/funding/intents`, {
-        body: { amount_base_units: Number(amount), intent_nonce: newIdempotencyKey(), user_wallet: wallet },
+        body: { amount_base_units: Number(amountRaw), intent_nonce: newIdempotencyKey(), user_wallet: wallet },
         idempotencyKey: newIdempotencyKey(),
       }),
     onSuccess: (i) => { setIntent(i); setUnavailable(null); setAgreed(false); },
@@ -62,25 +72,33 @@ export function Funding({ agentId, connectedWallet, connectedChainId }: {
   const status = useQuery<DepositStatus>({
     queryKey: ["live", "agents", agentId, "deposit", intent?.intent_id],
     queryFn: () => purp.get<DepositStatus>(`/v1/live/agents/${agentId}/funding/intents/${intent!.intent_id}`),
-    enabled: !!intent,
+    enabled: hasSession && !!intent,
     refetchInterval: 5000,
   });
 
   // Local pre-submission verification: the connected wallet + chain must EXACTLY
   // match the intent (the wallet field IS the intent's user_wallet) before the
-  // wallet is asked to sign.
-  const walletMismatch = !!intent && !!connectedWallet && wallet.toLowerCase() !== connectedWallet.toLowerCase();
-  const chainMismatch = !!intent && connectedChainId !== undefined && connectedChainId !== intent.chain_id;
+  // wallet is asked to sign. FAIL CLOSED: if the connected wallet/chain are not
+  // known (no connector wired), treat that as a mismatch — never as "no mismatch".
+  const connectionKnown = !!connectedWallet && connectedChainId !== undefined;
+  const walletMismatch =
+    !!intent && (!connectionKnown || wallet.toLowerCase() !== (connectedWallet ?? "").toLowerCase());
+  const chainMismatch = !!intent && (!connectionKnown || connectedChainId !== intent.chain_id);
 
   return (
     <section data-testid="funding" aria-label="USDG funding">
       <div className="flex gap-2">
         <input aria-label="Amount (base units)" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40 rounded border px-2 py-1 text-xs" />
         <input aria-label="Your wallet" value={wallet} onChange={(e) => setWallet(e.target.value)} className="flex-1 rounded border px-2 py-1 text-xs" />
-        <button type="button" data-testid="create-funding" disabled={create.isPending} onClick={() => create.mutate()} className="rounded bg-black px-2 py-1 text-xs text-white disabled:opacity-50">
+        <button type="button" data-testid="create-funding" disabled={create.isPending || !amountValid || !wallet.trim()} onClick={() => create.mutate()} className="rounded bg-black px-2 py-1 text-xs text-white disabled:opacity-50">
           Create deposit intent
         </button>
       </div>
+      {amountRaw !== "" && !amountValid && (
+        <p data-testid="amount-invalid" className="mt-1 text-[11px] text-red-600">
+          Enter the exact whole number of base units (no decimals); amounts that would lose precision are rejected.
+        </p>
+      )}
 
       {unavailable && (
         <p data-testid="funding-unavailable" className="mt-2 rounded bg-amber-500/15 px-2 py-1 text-xs text-amber-700">
@@ -104,8 +122,9 @@ export function Funding({ agentId, connectedWallet, connectedChainId }: {
           </dl>
           {(walletMismatch || chainMismatch) && (
             <p data-testid="mismatch" className="mt-1 text-red-600">
-              {chainMismatch ? "Wrong network — switch to the required chain. " : ""}
-              {walletMismatch ? "Connected wallet does not match the intent." : ""}
+              {!connectionKnown
+                ? "Connect your funding wallet so the network and address can be verified before signing."
+                : `${chainMismatch ? "Wrong network — switch to the required chain. " : ""}${walletMismatch ? "Connected wallet does not match the intent." : ""}`}
             </p>
           )}
           <label className="mt-1 flex items-center gap-2">

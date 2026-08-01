@@ -5,11 +5,12 @@ import { purp, newIdempotencyKey, PurpApiError } from "@/lib/purp";
 import { useLive } from "@/lib/live/provider";
 
 export function EmailVerification() {
-  const { environment } = useLive();
+  const { environment, hasSession } = useLive();
   const qc = useQueryClient();
   const readiness = useQuery({
     queryKey: ["live", "email-readiness", environment],
     queryFn: () => purp.get<{ verified: boolean }>("/v1/live/email-readiness", { query: { environment } }),
+    enabled: hasSession, // never fetch before a session exists
   });
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");

@@ -27,7 +27,6 @@ export function Dashboard({ agentId }: { agentId: number }) {
   const risk = useEffectiveRisk(agentId);
 
   const fresh = balances.data?.reconciliation_fresh ?? false;
-  const venueFees = (fills.data ?? []).reduce((_s, _f) => _s, "0"); // shown per-fill; not summed locally
 
   return (
     <section data-testid="dashboard" aria-label="Live agent dashboard">
