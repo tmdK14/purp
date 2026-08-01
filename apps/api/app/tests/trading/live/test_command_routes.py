@@ -125,3 +125,33 @@ def test_command_cross_owner_denied(h):
     r = c.post(f"/v1/live/agents/{aid}/halt", json={"reason": "x"},
                headers={"Idempotency-Key": "halt-777777"})
     assert r.status_code == 403 and r.json()["detail"]["code"] == "AGENT_ACCESS_DENIED"
+
+
+def test_halt_persists_incident_and_progress_reflects_it(h):
+    from app.database import get_session
+    from app.services.auth import Principal, require_wallet_principal
+    from app.trading.models.signer import HaltIncident
+    from app.v1.live.routes_emergency import router as emergency_router
+    from sqlmodel import select
+    uid = h.seed_user(address="0xowner")
+    aid = h.seed_agent(owner_user_id=uid, owner_address="0xowner", environment="mainnet",
+                       state="ACTIVE", subaccount_index=1)
+    app = FastAPI()
+    app.include_router(cmd_router)
+    app.include_router(emergency_router)
+    app.dependency_overrides[get_session] = lambda: (yield h.session)
+    app.dependency_overrides[require_wallet_principal] = lambda: Principal(
+        address="0xowner", scopes=frozenset({"*"}), session_id=1)
+    c = TestClient(app, raise_server_exceptions=True)
+    r = c.post(f"/v1/live/agents/{aid}/halt", json={"reason": "user stop"},
+               headers={"Idempotency-Key": "halt-persist-1"})
+    assert r.status_code == 200
+    # An authoritative open HaltIncident was recorded (not a fake success).
+    incidents = h.session.exec(
+        select(HaltIncident).where(HaltIncident.live_agent_id == aid)
+    ).all()
+    assert len(incidents) == 1
+    assert incidents[0].trigger == "USER_KILL_SWITCH" and incidents[0].resolved is False
+    # halt/progress reflects the open incident.
+    prog = c.get(f"/v1/live/agents/{aid}/halt/progress").json()
+    assert prog["resolved"] is False and prog["state"] == "HALTED"

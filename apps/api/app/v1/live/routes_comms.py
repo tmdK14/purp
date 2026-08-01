@@ -107,7 +107,7 @@ def test_push(
         def execute() -> CommandResult:
             try:
                 record_successful_test(session, environment=environment, provider=body.provider,
-                                       endpoint_ref=body.endpoint_ref, now=_now())
+                                       endpoint_ref=body.endpoint_ref, now=_now(), user_id=user_id)
             except (LookupError, ValueError) as exc:
                 raise LiveApiError(LiveErrorCode.VALIDATION_ERROR, str(exc))
             session.commit()
@@ -131,8 +131,13 @@ def revoke_push_subscription(
 ):
     try:
         def execute() -> CommandResult:
-            revoke_push(session, environment=environment, provider=body.provider,
-                        endpoint_ref=body.endpoint_ref, now=_now())
+            try:
+                revoke_push(session, environment=environment, provider=body.provider,
+                            endpoint_ref=body.endpoint_ref, now=_now(), user_id=user_id)
+            except LookupError:
+                # Idempotent no-op: nothing to revoke in THIS user's scope (a
+                # device that does not exist for the caller is never touched).
+                pass
             session.commit()
             ref = f"push_revoke:{body.provider}:{body.endpoint_ref}"
             return CommandResult(status=200, body={"ok": True, "operation_reference": ref},

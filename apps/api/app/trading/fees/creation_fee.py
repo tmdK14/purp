@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.trading.models.fees import CreationFeeEvent, RefundObligation
@@ -83,7 +84,12 @@ def _record_step(
         created_at=now,
     )
     session.add(ev)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        # DB-level cross-agent guard raced us (duplicate payment tx or step).
+        session.rollback()
+        raise CreationFeeError("creation-fee conflict (payment tx or step already applied)") from exc
     session.refresh(ev)
     return ev
 

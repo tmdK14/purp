@@ -101,3 +101,21 @@ def test_cross_owner_creation_fee_denied(h):
     r = c.post(f"/v1/live/agents/{a}/creation-fee", json={"fee_intent_id": "x"},
                headers={"Idempotency-Key": "att-123456"})
     assert r.status_code == 403 and r.json()["detail"]["code"] == "AGENT_ACCESS_DENIED"
+
+
+def test_db_index_blocks_duplicate_payment_tx(session):
+    # DB-level guarantee (not just app check): the same (environment, tx_hash)
+    # cannot be inserted twice, so one payment tx can never satisfy two agents.
+    from sqlalchemy.exc import IntegrityError
+    session.add(CreationFeeEvent(
+        fee_intent_id="fiA", environment="mainnet", user_id=1, live_agent_id=10,
+        step="SETTLEMENT_VERIFIED", amount_base_units=20_000_000, tx_hash="0xsame",
+    ))
+    session.commit()
+    session.add(CreationFeeEvent(
+        fee_intent_id="fiB", environment="mainnet", user_id=1, live_agent_id=20,
+        step="SETTLEMENT_VERIFIED", amount_base_units=20_000_000, tx_hash="0xsame",
+    ))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()

@@ -30,15 +30,18 @@ class ReplaceResult:
 
 
 def _find(
-    session: Session, *, environment: str, provider: str, endpoint_ref: str
+    session: Session, *, environment: str, provider: str, endpoint_ref: str,
+    user_id: int | None = None,
 ) -> PushSubscription | None:
-    return session.exec(
-        select(PushSubscription).where(
-            PushSubscription.environment == environment,
-            PushSubscription.provider == provider,
-            PushSubscription.endpoint_ref == endpoint_ref,
-        )
-    ).first()
+    stmt = select(PushSubscription).where(
+        PushSubscription.environment == environment,
+        PushSubscription.provider == provider,
+        PushSubscription.endpoint_ref == endpoint_ref,
+    )
+    if user_id is not None:
+        # Scope to the caller so a user can never test/revoke another user's device.
+        stmt = stmt.where(PushSubscription.user_id == user_id)
+    return session.exec(stmt).first()
 
 
 def register_subscription(
@@ -72,10 +75,16 @@ def record_successful_test(
     provider: str,
     endpoint_ref: str,
     now: datetime,
+    user_id: int | None = None,
 ) -> PushSubscription:
-    """Mark a subscription TESTED after a real delivery test succeeded."""
+    """Mark a subscription TESTED after a real delivery test succeeded.
+
+    When ``user_id`` is provided the lookup is scoped to that user, so one user
+    can never mark another user's device TESTED (cross-tenant readiness forgery).
+    """
     record = _find(
-        session, environment=environment, provider=provider, endpoint_ref=endpoint_ref
+        session, environment=environment, provider=provider, endpoint_ref=endpoint_ref,
+        user_id=user_id,
     )
     if record is None:
         raise LookupError("push subscription not found")
@@ -96,10 +105,13 @@ def revoke(
     provider: str,
     endpoint_ref: str,
     now: datetime,
+    user_id: int | None = None,
 ) -> PushSubscription:
-    """Revoke a single device subscription (idempotent)."""
+    """Revoke a single device subscription (idempotent). Scoped to ``user_id``
+    when provided so a user cannot revoke another user's device."""
     record = _find(
-        session, environment=environment, provider=provider, endpoint_ref=endpoint_ref
+        session, environment=environment, provider=provider, endpoint_ref=endpoint_ref,
+        user_id=user_id,
     )
     if record is None:
         raise LookupError("push subscription not found")

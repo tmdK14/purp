@@ -201,7 +201,20 @@ def request_halt(
     # Halt is available regardless of readiness/activation state (emergency path).
     try:
         def execute() -> CommandResult:
-            ref = f"halt:{ctx.live_agent.id}:{int(_now().timestamp())}"
+            from app.trading.models.signer import HaltIncident
+            # Persist the user's kill-switch request as an authoritative, open
+            # HaltIncident so the Plan 3 halt engine can consume it and
+            # GET /halt/progress reflects it (not a fake success).
+            incident = HaltIncident(
+                live_agent_id=ctx.live_agent.id, trigger="USER_KILL_SWITCH",
+                severity="critical", requires_manual_recovery=False,
+                detail_json={"reason": body.reason, "requested_by": ctx.user_id},
+                resolved=False, created_at=_now(),
+            )
+            ctx.session.add(incident)
+            ctx.session.commit()
+            ctx.session.refresh(incident)
+            ref = f"halt_incident:{incident.id}"
             return CommandResult(status=200, body={"ok": True, "operation_reference": ref},
                                  domain_key=ref, operation_reference=ref)
         _, data = run_idempotent(

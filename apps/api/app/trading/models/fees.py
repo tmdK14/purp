@@ -18,7 +18,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import BigInteger, CheckConstraint, Column, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, Column, Index, String, UniqueConstraint
+from sqlalchemy import text as sa_text
 from sqlmodel import Field, SQLModel
 
 from app.v1.models import decimal_field, utcnow
@@ -42,6 +43,15 @@ class CreationFeeEvent(SQLModel, table=True):
     __tablename__ = "live_creation_fee_events"
     __table_args__ = (
         UniqueConstraint("fee_intent_id", "step", name="uq_creation_fee_step"),
+        # DB-level cross-agent guard (Plan 5 review M2): one payment tx can never
+        # be applied twice, so it cannot satisfy two agents even under a race.
+        Index(
+            "uq_creation_fee_tx",
+            "environment", "tx_hash",
+            unique=True,
+            sqlite_where=sa_text("tx_hash IS NOT NULL"),
+            postgresql_where=sa_text("tx_hash IS NOT NULL"),
+        ),
         CheckConstraint(_ENV_CHECK, name="ck_creation_fee_environment"),
         CheckConstraint(f"step IN ({_CREATION_FEE_STEP_LIST})", name="ck_creation_fee_step"),
         CheckConstraint("amount_base_units = 20000000", name="ck_creation_fee_amount"),
