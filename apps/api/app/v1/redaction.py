@@ -37,11 +37,18 @@ _SECRET_PATTERNS = (
         r")(?![A-Za-z0-9_-])"
     ),
 )
+# A field NAME is sensitive if it CONTAINS any of these tokens anywhere (not
+# only as a suffix). Case-insensitive, and ``[_-]?`` plus the (?i) flag cover
+# snake_case, kebab-case, and camelCase (private_key / private-key / privateKey).
+# Matching anywhere deliberately over-redacts field names like ``x_api_key_2``
+# rather than risk leaking a credential — the fail-safe direction. This governs
+# field-NAME redaction only; value-pattern redaction (_SECRET_PATTERNS) is
+# unchanged and remains the second line of defense.
 _SENSITIVE_FIELD = re.compile(
-    r"(?i)(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
+    r"(?i)(?:authorization|bearer|api[_-]?key|access[_-]?token|refresh[_-]?token|"
     r"token|token_hash|secret|password|plaintext|pepper|key_hash|"
-    # Live-trading Plan 1: raw signing material must never reach audit logs.
-    r"private[_-]?key|signing[_-]?key|mnemonic|seed[_-]?phrase|credential)$"
+    # Raw signing material must never reach audit logs (live-trading Plan 1/2).
+    r"private[_-]?key|signing[_-]?key|mnemonic|seed[_-]?phrase|seed|credential)"
 )
 
 

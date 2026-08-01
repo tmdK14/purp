@@ -319,11 +319,14 @@ def admin_vault_deposits_close_endpoint(
 @admin_controls_router.post(
     "/vaults/{vault_id}/deposits/open",
     operation_id="adminVaultDepositsOpen",
-    summary="Open a vault's deposits",
+    summary="Set a vault's local deposits flag",
     description=(
-        "Sets the vault's `deposits_enabled` flag to true, allowing new "
-        "deposit attempts on this vault. Idempotent: opening an already-open "
-        "vault under the same idempotency key replays the stored result."
+        "Sets the vault's local `deposits_enabled` flag to true. This is an "
+        "operator bookkeeping flag only: deposits themselves remain disabled "
+        "platform-wide (forward simulation was removed in Plan 1; live USDG "
+        "funding ships in Plan 4), so the deposit endpoints still refuse. "
+        "Idempotent: opening an already-open vault under the same idempotency "
+        "key replays the stored result."
     ),
 )
 def admin_vault_deposits_open_endpoint(

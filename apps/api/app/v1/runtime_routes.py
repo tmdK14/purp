@@ -475,19 +475,10 @@ def runtime_trade_intent(
                 "Execution is disabled: forward simulation was removed and "
                 "no live adapter is enabled",
             )
-            # Per-market admin kill switch (Phase 6 WS2 Task 10, control 8a):
-            # additional to -- never a replacement for -- the global paper-
-            # trading chokepoint above. Only open/increase is blocked here;
-            # reduce/close on a disabled market must keep flowing so a vault
-            # can still de-risk out of a market an operator just disabled,
-            # exactly like the global gate's reduce/close carve-out.
-            if _market_admin_disabled(session, request.market):
-                raise V1Error(
-                    409,
-                    ErrorCode.MARKET_DISABLED,
-                    "Market is disabled by an administrator",
-                    {"market": request.market},
-                )
+            # (Plan 2 cleanup) The per-market admin kill-switch check that used
+            # to sit here was unreachable after the unconditional refusal above
+            # and has been removed. When live execution ships, the market-
+            # disabled gate returns as an explicit check in the live path.
         # Live path: full risk -> execution orchestration, which owns its commit.
         # A readiness intent identified by either the header or the payload keeps
         # the Phase 2 structural-record behavior below and never executes.
