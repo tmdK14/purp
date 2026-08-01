@@ -70,5 +70,36 @@ mandatory historical/non-predictive labels.
    (`frame-ancestors`/`object-src`/`base-uri`/`form-action`) cannot break loading
    and already close the clickjacking + injection vectors.
 
+## Independent security & UX review
+
+An independent reviewer audited the wired frontend against the safety invariants.
+All actionable findings were fixed (commit `70530cc`) and locked with regression
+tests (`test/review-fixes.test.tsx`):
+
+- **H1 (High)** — funding wallet/chain guard was inert without connector props
+  (undefined → "no mismatch"). Now fails closed: unknown connection blocks
+  signing and prompts the user to connect the funding wallet.
+- **M2** — a 401 on a command (halt/activation/recovery/revocation) was swallowed;
+  now a `MutationCache.onError` routes 401 to `onSessionExpired` like reads do.
+- **M3** — funding base-units were coerced through JS `Number` (silent rounding
+  above 2^53); now non-integer/precision-losing amounts are rejected.
+- **M4** — `email-readiness` / funding `deposit-status` queries now gate on
+  `hasSession` (never fetch pre-session).
+- **L5** — kill-switch visibility now also reflects `stale_pricing` / pending
+  `next_retry_at` (real UNKNOWN-reconciliation signals).
+- **L6** — e2e `/auth/wallets` fixture corrected to the `WalletList` contract.
+- **L7** — mandate approval exposes every risk parameter as an explicit editable
+  input (no hidden fabricated defaults).
+- **L8** — emergency-gateway URL rejects empty/relative/same-origin values.
+
+Invariants confirmed upheld by the reviewer: no optimistic authoritative state;
+gateway independence; no secrets / dangerous DOM / client-built calldata;
+multi-wallet contract; UX honesty (UNKNOWN, REFUND_OWED, not-live-ready, backtest
+labels).
+
+## Final tallies
+
+47 apps/app unit tests · 3 apps/web tests · 11 Playwright E2E (incl. 3 axe scans).
+
 No backend changes were made in this frontend phase; the Plan 5 backend contract
 remains frozen (OpenAPI ↔ client drift-free).
