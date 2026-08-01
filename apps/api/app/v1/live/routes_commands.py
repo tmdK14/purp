@@ -92,7 +92,8 @@ def create_draft(
 # --------------------------------------------------------------------------- #
 # Funding intent (fail-closed registry)
 # --------------------------------------------------------------------------- #
-@router.post("/agents/{agent_id}/funding/intents", status_code=201)
+@router.post("/agents/{agent_id}/funding/intents", status_code=201,
+             response_model=S.LiveFundingIntentOut)
 def create_funding_intent(
     body: S.LiveFundingIntentIn,
     ctx: LiveAgentContext = Depends(live_agent_context),
@@ -123,8 +124,26 @@ def create_funding_intent(
                                        arg_types=("uint256", "uint256")),
                 expires_at=_now() + timedelta(minutes=30),
             )
-            intent, _ = create_deposit_intent(ctx.session, req, now=_now())
-            return CommandResult(status=201, body={"intent_id": intent.id},
+            intent, calls = create_deposit_intent(ctx.session, req, now=_now())
+            # Return the FULL verified projection (with the backend-generated
+            # approve+deposit calls) so the browser can render and verify the
+            # exact transaction before the user's wallet signs it. The frontend
+            # never builds calldata — it submits only what is returned here.
+            projection = {
+                "intent_id": intent.id, "environment": intent.environment,
+                "chain_id": intent.chain_id, "token_address": intent.token_address,
+                "token_decimals": intent.token_decimals,
+                "amount_base_units": intent.amount_base_units, "amount": str(intent.amount),
+                "spender": intent.spender, "destination_contract": intent.destination_contract,
+                "recipient_account_index": intent.recipient_account_index,
+                "registry_version": intent.registry_version,
+                "expires_at": intent.expires_at.isoformat(), "state": intent.state,
+                "calls": [
+                    {"kind": c.kind, "to": c.to, "selector": c.selector, "calldata": c.calldata}
+                    for c in calls
+                ],
+            }
+            return CommandResult(status=201, body=projection,
                                  domain_key=intent.idempotency_key,
                                  operation_reference=f"deposit_intent:{intent.id}")
 

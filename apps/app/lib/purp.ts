@@ -46,6 +46,7 @@ export function newIdempotencyKey(): string {
 export type AgentSummary = Schemas["LiveAgentSummaryOut"];
 export type AgentDetail = Schemas["LiveAgentDetailOut"];
 export type Readiness = Schemas["LiveReadinessOut"];
+export type FundingIntent = Schemas["LiveFundingIntentOut"];
 export type FundingIntentSummary = Schemas["LiveFundingIntentSummaryOut"];
 export type DepositStatus = Schemas["LiveDepositStatusOut"];
 export type Backtest = Schemas["LiveBacktestOut"];

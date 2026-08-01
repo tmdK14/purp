@@ -5715,6 +5715,39 @@
         "title": "LiveFillOut",
         "type": "object"
       },
+      "LiveFundingCallOut": {
+        "additionalProperties": false,
+        "properties": {
+          "calldata": {
+            "title": "Calldata",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "approve",
+              "deposit"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "selector": {
+            "title": "Selector",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "to",
+          "selector",
+          "calldata"
+        ],
+        "title": "LiveFundingCallOut",
+        "type": "object"
+      },
       "LiveFundingCreationFeeOpenIn": {
         "additionalProperties": false,
         "properties": {
@@ -5781,6 +5814,89 @@
           "user_wallet"
         ],
         "title": "LiveFundingIntentIn",
+        "type": "object"
+      },
+      "LiveFundingIntentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "amount_base_units": {
+            "title": "Amount Base Units",
+            "type": "integer"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/LiveFundingCallOut"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "chain_id": {
+            "title": "Chain Id",
+            "type": "integer"
+          },
+          "destination_contract": {
+            "title": "Destination Contract",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "intent_id": {
+            "title": "Intent Id",
+            "type": "integer"
+          },
+          "recipient_account_index": {
+            "title": "Recipient Account Index",
+            "type": "integer"
+          },
+          "registry_version": {
+            "title": "Registry Version",
+            "type": "integer"
+          },
+          "spender": {
+            "title": "Spender",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "token_address": {
+            "title": "Token Address",
+            "type": "string"
+          },
+          "token_decimals": {
+            "title": "Token Decimals",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "intent_id",
+          "environment",
+          "chain_id",
+          "token_address",
+          "token_decimals",
+          "amount_base_units",
+          "amount",
+          "spender",
+          "destination_contract",
+          "recipient_account_index",
+          "registry_version",
+          "expires_at",
+          "state",
+          "calls"
+        ],
+        "title": "LiveFundingIntentOut",
         "type": "object"
       },
       "LiveFundingIntentSummaryOut": {
@@ -28408,7 +28524,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LiveFundingIntentOut"
+                }
               }
             },
             "description": "Successful Response"

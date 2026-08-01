@@ -6706,6 +6706,20 @@ export interface components {
             /** Size */
             size: string;
         };
+        /** LiveFundingCallOut */
+        LiveFundingCallOut: {
+            /** Calldata */
+            calldata: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "approve" | "deposit";
+            /** Selector */
+            selector: string;
+            /** To */
+            to: string;
+        };
         /** LiveFundingCreationFeeOpenIn */
         LiveFundingCreationFeeOpenIn: {
             /** Fee Intent Id */
@@ -6728,6 +6742,40 @@ export interface components {
             intent_nonce: string;
             /** User Wallet */
             user_wallet: string;
+        };
+        /** LiveFundingIntentOut */
+        LiveFundingIntentOut: {
+            /** Amount */
+            amount: string;
+            /** Amount Base Units */
+            amount_base_units: number;
+            /** Calls */
+            calls: components["schemas"]["LiveFundingCallOut"][];
+            /** Chain Id */
+            chain_id: number;
+            /** Destination Contract */
+            destination_contract: string;
+            /** Environment */
+            environment: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Intent Id */
+            intent_id: number;
+            /** Recipient Account Index */
+            recipient_account_index: number;
+            /** Registry Version */
+            registry_version: number;
+            /** Spender */
+            spender: string;
+            /** State */
+            state: string;
+            /** Token Address */
+            token_address: string;
+            /** Token Decimals */
+            token_decimals: number;
         };
         /** LiveFundingIntentSummaryOut */
         LiveFundingIntentSummaryOut: {
@@ -17560,7 +17608,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LiveFundingIntentOut"];
                 };
             };
             /** @description Validation failed. Either shape, depending on the failing check. */
