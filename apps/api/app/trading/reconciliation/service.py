@@ -93,7 +93,7 @@ class Reconciler:
 
         # 2) Resolve order lifecycle: for each local order, look at authoritative
         #    venue state by client_order_index and advance it via reconciliation.
-        await self._resolve_orders(session, agent, account_index)
+        await self._resolve_orders(session, agent, account_index, by_market_id)
 
         # 3) Recompute order totals (post state resolution) for touched orders.
         for order in touched_orders:
@@ -114,12 +114,15 @@ class Reconciler:
         }
         unknown = self._unknown_orders(session, agent)
 
+        prior_balance = self._last_balance(session, agent)
         result = diff.combine(
             diff.unknown_order_incidents(unknown),
             diff.diff_positions(local_positions, venue_positions),
             diff.diff_open_orders(local_open, venue_open),
             diff.stale_data_incident(market_data_age_seconds, self._freshness_limit),
-            diff.balance_incident(None, snapshot.balance.collateral),
+            # Compare the venue collateral against our last recorded snapshot
+            # (warning-only; the first pass has no prior and is skipped).
+            diff.balance_incident(prior_balance, snapshot.balance.collateral),
         )
 
         # 5) Persist authoritative observations and every incident.
@@ -188,7 +191,7 @@ class Reconciler:
 
     # -- order-state resolution ------------------------------------------- #
 
-    async def _resolve_orders(self, session, agent, account_index) -> None:
+    async def _resolve_orders(self, session, agent, account_index, by_market_id) -> None:
         pending = session.exec(
             select(VenueOrder).where(
                 VenueOrder.live_agent_id == agent.id,
@@ -221,7 +224,14 @@ class Reconciler:
             except Exception:
                 continue  # never force an illegal transition; leave for incident
             if target.value in ORDER_TERMINAL_STATES_VALUES and view.remaining_base_ticks > 0:
-                order.remaining_cancelled_qty = Decimal(view.remaining_base_ticks)
+                # Store the cancelled remainder as a Decimal domain size (not raw
+                # ticks) so every quantity on the row shares one unit.
+                meta = by_market_id.get(view.market_id)
+                order.remaining_cancelled_qty = (
+                    ticks_to_size(view.remaining_base_ticks, meta)
+                    if meta is not None
+                    else Decimal(view.remaining_base_ticks)
+                )
             order.final_venue_status = view.status
             order.state = target.value
             session.add(order)
@@ -266,6 +276,15 @@ class Reconciler:
             )
         ).all()
         return set(rows)
+
+    def _last_balance(self, session, agent) -> Decimal | None:
+        """The most recent recorded collateral for this agent, if any."""
+        row = session.exec(
+            select(BalanceSnapshot.collateral)
+            .where(BalanceSnapshot.live_agent_id == agent.id)
+            .order_by(BalanceSnapshot.observed_at.desc())
+        ).first()
+        return row
 
     def _unknown_orders(self, session, agent) -> set[int]:
         rows = session.exec(

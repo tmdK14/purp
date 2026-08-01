@@ -108,6 +108,11 @@ class OrderPreparationGateway:
         *,
         market_meta: MarketMeta,
     ) -> PreparedOrder:
+        # Plan 3 wiring TODO: the caller must hold the per-agent fencing lease and
+        # this method must call agent_lock.validate(lease) before allocating the
+        # client_order_index and before persisting, so a stale worker cannot
+        # prepare an order after losing its lease. Not enforced here because no
+        # production caller reaches preparation in Plan 2.
         is_ask = request.side == "sell"
 
         # 1) Protected-order validation (marketable_limit, reduce-only reversal,

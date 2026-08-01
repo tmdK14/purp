@@ -163,7 +163,8 @@ def test_partial_fill_then_cancel_keeps_filled_quantity(session):
     session.refresh(order)
     assert order.state == OrderState.CANCELLED.value
     assert order.cumulative_filled_qty == Decimal("0.3")  # nonzero filled remains
-    assert order.remaining_cancelled_qty == Decimal("2000")
+    # remaining is a Decimal size, not raw ticks: 2000 ticks @ size_decimals 4 = 0.2
+    assert order.remaining_cancelled_qty == Decimal("0.2")
 
 
 def test_externally_closed_position_is_mismatch(session):
@@ -249,6 +250,39 @@ def test_stale_market_data_blocks(session):
     )
     assert result.exposure_change_allowed is False
     assert any(i.reason == STALE_DATA for i in result.incidents)
+
+
+def test_balance_divergence_records_warning_without_blocking(session):
+    from app.trading.reconciliation.diff import BALANCE_MISMATCH
+
+    ctx = seed_live_agent(session)
+    session.commit()
+    agent = _agent(session, ctx)
+
+    def account_collateral(value):
+        def h(request):
+            return httpx.Response(200, json={"code": 200, "accounts": [{
+                "account_index": 900001, "collateral": value,
+                "available_balance": value, "total_asset_value": value,
+                "positions": []}]})
+        return h
+
+    common = {
+        "orderBookDetails": _resp("order_book_details.json"),
+        "accountActiveOrders": _empty_orders(),
+        "accountInactiveOrders": _empty_orders(),
+        "trades": _empty_trades(),
+    }
+    # First pass records a balance snapshot (1000); no prior to compare against.
+    r1 = _reconciler({**common, "account": account_collateral("1000")})
+    res1 = asyncio.run(r1.reconcile_agent(session, agent, now=NOW, market_data_age_seconds=1.0))
+    assert all(i.reason != BALANCE_MISMATCH for i in res1.incidents)
+    # Second pass sees a divergent collateral -> BALANCE_MISMATCH (warning), but
+    # a balance warning alone does not block exposure.
+    r2 = _reconciler({**common, "account": account_collateral("1234")})
+    res2 = asyncio.run(r2.reconcile_agent(session, agent, now=NOW, market_data_age_seconds=1.0))
+    assert any(i.reason == BALANCE_MISMATCH and i.severity == "warning" for i in res2.incidents)
+    assert res2.exposure_change_allowed is True
 
 
 def test_clean_state_allows_exposure(session):

@@ -58,6 +58,11 @@ class VenueSubmissionGateway:
     async def submit(
         self, session: Session, order: VenueOrder, signed: SignedOrderRequest
     ) -> SubmissionOutcome:
+        # Plan 3 wiring TODO: the caller must hold the per-agent fencing lease and
+        # this method must call agent_lock.validate(lease) before transmitting and
+        # again before applying the acknowledgement, so a stale worker cannot
+        # submit or record a result after losing its lease. Not enforced here
+        # because this gateway has no production wiring in Plan 2.
         # Refuse anything that is not a freshly SIGNED order. This is what makes
         # a duplicate queue delivery or a worker restart safe: a SUBMITTED,
         # ACKNOWLEDGED, or UNKNOWN order cannot transition back to SUBMITTED, so

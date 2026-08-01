@@ -60,7 +60,7 @@ async def _run() -> None:
     # Imported after settings are read so the log lines below reflect the real
     # configuration rather than import-time defaults.
     from app.jobs.agent_worker import agent_worker_loop
-    from app.main import _reconciliation_loop, _source_refresh_loop
+    from app.main import _source_refresh_loop
 
     tasks: list[asyncio.Task] = []
 
@@ -77,23 +77,10 @@ async def _run() -> None:
             "agent loop disabled by configuration",
         )
 
-    if (
-        settings.agent_live_trading_enabled
-        and settings.agent_live_max_reconciliation_age_seconds > 0
-    ):
-        log_event(
-            _log, "INFO", "worker.startup.reconciliation_loop_enabled",
-            "reconciliation loop enabled",
-            max_age_seconds=settings.agent_live_max_reconciliation_age_seconds,
-        )
-        tasks.append(asyncio.create_task(_reconciliation_loop()))
-    else:
-        # Expected for a paper-only deployment: there is no venue to compare
-        # against, and `agent_live` refuses live orders regardless.
-        log_event(
-            _log, "INFO", "worker.startup.reconciliation_loop_disabled",
-            "reconciliation loop disabled (live agent trading is off)",
-        )
+    # Live-trading Plan 2: the System B position-reconciliation loop was retired
+    # with services/reconciliation.py. Authoritative reconciliation moves to the
+    # new Lighter reconciler (app/trading/reconciliation), wired by Plan 3; the
+    # worker no longer starts a venue-comparison loop.
 
     if (
         settings.launchpad_enabled
