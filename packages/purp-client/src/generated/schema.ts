@@ -2715,6 +2715,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live/agents/{agent_id}/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Backtests */
+        get: operations["list_backtests_v1_live_agents__agent_id__backtests_get"];
+        put?: never;
+        /** Create Backtest */
+        post: operations["create_backtest_v1_live_agents__agent_id__backtests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/backtests/{backtest_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Backtest */
+        get: operations["get_backtest_v1_live_agents__agent_id__backtests__backtest_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live/agents/{agent_id}/balances": {
         parameters: {
             query?: never;
@@ -2724,6 +2759,110 @@ export interface paths {
         };
         /** Balances */
         get: operations["balances_v1_live_agents__agent_id__balances_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/creation-fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Creation Fee Status */
+        get: operations["creation_fee_status_v1_live_agents__agent_id__creation_fee_get"];
+        put?: never;
+        /** Open Creation Fee */
+        post: operations["open_creation_fee_v1_live_agents__agent_id__creation_fee_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/creation-fee/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Track Creation Fee */
+        post: operations["track_creation_fee_v1_live_agents__agent_id__creation_fee_track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/credentials/revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Credential Revocation Status */
+        get: operations["credential_revocation_status_v1_live_agents__agent_id__credentials_revocation_get"];
+        put?: never;
+        /** Request Credential Revocation */
+        post: operations["request_credential_revocation_v1_live_agents__agent_id__credentials_revocation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/credentials/revocation/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge Credential Revocation */
+        post: operations["acknowledge_credential_revocation_v1_live_agents__agent_id__credentials_revocation_ack_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/effective-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Effective Risk */
+        get: operations["effective_risk_v1_live_agents__agent_id__effective_risk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/emergency-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Emergency Status */
+        get: operations["emergency_status_v1_live_agents__agent_id__emergency_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2773,10 +2912,79 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Funding Intents */
+        get: operations["list_funding_intents_v1_live_agents__agent_id__funding_intents_get"];
         put?: never;
         /** Create Funding Intent */
         post: operations["create_funding_intent_v1_live_agents__agent_id__funding_intents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/funding/intents/{intent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deposit Status */
+        get: operations["deposit_status_v1_live_agents__agent_id__funding_intents__intent_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/funding/intents/{intent_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Deposit */
+        post: operations["cancel_deposit_v1_live_agents__agent_id__funding_intents__intent_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/funding/intents/{intent_id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Track Deposit */
+        post: operations["track_deposit_v1_live_agents__agent_id__funding_intents__intent_id__track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/funding/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Funding Reconciliation */
+        get: operations["funding_reconciliation_v1_live_agents__agent_id__funding_reconciliation_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2800,6 +3008,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live/agents/{agent_id}/halt/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Halt Progress */
+        get: operations["halt_progress_v1_live_agents__agent_id__halt_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live/agents/{agent_id}/incidents": {
         parameters: {
             query?: never;
@@ -2817,6 +3042,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live/agents/{agent_id}/incidents/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reconciliation Incidents */
+        get: operations["reconciliation_incidents_v1_live_agents__agent_id__incidents_reconciliation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/mandates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Mandates */
+        get: operations["list_mandates_v1_live_agents__agent_id__mandates_get"];
+        put?: never;
+        /** Create Mandate */
+        post: operations["create_mandate_v1_live_agents__agent_id__mandates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live/agents/{agent_id}/orders": {
         parameters: {
             query?: never;
@@ -2826,6 +3086,23 @@ export interface paths {
         };
         /** Orders */
         get: operations["orders_v1_live_agents__agent_id__orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/orders/unknown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unknown Orders */
+        get: operations["unknown_orders_v1_live_agents__agent_id__orders_unknown_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2851,6 +3128,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live/agents/{agent_id}/provisioning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provisioning Status */
+        get: operations["provisioning_status_v1_live_agents__agent_id__provisioning_get"];
+        put?: never;
+        /** Start Provisioning */
+        post: operations["start_provisioning_v1_live_agents__agent_id__provisioning_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live/agents/{agent_id}/readiness": {
         parameters: {
             query?: never;
@@ -2868,6 +3163,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live/agents/{agent_id}/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recovery Status */
+        get: operations["recovery_status_v1_live_agents__agent_id__recovery_get"];
+        put?: never;
+        /** Request Recovery */
+        post: operations["request_recovery_v1_live_agents__agent_id__recovery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/refund-obligations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refund Obligations */
+        get: operations["refund_obligations_v1_live_agents__agent_id__refund_obligations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/risk-authorizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize Additional Risk
+         * @description Deploy a mandate as the effective risk (the second step of an increase, or
+         *     an immediate reduction). A higher mandate is inert until this runs.
+         */
+        post: operations["authorize_additional_risk_v1_live_agents__agent_id__risk_authorizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/strategy-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Strategy Versions */
+        get: operations["list_strategy_versions_v1_live_agents__agent_id__strategy_versions_get"];
+        put?: never;
+        /** Create Strategy Version */
+        post: operations["create_strategy_version_v1_live_agents__agent_id__strategy_versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/strategy-versions/{version_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Strategy Version */
+        post: operations["activate_strategy_version_v1_live_agents__agent_id__strategy_versions__version_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Timeline */
+        get: operations["timeline_v1_live_agents__agent_id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/agents/{agent_id}/withdrawal-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Withdrawal Readiness */
+        get: operations["withdrawal_readiness_v1_live_agents__agent_id__withdrawal_readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live/eligibility": {
         parameters: {
             query?: never;
@@ -2877,6 +3297,40 @@ export interface paths {
         };
         /** Eligibility */
         get: operations["eligibility_v1_live_eligibility_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/eligibility/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Eligibility */
+        post: operations["refresh_eligibility_v1_live_eligibility_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/email-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Email Readiness */
+        get: operations["email_readiness_v1_live_email_readiness_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2964,6 +3418,58 @@ export interface paths {
         put?: never;
         /** Mark Notification Read */
         post: operations["mark_notification_read_v1_live_notifications__notification_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/push-subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Push Readiness */
+        get: operations["push_readiness_v1_live_push_subscriptions_get"];
+        put?: never;
+        /** Register Push */
+        post: operations["register_push_v1_live_push_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/push-subscriptions/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Push Subscription */
+        post: operations["revoke_push_subscription_v1_live_push_subscriptions_revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live/push-subscriptions/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Push */
+        post: operations["test_push_v1_live_push_subscriptions_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5775,8 +6281,17 @@ export interface components {
             environment: "testnet" | "mainnet";
             /** Mandate Version Id */
             mandate_version_id: number;
+            /** Readiness Snapshot Version */
+            readiness_snapshot_version?: string | null;
             /** Strategy Version Id */
             strategy_version_id: number;
+        };
+        /** LiveAdditionalRiskIn */
+        LiveAdditionalRiskIn: {
+            /** Additional Deployed Margin */
+            additional_deployed_margin: string;
+            /** Mandate Version Id */
+            mandate_version_id: number;
         };
         /** LiveAgentDetailOut */
         LiveAgentDetailOut: {
@@ -5844,6 +6359,69 @@ export interface components {
              */
             updated_at: string;
         };
+        /** LiveBacktestIn */
+        LiveBacktestIn: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Market */
+            market: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Strategy Version Id */
+            strategy_version_id: number;
+        };
+        /** LiveBacktestOut */
+        LiveBacktestOut: {
+            /**
+             * Based On Past Data
+             * @default true
+             * @constant
+             */
+            based_on_past_data: true;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /**
+             * Is Historical
+             * @default true
+             * @constant
+             */
+            is_historical: true;
+            /**
+             * Not A Guarantee
+             * @default true
+             * @constant
+             */
+            not_a_guarantee: true;
+            /**
+             * Not A Prediction
+             * @default true
+             * @constant
+             */
+            not_a_prediction: true;
+            /**
+             * Not Live Execution
+             * @default true
+             * @constant
+             */
+            not_live_execution: true;
+            /** Result Summary */
+            result_summary?: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status: string;
+        };
         /** LiveBalanceOut */
         LiveBalanceOut: {
             /** Available Balance */
@@ -5889,6 +6467,56 @@ export interface components {
             /** State */
             state?: string | null;
         };
+        /** LiveCreationFeeOut */
+        LiveCreationFeeOut: {
+            /** Amount Base Units */
+            amount_base_units: number;
+            /** Environment */
+            environment: string;
+            /** Fee Intent Id */
+            fee_intent_id: string;
+            /** Latest Step */
+            latest_step: string;
+            /** Live Ready */
+            live_ready: boolean;
+            /** Refund Owed */
+            refund_owed: boolean;
+            /** Refunded */
+            refunded: boolean;
+        };
+        /** LiveDepositStatusOut */
+        LiveDepositStatusOut: {
+            /** Intent Id */
+            intent_id: number;
+            /** Settled */
+            settled: boolean;
+            /** State */
+            state: string;
+            /** Tx Hash */
+            tx_hash?: string | null;
+            /** Unmet Condition */
+            unmet_condition?: string | null;
+        };
+        /** LiveEffectiveRiskOut */
+        LiveEffectiveRiskOut: {
+            /** Additional Awaiting Authorization */
+            additional_awaiting_authorization: string;
+            /** Approved Limit */
+            approved_limit: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Effective Limit */
+            effective_limit: string;
+            /** Id */
+            id: number;
+            /** Mandate Version Id */
+            mandate_version_id: number;
+            /** Status */
+            status: string;
+        };
         /** LiveEligibilityOut */
         LiveEligibilityOut: {
             /** Checked At */
@@ -5920,6 +6548,25 @@ export interface components {
         LiveEmailVerifyRequestIn: {
             /** Email */
             email: string;
+        };
+        /** LiveEmergencyStatusOut */
+        LiveEmergencyStatusOut: {
+            /** Current Emergency Slippage Bps */
+            current_emergency_slippage_bps?: string | null;
+            /** Max Approved Slippage Bps */
+            max_approved_slippage_bps?: string | null;
+            /** Next Retry At */
+            next_retry_at?: string | null;
+            /** Remaining Exposure */
+            remaining_exposure: string;
+            /** Signer Available */
+            signer_available: boolean;
+            /** Stale Pricing */
+            stale_pricing: boolean;
+            /** State */
+            state: string;
+            /** Venue Available */
+            venue_available: boolean;
         };
         /** LiveFeeObligationOut */
         LiveFeeObligationOut: {
@@ -5959,6 +6606,20 @@ export interface components {
             /** Size */
             size: string;
         };
+        /** LiveFundingCreationFeeOpenIn */
+        LiveFundingCreationFeeOpenIn: {
+            /** Fee Intent Id */
+            fee_intent_id: string;
+        };
+        /** LiveFundingCreationFeeTrackIn */
+        LiveFundingCreationFeeTrackIn: {
+            /** Fee Intent Id */
+            fee_intent_id: string;
+            /** Step */
+            step: string;
+            /** Tx Hash */
+            tx_hash?: string | null;
+        };
         /** LiveFundingIntentIn */
         LiveFundingIntentIn: {
             /** Amount Base Units */
@@ -5968,10 +6629,56 @@ export interface components {
             /** User Wallet */
             user_wallet: string;
         };
+        /** LiveFundingIntentSummaryOut */
+        LiveFundingIntentSummaryOut: {
+            /** Amount */
+            amount: string;
+            /** Amount Base Units */
+            amount_base_units: number;
+            /** Environment */
+            environment: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Id */
+            id: number;
+            /** State */
+            state: string;
+            /** Tx Hash */
+            tx_hash?: string | null;
+        };
+        /** LiveFundingReconciliationOut */
+        LiveFundingReconciliationOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Outcome */
+            outcome: string;
+            /** Reconciliation Ref */
+            reconciliation_ref: string;
+        };
+        /** LiveFundingTrackIn */
+        LiveFundingTrackIn: {
+            /** Tx Hash */
+            tx_hash: string;
+        };
         /** LiveHaltIn */
         LiveHaltIn: {
             /** Reason */
             reason: string;
+        };
+        /** LiveHaltProgressOut */
+        LiveHaltProgressOut: {
+            /** Resolved */
+            resolved: boolean;
+            /** State */
+            state: string;
         };
         /** LiveIncidentOut */
         LiveIncidentOut: {
@@ -5992,6 +6699,47 @@ export interface components {
             resolved_at?: string | null;
             /** Severity */
             severity: string;
+        };
+        /** LiveMandateIn */
+        LiveMandateIn: {
+            /** Daily Loss Halt */
+            daily_loss_halt: string;
+            /** Max Drawdown */
+            max_drawdown: string;
+            /** Max Emergency Slippage Bps */
+            max_emergency_slippage_bps: string;
+            /** Max Leverage */
+            max_leverage: string;
+            /** Max Position Notional Per Market */
+            max_position_notional_per_market: string;
+            /** Max Single Order Notional */
+            max_single_order_notional: string;
+            /** Max Total Deployed Margin */
+            max_total_deployed_margin: string;
+            /** Normal Slippage Bps */
+            normal_slippage_bps: string;
+        };
+        /** LiveMandateVersionOut */
+        LiveMandateVersionOut: {
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Max Leverage */
+            max_leverage: string;
+            /** Max Position Notional Per Market */
+            max_position_notional_per_market: string;
+            /** Max Single Order Notional */
+            max_single_order_notional: string;
+            /** Max Total Deployed Margin */
+            max_total_deployed_margin: string;
+            /** Version Number */
+            version_number: number;
         };
         /** LiveNotificationListOut */
         LiveNotificationListOut: {
@@ -6082,12 +6830,41 @@ export interface components {
             /** Unrealized Pnl */
             unrealized_pnl: string;
         };
+        /** LiveProvisioningOut */
+        LiveProvisioningOut: {
+            /** Credential Registered */
+            credential_registered: boolean;
+            /** Environment */
+            environment: string;
+            /** Signer Policy Status */
+            signer_policy_status?: string | null;
+            /** Status */
+            status: string;
+            /** Subaccount Bound */
+            subaccount_bound: boolean;
+            /** Subaccount Index */
+            subaccount_index?: number | null;
+        };
         /** LivePushReadinessOut */
         LivePushReadinessOut: {
             /** Ready */
             ready: boolean;
             /** Tested Device Count */
             tested_device_count: number;
+        };
+        /** LivePushRegisterIn */
+        LivePushRegisterIn: {
+            /** Endpoint Ref */
+            endpoint_ref: string;
+            /** Provider */
+            provider: string;
+        };
+        /** LivePushTestIn */
+        LivePushTestIn: {
+            /** Endpoint Ref */
+            endpoint_ref: string;
+            /** Provider */
+            provider: string;
         };
         /** LiveReadinessOut */
         LiveReadinessOut: {
@@ -6101,6 +6878,151 @@ export interface components {
             lifecycle_state: string;
             /** Readiness State */
             readiness_state: string;
+            /** Snapshot Version */
+            snapshot_version: string;
+        };
+        /** LiveRecoveryActionIn */
+        LiveRecoveryActionIn: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "manual" | "automatic";
+        };
+        /** LiveRecoveryGateOut */
+        LiveRecoveryGateOut: {
+            /** Code */
+            code: string;
+            /** Satisfied */
+            satisfied: boolean;
+        };
+        /** LiveRecoveryStatusOut */
+        LiveRecoveryStatusOut: {
+            /** Gates */
+            gates: components["schemas"]["LiveRecoveryGateOut"][];
+            /** Manual Only */
+            manual_only: boolean;
+            /** Mode */
+            mode: string;
+            /** Stability Seconds Elapsed */
+            stability_seconds_elapsed: number;
+            /** Stability Seconds Required */
+            stability_seconds_required: number;
+            /** Timer Reset */
+            timer_reset: boolean;
+        };
+        /** LiveRefundObligationOut */
+        LiveRefundObligationOut: {
+            /** Amount Base Units */
+            amount_base_units: number;
+            /** Obligation Key */
+            obligation_key: string;
+            /** Reason */
+            reason: string;
+            /** Refund Tx Hash */
+            refund_tx_hash?: string | null;
+            /** Status */
+            status: string;
+        };
+        /** LiveRevocationStatusOut */
+        LiveRevocationStatusOut: {
+            /** State */
+            state: string;
+            /** User Action Required */
+            user_action_required: boolean;
+            /**
+             * Venue Confirmed
+             * @default false
+             */
+            venue_confirmed: boolean;
+        };
+        /** LiveStrategyVersionIn */
+        LiveStrategyVersionIn: {
+            /** Strategy Config */
+            strategy_config: {
+                [key: string]: unknown;
+            };
+            /**
+             * Version Label
+             * @default
+             */
+            version_label: string;
+        };
+        /** LiveStrategyVersionOut */
+        LiveStrategyVersionOut: {
+            /** Activated At */
+            activated_at?: string | null;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Version Label */
+            version_label: string;
+            /** Version Number */
+            version_number: number;
+        };
+        /** LiveTimelineEventOut */
+        LiveTimelineEventOut: {
+            /** Event Type */
+            event_type: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Reference */
+            reference?: string | null;
+            /** Summary */
+            summary: string;
+            /**
+             * Unknown Execution
+             * @default false
+             */
+            unknown_execution: boolean;
+        };
+        /** LiveTimelineOut */
+        LiveTimelineOut: {
+            /** Events */
+            events: components["schemas"]["LiveTimelineEventOut"][];
+        };
+        /** LiveUnknownOrderOut */
+        LiveUnknownOrderOut: {
+            /** Client Order Index */
+            client_order_index: number;
+            /**
+             * Presentation
+             * @default EXECUTION_OUTCOME_UNKNOWN
+             */
+            presentation: string;
+            /** State */
+            state: string;
+        };
+        /** LiveWithdrawalConditionOut */
+        LiveWithdrawalConditionOut: {
+            /** Condition Code */
+            condition_code: string;
+            /** Current Value */
+            current_value: string;
+            /** Manual Review */
+            manual_review: boolean;
+            /** Ok */
+            ok: boolean;
+            /** Required Value */
+            required_value: string;
+        };
+        /** LiveWithdrawalReadinessOut */
+        LiveWithdrawalReadinessOut: {
+            /** Conditions */
+            conditions: components["schemas"]["LiveWithdrawalConditionOut"][];
+            /** Ready */
+            ready: boolean;
+            /** Requires Manual Review */
+            requires_manual_review: boolean;
         };
         /** LogBatchAcceptedOut */
         LogBatchAcceptedOut: {
@@ -15660,6 +16582,147 @@ export interface operations {
             };
         };
     };
+    list_backtests_v1_live_agents__agent_id__backtests_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBacktestOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    create_backtest_v1_live_agents__agent_id__backtests_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveBacktestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBacktestOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    get_backtest_v1_live_agents__agent_id__backtests__backtest_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                backtest_id: number;
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBacktestOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     balances_v1_live_agents__agent_id__balances_get: {
         parameters: {
             query?: never;
@@ -15680,6 +16743,390 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveBalanceOut"] | null;
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    creation_fee_status_v1_live_agents__agent_id__creation_fee_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCreationFeeOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    open_creation_fee_v1_live_agents__agent_id__creation_fee_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveFundingCreationFeeOpenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    track_creation_fee_v1_live_agents__agent_id__creation_fee_track_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveFundingCreationFeeTrackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    credential_revocation_status_v1_live_agents__agent_id__credentials_revocation_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRevocationStatusOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    request_credential_revocation_v1_live_agents__agent_id__credentials_revocation_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRevocationStatusOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    acknowledge_credential_revocation_v1_live_agents__agent_id__credentials_revocation_ack_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRevocationStatusOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    effective_risk_v1_live_agents__agent_id__effective_risk_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveEffectiveRiskOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    emergency_status_v1_live_agents__agent_id__emergency_status_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveEmergencyStatusOut"];
                 };
             };
             /** @description Validation failed. Either shape, depending on the failing check. */
@@ -15786,6 +17233,48 @@ export interface operations {
             };
         };
     };
+    list_funding_intents_v1_live_agents__agent_id__funding_intents_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveFundingIntentSummaryOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     create_funding_intent_v1_live_agents__agent_id__funding_intents_post: {
         parameters: {
             query?: never;
@@ -15829,6 +17318,201 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    deposit_status_v1_live_agents__agent_id__funding_intents__intent_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                intent_id: number;
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveDepositStatusOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    cancel_deposit_v1_live_agents__agent_id__funding_intents__intent_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                intent_id: number;
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    track_deposit_v1_live_agents__agent_id__funding_intents__intent_id__track_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                intent_id: number;
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveFundingTrackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    funding_reconciliation_v1_live_agents__agent_id__funding_reconciliation_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveFundingReconciliationOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
                 };
             };
             /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
@@ -15898,6 +17582,48 @@ export interface operations {
             };
         };
     };
+    halt_progress_v1_live_agents__agent_id__halt_progress_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveHaltProgressOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     incidents_v1_live_agents__agent_id__incidents_get: {
         parameters: {
             query?: never;
@@ -15940,6 +17666,146 @@ export interface operations {
             };
         };
     };
+    reconciliation_incidents_v1_live_agents__agent_id__incidents_reconciliation_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveIncidentOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    list_mandates_v1_live_agents__agent_id__mandates_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMandateVersionOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    create_mandate_v1_live_agents__agent_id__mandates_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveMandateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMandateVersionOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     orders_v1_live_agents__agent_id__orders_get: {
         parameters: {
             query?: never;
@@ -15960,6 +17826,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveOrderOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    unknown_orders_v1_live_agents__agent_id__orders_unknown_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveUnknownOrderOut"][];
                 };
             };
             /** @description Validation failed. Either shape, depending on the failing check. */
@@ -16024,6 +17932,100 @@ export interface operations {
             };
         };
     };
+    provisioning_status_v1_live_agents__agent_id__provisioning_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveProvisioningOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    start_provisioning_v1_live_agents__agent_id__provisioning_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveProvisioningOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     agent_readiness_v1_live_agents__agent_id__readiness_get: {
         parameters: {
             query?: never;
@@ -16066,6 +18068,437 @@ export interface operations {
             };
         };
     };
+    recovery_status_v1_live_agents__agent_id__recovery_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRecoveryStatusOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    request_recovery_v1_live_agents__agent_id__recovery_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveRecoveryActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCommandAcceptedOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    refund_obligations_v1_live_agents__agent_id__refund_obligations_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRefundObligationOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    authorize_additional_risk_v1_live_agents__agent_id__risk_authorizations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveAdditionalRiskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveEffectiveRiskOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    list_strategy_versions_v1_live_agents__agent_id__strategy_versions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveStrategyVersionOut"][];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    create_strategy_version_v1_live_agents__agent_id__strategy_versions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveStrategyVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveStrategyVersionOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    activate_strategy_version_v1_live_agents__agent_id__strategy_versions__version_id__activate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                version_id: number;
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCommandAcceptedOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    timeline_v1_live_agents__agent_id__timeline_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveTimelineOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    withdrawal_readiness_v1_live_agents__agent_id__withdrawal_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveWithdrawalReadinessOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     eligibility_v1_live_eligibility_get: {
         parameters: {
             query?: {
@@ -16086,6 +18519,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveEligibilityOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    refresh_eligibility_v1_live_eligibility_refresh_post: {
+        parameters: {
+            query?: {
+                environment?: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveEligibilityOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    email_readiness_v1_live_email_readiness_get: {
+        parameters: {
+            query?: {
+                environment?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveEmailReadinessOut"];
                 };
             };
             /** @description Validation failed. Either shape, depending on the failing check. */
@@ -16317,6 +18844,216 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCommandAcceptedOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    push_readiness_v1_live_push_subscriptions_get: {
+        parameters: {
+            query?: {
+                environment?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivePushReadinessOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    register_push_v1_live_push_subscriptions_post: {
+        parameters: {
+            query?: {
+                environment?: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LivePushRegisterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCommandAcceptedOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    revoke_push_subscription_v1_live_push_subscriptions_revoke_post: {
+        parameters: {
+            query?: {
+                environment?: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LivePushTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCommandAcceptedOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
+    test_push_v1_live_push_subscriptions_test_post: {
+        parameters: {
+            query?: {
+                environment?: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LivePushTestIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

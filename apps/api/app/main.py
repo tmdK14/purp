@@ -41,6 +41,10 @@ from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
 from .v1.live import routes_commands as v1_live_commands
+from .v1.live import routes_comms as v1_live_comms
+from .v1.live import routes_emergency as v1_live_emergency
+from .v1.live import routes_funding as v1_live_funding
+from .v1.live import routes_governance as v1_live_governance
 from .v1.live import routes_read as v1_live_read
 from .v1.live.errors import LiveApiError
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
@@ -825,6 +829,10 @@ app.include_router(v1_runtime_routes.router)
 # domain services (read projections + explicit commands with HTTP idempotency).
 app.include_router(v1_live_read.router)
 app.include_router(v1_live_commands.router)
+app.include_router(v1_live_governance.router)
+app.include_router(v1_live_funding.router)
+app.include_router(v1_live_emergency.router)
+app.include_router(v1_live_comms.router)
 app.include_router(routes_launchpad.router)
 
 
