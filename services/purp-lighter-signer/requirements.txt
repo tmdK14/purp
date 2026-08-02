@@ -1,0 +1,5 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+# Pinned Lighter SDK (evidence baseline). Signing is NOT wired until venue facts verified.
+lighter-sdk==1.1.1

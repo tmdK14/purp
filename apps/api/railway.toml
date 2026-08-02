@@ -10,5 +10,9 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
+# In-Railway migration job (Plan 6 item 11): runs inside Railway networking before
+# the new deployment goes live. Non-destructive (never downgrades). A failure here
+# blocks the API from becoming healthy. Target head: live13apikeybind01.
+preDeployCommand = "python scripts/railway_migrate.py"
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5

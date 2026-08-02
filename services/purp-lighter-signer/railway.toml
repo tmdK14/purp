@@ -1,0 +1,15 @@
+# purp-lighter-signer: PRIVATE Railway service (no public domain generated).
+# Reachable only over Railway private networking by purp-api/purp-worker.
+# Its Lighter API private key lives ONLY in this service's own variables.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
+# Fail-closed defaults (do NOT enable without verified venue facts):
+#   PURP_LIGHTER_SUBMISSION_ENABLED=false
+#   PURP_LIGHTER_VENUE_FACTS_VERIFIED=false
+#   PURP_SIGNER_INTERNAL_TOKEN=<service-specific secret>
+#   LIGHTER_API_PRIVATE_KEY=<service-specific secret; NEVER in purp-api/worker/frontends>
