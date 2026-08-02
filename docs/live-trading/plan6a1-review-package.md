@@ -65,10 +65,42 @@ idle-cost + enumerated destructive actions) — **cost figures are estimates pen
 `infracost` in CI**. Complete resource inventory = the `infra/modules/**` + `infra/envs/**`
 resources (reviewable now; the sanitized `terraform plan` is produced in CI before 6A.2).
 
-## Independent security review
+## Independent security review — COMPLETE (no High/Medium)
 
-See the "Security review" section appended below once the independent reviewer completes;
-all High/Medium findings will be fixed before 6A.1 approval.
+An independent reviewer audited the 6A.1 change set (`87570ac..HEAD`). **Verdict: all 8
+security areas PASS; 0 High, 0 Medium.** Verified: Terraform state/IAM (least-priv, no
+owner/editor/wildcards, WIF no keys, `prevent_destroy` on state bucket/KMS/Cloud SQL/logsink/
+backup, GCS backend commented + gated `bootstrap-state`), **no secret values anywhere**,
+signer custody (VSK/DEK/KEK distinct; KMS-native incompatible; KEK not a signing key),
+**log redaction executed against the real `log_event` (2 passed)**, signer private + gateway
+independent origin, CSP (no `unsafe-eval`/`unsafe-inline`; `connect-src` a specific host,
+not a wildcard), no-apply boundary intact, and honesty (BLOCKED_REQUIRED/role placeholders,
+next@16 recorded BLOCKED, no legal-adequacy claim).
+
+**Findings (all Low/Informational; no fix required for 6A.1 approval):**
+- **Low — `infra/policy/signer_private.rego` compute-layer clause precision.** The Cloud
+  Run / instance-template deny clauses match the signer by literal resource name/
+  `service_name`, but the generic `compute` module passes `service_name` as an
+  interpolation, so those two clauses are inert at the compute layer. **Mitigation
+  (reviewer-confirmed): the actual signer-privacy control DOES fire** — the compute module
+  hard-derives ingress from `private_ingress`, GCE/CVM have no `access_config` (no public
+  IP), the LB-layer signer resources are literally named and the forwarding-rule/backend
+  clauses + `signer_public=false` precondition enforce it, and `network` is deny-all-ingress.
+  **Tracked fix (CI-validated pass):** add a compute-module precondition/validation
+  (`!is_signer || private_ingress`, TF 1.9 cross-variable validation) and have the rego also
+  inspect the `private_ingress` variable. Not blind-edited here (no `conftest`/`terraform`
+  to validate; the control is already enforced at 3 other layers).
+- **Info — resource-level IAM/secret rego relies on literal defaults; module-passed
+  bindings use interpolations** — coverage preserved by the `*.default` clauses **plus** the
+  Terraform `validation` blocks in `iam/variables.tf` / `secrets/variables.tf` (defense in
+  depth). Noted, not a gap.
+- **Info — `envs/prod-mainnet-disabled` mainnet KMS keyring is not `count`-gated** (unlike
+  mainnet Postgres/signer). Intentional (key **container** only, no signing path,
+  `prevent_destroy`), but **flagged for the 6A.2 apply gate** — either add
+  `count = var.mainnet_enabled ? 1 : 0` or confirm the intent at apply.
+
+No High/Medium findings ⇒ nothing blocks 6A.1 approval on security grounds; the two
+precision items are tracked for the CI-validated Terraform pass / 6A.2 apply gate.
 
 ## Human decisions BLOCKED_REQUIRED (from you)
 
