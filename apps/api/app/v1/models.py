@@ -172,6 +172,51 @@ class UserWalletBinding(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class AgentPrivyWallet(SQLModel, table=True):
+    """Authoritative agent↔Privy-wallet binding (Plan 6 Privy custody).
+
+    Wallets are resolved by (agent_id, environment) — NEVER by address alone.
+    At most one ACTIVE binding per agent per environment (partial-unique index).
+    Testnet and mainnet are separate Privy apps/wallets/policies, so `environment`
+    is part of every binding and a testnet binding can never satisfy a mainnet
+    lookup.
+    """
+
+    __tablename__ = "agent_privy_wallets"
+    __table_args__ = (
+        Index(
+            "uq_agent_privy_wallet_active",
+            "agent_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status='ACTIVE'"),
+            postgresql_where=text("status='ACTIVE'"),
+        ),
+        CheckConstraint("status IN ('ACTIVE','DISABLED')", name="ck_agent_privy_wallet_status"),
+        CheckConstraint(
+            "environment IN ('testnet','mainnet')", name="ck_agent_privy_wallet_env"
+        ),
+        CheckConstraint(
+            "authorization_model IN ('application-controlled','user-delegated')",
+            name="ck_agent_privy_wallet_authmodel",
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    agent_id: int = Field(index=True)
+    privy_user_id: str = Field(index=True)
+    privy_wallet_id: str = Field(index=True)
+    wallet_address: str = Field(index=True)
+    chain_type: str = Field(default="ethereum")
+    environment: str = Field(index=True)  # 'testnet' | 'mainnet'
+    policy_id: str
+    authorization_model: str = Field(default="application-controlled")
+    status: str = Field(default="ACTIVE", index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    disabled_at: Optional[datetime] = Field(default=None)
+
+
 class AgentVersion(SQLModel, table=True):
     __tablename__ = "agent_versions"
     __table_args__ = (
