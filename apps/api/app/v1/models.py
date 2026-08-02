@@ -217,6 +217,73 @@ class AgentPrivyWallet(SQLModel, table=True):
     disabled_at: Optional[datetime] = Field(default=None)
 
 
+class LighterApiKeyBinding(SQLModel, table=True):
+    """Authoritative agent↔Lighter-API-key binding (Plan 6 split custody).
+
+    Corrected custody model: Privy custodies the L1 owner wallet; a SEPARATE
+    Lighter-native API key (held ONLY in the isolated signer service) signs
+    orders. This table stores **public metadata only** — never a private key or
+    an encrypted key blob. Bindings are resolved by (agent_id, environment) and
+    (environment, account, api_key_index); NEVER by public key alone. A testnet
+    binding can never satisfy a lookup in another environment.
+    """
+
+    __tablename__ = "lighter_api_key_bindings"
+    __table_args__ = (
+        # Exactly one API key per (environment, account, subaccount, key index).
+        Index(
+            "uq_lighter_apikey_slot",
+            "environment",
+            "lighter_account_index",
+            "lighter_subaccount_index",
+            "api_key_index",
+            unique=True,
+        ),
+        # At most one ACTIVE binding per agent per environment (rotation uses the
+        # ROTATING state so a new ACTIVE key never collides with an old one).
+        Index(
+            "uq_lighter_apikey_active_agent",
+            "agent_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status='ACTIVE'"),
+            postgresql_where=text("status='ACTIVE'"),
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_REGISTRATION','ACTIVE','DISABLED','ROTATING','REVOKED','ERROR')",
+            name="ck_lighter_apikey_status",
+        ),
+        CheckConstraint(
+            "registration_status IN ('UNREGISTERED','PENDING','REGISTERED','FAILED','REVOKED')",
+            name="ck_lighter_apikey_regstatus",
+        ),
+        CheckConstraint(
+            "environment IN ('testnet','mainnet')", name="ck_lighter_apikey_env"
+        ),
+        CheckConstraint("api_key_index >= 0", name="ck_lighter_apikey_index_nonneg"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: Optional[int] = Field(default=None, foreign_key="users.id", index=True)
+    agent_id: int = Field(index=True)
+    environment: str = Field(index=True)  # 'testnet' | 'mainnet'
+    lighter_account_index: int = Field(sa_column=Column(BigInteger, nullable=False, index=True))
+    lighter_subaccount_index: int = Field(default=0)
+    api_key_index: int = Field()
+    # Public metadata only — NO private key, NO encrypted key blob here.
+    public_key: str
+    public_key_fingerprint: str = Field(index=True)
+    signer_service_id: str = Field(index=True)
+    registration_status: str = Field(default="UNREGISTERED")
+    status: str = Field(default="PENDING_REGISTRATION", index=True)
+    registered_at: Optional[datetime] = Field(default=None)
+    last_verified_at: Optional[datetime] = Field(default=None)
+    rotated_at: Optional[datetime] = Field(default=None)
+    revoked_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
 class AgentVersion(SQLModel, table=True):
     __tablename__ = "agent_versions"
     __table_args__ = (

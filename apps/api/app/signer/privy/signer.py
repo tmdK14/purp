@@ -1,4 +1,16 @@
-"""PrivyLighterSigner — the production ``SignerPort`` implementation (Plan 6).
+"""PrivyLighterSigner — DEPRECATED as the Lighter ORDER signer (Plan 6 correction).
+
+.. deprecated::
+   SDK evidence (docs/live-trading/plan6-lighter-sdk-evidence.md) proves Lighter
+   orders are signed by a Lighter-native API key (80-byte signature), NOT by a
+   Privy secp256k1 wallet. Privy is the L1 OWNER wallet only. The order signer is
+   ``app.signer.lighter_boundary.LighterOrderSignerPort`` (fail-closed) running in
+   the isolated signer service. Do NOT use ``PrivyLighterSigner`` to sign orders.
+   It is retained only for its fail-closed contract tests and will be removed once
+   the isolated Lighter signer service is wired.
+
+Original docstring (historical):
+PrivyLighterSigner — the production ``SignerPort`` implementation (Plan 6).
 
 Flow per signature:
   1. resolve the agent's ACTIVE Privy wallet binding by (agent_id, environment) —

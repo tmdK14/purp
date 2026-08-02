@@ -37,10 +37,12 @@ Privy for Ethereum/L1 wallet custody and the Lighter SDK for order signing. Coul
 9. The **complete list of operations an API key can authorize** on testnet.
 
 **Permissions & funds (critical)**
-10. Can an **API key alone sign and successfully submit a withdrawal**? We can produce an
-    API-key-signed `SignWithdraw` offline — does the venue accept it, and are withdrawals
-    **constrained to the account's registered owner L1 address** (so a compromised API key
-    cannot redirect funds)?
+> Already established from Lighter docs/SDK: an API key **can** sign a secure withdrawal,
+> and secure withdrawals are **limited to the account's original L1 address**. We only need
+> Robinhood-deployment confirmation below.
+10. On the **Robinhood** testnet deployment, confirm withdrawals signed by an API key are
+    constrained to the account's registered owner L1 address (no attacker redirection), and
+    list any other API-key-signable operation that moves or risks collateral.
 11. Can an API key sign a **transfer/subaccount transfer**, or is the owner key required
     (we observe `SignTransfer` takes an owner eth key)?
 
