@@ -1,5 +1,8 @@
 # Live-Trading Launch — Maximum-Speed Critical-Path Program (4 gates)
 
+> **LEAN EXECUTION MODE (see `plan6-lean-execution-mode.md`) supersedes this document's organizational/process gates.** Named-owner requirements, approvals, sign-offs, two-person approval, approval-of-record, stage pauses, and provider-comparison prerequisites are NON-BLOCKING. Only technical dependencies (access/credentials/official protocol facts/failing build-test-deploy-signature-safety) may block development.
+
+
 Planning only. This schedule sequences the **fastest safe** path to a private mainnet
 canary, staged public launch, real-money exposure, and (separately) performance-fee
 collection. **Speed does not waive** security, external verification, reconciliation,

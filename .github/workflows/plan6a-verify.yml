@@ -1,0 +1,132 @@
+# Plan 6A verification — no-deploy, no cloud credentials, no terraform apply/import.
+# Runs the checks that this dev sandbox cannot (real PostgreSQL 16, Terraform validate,
+# scanners) so they execute automatically in CI. Manually triggerable.
+name: plan6a-verify
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ["live-trading/plan-6a", "live-trading/plan-6*"]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail if any prohibited cloud-mutating command is present in this workflow
+        run: |
+          set -e
+          if grep -REn "terraform +(apply|import|destroy)|gcloud +.*(create|delete)|wrangler +pages +deploy|railway +up" .github/workflows/plan6a-verify.yml; then
+            echo "Prohibited mutating command found in the verification workflow"; exit 1
+          fi
+          echo "guard: no apply/import/deploy in the verification workflow"
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: purp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/purp_test
+      PURP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/purp_test
+      PURP_TEST_REDIS_URL: redis://localhost:6379/0
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Alembic upgrade head + check (real PostgreSQL 16)
+        run: |
+          python -m alembic upgrade head
+          python -m alembic check
+      - name: PostgreSQL concurrency release gate
+        run: python -m pytest app/tests/postgres_release_gate.py -q
+      - name: Redis multi-worker gate
+        run: python -m pytest app/tests/redis_release_gate.py -q
+      - name: Log-redaction + safety-critical suites
+        run: python -m pytest app/tests/test_log_redaction_plan6a.py -q
+      - name: Full backend suite
+        run: python -m pytest -q
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - name: fmt
+        run: terraform fmt -recursive -check infra
+      - name: validate (all envs, backend disabled)
+        run: |
+          set -e
+          for env in local test testnet-staging prod-mainnet-disabled; do
+            echo "== $env =="
+            (cd infra/envs/$env && terraform init -backend=false -input=false && terraform validate)
+          done
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: "v0.53.0"
+      - name: tflint
+        run: (cd infra && tflint --recursive)
+      - name: checkov
+        run: |
+          pip install "checkov>=3.2,<3.3"
+          checkov -d infra --framework terraform --compact --soft-fail
+      - name: conftest policy suite (incl. red-green fixtures)
+        run: |
+          CT=0.56.0
+          curl -sSL -o conftest.tgz "https://github.com/open-policy-agent/conftest/releases/download/v${CT}/conftest_${CT}_Linux_x86_64.tar.gz"
+          tar -xzf conftest.tgz conftest
+          # real infra must pass (exclude intentionally-insecure fixtures)
+          mapfile -t TFS < <(find infra -name '*.tf' -not -path '*/.terraform/*' -not -path '*/fixtures/*')
+          ./conftest test "${TFS[@]}" --parser hcl2 -p infra/policy --all-namespaces
+          # fixtures MUST be denied (invert: expect failure)
+          if ./conftest test infra/policy/fixtures --parser hcl2 -p infra/policy --all-namespaces; then
+            echo "policy fixtures were NOT denied — policy regression"; exit 1
+          else
+            echo "policy correctly denies the insecure fixtures"
+          fi
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: apps/app build + unit + e2e
+        working-directory: apps/app
+        run: |
+          npm ci
+          npm run build
+          npx vitest run
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - name: apps/web build + unit
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+          npx vitest run

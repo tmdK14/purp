@@ -1,5 +1,8 @@
 # Plan 6 — Charter (approved) + Pre-Execution Report
 
+> **LEAN EXECUTION MODE (see `plan6-lean-execution-mode.md`) supersedes this document's organizational/process gates.** Named-owner requirements, approvals, sign-offs, two-person approval, approval-of-record, stage pauses, and provider-comparison prerequisites are NON-BLOCKING. Only technical dependencies (access/credentials/official protocol facts/failing build-test-deploy-signature-safety) may block development.
+
+
 **Charter status: APPROVED (6A → 6B → 6C → 6D ordering).** Implementation of any
 stage is **not** approved by this document. Planning only — no Plan 6 code, schema,
 migration, configuration, provider adapter, infrastructure, Terraform apply, cloud
