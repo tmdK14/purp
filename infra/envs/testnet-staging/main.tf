@@ -99,7 +99,7 @@ module "postgres" {
   project_id      = var.project_id
   region          = var.region
   instance_name   = "testnet-staging-pg16"
-  version         = "16"
+  pg_version      = "16"
   tier            = "db-custom-2-7680"
   ha              = false
   pitr            = true

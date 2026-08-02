@@ -5,9 +5,9 @@
 # with enforced retention (immutable within the retention window).
 
 resource "google_backup_dr_backup_vault" "vault" {
-  provider       = google-beta
-  project        = var.project_id
-  location       = var.location
+  provider        = google-beta
+  project         = var.project_id
+  location        = var.location
   backup_vault_id = var.vault_id
 
   # Minimum enforced retention: backups cannot be deleted before this window.

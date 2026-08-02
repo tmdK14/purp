@@ -12,10 +12,10 @@
 # final platform is chosen by a named human owner at the 6A.2 gate.
 
 locals {
-  is_cloud_run        = var.platform == "cloud_run"
-  is_gke              = var.platform == "gke"
-  is_gce              = var.platform == "gce"
-  is_confidential_vm  = var.platform == "confidential_vm"
+  is_cloud_run       = var.platform == "cloud_run"
+  is_gke             = var.platform == "gke"
+  is_gce             = var.platform == "gce"
+  is_confidential_vm = var.platform == "confidential_vm"
   # Private services must never get default (public) ingress.
   run_ingress = var.private_ingress ? "INTERNAL" : "INTERNAL_AND_CLOUD_LOAD_BALANCING"
 }

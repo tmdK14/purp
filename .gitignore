@@ -41,3 +41,8 @@ Thumbs.db
 
 # editable-install build metadata
 *.egg-info/
+.tools/
+infra/**/.terraform/
+infra/**/*.tfstate*
+infra/**/plan.tfplan
+infra/**/tfplan.json

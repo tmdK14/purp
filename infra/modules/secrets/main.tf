@@ -43,14 +43,11 @@ resource "google_secret_manager_secret" "secret" {
     }
   }
 
-  # Rotation cadence is metadata only (no value is written by Terraform).
-  dynamic "rotation" {
-    for_each = each.value.rotation_period == null ? [] : [each.value.rotation_period]
-    content {
-      rotation_period = rotation.value
-      # next_rotation_time is set out-of-band when the first version is created.
-    }
-  }
+  # Rotation cadence is tracked operationally (env/secret registry), NOT as a
+  # Terraform `rotation` block: the google_secret_manager_secret schema requires
+  # `topics` (a Pub/Sub notification target) whenever `rotation` is set, which
+  # would pull an out-of-scope Pub/Sub topic into this metadata-only module. The
+  # rotation owner + cadence live in `docs/live-trading/plan6-environments.md`.
 
   # A change of secret_id would orphan the container; guard against accidental
   # replacement of a live secret container.

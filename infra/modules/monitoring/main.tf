@@ -47,8 +47,8 @@ resource "google_monitoring_slo" "availability" {
   service             = google_monitoring_custom_service.svc[each.value.service].service_id
   slo_id              = "${each.value.service}-availability"
   display_name        = "${each.value.service} availability"
-  goal                = each.value.goal            # e.g. 0.995
-  rolling_period_days = each.value.window_days     # e.g. 30
+  goal                = each.value.goal        # e.g. 0.995
+  rolling_period_days = each.value.window_days # e.g. 30
 
   request_based_sli {
     good_total_ratio {
@@ -59,8 +59,8 @@ resource "google_monitoring_slo" "availability" {
 }
 
 resource "google_monitoring_dashboard" "main" {
-  count          = var.enable_dashboard ? 1 : 0
-  project        = var.project_id
+  count   = var.enable_dashboard ? 1 : 0
+  project = var.project_id
   dashboard_json = jsonencode({
     displayName = "${var.env} platform overview"
     gridLayout  = { columns = 2, widgets = [] }

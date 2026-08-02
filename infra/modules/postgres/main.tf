@@ -68,7 +68,7 @@ resource "google_sql_database_instance" "pg" {
   lifecycle {
     prevent_destroy = true
     precondition {
-      condition     = var.version == "16"
+      condition     = var.pg_version == "16"
       error_message = "PostgreSQL 16 is required (Decision 8)."
     }
   }

@@ -48,7 +48,7 @@ deny contains msg if {
 
 # Guard the iam module's default variable too (bindings list).
 deny contains msg if {
-	b := input.variable.bindings.default[_]
+	b := input.variable.bindings["default"][_]
 	b.role in {"roles/owner", "roles/editor"}
 	msg := sprintf("iam bindings default includes forbidden role %q", [b.role])
 }

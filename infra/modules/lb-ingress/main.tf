@@ -43,11 +43,11 @@ resource "google_compute_region_url_map" "signer" {
 # Server-side TLS with a REQUIRED client certificate => mTLS. The client trust
 # config / server cert are referenced (managed in dns-tls / Certificate Manager).
 resource "google_compute_region_target_https_proxy" "signer" {
-  project          = var.project_id
-  name             = "${var.name}-signer-proxy"
-  region           = var.region
-  url_map          = google_compute_region_url_map.signer.id
-  ssl_certificates = var.signer_server_certs
+  project           = var.project_id
+  name              = "${var.name}-signer-proxy"
+  region            = var.region
+  url_map           = google_compute_region_url_map.signer.id
+  ssl_certificates  = var.signer_server_certs
   server_tls_policy = var.mtls ? var.signer_mtls_policy : null
 }
 

@@ -60,9 +60,11 @@ module "iam" {
   project_id = var.project_id
 }
 
-# Mainnet KMS keyring — SEPARATE from testnet. Declared always so custody design
-# is reviewable, but the mainnet SIGNING path stays gated below.
+# Mainnet KMS keyring — SEPARATE from testnet. Count-gated (Plan 6A.1 security
+# review): while mainnet_enabled = false NOTHING mainnet materializes, including
+# the keyring container. The custody design stays reviewable in code/plan.
 module "kms" {
+  count      = var.mainnet_enabled ? 1 : 0
   source     = "../../modules/kms"
   project_id = var.project_id
   location   = var.region
@@ -84,7 +86,7 @@ module "mainnet_postgres" {
   project_id      = var.project_id
   region          = var.region
   instance_name   = "prod-mainnet-pg16"
-  version         = "16"
+  pg_version      = "16"
   tier            = "db-custom-4-15360"
   ha              = true
   pitr            = true

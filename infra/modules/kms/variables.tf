@@ -23,10 +23,10 @@ variable "keys" {
     rotation_period  = optional(string, "7776000s") # 90 days
   }))
   default = [
-    { name = "signer-kek" },        # wraps the envelope DEK for the VSK
-    { name = "state-cmek" },        # optional CMEK for Terraform state (gated)
-    { name = "db-cmek" },           # optional CMEK for Cloud SQL (gated)
-    { name = "secrets-cmek" },      # optional CMEK for Secret Manager (gated)
+    { name = "signer-kek" },   # wraps the envelope DEK for the VSK
+    { name = "state-cmek" },   # optional CMEK for Terraform state (gated)
+    { name = "db-cmek" },      # optional CMEK for Cloud SQL (gated)
+    { name = "secrets-cmek" }, # optional CMEK for Secret Manager (gated)
   ]
 }
 

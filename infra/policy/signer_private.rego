@@ -57,3 +57,18 @@ _has_access_config(body) if {
 _as_array(x) := x if is_array(x)
 
 _as_array(x) := [x] if not is_array(x)
+
+# Module-level guard (Plan 6A.1 security-review Low fix): a compute module
+# composed as the signer must set private_ingress = true. Resource-level rules
+# above are inert for the generic compute module (interpolated service_name), so
+# this inspects the module CALL where service_name/name are literals.
+deny contains msg if {
+	some name, body in input.module
+	_module_is_signer(name, body)
+	object.get(body, "private_ingress", true) != true
+	msg := sprintf("signer compute module %q must set private_ingress = true (no public ingress)", [name])
+}
+
+_module_is_signer(name, _) if contains(lower(name), "signer")
+
+_module_is_signer(_, body) if contains(lower(object.get(body, "service_name", "")), "signer")

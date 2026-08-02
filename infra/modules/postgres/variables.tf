@@ -13,13 +13,13 @@ variable "instance_name" {
   type        = string
 }
 
-variable "version" {
+variable "pg_version" {
   description = "PostgreSQL major version. MUST be 16 (Decision 8)."
   type        = string
   default     = "16"
 
   validation {
-    condition     = var.version == "16"
+    condition     = var.pg_version == "16"
     error_message = "Only PostgreSQL 16 is approved (Decision 8)."
   }
 }
