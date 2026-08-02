@@ -30,7 +30,7 @@ the PostgreSQL 16 concurrency lane (no Docker/disk here; CI runs it on real Post
 ## Branch + VCS
 
 - **Branch:** `live-trading/plan-6a`, branch point **`87570acd44ad84e4dd91342a5376a99ff3cadd53`**.
-- **Commits:** 13 (unsquashed); **94 files changed, +6331 / −4**. Single Alembic head
+- **Commits:** 18 (unsquashed); **~105 files changed, +7098 / −4**. Single Alembic head
   `live11walletbind01` (unchanged — no 6A migration).
 - **Isolated dependency branch:** `live-trading/plan-6a-dependency-remediation` at `bf58b40`
   (never merged).
@@ -73,12 +73,18 @@ the PostgreSQL 16 concurrency lane (no Docker/disk here; CI runs it on real Post
 | apps/web build + tests (under report-only CSP) | `npm run build && npx vitest run` | build ✅; **20 passed** |
 | CSP emission | grep `out/_headers` | report-only present both apps |
 
-## Deferred to CI / tool-provisioned env (authored here, not runnable — no terraform/docker/gcloud/creds)
+## Executed here vs still BLOCKED
 
-`terraform fmt/validate/plan`, `tflint`, `trivy`, `checkov`, `conftest`, `infracost`,
-`.terraform.lock.hcl` generation; the PostgreSQL 16 integration lane; authenticated cloud
-discovery. Exact commands are pinned in `infra/toolchain.md`, `plan6a1-execution-manifest.md`,
-and `plan6a1-postgres-integration-lane.md`.
+**Executed (real results, see `plan6a1-terraform-verification.md`):** `terraform fmt`,
+`terraform validate` (4 envs), `.terraform.lock.hcl` (committed), `tflint`, `checkov`,
+`conftest` (policy 1008/0 incl. red-green fixtures), secret scan.
+
+**Still BLOCKED (recorded, not faked):** the non-destructive `terraform plan` + the
+destructive-action inventory *from the plan* (need **Google ADC `roles/viewer` + a Cloudflare
+read-only token**); **Infracost** (needs a free `INFRACOST_API_KEY`); the **PostgreSQL 16
+concurrency lane** (no Docker/disk here — CI runs it); **authenticated cloud discovery**
+(needs RO creds A1–A7). `trivy` v0.55.0 asset 404'd → **Checkov** used as the maintained
+scanner.
 
 ## Cost + destructive-action + resource inventory
 
