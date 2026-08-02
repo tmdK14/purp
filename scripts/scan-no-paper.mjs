@@ -4,9 +4,13 @@
 //
 // Usage: node scripts/scan-no-paper.mjs
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOTS = ["apps/app", "apps/web"];
+// Resolve scan roots relative to THIS script (repo/scripts/), not the caller's
+// CWD — otherwise the gate silently scans nothing and passes vacuously.
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOTS = [join(REPO_ROOT, "apps", "app"), join(REPO_ROOT, "apps", "web")];
 const SCAN_DIRS = ["app", "components", "lib", "features"];
 
 // Paths exempt from the scan (test fixtures, e2e, generated, docs, backtest).
@@ -22,20 +26,35 @@ const EXEMPT = [
   `backtest`, // historical-backtest code (labeled non-predictive) is allowed
 ];
 
-// Prohibited runtime paper / simulated-live semantics.
+// Prohibited runtime paper / simulated-live semantics. Two groups:
+//  1. Paper/shadow/simulated-live wording.
+//  2. The forward-paper "Agent Vaults" performance surface, which carried NO
+//     literal "paper" string — so it's caught structurally by its API branch,
+//     data types, routes, and links. These match real code (quotes/calls/JSX),
+//     not prose, so removal-marker comments do not trip the gate.
 const FORBIDDEN = [
+  // --- wording ---
   /\bpaper[- ]?trading\b/i,
   /simulated[- ]?fill/i,
   /shadow[- ]?execution/i,
-  /mode\s*[:=]\s*["']paper["']/,
-  /mode\s*[:=]\s*["']shadow["']/,
+  /simulated[- ]?live/i,
+  /shadow[- ]?mode/i,
+  /mode\s*[:=]=?\s*["']paper["']/,
+  /mode\s*[:=]=?\s*["']shadow["']/,
   /\bforward_paper\b/,
   /fake[- ]?(?:live[- ]?)?pnl/i,
   /paper[- ]?balance/i,
   /no real funds/i,
   /simulated unless/i,
   /paper performance/i,
-  /"paper"\s*\|\s*"shadow"/,
+  /"paper"\s*\|\s*"(?:shadow|live)"/,
+  // --- forward-paper vault surface (structural) ---
+  /\bapi\.(?:strategies|strategyDetail|strategyCandles)\s*\(/,
+  /getJson<\s*Strategy(?:Marketplace|Detail|Candles)/,
+  /["'`]\/marketplace\/strategies/,
+  /href=["']\/vaults/,
+  /(?:push|replace)\(\s*[`"'][^`"']*\/vaults/,
+  /\bvault[ _-]?pnl\b/i,
 ];
 
 function* files(dir) {

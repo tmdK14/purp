@@ -317,8 +317,8 @@ function clamp(value: number, min: number, max: number) {
 
 /** Launch review (§8).
  *
- * Deploying starts the approved specification on the live runtime. The paper and
- * shadow modes have been removed while the live product is rebuilt.
+ * Deploying starts the approved specification on the live runtime, which is the
+ * only runtime.
  */
 function DeployPanel({
   approved, busy, redeploy, onDeploy,

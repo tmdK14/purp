@@ -3,3 +3,9 @@
 # Paths map 1:1 apart from the dropped prefix: /launchpad/my-agents → /my-agents.
 /launchpad/*  https://app.purp.win/:splat  301
 /launchpad    https://app.purp.win/        301
+
+# The forward-paper "Agent Vaults" performance surface was removed. Redirect the
+# old URLs to the live feed at the edge (belt-and-suspenders with the in-app
+# redirect stubs) so no bookmark 404s and none of the paper-performance UI resolves.
+/vaults/*  /feed  301
+/vaults    /feed  301
