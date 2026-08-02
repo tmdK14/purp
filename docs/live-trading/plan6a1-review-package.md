@@ -1,0 +1,104 @@
+# Plan 6A.1 — Review Package (checkpoint)
+
+Consolidated evidence for the Plan 6A.1 (design + validated plan, **no apply**) approval.
+Approving this + the Terraform plan + resource inventory + cost + destructive-action
+inventory + security review **unlocks 6A.2** (controlled provisioning). Nothing here created,
+modified, imported, or destroyed a cloud resource.
+
+## Branch + VCS
+
+- **Branch:** `live-trading/plan-6a`, branch point **`87570acd44ad84e4dd91342a5376a99ff3cadd53`**.
+- **Commits:** 13 (unsquashed); **94 files changed, +6331 / −4**. Single Alembic head
+  `live11walletbind01` (unchanged — no 6A migration).
+- **Isolated dependency branch:** `live-trading/plan-6a-dependency-remediation` at `bf58b40`
+  (never merged).
+
+## Group-by-group status
+
+| Group | Artifact | Status |
+|---|---|---|
+| Manifest | `plan6a1-execution-manifest.md` | ✅ pins + env-blocker disclosure |
+| 1 Deployment inventory | `plan6a1-deployment-inventory.md` | ✅ public probes; **authenticated inventory BLOCKED** (needs RO creds A1–A7); import/recreate/retain/retire + prevent_destroy |
+| 2 Env/secret registry | `plan6-environments.md` | ✅ names only; **finding:** backend paper/shadow flags must be off in staging/prod |
+| 3 Data-classification + redaction | `plan6a1-log-redaction.md` + `redaction.py` + test | ✅ **executed** (red→green; 2 pass; 71 regression pass) |
+| 4/5 TF state + modules | `infra/**` (64 files) | ✅ authored; **validate/plan deferred to CI** (no terraform here) |
+| 6 Env isolation | `infra/envs/*` + `plan6-environments.md` | ✅ 4 env roots; mainnet-disabled default; no future-mainnet dir |
+| 7 Compute comparison | `plan6-compute-comparison.md` | ✅ matrix; **platform UNSELECTED** |
+| 8 Signer custody | `plan6-signer-custody-threat-model.md` | ✅ VSK/DEK/KEK; **KMS-native INCOMPATIBLE**; final arch deferred to 6B proof |
+| 9 Region evidence | `plan6-region-evidence.md` | ✅ criteria; **latency/cost TBM (needs cloud); region UNSELECTED** |
+| 10 PostgreSQL host | `plan6-postgres-host-comparison.md` | ✅ Cloud SQL/Railway/alt; **host UNSELECTED** |
+| 11 Roles/pooling | `plan6-postgres-roles.md` + `infra/modules/postgres` | ✅ role matrix + PgBouncer recommendation |
+| 12 PostgreSQL lane | `plan6a1-postgres-integration-lane.md` | ✅ existing gate + additions; **runs in CI** (no local PG) |
+| 13 Backup/PITR | `plan6-deploy-rollback.md` | ✅ design; **drill is 6A.2** |
+| 14 IAM matrix | `plan6-iam-matrix.md` + `infra/modules/iam` | ✅ least-priv, no owner/wildcard, WIF |
+| 15 Network | `plan6-network-boundaries.md` + `infra/modules/network,lb-ingress` | ✅ signer private, gateway independent, fail-closed declared |
+| 16 Providers | `plan6-providers-{eligibility,screening,email,push}.md` | ✅ ≥3 each; **selection UNAPPROVED**; facts need step-2 re-verification |
+| 17 Observability | `plan6-observability.md` + `infra/modules/monitoring,alerting,logsink` | ✅ 21 metrics w/ SLO+redaction |
+| 18 CSP | `plan6-csp.md` + `_headers` | ✅ report-only **deployed branch-local + locally verified** (17 E2E, 20 web pass); enforce = 6A.2 |
+| 19 Dependency remediation | `plan6a1-dependency-remediation.md` | ⚠️ **BLOCKED** — `next@16` build fails (Turbopack module resolution); **signed risk acceptance required before Plan 7** |
+| 20 CI deploy/rollback | `plan6-deploy-rollback.md` | ✅ guarded workflow design + emergency-disable matrix |
+| 20 Baseline failures | `plan6a1-baseline-failures.md` | ✅ **FIXED** (full suite confirms) |
+| 21 TF checks | `infra/policy/*.rego` + `infra/cost-model.md` + `toolchain.md` | ✅ authored; **fmt/validate/tflint/trivy/checkov/conftest/infracost + plan run in CI** |
+| 22 Review package | this doc | ✅ |
+
+## Verification actually executed here
+
+| Check | Command | Result |
+|---|---|---|
+| **Full backend suite** (baseline-fix confirmation) | `apps/api pytest -q` | **2621 passed, 2 skipped, 0 failed** (22:54) — baseline failures fixed, no unexplained failures |
+| Log-redaction red-green | `pytest test_log_redaction_plan6a.py` + regression | 2 passed; **71** redaction/logging passed |
+| apps/app build + Playwright (under report-only CSP) | `npm run build && npx playwright test` | build ✅; **17 E2E passed** |
+| apps/web build + tests (under report-only CSP) | `npm run build && npx vitest run` | build ✅; **20 passed** |
+| CSP emission | grep `out/_headers` | report-only present both apps |
+
+## Deferred to CI / tool-provisioned env (authored here, not runnable — no terraform/docker/gcloud/creds)
+
+`terraform fmt/validate/plan`, `tflint`, `trivy`, `checkov`, `conftest`, `infracost`,
+`.terraform.lock.hcl` generation; the PostgreSQL 16 integration lane; authenticated cloud
+discovery. Exact commands are pinned in `infra/toolchain.md`, `plan6a1-execution-manifest.md`,
+and `plan6a1-postgres-integration-lane.md`.
+
+## Cost + destructive-action + resource inventory
+
+`infra/cost-model.md` (per-resource monthly estimate + assumptions + budget alerts + quota +
+idle-cost + enumerated destructive actions) — **cost figures are estimates pending
+`infracost` in CI**. Complete resource inventory = the `infra/modules/**` + `infra/envs/**`
+resources (reviewable now; the sanitized `terraform plan` is produced in CI before 6A.2).
+
+## Independent security review
+
+See the "Security review" section appended below once the independent reviewer completes;
+all High/Medium findings will be fixed before 6A.1 approval.
+
+## Human decisions BLOCKED_REQUIRED (from you)
+
+Compute platform · GCP region · PostgreSQL host · signer custody (after the 6B compatibility
+proof) · provider selection · CSP report-to destination · dependency risk acceptance ·
+destructive Terraform actions · every 6A.2 provisioning approval · named owners for the
+8-role matrix (`plan6-owner-approval-matrix.md`).
+
+## Exact items needed to start the 24-hour Gate-1 clock
+
+Per `plan6-gate1-access-handoff.md`:
+1. **Approvals:** this review package + the (CI-produced) Terraform plan + resource inventory
+   + cost + destructive-action inventory + the security review below.
+2. **Named owners** (8-role matrix) incl. the two-person mainnet pair.
+3. **RO discovery access** (A1–A7): Railway, Cloudflare, Render, GCP viewer, DB metadata,
+   deployment revision/commit, DNS.
+4. **Post-approval provisioning access** (B1–B9): GCP billing + testnet project IDs +
+   state-bootstrap + least-priv TF SA (WIF, no key) + Cloudflare/Railway deploy tokens
+   (out-of-band) + DNS-change approval; and a **tool-provisioned CI/runner** (terraform +
+   scanners + docker).
+5. **External venue facts** (C1–C13): official RH-Lighter **testnet** chain ID, RPC, signing
+   domain (+ elliot.ai-vs-RH-Chain resolution), account/subaccount, **testnet signer
+   credential (out-of-band)**, USDG address/decimals/spender/deposit-contract/bytecode +
+   official confirmation, and a designated external testnet deposit wallet.
+6. **Providers:** authorization to onboard the selected eligibility/screening/email/push
+   providers with **sandbox** creds per environment (after selection approval).
+
+## Standing confirmation (this stage)
+
+**No** `terraform apply`, **no** `terraform import`, **no** cloud resource created/changed,
+**no** provider account created, **no** provider onboarded, **no** secret value entered,
+**no** DNS change, **no** deployment, **no** real signer-backed order, **no** external
+deposit, **no** mainnet transaction, **no** performance-fee collection.
