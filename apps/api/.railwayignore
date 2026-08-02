@@ -1,0 +1,10 @@
+.venv/
+**/__pycache__/
+**/*.pyc
+*.db
+_*.db
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+.git/
