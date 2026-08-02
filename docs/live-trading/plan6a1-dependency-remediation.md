@@ -46,6 +46,34 @@ changes) — the outcome is classified at the 6A.1 checkpoint as **recommended f
 rejected and reverted · blocked · or proposed for signed risk acceptance**, with full
 verification evidence. No auto-merge; explicit approval required to merge into `plan-6a`.
 
-## Status
-Baseline captured + accurate advisory picture recorded. Upgrade execution + full
-verification is the queued next action on the isolated branch.
+## Execution result (attempted `next@16` on the isolated branch)
+
+Attempted `npm install next@16` in a clean worktree of `live-trading/plan-6a-dependency-remediation`
+(base `bf58b40`), then `npm run build` (apps/app static export):
+
+- **Install:** succeeded (`next` → `^16.2.12`).
+- **Build: FAILED.** `next@16` defaults to **Turbopack** for `next build`, which fails to
+  resolve this monorepo's tsconfig-path + cross-package imports:
+  `Module not found: Can't resolve '../web/tailwind.config'`, `'@/lib/api'`, `'@/lib/launchpad'`,
+  `'@/lib/utils'`, `'@/lib/wallet'`, `'@purp/client'` (9 errors). This is a **breaking change**
+  requiring a dedicated migration (Turbopack resolution config or an explicit webpack-build
+  flag + workspace-import restructuring), not a drop-in upgrade.
+- **Post-upgrade audit:** `next@16` reduces the `next` advisories but `npm audit --omit=dev`
+  still reports **3 High**, and the full tree (incl. dev toolchain) shows a **critical** from
+  other transitive deps — so the upgrade does not cleanly clear the advisory set either.
+- The failed attempt was **discarded** (not committed); the branch remains clean at `bf58b40`.
+
+## Classification (charter Correction 6): **BLOCKED → proposed for signed risk acceptance**
+
+`next@16` cannot be safely landed within 6A.1 (build fails; needs a dedicated Next-16/
+Turbopack migration outside 6A.1 scope). Interim risk assessment: both apps are **static
+exports with no Next.js server runtime**, so the numerous **server-side** `next@14`
+advisories (Image Optimizer, middleware, rewrites, RSC/SSR DoS, request smuggling) **do not
+apply**; the **client-relevant** App-Router/beforeInteractive **XSS** advisories require CSP
+mitigation (the report-only CSP + `object-src 'none'`/no-`unsafe-eval` posture partially
+mitigates) and code assessment; `postcss` is **build-time only** (absent from `out/_next`).
+
+**Recommendation:** schedule a **dedicated Next-16 migration** (own branch, Turbopack/webpack
+resolution fix + full re-verification). Until then, a **signed risk acceptance** is required
+before Plan 7 — **no unresolved High may silently proceed to public launch** (charter §16).
+This decision requires a named Security owner (BLOCKED_REQUIRED).
