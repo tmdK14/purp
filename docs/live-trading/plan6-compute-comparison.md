@@ -1,5 +1,8 @@
 # Plan 6A.1 — Compute-Platform Comparison (evidence matrix, no selection)
 
+> **SUPERSEDED for custody/signing by Privy** (see `plan6-privy-architecture.md`). GCP KMS/envelope/Confidential-VM/isolated-signer are no longer used for venue-key custody or signing; this document is retained only for historical context of the emergency controller/gateway (which remain).
+
+
 **Status:** design evidence only. **No compute platform is selected here.** This document
 satisfies the Correction-3 / charter §9 requirement for an evidence-based compute
 comparison before any hosting is chosen. Selection is a **human decision**

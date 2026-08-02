@@ -60,25 +60,12 @@ module "iam" {
   project_id = var.project_id
 }
 
-# Mainnet KMS keyring — SEPARATE from testnet. Count-gated (Plan 6A.1 security
-# review): while mainnet_enabled = false NOTHING mainnet materializes, including
-# the keyring container. The custody design stays reviewable in code/plan.
-module "kms" {
-  count      = var.mainnet_enabled ? 1 : 0
-  source     = "../../modules/kms"
-  project_id = var.project_id
-  location   = var.region
-  keyring    = "prod-mainnet"
-  keys = [
-    # future-mainnet signer KEK is HSM-backed unless the SDK compatibility report
-    # proves otherwise (plan6 report §11).
-    { name = "signer-kek", protection_level = "HSM" },
-  ]
-}
+# GCP KMS + isolated mainnet signer removed (Plan 6 Privy decision): mainnet
+# venue-key custody + signing are a SEPARATE mainnet Privy app/credential/policy,
+# not GCP KMS or a signer compute service.
 
 # ---- MAINNET-GATED resources (count = 0 while mainnet_enabled = false) -------
-# These compose the same LOCAL modules but only materialize when a named human
-# owner flips mainnet_enabled in Plan 7 (never in 6A).
+# Only materialize when mainnet_enabled is flipped in Plan 7 (never in 6A).
 
 module "mainnet_postgres" {
   source          = "../../modules/postgres"
@@ -92,20 +79,6 @@ module "mainnet_postgres" {
   pitr            = true
   private_network = module.network.vpc
   databases       = ["purp_mainnet"]
-}
-
-module "mainnet_signer" {
-  source                = "../../modules/compute"
-  count                 = var.mainnet_enabled ? 1 : 0
-  platform              = var.compute_platform
-  project_id            = var.project_id
-  region                = var.region
-  service_name          = "purp-signer-mainnet"
-  image                 = "REGISTRY/purp-signer:MAINNET_TAG"
-  service_account_email = module.iam.sa_emails["purp-signer"]
-  private_ingress       = true
-  mtls                  = true
-  subnetwork            = module.network.private_subnet
 }
 
 output "mainnet_enabled" {

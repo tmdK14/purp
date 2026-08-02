@@ -50,12 +50,7 @@ module "iam" {
   project_id = var.project_id
 }
 
-module "kms" {
-  source     = "../../modules/kms"
-  project_id = var.project_id
-  location   = var.region
-  keyring    = "test"
-}
+# GCP KMS removed (Plan 6 Privy decision).
 
 module "secrets" {
   source     = "../../modules/secrets"

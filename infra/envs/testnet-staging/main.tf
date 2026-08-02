@@ -64,34 +64,25 @@ module "iam" {
   project_id = var.project_id
   # Least-privilege bindings only; NO roles/owner. Concrete role scoping is added
   # per service at the 6A.2 gate.
+  # Privy holds venue-key custody — NO signer SA / KMS role. The controller reads
+  # the DB; the API reads Privy backend secrets from its host env (Railway) or a
+  # secret container. NO roles/owner.
   bindings = [
     { member_sa = "purp-api", role = "roles/cloudsql.client" },
-    { member_sa = "purp-signer", role = "roles/cloudsql.client" },
-    { member_sa = "purp-signer", role = "roles/cloudkms.cryptoKeyEncrypterDecrypter" },
     { member_sa = "purp-controller", role = "roles/cloudsql.client" },
-    { member_sa = "purp-signer", role = "roles/secretmanager.secretAccessor" },
   ]
 }
 
-module "kms" {
-  source     = "../../modules/kms"
-  project_id = var.project_id
-  location   = var.region
-  keyring    = "testnet-staging" # SEPARATE from any future-mainnet keyring
-  keys = [
-    { name = "signer-kek" },
-    { name = "state-cmek" },
-    { name = "db-cmek" },
-    { name = "secrets-cmek" },
-  ]
-}
+# GCP KMS removed (Plan 6 Privy decision): no venue KEK/DEK envelope, no signer key.
+# CMEK for state/DB/secrets is deferred (Google-managed keys on testnet).
 
 module "secrets" {
   source     = "../../modules/secrets"
   project_id = var.project_id
   env        = "testnet-staging"
-  # CONTAINERS ONLY — no values. Accessors wire least-privilege at 6A.2.
-  cmek_key = var.enable_cmek ? module.kms.key_ids["secrets-cmek"] : null
+  # CONTAINERS ONLY — no values. Holds Privy backend secrets (PRIVY_APP_SECRET,
+  # PRIVY_AUTHORIZATION_PRIVATE_KEY, webhook secret) — NOT a venue key.
+  cmek_key = null
 }
 
 module "postgres" {
@@ -105,26 +96,12 @@ module "postgres" {
   pitr            = true
   private_network = module.network.vpc
   databases       = ["purp_testnet"]
-  cmek_key        = var.enable_cmek ? module.kms.key_ids["db-cmek"] : null
+  cmek_key        = null
 }
 
-# Compute is parameterized; the signer is private + mTLS with no scale-to-zero.
-module "signer" {
-  source                = "../../modules/compute"
-  platform              = var.compute_platform
-  project_id            = var.project_id
-  region                = var.region
-  service_name          = "purp-signer"
-  image                 = "REGISTRY/purp-signer:TAG" # set at 6A.2
-  service_account_email = module.iam.sa_emails["purp-signer"]
-  private_ingress       = true # NEVER public
-  mtls                  = true
-  vpc_connector         = module.network.connector
-  subnetwork            = module.network.private_subnet
-  secret_env = {
-    PURP_SIGNER_KMS_KEY = module.secrets.secret_names["signer-wrapped-vsk"]
-  }
-}
+# Isolated GCP signer removed (Plan 6 Privy decision): Privy signs via API; no
+# signer compute service, SA, KMS, or private signer networking. The emergency
+# controller + independent gateway remain.
 
 module "gateway" {
   source                = "../../modules/compute"

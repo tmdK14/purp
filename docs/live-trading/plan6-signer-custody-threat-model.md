@@ -1,5 +1,8 @@
 # Plan 6A.1 — Signer-Custody Threat Model (VSK / DEK / KEK)
 
+> **SUPERSEDED for custody/signing by Privy** (see `plan6-privy-architecture.md`). GCP KMS/envelope/Confidential-VM/isolated-signer are no longer used for venue-key custody or signing; this document is retained only for historical context of the emergency controller/gateway (which remain).
+
+
 **Status:** design threat model + candidate comparison only. **No signing-key architecture is
 provisioned here.** Per charter §11 and Risk §22.1, the final signing-key architecture is
 provisioned **only after** the SDK compatibility proof — a **Plan 6B** task. This document
