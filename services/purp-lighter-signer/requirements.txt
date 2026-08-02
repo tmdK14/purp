@@ -1,5 +1,5 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
-# Pinned Lighter SDK (evidence baseline). Signing is NOT wired until venue facts verified.
-lighter-sdk==1.1.1
+# lighter-sdk is intentionally NOT installed here yet: this scaffold does not sign.
+# It is added (pinned ==1.1.1) only when order signing is wired AND venue facts verified.

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import time
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -93,21 +94,41 @@ def readiness() -> dict[str, Any]:
     }
 
 
-@app.post("/v1/order")
-def sign_order(req: OrderRequest, x_internal_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _auth(x_internal_token)
+# In-memory idempotency/replay guard (a persistent store is injected in production).
+_SEEN_KEYS: set[str] = set()
+
+
+def sign_order_logic(req: "OrderRequest", now_ms: int) -> dict[str, Any]:
+    """Pure request-validation + fail-closed decision (unit-testable)."""
     # 1) operation allowlist (reject withdrawal/transfer/generic/etc.)
     try:
         assert_allowed_operation(req.operation)
     except SignerBoundaryError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    # 2) environment binding (testnet-only)
     if req.environment != "testnet":
-        raise HTTPException(status_code=403, detail="testnet-only")
-    # 2) fail closed until venue facts verified + submission explicitly enabled
+        raise HTTPException(status_code=403, detail="environment must be testnet")
+    # 3) short request expiry
+    if req.expires_at_ms <= 0 or now_ms > req.expires_at_ms:
+        raise HTTPException(status_code=400, detail="request expired or missing expiry")
+    # 4) fencing token required
+    if req.fencing_token <= 0:
+        raise HTTPException(status_code=400, detail="fencing_token required")
+    # 5) idempotency / replay
+    if req.idempotency_key in _SEEN_KEYS:
+        raise HTTPException(status_code=409, detail="replayed idempotency_key")
+    _SEEN_KEYS.add(req.idempotency_key)
+    # 6) fail closed until venue facts verified + submission explicitly enabled
     if not (_VENUE_FACTS_VERIFIED and _SUBMISSION_ENABLED):
         raise HTTPException(status_code=503, detail=VENUE_FACTS_UNVERIFIED)
-    # 3) real signing is intentionally NOT wired until facts are verified.
+    # 7) real signing is intentionally NOT wired until facts are verified.
     raise HTTPException(status_code=503, detail="signer not wired (facts unverified)")
+
+
+@app.post("/v1/order")
+def sign_order(req: OrderRequest, x_internal_token: str | None = Header(default=None)) -> dict[str, Any]:
+    _auth(x_internal_token)
+    return sign_order_logic(req, now_ms=int(time.time() * 1000))
 
 
 # There is deliberately NO /sign_bytes and NO generic SDK endpoint.
