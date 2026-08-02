@@ -758,7 +758,28 @@ def series_world(engine):
         return vault.id
 
 
-def test_performance_series_hourly_has_gap_points(client, series_world):
+@pytest.fixture()
+def freeze_now(monkeypatch):
+    """Freeze the performance-series endpoint clock to FIXED_NOW.
+
+    These tests seed NavSnapshot rows at FIXED_NOW but the endpoint reads the
+    wall-clock `datetime.now(...)`; once real time drifts past the query window
+    the seeded data ages out (a time-bomb). Freezing the endpoint's `datetime`
+    to FIXED_NOW restores the author's intended deterministic condition and makes
+    the tests clock-independent. (Plan 6A.1 Group 20 baseline-failure fix.)
+    """
+    import app.v1.public_routes as pr
+
+    class _FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return FIXED_NOW.astimezone(tz) if tz is not None else FIXED_NOW.replace(tzinfo=None)
+
+    monkeypatch.setattr(pr, "datetime", _FrozenDateTime)
+    return FIXED_NOW
+
+
+def test_performance_series_hourly_has_gap_points(client, series_world, freeze_now):
     response = client.get(
         f"/v1/public/vaults/{series_world}/performance-series?range=7d&interval=hour"
     )
@@ -802,7 +823,7 @@ def test_performance_series_all_range_hard_caps_at_400(client, engine):
     assert len(body["points"]) == 400
 
 
-def test_performance_series_never_interpolates(client, engine):
+def test_performance_series_never_interpolates(client, engine, freeze_now):
     """A real NAV gap bucket stays 'unavailable' at zero, never forward-filled.
 
     The middle hour gets a snapshot recorded exactly the way
