@@ -41,6 +41,15 @@ export function KillSwitch({ agentId }: { agentId: number }) {
           </span>
         )}
       </div>
+      {/* A HALTED lifecycle label must NEVER be read as "safe/flat" while
+          reconciled exposure remains: surface an explicit warning and keep the
+          kill switch visible regardless of the label. */}
+      {hasExposure && (
+        <p data-testid="exposure-warning" className="mt-1 text-xs font-semibold text-red-600">
+          Open exposure remains ({remaining}). The emergency exit is not complete — a HALTED
+          label does not mean your position is flat.
+        </p>
+      )}
       {data && (
         <dl className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
           <dt className="text-muted">Remaining exposure</dt>
