@@ -97,9 +97,55 @@ gateway independence; no secrets / dangerous DOM / client-built calldata;
 multi-wallet contract; UX honesty (UNKNOWN, REFUND_OWED, not-live-ready, backtest
 labels).
 
+## Paper/simulation removal (completion increment)
+
+The last residual paper surface — the forward-paper "Agent Vaults" performance
+pages in apps/web (paper-vault PnL/return/vs-hold presented as a track record,
+server-fed from the paper-vault snapshot estate) — was **removed**, not relabeled:
+
+- `/vaults` and `/vaults/detail` converted to `redirect("/feed")` stubs (146 B),
+  plus edge-level `/vaults` + `/vaults/*` → `/feed` 301s in `public/_redirects`
+  (both mechanisms redirect, so no paper content is served regardless of which
+  wins at the edge);
+- "Agent Vaults" navbar link removed (no dead links);
+- dead API branch removed (`api.strategies/strategyDetail/strategyCandles`,
+  `/marketplace/strategies*`) and the `Strategy*`/vault types deleted (no live
+  importers);
+- residual paper/shadow wording scrubbed; the `/agents` paper-era stub now
+  redirects to the live home; the pre-deploy test badge uses the approved
+  historical/not-predictive wording.
+
+**Release gate hardened.** `scripts/scan-no-paper.mjs` (a) was CWD-dependent and
+passed *vacuously* when run from an app dir — fixed to resolve scan roots relative
+to the script; (b) gained structural rules that catch reintroduction of the vault
+surface even though it carries no literal "paper" string (marketplace-strategy API
+branch, `Strategy*` fetch types, any quoted `/vaults` path incl. `href={…}` /
+template / `location=` forms). A parametrized self-test proves the gate FAILS on
+all six reintroduction forms. `check-drift.mjs` had the same CWD bug — also fixed
+(drift now runs from any workspace).
+
+## apps/web testing foundation
+
+Contract-faithful MSW handlers typed from `lib/types.ts`; RTL component tests
+(Navbar — asserts no `/vaults` link; MarketTable — renders/empty-states); axe
+a11y assertions (jsdom); a node-environment API-contract test (works around the
+jsdom `AbortSignal`/Node-`fetch` incompatibility and asserts removed methods are
+gone); `typecheck` scripts added to both apps.
+
+## Kill-switch hardening (review round 2)
+
+Emergency-state chip never reads "HALTED" while exposure remains (shows "Exposure
+remains"); visibility uses a RESOLVED-state allowlist so UNKNOWN/unmapped states
+stay visible; numeric exposure zero-check. Two independent review rounds; every
+High/Medium finding fixed and locked with tests.
+
 ## Final tallies
 
-47 apps/app unit tests · 3 apps/web tests · 11 Playwright E2E (incl. 3 axe scans).
+52 apps/app unit + 11 Playwright E2E (incl. 3 axe scans) · 20 apps/web tests
+(incl. 6 gate-reintroduction probes + jsdom axe). Both production builds pass;
+both typecheck clean; no-paper gate PASS (CWD-independent, self-tested); client
+drift IN SYNC from every workspace; bundle secret scans clean; `_headers`
+(clickjacking + hardening) emitted by both apps.
 
 No backend changes were made in this frontend phase; the Plan 5 backend contract
 remains frozen (OpenAPI ↔ client drift-free).
