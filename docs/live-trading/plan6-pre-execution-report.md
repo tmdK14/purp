@@ -45,16 +45,19 @@ Baseline: Plan 5 approved-of-record `bf58b40`; feature head `458912b`; branch
 Paths verified by inspection at `bf58b40`. **Deployment status uses six distinct values**
 (Correction 1): *code exists · deployment configuration exists · deployment previously
 reported · externally verified currently deployed · externally verified healthy · not
-deployed.* Live checks were run at report time; results below.
+deployed.* **A public HTTP 200 supports only "externally verified reachable"** — it does
+NOT by itself prove deployment revision, commit, environment, database, migration head,
+secrets, or private-service health (Correction/audit item 13). Live checks below are
+recorded as timestamped reachability observations run at report time.
 
 ### 1.1 Deployables
 
 | Deployable | Source path (exists) | Build | Test | Runtime | Hosting target | Ingress | DB | Secrets | Health/Readiness | **Deployment status (with evidence)** |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Consumer API | `apps/api` | Render `pip install -r requirements.txt`; Railway `apps/api/Dockerfile` | `pytest` | `uvicorn app.main:app` | Railway (`railway.toml`) `purp-api-production.up.railway.app`; Render blueprint (`render.yaml`, sqlite/demo) | public | PostgreSQL (`DATABASE_URL`) / sqlite (Render) | env-injected | `GET /health`, `/health/venues` | **externally verified healthy** — `GET /health` → 200 `{"status":"ok","service":"purp.win"}` in ~10s (cold-start; first probe timed out at 12s). **Running commit hash NOT externally confirmed** — provider deployment ID/revision to be captured in 6A A-group 1. |
+| Consumer API | `apps/api` | Render `pip install -r requirements.txt`; Railway `apps/api/Dockerfile` | `pytest` | `uvicorn app.main:app` | Railway (`railway.toml`) `purp-api-production.up.railway.app`; Render blueprint (`render.yaml`, sqlite/demo) | public | PostgreSQL (`DATABASE_URL`) / sqlite (Render) | env-injected | `GET /health`, `/health/venues` | **externally verified reachable (timestamped observation only)** — at report time `GET /health` → 200 `{"status":"ok","service":"purp.win"}` after ~10s (cold-start; first probe timed out at 12s). **A public 200 is a reachability observation only** — it does NOT prove the running revision, commit, environment, database, migration head, secrets, or private-service health. The ~10s cold-start is recorded as an **observability/SLO input** (§17), not dismissed. Running commit + provider deployment ID/revision to be captured in 6A Group 1. |
 | API worker | `apps/api` (`Dockerfile.worker`, `railway.worker.toml`) | `Dockerfile.worker` | `apps/api` suite | `python start_worker.py` | Railway worker | private | PostgreSQL | env-injected | n/a | **deployment configuration exists · deployment previously reported** — not externally verified (private; no current provider evidence). |
-| Agent app (Launchpad) | `apps/app` | `npm run build` | `vitest` (52), `playwright` (17) | static | Cloudflare Pages `purp-app` (`wrangler.toml`) → app.purp.win | public | none | none | n/a | **externally verified currently deployed** — `https://app.purp.win/` → HTTP 200. Served commit not externally confirmed. |
-| Marketing/market site | `apps/web` | `npm run build` (also `apps/web/Dockerfile`) | `vitest` (20) | static | Cloudflare Pages `purp-win` (`wrangler.toml`) → purp.win / purp-win.pages.dev | public | none | none | n/a | **externally verified currently deployed** — `https://purp.win/` → 200, `https://purp-win.pages.dev/` → 200. |
+| Agent app (Launchpad) | `apps/app` | `npm run build` | `vitest` (52), `playwright` (17) | static | Cloudflare Pages `purp-app` (`wrangler.toml`) → app.purp.win | public | none | none | n/a | **externally verified reachable (timestamped)** — `https://app.purp.win/` → 200 at report time (reachability only; **served commit/revision NOT confirmed**). |
+| Marketing/market site | `apps/web` | `npm run build` (also `apps/web/Dockerfile`) | `vitest` (20) | static | Cloudflare Pages `purp-win` (`wrangler.toml`) → purp.win / purp-win.pages.dev | public | none | none | n/a | **externally verified reachable (timestamped)** — `https://purp.win/` → 200, `https://purp-win.pages.dev/` → 200 at report time (reachability only; served commit not confirmed). |
 | Isolated signer | `services/signer` (`app/{entrypoint,main,child,kms,envelope,venue_signer}.py`, `Dockerfile`, `db_roles.sql`, `tests/`) | `Dockerfile` (uid 10001) | `pytest` | `python -m app.entrypoint` (mTLS-private + short-lived child) | GCP (documented in `plan3-gcp-deployment.md`, **not codified as IaC, not executed**) | private (mTLS) | dedicated `StateProvider` | GCP KMS `PURP_SIGNER_KMS_KEY`; fail-closed default | quorum | **code exists · deployment configuration exists (Dockerfile) · NOT deployed** (no wired target; GCP prose not executed). |
 | Emergency controller | `services/emergency-controller` (`app/{entrypoint,health_quorum,runner}.py`, `Dockerfile`, `tests/`) | `Dockerfile` (uid 10002) | `pytest` | `python -m app.entrypoint` (control loop; holds no credential) | GCP (documented, not executed) | private | least-priv role | none | `health_quorum` | **code exists · deployment configuration exists · NOT deployed.** |
 | Emergency gateway | `services/emergency-gateway` (`app/{entrypoint,gateway,cli}.py`, `Dockerfile`, `tests/`) | `Dockerfile` (uid 10003) | `pytest` | `python -m app.entrypoint` (IAP/authenticated LB; closed 4-op; holds no credential) | GCP **independent origin** (documented, not executed); frontend links via `NEXT_PUBLIC_EMERGENCY_GATEWAY_URL` | authenticated public | via controller | `PURP_EMERGENCY_GATEWAY_TOKEN` | — | **code exists · deployment configuration exists · NOT deployed.** |
@@ -342,11 +345,21 @@ cause; production impact; why unrelated to live trading; expiry date; owner; rec
 conditions. **By end of Plan 6D the full required release suite must have zero unexplained
 failures.**
 
-## 21. Stage branch and migration rules (Correction 11)
+## 21. Stage branch and migration rules (Correction 11 + audit item 1)
 
-Branch chain: `live-trading/plan-6a` from the approved **Plan 5 documentation head**;
-`plan-6b` from approved 6A head; `plan-6c` from approved 6B head; `plan-6d` from approved
-6C head. Each stage: start with a **clean working tree**; record its branch point; use
+**Exactly one branch point (no alternation).** `live-trading/plan-6a` branches from **the
+final Plan 6 documentation head that is approved after this review** — i.e. the corrected
+charter + implementation-plan commit at the moment of approval (its exact hash is pinned in
+the Plan 6A plan at approval time). It is **not** the Plan 5 feature head (`458912b`), the
+Plan 5 approval commit (`bf58b40`), an intermediate Plan 6 documentation commit, or a
+bare "current HEAD". **Exception (deliberate, Correction 6):** the isolated
+`live-trading/plan-6a-dependency-remediation` branch starts from the approved **Plan 5
+head** so the dependency work is isolated from Plan 6 documentation churn; it merges into
+`plan-6a` only on explicit approval.
+
+Branch chain: `plan-6b` from approved 6A head; `plan-6c` from approved 6B head; `plan-6d`
+from approved 6C head. Each stage: start with a **clean working tree**; record its branch
+point; use
 **unsquashed reviewable commits**; maintain a **single Alembic head**; **never edit an
 applied migration**; provide **PostgreSQL migration evidence**; receive an
 **approval-of-record documentation commit before the next stage begins**. **No stage may

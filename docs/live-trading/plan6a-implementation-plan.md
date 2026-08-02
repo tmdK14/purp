@@ -9,9 +9,14 @@ Plan 6A is split (charter Correction 4): **6A.1 = design + validated plan (no ap
 6A.1 Terraform plan + resource inventory are approved).** The Plan 6A approval-of-record
 occurs after both complete.
 
-Branch (charter §21, **not yet created**): `live-trading/plan-6a` from the approved Plan 5
-documentation head. Clean tree; unsatisfied Alembic single head `live11walletbind01`;
-unsquashed reviewable commits; PostgreSQL migration evidence per stage.
+Branch (charter §21, **not yet created**): `live-trading/plan-6a` from **the final Plan 6
+documentation head approved after this review** (the corrected charter + this
+implementation-plan commit; exact hash pinned at approval time — **not** the Plan 5 feature
+head `458912b`, the Plan 5 approval `bf58b40`, an intermediate Plan 6 doc commit, or a bare
+current HEAD). The isolated `live-trading/plan-6a-dependency-remediation` branch (Group 19)
+deliberately starts from the approved **Plan 5 head** instead. Clean tree; single Alembic
+head `live11walletbind01`; unsquashed reviewable commits; PostgreSQL migration evidence per
+stage.
 
 Per-task fields: **Read** (existing files) · **Write** (proposed create/modify) ·
 **Interface** · **Command** · **Pre-impl failing check** · **Minimal step** · **Passing
@@ -22,27 +27,35 @@ charter.
 
 ---
 
-## Group 1 — Deployment-state inventory `[6A.1]` `[CODE][EXT-VERIFY read-only]`
+## Group 1 — Deployment-state inventory + import/drift plan `[6A.1]` `[CODE][EXT-VERIFY read-only]` (audit item 4)
 
 - **Read:** `render.yaml`, `apps/api/railway.toml`, `apps/api/railway.worker.toml`,
   `apps/app/wrangler.toml`, `apps/web/wrangler.toml`, `.github/workflows/contracts.yml`,
   `services/*/Dockerfile`.
-- **Write:** `docs/live-trading/plan6a-deployment-inventory.md` (new).
+- **Write:** `docs/live-trading/plan6a-deployment-inventory.md` (new) — inventory **plus** an
+  import/recreate/drift plan (does **not** assume a clean-slate cloud account).
 - **Interface:** for each deployable record provider deployment ID, revision, timestamp,
-  environment, commit hash, public probe result, authenticated private status.
+  environment, **commit hash**, public probe result, authenticated private status; then
+  **ownership verification** (who owns the Railway API/worker + the two Cloudflare Pages
+  projects), **drift detection** vs the repo config, an **import-vs-recreate decision per
+  resource**, **protection against accidental replacement** (`lifecycle { prevent_destroy =
+  true }` for stateful resources — managed DB, state bucket, KMS keys), and a documented
+  **migration path from manually-configured resources** into Terraform.
 - **Command:** read-only probes — `curl -sS -m45 -w '%{http_code}' https://purp-api-production.up.railway.app/health`;
-  `curl` app.purp.win / purp.win; provider dashboards (manual, read-only).
-- **Pre-impl failing check:** the current charter cannot state a running commit hash for any
-  deployable (unknown) — the inventory doc does not yet exist.
-- **Minimal step:** author the inventory doc from probe + provider evidence; mark each with
-  the six status values.
-- **Passing result:** every deployable has current, sourced status; running commit hashes
-  captured or explicitly marked unknown.
-- **Security review:** confirm no secret is copied into the doc; confirm no private endpoint
-  was probed unauthenticated.
+  `curl` app.purp.win / purp.win; provider dashboards (manual, read-only). **No `terraform
+  import` is executed in 6A.1** — imports (state-touching) are gated into 6A.2.
+- **Pre-impl failing check:** the charter cannot state a running commit hash for any
+  deployable; no import/drift/prevent_destroy plan exists.
+- **Minimal step:** author the inventory + import/recreate/drift/prevent_destroy plan; mark
+  each deployable with the honest status value (public 200 → "reachable" only, per item 13).
+- **Passing result:** every deployable has current sourced status; running commit hashes
+  captured or explicitly unknown; a per-resource import-vs-recreate decision with
+  accidental-replacement protection recorded.
+- **Security review:** no secret copied into the doc; no private endpoint probed
+  unauthenticated; `prevent_destroy` on every stateful resource.
 - **Commit boundary:** one docs commit.
 - **Rollback:** revert doc.
-- **Evidence:** the inventory doc with probe outputs + provider IDs.
+- **Evidence:** the inventory + import/drift plan with probe outputs + provider IDs.
 
 ## Group 2 — Environment and secrets registry `[6A.1]` `[CODE]`
 
@@ -54,11 +67,22 @@ charter.
 - **Interface:** columns `DATABASE_URL, PURP_CORS_ORIGINS, PURP_SIGNER_KMS_KEY,
   PURP_SIGNER_LIGHTER_URL, PURP_SIGNER_CHAIN_ID, PURP_EMERGENCY_GATEWAY_TOKEN,
   NEXT_PUBLIC_API_BASE_URL, NEXT_PUBLIC_ENVIRONMENT, NEXT_PUBLIC_EMERGENCY_GATEWAY_URL, …`.
+  **Secrets boundary (audit item 6):** the registry records **names + consumers only, never
+  values**, and distinguishes: (i) **Terraform-managed secret *metadata*** (Secret Manager
+  entry name/version declared in TF); (ii) **secret *values* entered out-of-band** through an
+  audited process (never in Git, TF variables committed to Git, TF state, plan artifacts, CI
+  logs, shell history, or docs); (iii) **runtime secret access** (which SA reads which
+  secret); (iv) **rotation**; (v) **revocation**; (vi) **environment separation**; (vii)
+  **log + CI masking** (masked variables; shell-history avoidance). No VSK, plaintext DEK,
+  provider credential, session secret, or emergency token may appear in any of those sinks.
 - **Command:** `grep -rnoE '(os\.environ|getenv|process\.env)\.[A-Za-z_]+' apps services`.
 - **Pre-impl failing check:** no consolidated registry exists today (charter §1.3).
-- **Minimal step:** enumerate + classify each var by owner, sensitivity, and per-env source.
-- **Passing result:** complete registry; every code env reference appears in it.
-- **Security review:** confirm zero secret values; confirm secret-manager sourcing per env.
+- **Minimal step:** enumerate + classify each var by owner, sensitivity, per-env source, and
+  the metadata-vs-value + rotation/revocation/masking columns above.
+- **Passing result:** complete registry; every code env reference appears in it; the secrets
+  boundary columns are populated.
+- **Security review:** confirm zero secret values in the doc/Git; confirm out-of-band value
+  entry + CI masking; confirm no secret can reach state/plan/logs/history.
 - **Commit boundary:** one docs commit. **Rollback:** revert. **Evidence:** the registry doc.
 
 ## Group 3 — Data-classification and log-redaction policy `[6A.1]` `[CODE]`
@@ -78,19 +102,38 @@ charter.
 - **Commit boundary:** one commit (doc + test). **Rollback:** revert. **Evidence:** policy +
   passing redaction test.
 
-## Group 4 — Terraform state-backend design `[6A.1]` `[CODE]`
+## Group 4 — Terraform state-backend design + bootstrap `[6A.1 design]` `[CODE]` (audit item 3)
 
 - **Read:** (none exist) — confirm absence of `infra/`.
-- **Write:** `infra/README.md`, `infra/backend.tf` (`[proposed]`, GCS remote state, per-env
-  prefixes, state locking), `infra/versions.tf` (provider + version locks).
-- **Interface:** `terraform { backend "gcs" { bucket=…, prefix="env/<name>" } }`; provider
-  version pins.
-- **Command:** `terraform fmt -check`, `terraform validate` (backend init deferred; no apply).
+- **Write:** `infra/README.md`; `infra/backend.tf` (`[proposed]`, GCS remote state, per-env
+  prefixes, state locking); `infra/versions.tf` (Terraform version constraint + **provider
+  version pins** + committed `.terraform.lock.hcl` + pinned module sources);
+  `docs/live-trading/plan6-tfstate-design.md` (new) explicitly addressing the **bootstrap
+  problem**.
+- **Interface:** `terraform { required_version="~>1.x"; backend "gcs" { bucket=…,
+  prefix="env/<name>" } }`; the state doc defines: **backend technology** (GCS);
+  **encryption** (CMEK via a dedicated KMS key, distinct from the venue KEK); **state
+  locking** (GCS native / object generation); **versioning** (bucket object versioning);
+  **retention** (lifecycle policy); **access-control model** (least-priv per-env SA; humans
+  read-only-by-default); **break-glass access** (separately-audited elevated role, time-boxed);
+  **audit logging** (Cloud Audit data-access logs on the bucket); **state backup/recovery**
+  (versioned + periodic export); **testnet vs future-mainnet state separation** (separate
+  buckets **and** projects, never shared prefixes); **no secrets in state** (secret *values*
+  never written to state — see Group 6).
+- **Bootstrap (the chicken-and-egg):** the state bucket itself is a **create action** and is
+  therefore treated as a **6A.2 gated resource** — it is created by a **one-time, separately
+  approved, minimal bootstrap** (its own tiny reviewed plan, or an audited manual creation
+  recorded in the env registry with an audit reference), **never** by an unreviewed `apply`.
+  Until then, 6A.1 validates with `-backend=false` (no remote state touched).
+- **Command:** `terraform fmt -check`; `terraform init -backend=false && terraform validate`.
 - **Pre-impl failing check:** `terraform validate` fails — `infra/` does not exist.
-- **Minimal step:** author backend + versions; `terraform init -backend=false` for validate.
-- **Passing result:** `fmt`/`validate` pass with no backend apply.
-- **Security review:** state bucket is private, versioned, encrypted; no secret in state design.
-- **Commit boundary:** one commit. **Rollback:** delete `infra/`. **Evidence:** validate output.
+- **Minimal step:** author backend + versions + lock file + state-design doc; validate with
+  `-backend=false`.
+- **Passing result:** `fmt`/`validate` pass; lock file committed; **no bucket created.**
+- **Security review:** CMEK; private/versioned/retained; audit logging; testnet/mainnet
+  state isolation; no secret in state; bootstrap is gated + audited.
+- **Commit boundary:** one commit. **Rollback:** delete `infra/`. **Evidence:** validate
+  output + state-design doc + committed lock file.
 
 ## Group 5 — Terraform project/module structure `[6A.1]` `[CODE]`
 
@@ -132,8 +175,9 @@ charter.
 - **Interface:** matrix Cloud Run / GKE Autopilot / GKE standard / Compute Engine /
   Confidential VM / hybrid × {child-process support, background loop, request timeout,
   scale-to-zero risk, non-HTTP CPU, private ingress, mTLS, fixed egress, workload identity,
-  Confidential Computing, raw-key memory isolation, health/restart, region availability,
-  ops complexity, cost}.
+  Confidential Computing, raw-key memory isolation, **crash-dump exposure**, **administrator/
+  operator access to the running process**, health/restart, region availability, ops
+  complexity, cost} (audit item 8 — crash-dump + admin-access columns are explicit).
 - **Command:** N/A (research doc); cite official platform docs.
 - **Pre-impl failing check:** charter currently names no reviewed platform choice.
 - **Minimal step:** produce the matrix; recommend (do not select) per service, allowing
@@ -318,17 +362,23 @@ charter.
 - **Write:** on **`live-trading/plan-6a-dependency-remediation` (from the approved Plan 5
   head, NOT on plan-6a)** — bump `next` + transitive `postcss`.
 - **Interface:** `next@16.2.12` (semver-major) or a minimal non-major `postcss` override if
-  viable.
-- **Command:** `npm audit --omit=dev`; `npm run build`; `npx vitest run`; `npx playwright test`;
-  axe; `npm run scan:secrets`; static-export verification.
+  viable. **Account for lockfile + generated output (audit item 12):** `apps/app/package-lock.json`
+  and `apps/web/package-lock.json` changes are reviewed as part of the diff; if the client
+  schema or any generated artifact shifts, re-run `check:drift`; the rollback reverts the
+  lockfiles too.
+- **Command:** `npm ci`; `npm audit --omit=dev`; `npm run build`; `npx vitest run`;
+  `npx playwright test`; axe; `npm run scan:secrets`; `check:drift`; static-export verification.
 - **Pre-impl failing check:** `npm audit --omit=dev` exits 1 (3 High PostCSS advisories).
-- **Minimal step:** upgrade on the isolated branch; run the full verification set.
-- **Passing result:** audit clean OR documented incompatibility; both builds + E2E + a11y green.
-- **Security review:** confirm no runtime/behavior regression; confirm advisories resolved.
+- **Minimal step:** upgrade on the isolated branch; commit the lockfile changes; run the full
+  verification set.
+- **Passing result:** audit clean OR documented incompatibility; lockfiles updated + reviewed;
+  drift in sync; both builds + E2E + a11y green.
+- **Security review:** no runtime/behavior regression; advisories resolved; lockfile diff has
+  no unexpected transitive additions.
 - **Commit boundary:** isolated branch; **explicit merge-approval into plan-6a — no auto-merge.**
-- **Rollback:** abandon branch / revert merge.
-- **Evidence:** audit before/after, build/E2E/a11y logs; final status **merged / rejected /
-  deferred-with-signed-waiver**.
+- **Rollback:** abandon branch / revert merge **including lockfiles**.
+- **Evidence:** audit before/after, lockfile diff, drift check, build/E2E/a11y logs; final
+  status **merged / rejected / deferred-with-signed-waiver**.
 
 ## Group 20 — CI deployment and rollback design `[6A.1 design]` `[CODE]`
 
@@ -344,26 +394,47 @@ charter.
 - **Security review:** deploy creds least-priv; wrong-env deploy prevented; approvals enforced.
 - **Commit boundary:** one commit. **Rollback:** revert workflow. **Evidence:** workflow + design doc.
 
-## Group 21 — Terraform validation/security/cost checks `[6A.1]` `[CODE]`
+## Group 21 — Terraform validation/security/policy/cost checks `[6A.1]` `[CODE]` (audit items 5 + 14)
 
 - **Read:** all of `infra/`.
-- **Write:** `infra/Makefile`/CI job (`[proposed]`) running fmt/validate/tfsec/checkov/infracost.
-- **Interface:** `terraform fmt -check`, `terraform validate`, `tfsec`, `checkov`, `infracost`,
-  **`terraform plan` (non-destructive, no apply)**.
-- **Command:** `cd infra/envs/testnet-staging && terraform init -backend=false && terraform validate && terraform plan -refresh=false`.
-- **Pre-impl failing check:** `terraform plan` cannot run until modules exist (Groups 4–17).
-- **Minimal step:** wire the checks; produce a **plan** artifact for review.
-- **Passing result:** fmt/validate/tfsec/checkov clean; a reviewable **plan** + cost estimate;
-  **zero resources applied.**
-- **Security review:** tfsec/checkov High findings triaged; plan shows no public signer ingress.
-- **Commit boundary:** one commit. **Rollback:** revert. **Evidence:** plan + scan + cost outputs.
+- **Write:** `infra/Makefile`/CI job (`[proposed]`) running the full control set +
+  `docs/live-trading/plan6-cost-and-destructive-actions.md` (new).
+- **Interface (item 5):** Terraform **version constraint** + **provider version locks** +
+  committed **`.terraform.lock.hcl`** + **pinned module sources**; `terraform fmt -check`;
+  `terraform validate`; **lint** (`tflint`); **static security scan** (`tfsec`, `checkov`);
+  **policy checks** (`conftest`/OPA policy set, e.g. deny public signer ingress, deny
+  `roles/owner`, require `prevent_destroy` on stateful resources); **`infracost`**;
+  **sanitized plan artifacts** (plan output redacted of any secret/sensitive value before
+  it becomes a review artifact); **explicit review of every destructive action**; and a
+  **prohibition on auto-applying a saved plan after its inputs or the commit change** — the
+  saved plan is bound to a commit hash and a fresh `plan` is required if the tree/inputs
+  drift (enforced in the 6A.2 apply gate, Group 23).
+- **Cost + destructive controls (item 14, feeds the Group 22 review package):** estimated
+  **monthly testnet-staging cost by resource**; **cost range + assumptions**; **budget
+  alerts**; **quota requirements**; **resources that incur cost while idle**;
+  **destruction/replacement risks**; an **enumerated list of every proposed destructive
+  Terraform action**; and the **explicit approval-before-creation** gate.
+- **Command:** `cd infra/envs/testnet-staging && terraform init -backend=false && terraform validate && tflint && tfsec . && checkov -d . && conftest test . && infracost breakdown --path . && terraform plan -refresh=false -out=plan.tfplan` (plan sanitized before sharing; **no apply**).
+- **Pre-impl failing check:** `terraform plan`/policy/cost cannot run until modules exist (Groups 4–17).
+- **Minimal step:** wire the checks; produce a **sanitized plan** + cost breakdown + destructive-action list.
+- **Passing result:** fmt/validate/tflint/tfsec/checkov/conftest clean; committed lock file;
+  a reviewable **sanitized plan** + per-resource cost + destructive-action inventory; **zero
+  resources applied.**
+- **Security review:** High findings triaged; plan shows no public signer ingress; no secret
+  in the plan artifact; every destructive action listed for approval.
+- **Commit boundary:** one commit. **Rollback:** revert. **Evidence:** sanitized plan + lint/
+  scan/policy/cost outputs + destructive-action inventory.
 
 ## Group 22 — 6A.1 review package `[6A.1]` `[CODE]`
 
 - **Read:** all Group 1–21 artifacts.
 - **Write:** `docs/live-trading/plan6a1-review-package.md` (new) — index of the plan, resource
-  inventory, security/cost evidence, unresolved decisions.
-- **Interface:** links every 6A.1 artifact + the §22 decision requests.
+  inventory, security evidence, unresolved decisions, and the **full cost + destructive-action
+  package (audit item 14):** estimated monthly testnet-staging cost by resource, cost range +
+  assumptions, budget alerts, quota requirements, idle-cost resources, destruction/replacement
+  risks, the enumerated destructive-action list, and the explicit **approval-before-creation**
+  requirement.
+- **Interface:** links every 6A.1 artifact + the §22 decision requests + the sanitized plan.
 - **Command:** N/A (assembly).
 - **Pre-impl failing check:** no consolidated review package exists.
 - **Minimal step:** assemble the package; enumerate what approval unlocks (6A.2).
