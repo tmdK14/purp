@@ -71,6 +71,8 @@ class GatewayRequest:
     reason: str = ""
     auth_token: str = ""
     nonce: str = ""
+    # Optional short-lived request expiry (epoch ms). 0 = not provided.
+    expires_at_ms: int = 0
 
     def __post_init__(self) -> None:
         if self.operation not in OPERATIONS:
@@ -107,6 +109,13 @@ class EmergencyGateway:
         # legitimate operator's emergency budget.
         self._calls: dict[str, list[float]] = {}
 
+    def _check_expiry(self, request: GatewayRequest, now: float) -> None:
+        # Short-lived expiry: when a request carries expires_at_ms, reject it once
+        # the window has passed (before consuming a nonce). Optional for backward
+        # compatibility; the isolated signer service requires it on its own path.
+        if request.expires_at_ms and now * 1000.0 > float(request.expires_at_ms):
+            raise GatewayError("EXPIRED", "request expired")
+
     def _authenticate(self, request: GatewayRequest) -> None:
         if request.operation in _MUTATING:
             if not self._auth_token or not request.auth_token:
@@ -127,18 +136,25 @@ class EmergencyGateway:
         self._calls[principal] = window
 
     def handle(self, request: GatewayRequest, *, now: float) -> dict:
-        # Authenticate FIRST so an unauthenticated flood cannot deny a legitimate
+        # Reject expired mutating requests before consuming a nonce. Then
+        # authenticate FIRST so an unauthenticated flood cannot deny a legitimate
         # halt; then rate-limit per authenticated principal (or per agent for the
         # unauthenticated read operations).
+        self._check_expiry(request, now)
         self._authenticate(request)
         principal = request.auth_token if request.operation in _MUTATING else request.agent_id
         self._rate_limit(principal, now)
-        if request.operation == "halt":
-            return self._controller.halt(agent_id=request.agent_id, reason=request.reason)
-        if request.operation == "revoke_credential":
-            return self._controller.revoke_credential(agent_id=request.agent_id, reason=request.reason)
-        if request.operation == "incident_status":
-            return self._controller.incident_status(agent_id=request.agent_id)
-        if request.operation == "exposure_status":
-            return self._controller.exposure_status(agent_id=request.agent_id)
+        try:
+            if request.operation == "halt":
+                return self._controller.halt(agent_id=request.agent_id, reason=request.reason)
+            if request.operation == "revoke_credential":
+                return self._controller.revoke_credential(agent_id=request.agent_id, reason=request.reason)
+            if request.operation == "incident_status":
+                return self._controller.incident_status(agent_id=request.agent_id)
+            if request.operation == "exposure_status":
+                return self._controller.exposure_status(agent_id=request.agent_id)
+        except GatewayError:
+            raise
+        except Exception as exc:  # controller/API/DB unavailable -> controlled error, never leak
+            raise GatewayError("CONTROLLER_UNAVAILABLE", type(exc).__name__) from exc
         raise GatewayError("UNSUPPORTED_OPERATION", request.operation)  # unreachable

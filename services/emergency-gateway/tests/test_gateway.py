@@ -139,3 +139,64 @@ def test_nonce_store_persists_across_gateway_restart():
     with pytest.raises(GatewayError):
         gw2.handle(GatewayRequest(operation="halt", agent_id="a", reason="r",
                                   auth_token=_TOKEN, nonce="n-shared"), now=0.0)
+
+
+# ---- Plan 6 additions: expiry, controller-unavailable, idempotency, cancellation ----
+def test_expired_mutating_request_rejected():
+    gw = _gw()
+    # expires at 1000ms; now=2.0s -> 2000ms > 1000ms => EXPIRED (before nonce consumed)
+    with pytest.raises(GatewayError) as ei:
+        gw.handle(GatewayRequest(operation="halt", agent_id="a", reason="r",
+                                 auth_token=_TOKEN, nonce="n-exp", expires_at_ms=1000), now=2.0)
+    assert ei.value.code == "EXPIRED"
+
+
+def test_valid_expiry_accepted():
+    gw = _gw()
+    out = gw.handle(GatewayRequest(operation="halt", agent_id="a", reason="r",
+                                   auth_token=_TOKEN, nonce="n-ok", expires_at_ms=60_000), now=1.0)
+    assert out == {"halted": "a"}
+
+
+def test_expired_request_does_not_consume_nonce():
+    gw = _gw()
+    with pytest.raises(GatewayError):
+        gw.handle(GatewayRequest(operation="halt", agent_id="a", reason="r",
+                                 auth_token=_TOKEN, nonce="reuse", expires_at_ms=1000), now=2.0)
+    # same nonce still usable once the request is within its window
+    out = gw.handle(GatewayRequest(operation="halt", agent_id="a", reason="r",
+                                   auth_token=_TOKEN, nonce="reuse", expires_at_ms=60_000), now=1.0)
+    assert out == {"halted": "a"}
+
+
+class _BrokenController(FakeController):
+    def halt(self, *, agent_id, reason):
+        raise RuntimeError("controller down")
+
+
+def test_controller_unavailable_surfaces_controlled_error():
+    gw = EmergencyGateway(controller=_BrokenController(), auth_token=_TOKEN)
+    with pytest.raises(GatewayError) as ei:
+        gw.handle(GatewayRequest(operation="halt", agent_id="a", reason="r",
+                                 auth_token=_TOKEN, nonce="n-brk"), now=0.0)
+    assert ei.value.code == "CONTROLLER_UNAVAILABLE"
+
+
+def test_halt_idempotent_across_distinct_nonces():
+    ctrl = FakeController()
+    gw = EmergencyGateway(controller=ctrl, auth_token=_TOKEN)
+    a = gw.handle(GatewayRequest(operation="halt", agent_id="x", reason="r",
+                                 auth_token=_TOKEN, nonce="h1"), now=0.0)
+    b = gw.handle(GatewayRequest(operation="halt", agent_id="x", reason="r",
+                                 auth_token=_TOKEN, nonce="h2"), now=0.1)
+    assert a == b == {"halted": "x"}  # repeated halt is safe/consistent
+
+
+def test_cancellation_read_preserved_after_halt():
+    ctrl = FakeController()
+    gw = EmergencyGateway(controller=ctrl, auth_token=_TOKEN)
+    gw.handle(GatewayRequest(operation="halt", agent_id="x", reason="r",
+                             auth_token=_TOKEN, nonce="h1"), now=0.0)
+    # after a halt, exposure/incident reads still work (no lockout of recovery reads)
+    assert gw.handle(GatewayRequest(operation="exposure_status", agent_id="x"), now=0.2) == {"remaining": "0"}
+    assert gw.handle(GatewayRequest(operation="incident_status", agent_id="x"), now=0.3) == {"incidents": []}
