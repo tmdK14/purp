@@ -15,8 +15,8 @@ _resources(kind) := [[name, body] |
 deny contains msg if {
 	some [name, body] in _resources("google_cloud_run_v2_service")
 	_is_signer(name, body)
-	body.ingress != "INTERNAL"
-	msg := sprintf("signer Cloud Run service %q must set ingress = \"INTERNAL\" (no public ingress)", [name])
+	body.ingress != "INGRESS_TRAFFIC_INTERNAL_ONLY"
+	msg := sprintf("signer Cloud Run service %q must set ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY" (no public ingress)", [name])
 }
 
 # Deny any external load-balancing scheme on a signer-related backend/forwarding rule.

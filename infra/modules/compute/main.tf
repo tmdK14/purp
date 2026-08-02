@@ -16,8 +16,9 @@ locals {
   is_gke             = var.platform == "gke"
   is_gce             = var.platform == "gce"
   is_confidential_vm = var.platform == "confidential_vm"
-  # Private services must never get default (public) ingress.
-  run_ingress = var.private_ingress ? "INTERNAL" : "INTERNAL_AND_CLOUD_LOAD_BALANCING"
+  # Private services must never get default (public) ingress. Cloud Run v2 uses
+  # the INGRESS_TRAFFIC_* enum.
+  run_ingress = var.private_ingress ? "INGRESS_TRAFFIC_INTERNAL_ONLY" : "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
 }
 
 # ---- Candidate: Cloud Run (serverless) --------------------------------------
