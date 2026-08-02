@@ -49,6 +49,32 @@ Verify:
   guessed URL fails.
 - `/v1/order` (allowed op) → 503; denied op → 403; bad token → 401; expired → 400; replay → 409.
 
+## KNOWN BLOCKER — API/worker build (monorepo editable dep)
+`apps/api/requirements.txt` line 23 `-e ../../packages/purp_trading_core` cannot resolve
+when the Docker build context is `apps/api` (the service's current Root Directory), so
+`railway up -s purp` fails at pip install:
+`ERROR: ../../packages/purp_trading_core is not a valid editable requirement`.
+The last SUCCESS deploy (`6b14952d`, 2026-07-31) **predates** this editable dep (added in
+`abc3d24`), so the API has never been deployed with `purp_trading_core`.
+
+**Fix (prepared):** `Dockerfile.api` at the repo root builds from **repo-root context** and
+`COPY packages /packages` so `../../packages` (=> `/packages`) resolves. Then set the Railway
+`purp` **and** `purp-worker` services:
+- Root Directory: `/` (repo root)
+- Dockerfile Path: `Dockerfile.api`
+- (move the `restartPolicy`/deploy settings into a repo-root `railway.toml` or the dashboard)
+Then `railway up -s purp -e staging -d` from the repo root. The boot migration then runs
+`alembic upgrade head` → `live13apikeybind01` on the staging DB.
+Root Directory is a Railway **service setting** not exposed by this CLI (5.29.0); set it once
+in the dashboard or via the Railway API. **Until then, the API/worker new-code deploy and the
+`live13` migration on staging are blocked** (the disabled architecture is unaffected — nothing
+uses the new table while submission is disabled).
+
+## CAUTION — `railway domain` with no subcommand GENERATES a public domain
+Never run bare `railway domain -s <svc>` on a private service — it creates a public Railway
+domain. Use `railway domain list` / `railway domain delete <domain> --yes`. The signer must
+stay private (no domain).
+
 ## 3. Rollback
 See `plan6-staging-recovery.md`. `railway deployment redeploy` / dashboard rollback; the
 migration is additive so no schema rollback is needed.
