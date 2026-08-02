@@ -4,14 +4,19 @@
 import { execSync } from "node:child_process";
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const committed = "src/generated/schema.ts";
+// Resolve paths relative to THIS script, not the caller's CWD, so the check is
+// runnable from any workspace (apps/app, apps/web, or packages/purp-client).
+const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const openapi = join(pkgRoot, "..", "..", "openapi", "openapi.json");
+const committed = join(pkgRoot, "src", "generated", "schema.ts");
 const tmp = join(mkdtempSync(join(tmpdir(), "purp-client-")), "schema.ts");
 
 // `shell: true` so `npx` resolves on Windows (npx.cmd) and POSIX alike.
 execSync(
-  `npx --yes openapi-typescript@7 ../../openapi/openapi.json -o "${tmp}"`,
+  `npx --yes openapi-typescript@7 "${openapi}" -o "${tmp}"`,
   { stdio: "inherit", shell: true }
 );
 
