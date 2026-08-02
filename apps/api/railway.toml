@@ -10,9 +10,11 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-# In-Railway migration job (Plan 6 item 11): runs inside Railway networking before
-# the new deployment goes live. Non-destructive (never downgrades). A failure here
-# blocks the API from becoming healthy. Target head: live13apikeybind01.
-preDeployCommand = "python scripts/railway_migrate.py"
+# Migrations run at container boot via app/database.py:migrate() ->
+# command.upgrade(cfg, "head") using the app's own engine/driver (the proven,
+# in-Railway mechanism). A boot migration failure crashes the container, so
+# ON_FAILURE keeps the previous healthy deployment serving (no partial exposure).
+# scripts/railway_migrate.py ships in the image as a standalone verification tool
+# (run via `railway ssh`/exec) that also prints server version + single-head + check.
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5

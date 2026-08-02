@@ -22,9 +22,15 @@ def _db_url() -> str:
     if not url:
         print("FATAL: DATABASE_URL not set", file=sys.stderr)
         sys.exit(2)
-    # SQLAlchemy needs a driver; default to psycopg2 for postgres URLs.
+    # SQLAlchemy needs a driver. Prefer psycopg (v3, installed in the API image);
+    # fall back to psycopg2 if only that is present.
     if url.startswith("postgresql://"):
-        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+        for mod, prefix in (("psycopg", "postgresql+psycopg://"), ("psycopg2", "postgresql+psycopg2://")):
+            try:
+                __import__(mod)
+                return url.replace("postgresql://", prefix, 1)
+            except Exception:  # noqa: BLE001
+                continue
     return url
 
 

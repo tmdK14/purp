@@ -13,6 +13,8 @@ COPY app ./app
 # unmigrated database.
 COPY alembic.ini .
 COPY alembic ./alembic
+# Standalone in-Railway migration verification tool (also usable via railway ssh):
+COPY scripts ./scripts
 COPY start.py .
 # start_worker.py also ships here so a worker service can run the exact committed
 # worker command (`python start_worker.py`) from this image. Railway's builder in
