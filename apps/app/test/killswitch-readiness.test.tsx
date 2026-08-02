@@ -27,8 +27,40 @@ describe("KillSwitch — exposure under a HALTED label", () => {
     // A remaining-exposure warning is shown, and the raw value is present.
     expect(screen.getByTestId("exposure-warning")).toHaveTextContent(/open exposure remains/i);
     expect(screen.getByTestId("remaining-exposure")).toHaveTextContent("742.10");
+    // The status chip must NOT read "HALTED" while exposure remains.
+    expect(screen.getByTestId("emergency-state")).not.toHaveTextContent(/HALTED/i);
+    expect(screen.getByTestId("emergency-state")).toHaveTextContent(/exposure remains/i);
     // The halt control remains available.
     expect(screen.getByTestId("halt-button")).toBeInTheDocument();
+  });
+
+  it("stays visible for an UNKNOWN state even with zero reported exposure", async () => {
+    server.use(
+      http.get(`${BASE}/v1/live/agents/1/emergency-status`, () =>
+        HttpResponse.json({
+          state: "UNKNOWN", // unmapped/unresolved — never treated as 'resolved'
+          remaining_exposure: "0", signer_available: true, venue_available: true,
+          stale_pricing: false, next_retry_at: null,
+          current_emergency_slippage_bps: null, max_approved_slippage_bps: null,
+        })
+      )
+    );
+    render(wrap(<KillSwitch agentId={1} />));
+    await waitFor(() => expect(screen.getByTestId("kill-switch")).toHaveAttribute("data-visible", "true"));
+  });
+
+  it("is dormant only for a resolved/idle state with no exposure", async () => {
+    server.use(
+      http.get(`${BASE}/v1/live/agents/1/emergency-status`, () =>
+        HttpResponse.json({
+          state: "IDLE", remaining_exposure: "0", signer_available: true, venue_available: true,
+          stale_pricing: false, next_retry_at: null,
+          current_emergency_slippage_bps: null, max_approved_slippage_bps: null,
+        })
+      )
+    );
+    render(wrap(<KillSwitch agentId={1} />));
+    await waitFor(() => expect(screen.getByTestId("kill-switch")).toHaveAttribute("data-visible", "false"));
   });
 });
 

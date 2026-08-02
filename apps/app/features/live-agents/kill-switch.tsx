@@ -12,19 +12,27 @@ export function KillSwitch({ agentId }: { agentId: number }) {
   const halt = useHalt(agentId);
   const [reason, setReason] = useState("");
 
+  // States in which there is provably nothing to act on: no exposure, no
+  // in-flight emergency action, reconciliation trusted. Anything NOT on this
+  // allowlist (including an UNKNOWN/unmapped state string) keeps the switch
+  // visible — we never label an unknown state as "resolved".
+  const RESOLVED_STATES = new Set(["IDLE", "NONE", "FLAT", "INACTIVE", "CLEARED", "RESOLVED"]);
+
   const remaining = data?.remaining_exposure ?? "0";
-  const hasExposure = remaining !== "0" && remaining !== "0.000000000000000000";
+  // Numeric zero-check (tolerant of "0", "0.0", the 18-decimal form, etc.);
+  // over-warns on the safe side if the value is unparseable.
+  const remainingNum = Number(remaining);
+  const hasExposure = Number.isFinite(remainingNum) ? remainingNum !== 0 : remaining.trim() !== "";
   const incomplete = data?.state === "EMERGENCY_EXIT_INCOMPLETE";
-  // Stay visible for ANY unresolved condition per the contract: exposure, an
-  // incomplete/in-progress emergency exit, stale pricing (reconciliation not
-  // trusted), or a pending retry (an emergency action is still in flight — its
-  // result is not yet known).
+  const stateResolved = !!data && RESOLVED_STATES.has(data.state);
+  // Stay visible for ANY unresolved condition: exposure, stale pricing
+  // (reconciliation not trusted), a pending retry (an emergency action is still
+  // in flight — its result is not yet known), or any non-resolved/UNKNOWN state.
   const alwaysVisible =
     hasExposure ||
-    incomplete ||
-    data?.state === "EMERGENCY_EXIT" ||
     data?.stale_pricing === true ||
-    !!data?.next_retry_at;
+    !!data?.next_retry_at ||
+    (!!data && !stateResolved);
 
   return (
     <div
@@ -36,8 +44,9 @@ export function KillSwitch({ agentId }: { agentId: number }) {
         <strong className="text-sm text-red-600">Emergency stop</strong>
         {data && (
           <span data-testid="emergency-state" className="text-xs">
-            {/* Never display HALTED while reconciled exposure remains. */}
-            {incomplete ? "Emergency exit incomplete" : data.state}
+            {/* Never present a "HALTED/flat" label while exposure remains: the
+                exposure warning below is the truthful state in that case. */}
+            {hasExposure ? "Exposure remains" : incomplete ? "Emergency exit incomplete" : data.state}
           </span>
         )}
       </div>
@@ -46,8 +55,8 @@ export function KillSwitch({ agentId }: { agentId: number }) {
           kill switch visible regardless of the label. */}
       {hasExposure && (
         <p data-testid="exposure-warning" className="mt-1 text-xs font-semibold text-red-600">
-          Open exposure remains ({remaining}). The emergency exit is not complete — a HALTED
-          label does not mean your position is flat.
+          Open exposure remains ({remaining}) — your position is not flat. A HALTED label does
+          not mean the position is closed.
         </p>
       )}
       {data && (

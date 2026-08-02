@@ -43,8 +43,10 @@ test.describe("Live-agent lifecycle (testnet, mainnet-blocked)", () => {
     await expect(kill).toBeVisible();
     await expect(kill).toHaveAttribute("data-visible", "true");
     await expect(page.getByTestId("remaining-exposure")).toContainText("1250.5");
-    // While exposure remains it reports the exit is INCOMPLETE and never "HALTED".
-    await expect(page.getByTestId("emergency-state")).toHaveText("Emergency exit incomplete");
+    // While exposure remains, the chip reports the exposure truthfully and never
+    // a "HALTED/flat" label; the exposure warning is shown.
+    await expect(page.getByTestId("emergency-state")).toHaveText("Exposure remains");
+    await expect(page.getByTestId("exposure-warning")).toContainText(/position is not flat/i);
   });
 
   test("mainnet-blocked agent never presents itself as live/funded", async ({ page, mockApi }) => {

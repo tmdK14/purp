@@ -52,8 +52,12 @@ const FORBIDDEN = [
   /\bapi\.(?:strategies|strategyDetail|strategyCandles)\s*\(/,
   /getJson<\s*Strategy(?:Marketplace|Detail|Candles)/,
   /["'`]\/marketplace\/strategies/,
-  /href=["']\/vaults/,
-  /(?:push|replace)\(\s*[`"'][^`"']*\/vaults/,
+  // Any string-literal reference to a /vaults path — covers href="/vaults",
+  // href={"/vaults"}, href={`/vaults/detail`}, router.push("/vaults"),
+  // window.location.href = "/vaults", etc. (Variable-indirected navigation, e.g.
+  // href={dynamicVar}, is out of scope — the data anchors above still block a
+  // full reintroduction of the paper-performance surface.)
+  /["'`]\/vaults(?:\/|["'`])/,
   /\bvault[ _-]?pnl\b/i,
 ];
 

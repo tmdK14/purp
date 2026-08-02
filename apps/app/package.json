@@ -15,7 +15,8 @@
     "pages:build": "next build",
     "pages:preview": "next build && wrangler pages dev out",
     "pages:deploy": "next build && wrangler pages deploy out",
-    "scan:no-paper": "node ../../scripts/scan-no-paper.mjs"
+    "scan:no-paper": "node ../../scripts/scan-no-paper.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.0",

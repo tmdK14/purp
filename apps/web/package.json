@@ -14,7 +14,8 @@
     "check:client-drift": "node ../../packages/purp-client/scripts/check-drift.mjs",
     "pages:build": "next build",
     "pages:preview": "next build && wrangler pages dev out",
-    "pages:deploy": "next build && wrangler pages deploy out"
+    "pages:deploy": "next build && wrangler pages deploy out",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.0",

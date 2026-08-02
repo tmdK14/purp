@@ -60,10 +60,18 @@ describe("KillSwitch", () => {
     expect(haltBody).toEqual({ reason: "user stop" });
   });
 
-  it("shows 'Emergency exit incomplete', never HALTED, while exposure remains", async () => {
+  it("never shows a HALTED/flat label while exposure remains (shows 'Exposure remains')", async () => {
     server.use(emergency({ state: "EMERGENCY_EXIT_INCOMPLETE", remaining_exposure: "3.0" }));
     render(wrap(<KillSwitch agentId={1} />));
-    await waitFor(() => expect(screen.getByTestId("emergency-state")).toHaveTextContent("Emergency exit incomplete"));
+    await waitFor(() => expect(screen.getByTestId("emergency-state")).toHaveTextContent("Exposure remains"));
     expect(screen.getByTestId("emergency-state")).not.toHaveTextContent("HALTED");
+  });
+
+  it("reports 'Emergency exit incomplete' once exposure is flat but the exit is unfinished", async () => {
+    server.use(emergency({ state: "EMERGENCY_EXIT_INCOMPLETE", remaining_exposure: "0" }));
+    render(wrap(<KillSwitch agentId={1} />));
+    await waitFor(() => expect(screen.getByTestId("emergency-state")).toHaveTextContent("Emergency exit incomplete"));
+    // Still visible: the emergency exit is not finished even though exposure is 0.
+    expect(screen.getByTestId("kill-switch").dataset.visible).toBe("true");
   });
 });

@@ -53,11 +53,20 @@ describe("apps/web paper/simulation removal", () => {
     expect(redirects).toMatch(/^\/vaults\/\*\s+\/feed\s+301/m);
   });
 
-  it("the release gate FAILS when a paper/vault reference is reintroduced", () => {
+  // Each structural reintroduction (none of which contains the literal word
+  // "paper") must be caught by the gate.
+  const REINTRODUCTIONS: [string, string][] = [
+    ["marketplace API path", 'export const x = () => fetch("/marketplace/strategies?sort_by=featured");'],
+    ["api.strategies call", "export const x = () => api.strategies();"],
+    ["getJson<Strategy* fetch", 'export const x = () => getJson<StrategyMarketplace[]>("/x");'],
+    ["string-literal /vaults link", 'export const L = () => `<a href="/vaults">v</a>`;'],
+    ["JSX-expression /vaults link", "export const L = () => <a href={`/vaults/detail`}>v</a>;"],
+    ["router.push /vaults", 'export const go = (r) => r.push("/vaults");'],
+  ];
+
+  it.each(REINTRODUCTIONS)("the release gate FAILS on reintroduction: %s", (_label, code) => {
     const bait = join(root, "lib", "__gate_probe__.ts");
-    // A structural reintroduction of the paper-vault API branch (no literal
-    // "paper" string) must still be caught.
-    writeFileSync(bait, 'export const x = () => fetch("/marketplace/strategies?sort_by=featured");\n');
+    writeFileSync(bait, code + "\n");
     let failed = false;
     try {
       runGate();
