@@ -120,3 +120,23 @@ The Plan 6A parallel stack now runs on a **genuinely pinned PostgreSQL 16.14**.
 - **Rollback layers:** (1) original staging stack (untouched); (2) `Postgres18-plan6a-temporary`
   (PG18); (3) new PG16 stack. To revert API/worker: set `PURP_DATABASE_URL` back to the PG18 ref.
 - **Frontend cutover:** NOT performed (retained; see `plan6a-seed-data-assessment.md`).
+
+## UPDATE 2026-08-03 (autonomous) — staging seed + frontend cutover to PG16 stack
+
+- **Deployed app commit:** `945b7d2` (the running API image contains both migration fixes —
+  verified in-container: `sa.false()` in live03, `TRUE` in live11). `f21a02c`/`14f155d` are
+  docs+seed-script only (not app code). API image `sha256:e2326fdb…`, worker `sha256:7e7e0fdc…`.
+- **Seed (idempotent, staging-only):** `apps/api/scripts/seed_staging.py` — creates public
+  paper agents + vaults via `create_agent_aggregate` (service layer); env-guarded to staging;
+  RUN1 created=3, RUN2 unchanged=3 (no duplicates). DB: 3 public+published agents, 3 vaults.
+  No wallet/Lighter key/order/funding. Marketplace-ranked `/v1/explore` populates via the paper
+  worker's NAV/metrics over time (not statically seedable).
+- **Frontend cutover (staging `purp-app` `bf857d6d` only; production/Cloudflare untouched):**
+  `NEXT_PUBLIC_API_BASE_URL`: `https://purp-staging.up.railway.app` → **`https://purp-api-plan6a-staging.up.railway.app`**.
+  Rebuild `ce883c49` SUCCESS. Live `/_headers` CSP `connect-src` → plan6a API (15 route rules,
+  0 old-API refs). Home 200. Live bundle secret scan clean.
+- **Rollback:** set staging `purp-app` `NEXT_PUBLIC_API_BASE_URL` back to
+  `https://purp-staging.up.railway.app` (prior deployment `d6cb48a3`); no DB change, no downgrade.
+- **Post-cutover backend safety:** signer private (no domains); flags
+  LIVE_TRADING/EXECUTION/PUBLIC_LIVE/RESTRICTED_LIVE/DEVELOPER_FEES=false; no Lighter/Privy key
+  on any plan6a service; signer rejection matrix (401/503/403/403/403/400/409) green on PG16.
