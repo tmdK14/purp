@@ -358,7 +358,7 @@ def upgrade() -> None:
             server_default="",
         ),
         sa.Column(
-            "resolved", sa.Boolean(), nullable=False, server_default=sa.text("0")
+            "resolved", sa.Boolean(), nullable=False, server_default=sa.false()
         ),
         sa.Column(
             "resolution",

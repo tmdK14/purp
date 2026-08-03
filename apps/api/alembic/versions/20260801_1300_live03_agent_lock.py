@@ -60,7 +60,7 @@ def upgrade() -> None:
         sa.Column("acquired_at", sa.DateTime(), nullable=True),
         sa.Column("expires_at", sa.DateTime(), nullable=True),
         sa.Column(
-            "active", sa.Boolean(), nullable=False, server_default=sa.text("0")
+            "active", sa.Boolean(), nullable=False, server_default=sa.false()
         ),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
