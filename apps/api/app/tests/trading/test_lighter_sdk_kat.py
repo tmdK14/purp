@@ -104,13 +104,20 @@ def _sign_twice_payloads():
 
 def test_fixed_order_canonical_payload_is_deterministic():
     a, b = _sign_twice_payloads()
-    # Only the randomized Schnorr signature may differ.
-    differing = [k for k in a if a.get(k) != b.get(k)]
-    assert differing == ["Sig"], f"unexpected non-deterministic fields: {differing}"
-    # The canonical payload (everything except Sig) is byte-identical...
-    stable_a = {k: v for k, v in a.items() if k != "Sig"}
-    stable_b = {k: v for k, v in b.items() if k != "Sig"}
+    # Only the randomized Schnorr signature (``Sig``) and the time-based tx auth
+    # expiry (``ExpiredAt``, set to now+window inside the signer, independent of
+    # the pinned OrderExpiry) may differ between two signs of the same order.
+    nondeterministic = {"Sig", "ExpiredAt"}
+    differing = {k for k in a if a.get(k) != b.get(k)}
+    assert differing <= nondeterministic, f"unexpected non-deterministic fields: {sorted(differing)}"
+    # The canonical ORDER payload (everything except those two) is byte-identical.
+    stable_a = {k: v for k, v in a.items() if k not in nondeterministic}
+    stable_b = {k: v for k, v in b.items() if k not in nondeterministic}
     assert stable_a == stable_b
+    # The order-defining fields are all present in the deterministic set.
+    for field in ("MarketIndex", "Price", "BaseAmount", "Nonce", "OrderExpiry",
+                  "AccountIndex", "ApiKeyIndex", "ClientOrderIndex", "IsAsk", "Type"):
+        assert field in stable_a
     # ...and encodes exactly the fixed inputs.
     assert a["MarketIndex"] == 0 and a["Price"] == 150000 and a["BaseAmount"] == 50
     assert a["Nonce"] == 7 and a["OrderExpiry"] == _FIXED_EXPIRY
