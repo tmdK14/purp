@@ -23,8 +23,11 @@ if _ENV != "staging":
     sys.exit(3)
 
 # Ensure the app root (parent of scripts/) is importable when run as a plain
-# script (`python scripts/seed_staging.py`) as well as a module (`python -m`).
-_APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# script, as a module, or via inline exec (no __file__).
+try:
+    _APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+except NameError:
+    _APP_ROOT = os.getcwd()
 if _APP_ROOT not in sys.path:
     sys.path.insert(0, _APP_ROOT)
 
@@ -34,8 +37,9 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.database import engine  # noqa: E402
 from app.jobs.vault_accounting import marketplace_metrics_refresh  # noqa: E402
-from app.models import StrategyAgent, Vault  # noqa: E402
+from app.models import StrategyAgent  # noqa: E402
 from app.services.auth import Principal  # noqa: E402
+from app.v1.models import Vault  # noqa: E402
 from app.v1.lifecycle import create_agent_aggregate  # noqa: E402
 from app.v1.schemas import AgentAggregateCreateRequest  # noqa: E402
 from app.v1.vaults.nav import record_snapshot  # noqa: E402
