@@ -3,9 +3,11 @@
 These values are transcribed VERBATIM from the official ``lighter-sdk==1.1.2``
 module ``lighter/endpoint_profiles.py`` (``ROBINHOOD_TESTNET`` / ``ROBINHOOD``),
 cross-checked against the live public REST endpoints. They pin the venue
-**signing-domain chain id** used by ``SignerClient(chain_id=...)`` so the signer
-never relies on the SDK-1.1.1 URL-substring heuristic (which mis-selects 304 for
-any URL containing "api", including ``api.rh-testnet.lighter.xyz``).
+**signing-domain chain id** that the isolated signer passes to the SDK signer's
+``chain_id`` parameter, so it never relies on the SDK-1.1.1 URL-substring
+heuristic (which mis-selects 304 for any URL containing "api", including
+``api.rh-testnet.lighter.xyz``). This module holds URLs + a numeric chain id
+only; it never constructs a venue signer (that lives in the isolated service).
 
 Evidence: ``docs/live-trading/plan6a-phase3-verified-facts.md``.
 Holds URLs + a numeric chain id only — never a credential.
