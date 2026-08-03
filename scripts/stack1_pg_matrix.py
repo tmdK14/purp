@@ -33,8 +33,11 @@ _API = _REPO / "apps" / "api"
 
 def _alembic(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ, PURP_DATABASE_URL=db_url)
-    return subprocess.run([sys.executable, "-m", "alembic", "-c", "alembic.ini", *args],
-                          cwd=str(_API), env=env, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-m", "alembic", "-c", "alembic.ini", *args],
+                       cwd=str(_API), env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        print("ALEMBIC_FAIL", " ".join(args), (r.stdout + r.stderr)[-1500:], file=sys.stderr)
+    return r
 
 
 def main(argv: list[str]) -> int:
@@ -56,7 +59,7 @@ def main(argv: list[str]) -> int:
 
     def new_db(name: str) -> str:
         with admin.connect() as c:
-            c.execute(text(f"DROP DATABASE IF EXISTS {name}"))
+            c.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
             c.execute(text(f"CREATE DATABASE {name}"))
         created.append(name)
         return make_url(u).set(database=name).render_as_string(hide_password=False)
@@ -79,7 +82,9 @@ def main(argv: list[str]) -> int:
     try:
         # ---------- Path A ----------
         a = new_db("s1_a")
-        rcA = _alembic(a, "upgrade", "head").returncode
+        rA = _alembic(a, "upgrade", "head"); rcA = rA.returncode
+        if rcA != 0:
+            print("PathA upgrade failed:", (rA.stdout + rA.stderr)[-1500:])
         chk = _alembic(a, "check")
         with eng(a).connect() as c:
             heads = c.execute(text("select count(*) from alembic_version")).scalar()
@@ -178,7 +183,7 @@ def main(argv: list[str]) -> int:
         if not args.keep:
             with admin.connect() as c:
                 for n in created:
-                    c.execute(text(f"DROP DATABASE IF EXISTS {n}"))
+                    c.execute(text(f"DROP DATABASE IF EXISTS {n} WITH (FORCE)"))
             print("cleanup: dropped", created)
 
 
