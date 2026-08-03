@@ -96,9 +96,9 @@ async def _process_fill_batch(
         wallet = record_observation(session, state)
         refresh_wallet_score(session, wallet, settings.wallet_min_observations)
 
-        # Live-trading Plan 1: paper vaults are archived read-only. The event
-        # stream no longer creates or ticks vaults; it only records wallet
-        # observations and scores above.
+        # Live-trading Plan 1: the legacy vault estate is archived read-only.
+        # The event stream no longer creates or ticks vaults; it only records
+        # wallet observations and scores above.
     return added
 
 

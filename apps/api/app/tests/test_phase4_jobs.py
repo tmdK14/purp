@@ -32,7 +32,7 @@ def seeded(world):
 def test_cycle_iterates_zero_paper_vaults(world, monkeypatch):
     """Live-trading Plan 1 archived the paper estate: the accounting cycle no
     longer writes NAV snapshots, aggregates performance, or settles fees for
-    paper vaults (``_active_paper_vaults`` is empty). The cycle still runs --
+    the archived estate (``_active_vaults`` is empty). The cycle still runs --
     the invariant checks remain valuable -- but every write-side counter is 0
     and no periodic snapshot is ever produced, even with settlement enabled and
     a long-elapsed, fee-bearing vault. The idempotency/daily-roll and

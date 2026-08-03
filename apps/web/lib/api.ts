@@ -150,8 +150,8 @@ export const api = {
   collectStatus: () =>
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
   // NOTE: the marketplace-strategy client methods were removed with the
-  // forward-paper "Agent Vaults" surface — the backend serves those from the
-  // paper-vault snapshot estate, so they must not be reintroduced in the live
+  // legacy "Agent Vaults" performance surface — those readings came from an
+  // archived snapshot estate, so they must not be reintroduced in the live
   // frontend (the release gate enforces this structurally).
   authNonce: (address: string) => getJson<AuthNonce>("/auth/nonce", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }),

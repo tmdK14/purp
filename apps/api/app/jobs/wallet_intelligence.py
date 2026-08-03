@@ -1,4 +1,4 @@
-"""Scheduled wallet observations, cohort maintenance, and paper-vault marking."""
+"""Scheduled wallet observations and cohort maintenance."""
 from __future__ import annotations
 
 import asyncio
@@ -14,10 +14,9 @@ from ..collectors.lighter import LighterAdapter
 from ..config import settings
 from ..database import engine
 from ..models import (
-    PaperVault, StrategyListing, TrackedWallet, WalletCohort, WalletCohortMember,
+    TrackedWallet, WalletCohort, WalletCohortMember,
     WalletFillEvent, WalletPositionSnapshot, WalletSnapshot,
 )
-from ..services.vault_selection import rank_candidate_coins
 from ..services.wallet_store import (
     latest_scores, record_cashflows, record_observation, refresh_wallet_score,
 )
@@ -135,71 +134,6 @@ def maintain_default_cohort(session: Session) -> WalletCohort:
     if changed:
         session.commit()
     return cohort
-
-
-def sync_vault_universe(
-    session: Session, cohort: WalletCohort, rows: list[dict],
-) -> tuple[list[PaperVault], list[dict]]:
-    """Fill empty vault slots with the best-covered coins, up to the cap.
-
-    Vaults are only ever added. A vault's NAV is forward-recorded from the day it
-    was listed, so retiring one whose coverage dipped would destroy a real track
-    record and let the surviving set flatter itself by survivorship. A vault that
-    loses its cohort simply marks flat until the wallets come back.
-    """
-    existing = list(session.exec(select(PaperVault)).all())
-    held = {vault.coin for vault in existing}
-    open_slots = settings.vault_max_count - len(existing)
-    ranked = rank_candidate_coins(session, cohort, rows)
-    listings = {
-        listing.paper_vault_id: listing
-        for listing in session.exec(select(StrategyListing)).all()
-    }
-
-    created = []
-    for candidate in ranked:
-        if open_slots <= 0:
-            break
-        coin = candidate["coin"]
-        if coin in held:
-            continue
-        vault = PaperVault(
-            slug=f"{coin.lower()}-smart-money",
-            name=f"{coin} Smart Money",
-            coin=coin,
-            cohort_id=cohort.id,
-        )
-        session.add(vault)
-        session.commit()
-        session.refresh(vault)
-        created.append(vault)
-        held.add(coin)
-        open_slots -= 1
-
-    for vault in existing + created:
-        description = (
-            f"Skill-weighted {vault.coin} positioning from forward-observed "
-            "Hyperliquid and Lighter accounts, routed to the venue with the best "
-            "modeled execution."
-        )
-        listing = listings.get(vault.id)
-        if listing is None:
-            session.add(StrategyListing(
-                slug=vault.slug,
-                name=vault.name,
-                description=description,
-                paper_vault_id=vault.id,
-                status="paper",
-                risk_tier="balanced",
-                performance_fee_bps=1000,
-                execution_fee_bps=2,
-                featured=True,
-            ))
-        elif listing.description != description:
-            listing.description = description
-            session.add(listing)
-    session.commit()
-    return existing + created, ranked
 
 
 async def collect_wallet_intelligence_once() -> dict:
@@ -340,8 +274,8 @@ async def collect_wallet_intelligence_once() -> dict:
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"lighter:{wallet.address}: {type(exc).__name__}: {exc}")
 
-    # Paper vaults are archived: the job no longer syncs the vault universe or
-    # marks vault NAV. It observes and scores wallets only. The vault-tick keys
+    # Vault marking is archived: the job no longer syncs the vault universe or
+    # writes vault NAV. It observes and scores wallets only. The vault-tick keys
     # are retained at zero for callers that still read them (e.g. app.main).
     return {
         "ok": not errors,

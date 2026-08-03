@@ -234,9 +234,9 @@ export interface MarketFilters {
 
 // The Strategy* / vault data shapes (StrategyMarketplace, StrategyHistoryPoint,
 // StrategyDriver, TradeAction, StrategyTrade, StrategyDetail, CandlePoint,
-// StrategyCandles) were removed with the forward-paper "Agent Vaults" surface —
-// they modeled paper-vault snapshot performance and have no place in the live
-// product. Do not reintroduce them.
+// StrategyCandles) were removed with the legacy "Agent Vaults" surface —
+// they modeled an archived snapshot performance estate and have no place in the
+// live product. Do not reintroduce them.
 
 export interface AuthNonce { nonce: string; message: string; expires_at: string }
 export interface AuthSession { token: string; address: string; scopes: string[]; expires_at: string }
