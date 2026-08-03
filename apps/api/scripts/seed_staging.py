@@ -22,9 +22,12 @@ if _ENV != "staging":
     print(f"REFUSED: PURP_ENVIRONMENT={_ENV!r} is not 'staging'; seed aborts.", file=sys.stderr)
     sys.exit(3)
 
+from datetime import datetime, timezone  # noqa: E402
+
 from sqlmodel import Session, select  # noqa: E402
 
 from app.database import engine  # noqa: E402
+from app.jobs.vault_accounting import marketplace_metrics_refresh  # noqa: E402
 from app.models import StrategyAgent  # noqa: E402
 from app.services.auth import Principal  # noqa: E402
 from app.v1.lifecycle import create_agent_aggregate  # noqa: E402
@@ -74,8 +77,13 @@ def main() -> int:
             out = create_agent_aggregate(session, principal, req, idempotency_key=f"seed-agg-{slug}")
             created += 1
             print(f"CREATED agent slug={slug} id={getattr(out, 'id', '?')}")
+        # Populate marketplace metrics via the SAME supported job the worker uses
+        # (eligibility = published + public + has-vault; paper-only). Idempotent:
+        # it upserts one row per eligible vault each run.
+        now = datetime.now(timezone.utc)
+        metrics = marketplace_metrics_refresh(session, now=now)
         session.commit()
-    print(f"SEED_RESULT created={created} updated={updated} unchanged={unchanged}")
+    print(f"SEED_RESULT created={created} updated={updated} unchanged={unchanged} marketplace_metrics_rows={metrics}")
     return 0
 
 
