@@ -51,7 +51,7 @@ def upgrade() -> None:
         INSERT INTO user_wallet_bindings
             (user_id, wallet_address, is_primary, status, binding_version,
              verified_at, created_at, updated_at)
-        SELECT id, wallet_address, 1, 'ACTIVE', 1,
+        SELECT id, wallet_address, TRUE, 'ACTIVE', 1,
                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
         FROM users
         """
