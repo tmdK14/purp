@@ -13,8 +13,9 @@ const LOG = 'C:/purp-workspace/_login.log';
 const log = (m) => { const s = `[${new Date().toISOString().slice(11, 19)}] ${m}`; console.log(s); try { fs.appendFileSync(LOG, s + '\n'); } catch {} };
 
 const timeline = [];
-const mark = (label, path, status) => { const line = `${label.padEnd(24)} ${status}  ${String(path).slice(0, 56)}`; timeline.push(line); log('NET ' + line); };
+const mark = (label, path, status) => { const line = `${label.padEnd(26)} ${status}  ${String(path).slice(0, 56)}`; timeline.push(line); log('NET ' + line); };
 let sawNonce = false, sawVerify = false, verifyStatus = null;
+let sawExchange = false, exchangeStatus = null;
 
 const browser = await chromium.launch({ headless: true });
 const ctx = await browser.newContext();
@@ -32,6 +33,7 @@ page.on('response', (r) => {
       else if (p.endsWith('/authenticate') || p.includes('/sessions')) mark('privy:session', p, s);
     } else if (host.includes('purp-api-plan6a')) {
       if (p.includes('/auth/nonce')) { sawNonce = true; mark('api:/auth/nonce', p, s); }
+      else if (p.includes('/auth/privy/exchange')) { sawExchange = true; exchangeStatus = s; mark('api:/auth/privy/exchange', p, s); }
       else if (p.includes('/auth/verify')) { sawVerify = true; verifyStatus = s; mark('api:/auth/verify', p, s); }
       else if (p.includes('/auth/logout')) mark('api:/auth/logout', p, s);
     }
@@ -90,7 +92,7 @@ try {
   log('waiting for Purp auto-exchange (/auth/nonce -> /auth/verify)…');
   const routes = ['/', '/network', '/', '/portfolio'];
   for (let i = 0; i < 35; i++) {
-    if (sawVerify) break;
+    if (sawExchange || sawVerify) break;
     await clickApprove();
     if (!sawNonce && i > 0 && i % 6 === 0) { const r = routes[(i / 6) % routes.length]; try { await page.goto(APP + r, { waitUntil: 'networkidle', timeout: 20000 }); log('remounted route ' + r); } catch {} }
     await page.waitForTimeout(2000);
@@ -109,17 +111,40 @@ try {
   log('PROBE hasPurpToken=' + probe.hasToken);
   for (const k of Object.keys(probe)) if (k[0] === 'A' || k[0] === 'N') log('  ' + (k[0] === 'A' ? 'authed ' : 'noauth ') + k.slice(1) + ' = ' + probe[k]);
 
-  // logout
+  // ---- UI-driven logout (real "Sign out" menuitem) ----
   let out = false;
-  for (const sel of ['button:has-text("Disconnect")', 'button:has-text("Log out")', 'button:has-text("Sign out")', '[aria-label*="log out" i]']) { const b = page.locator(sel).first(); if (await b.count()) { try { await b.click({ timeout: 3000 }); out = true; break; } catch {} } }
+  const openers = ['button:has-text("0x")', '[aria-haspopup="menu"]', 'button[aria-label*="account" i]', 'button[aria-label*="menu" i]', 'header button', '[role="button"]:has-text("0x")', 'nav button'];
+  for (let attempt = 0; attempt < 3 && !out; attempt++) {
+    for (const os of openers) { const o = page.locator(os).nth(0); if (await o.count()) { try { await o.click({ timeout: 1200 }); await page.waitForTimeout(500); } catch {} } }
+    for (const sel of ['role=menuitem[name="Sign out"]', '[role="menuitem"]:has-text("Sign out")', 'button:has-text("Sign out")', 'text=Sign out', 'button:has-text("Log out")', 'button:has-text("Disconnect")']) {
+      const b = page.locator(sel).first();
+      if (await b.count()) { try { await b.click({ timeout: 2500 }); out = true; log('clicked logout via: ' + sel); break; } catch {} }
+    }
+  }
   await page.waitForTimeout(2500);
-  const after = await page.evaluate(() => ({ purp: Object.keys(localStorage).some((k) => /purp_session/i.test(k)) }));
-  const post = await page.evaluate(async (api) => { try { const r = await fetch(api + '/auth/me'); return r.status; } catch { return 'neterr'; } }, API);
-  log(`LOGOUT clicked=${out} purpSessionCleared=${!after.purp} protectedAfterLogout=${post}`);
+  const afterLogout = await page.evaluate(async (api) => {
+    const ls = window.localStorage, ss = window.sessionStorage;
+    const hasPurp = Object.keys(ls).some((k) => /purp_session/i.test(k)) || Object.keys(ss).some((k) => /purp_session/i.test(k));
+    let me = 'neterr'; try { me = (await fetch(api + '/auth/me')).status; } catch {}
+    return { hasPurp, me, cookieHasSession: /purp_session/i.test(document.cookie) };
+  }, API);
+  try { await page.reload({ waitUntil: 'networkidle', timeout: 30000 }); } catch {}
+  await page.waitForTimeout(1500);
+  const afterRefresh = await page.evaluate(async (api) => {
+    const hasPurp = Object.keys(window.localStorage).some((k) => /purp_session/i.test(k));
+    let me = 'neterr', wallets = 'neterr';
+    try { me = (await fetch(api + '/auth/me')).status; } catch {}
+    try { wallets = (await fetch(api + '/auth/wallets')).status; } catch {}
+    return { hasPurp, me, wallets };
+  }, API);
+  log(`LOGOUT clicked=${out} sessionClearedImmediate=${!afterLogout.hasPurp} meAfterLogout=${afterLogout.me} cookieHasSession=${afterLogout.cookieHasSession}`);
+  log(`AFTER_REFRESH purpSessionInStorage=${afterRefresh.hasPurp} me=${afterRefresh.me} wallets=${afterRefresh.wallets}`);
+  const logoutOk = out && !afterLogout.hasPurp && afterLogout.me === 401 && !afterRefresh.hasPurp && afterRefresh.me === 401 && afterRefresh.wallets === 401;
+  log('LOGOUT_RESULT=' + (logoutOk ? 'PASS' : 'CHECK'));
 
   log('---- ORDERED TIMELINE ----'); for (const t of timeline) log('  ' + t);
-  const success = probe.hasToken && verifyStatus === 200;
-  log('RESULT verify=' + verifyStatus + ' purpSession=' + probe.hasToken + ' => ' + (success ? 'SESSION_ESTABLISHED' : 'NO_SESSION'));
+  const success = probe.hasToken && exchangeStatus === 200;
+  log('RESULT privy/exchange=' + exchangeStatus + ' verify=' + verifyStatus + ' purpSession=' + probe.hasToken + ' => ' + (success ? 'SESSION_ESTABLISHED' : 'NO_SESSION'));
   await browser.close();
   process.exit(success ? 0 : 1);
 } catch (e) { log('EXCEPTION ' + String(e).slice(0, 200)); log('---- timeline ----'); for (const t of timeline) log('  ' + t); await browser.close(); process.exit(3); }
