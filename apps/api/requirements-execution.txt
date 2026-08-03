@@ -1,3 +1,3 @@
 -r requirements.txt
 hyperliquid-python-sdk==0.23.0
-lighter-sdk==1.1.1
+lighter-sdk==1.1.2  # wheel sha256 3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0; adds ROBINHOOD_TESTNET endpoint profile (chain_id 300)

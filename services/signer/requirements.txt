@@ -2,7 +2,7 @@
 # private VPC; NOT part of the public API container.
 cryptography>=43
 google-cloud-kms>=2.21
-lighter-sdk==1.1.1
+lighter-sdk==1.1.2  # wheel sha256 3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0; ROBINHOOD_TESTNET profile chain_id=300
 sqlalchemy>=2.0
 psycopg2-binary>=2.9
 # Shared deterministic trading-core: the signer re-runs the exact same
