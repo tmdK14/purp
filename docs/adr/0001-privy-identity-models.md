@@ -318,3 +318,17 @@ structural-schema integration branch is **blocked** until their runtime imports
 `app.v1.models` imports) are replaced with `migration_support` — the exact edits
 are in `docs/integration/plan6a-migration-import-blockers.md`. Stack 1 is not
 broadened into the trading-schema stack.
+
+
+### Online vs offline migration (validation is NOT identical)
+The backfill's conflict **preflight is data-dependent** and runs **only when the
+migration executes against a live database** (online). `alembic upgrade --sql`
+(offline) **cannot** inspect rows, so it emits the idempotent backfill INSERT for
+**review only** and performs **no** malformed/duplicate/normalized-collision/
+canonical-conflict detection. Therefore:
+- **Production execution MUST use the online migration path** — unsafe identity
+  conflicts are detected and rolled back only when the migration runs against the
+  database.
+- Offline SQL is a review artifact; it uses the same canonical `'production'`
+  literal and contains no identity values or secrets, but must not be treated as
+  validated.

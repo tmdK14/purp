@@ -175,3 +175,22 @@ def test_backfill_aborts_on_preexisting_canonical_conflict(tmp_path):
     r = _alembic(db, "upgrade", "head")
     assert r.returncode != 0
     assert "conflict" in (r.stdout + r.stderr).lower()
+
+
+def test_offline_sql_render_is_review_only_and_uses_canonical_literal():
+    """`alembic upgrade --sql` (offline) renders review-only DDL/DML: it uses the
+    canonical 'production' env literal, contains NO identity values or secrets,
+    and does NOT run the data-dependent preflight (proving offline != online
+    validation). Production execution MUST use the online migration path."""
+    import re as _re
+    env = dict(os.environ, PURP_DATABASE_URL="postgresql+psycopg://u:p@localhost:5432/nodb")
+    r = subprocess.run([sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "privy0001:head", "--sql"],
+                       cwd=str(_API_DIR), env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    sql = r.stdout
+    assert "CREATE TABLE privy_auth_identities" in sql
+    assert "INSERT INTO privy_auth_identities" in sql and "'production'" in sql
+    # REVIEW-ONLY: the data-conflict preflight does not run offline
+    assert "SELECT count(*) FROM privy_identities" not in sql
+    # no identity values or secret material in offline output
+    assert not _re.search(r"did:privy|0x[0-9a-f]{40}|BEGIN [A-Z ]*PRIVATE KEY|password", sql)

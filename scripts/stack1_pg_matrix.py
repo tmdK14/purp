@@ -213,6 +213,70 @@ def main(argv: list[str]) -> int:
             n = c.execute(text("select count(*) from privy_auth_identities where privy_user_id='did:dup'")).scalar()
         check("Concurrency: exactly one same-(env,did) insert wins", n == 1 and not ok2, f"rows={n} second_ok={ok2}")
 
+        # ---------- Schema inspection + environment vocabulary ----------
+        sdb = new_db("s1_schema")
+        upgraded(sdb, "head")
+        with eng(sdb).connect() as c:
+            env_check = c.execute(text("select pg_get_constraintdef(oid) from pg_constraint where conname='ck_privy_auth_identity_environment'")).scalar()
+            wallet_check = c.execute(text("select pg_get_constraintdef(oid) from pg_constraint where conname='ck_privy_auth_identity_wallet_format'")).scalar()
+            uq = sorted(r[0] for r in c.execute(text("select conname from pg_constraint where conrelid='privy_auth_identities'::regclass and contype='u'")).all())
+            nn = {r[0]: r[1] for r in c.execute(text("select attname, attnotnull from pg_attribute where attrelid='privy_auth_identities'::regclass and attnum>0 and not attisdropped")).all()}
+            defaults = [(r[0], r[1]) for r in c.execute(text("select column_name, column_default from information_schema.columns where table_name='privy_auth_identities' and column_default is not null")).all()]
+            idx = sorted(r[0] for r in c.execute(text("select indexname from pg_indexes where tablename='privy_auth_identities'")).all())
+        print("SCHEMA env_check ::", env_check)
+        print("SCHEMA wallet_check ::", wallet_check)
+        print("SCHEMA uniques ::", uq, "| server_defaults ::", defaults, "| indexes ::", idx)
+        check("Schema env CHECK == {development,staging,production} (no aliases)",
+              all(v in env_check for v in ("development", "staging", "production")) and "'prod'" not in env_check and "'dev'" not in env_check)
+        check("Schema wallet CHECK lowercase regex", "0-9a-f" in (wallet_check or ""))
+        check("Schema uniques (env,did)+(env,wallet)", uq == ["uq_privy_auth_identity_env_did", "uq_privy_auth_identity_env_wallet"])
+        check("Schema nullability: did/wallet/env NOT NULL; session/disabled nullable",
+              nn.get("privy_user_id") and nn.get("primary_wallet_address") and nn.get("environment")
+              and not nn.get("privy_session_id") and not nn.get("disabled_at"))
+
+        def _ins(env, did, w, disabled=False):
+            with eng(sdb).connect() as cc:
+                try:
+                    cc.execute(text("insert into privy_auth_identities (environment,privy_user_id,primary_wallet_address,disabled_at,"
+                                    "created_at,updated_at,last_verified_at) values (:e,:d,:w," + ("now()" if disabled else "NULL") + ", now(), now(), now())"),
+                               {"e": env, "d": did, "w": w})
+                    return True
+                except Exception:
+                    return False
+        check("Valid environment='production' insert succeeds", _ins("production", "did:v", "0x" + "1" * 40))
+        check("Invalid environment='prod' rejected by CHECK", not _ins("prod", "did:i", "0x" + "2" * 40))
+        check("Invalid environment='mainnet' rejected by CHECK", not _ins("mainnet", "did:i2", "0x" + "3" * 40))
+        check("Uppercase wallet rejected by wallet-format CHECK (not uniqueness)", not _ins("production", "did:u", "0x" + "AB" * 20))
+
+        # cross-environment reuse: same did+wallet across all three envs is allowed
+        wx = "0x" + "4" * 40
+        ce = [_ins(env, "did:cross", wx) for env in ("production", "staging", "development")]
+        check("Cross-environment reuse allowed (production/staging/development)", all(ce), str(ce))
+
+        # disabled identity persists; uniqueness still enforced
+        _ins("production", "did:dis", "0x" + "5" * 40, disabled=True)
+        with eng(sdb).connect() as c:
+            dis = c.execute(text("select disabled_at is not null from privy_auth_identities where privy_user_id='did:dis' and environment='production'")).scalar()
+        same_did = _ins("production", "did:dis", "0x" + "6" * 40)
+        same_wallet = _ins("production", "did:dis2", "0x" + "5" * 40)
+        check("Disabled identity persists + uniqueness still enforced (no silent active dup)",
+              bool(dis) and not same_did and not same_wallet, f"disabled={dis} sameDID_ok={same_did} sameWallet_ok={same_wallet}")
+
+        # ---------- Concurrency: duplicate normalized wallet, different DIDs ----------
+        wc = new_db("s1_wc")
+        upgraded(wc, "head")
+        e3 = eng(wc); k1 = e3.connect(); k2 = e3.connect()
+        wdup = "0x" + "e" * 40
+        k1.execute(text(f"insert into privy_auth_identities (environment,privy_user_id,primary_wallet_address,created_at,updated_at,last_verified_at) values ('production','did:w1','{wdup}', now(),now(),now())"))
+        try:
+            k2.execute(text(f"insert into privy_auth_identities (environment,privy_user_id,primary_wallet_address,created_at,updated_at,last_verified_at) values ('production','did:w2','{wdup}', now(),now(),now())")); okw = True
+        except Exception:
+            okw = False
+        k1.close(); k2.close()
+        with eng(wc).connect() as c:
+            nw = c.execute(text(f"select count(*) from privy_auth_identities where primary_wallet_address='{wdup}'")).scalar()
+        check("Concurrency: duplicate normalized wallet (diff DIDs) -> exactly one wins", nw == 1 and not okw, f"rows={nw} second_ok={okw}")
+
         print("\nSTACK1_PG_MATRIX", "PASS" if not failures else f"FAIL ({failures})")
         return 0 if not failures else 1
     finally:
