@@ -6402,6 +6402,182 @@
         "title": "LiveOrderOut",
         "type": "object"
       },
+      "LiveOrderSubmitIn": {
+        "description": "The durable-command inputs an authenticated caller supplies.\n\nDecimal fields are accepted as strings so no float ever enters a money /\nquantity value. Governance version ids and per-order risk caps are NOT\naccepted here -- they are resolved from the agent's authoritative rows. The\nidempotency key is supplied via the ``Idempotency-Key`` header, matching every\nother mutating ``/v1/live`` command.",
+        "properties": {
+          "account_index": {
+            "title": "Account Index",
+            "type": "integer"
+          },
+          "api_key_index": {
+            "title": "Api Key Index",
+            "type": "integer"
+          },
+          "correlation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation Id"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "expected_pre_position": {
+            "default": "0",
+            "title": "Expected Pre Position",
+            "type": "string"
+          },
+          "expiry_ms": {
+            "title": "Expiry Ms",
+            "type": "integer"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "market_index": {
+            "title": "Market Index",
+            "type": "integer"
+          },
+          "max_post_position": {
+            "default": "0",
+            "title": "Max Post Position",
+            "type": "string"
+          },
+          "nonce": {
+            "default": 0,
+            "title": "Nonce",
+            "type": "integer"
+          },
+          "order_type": {
+            "default": "marketable_limit",
+            "title": "Order Type",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "reduce_only": {
+            "default": false,
+            "title": "Reduce Only",
+            "type": "boolean"
+          },
+          "requested_ts": {
+            "title": "Requested Ts",
+            "type": "integer"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "account_index",
+          "api_key_index",
+          "market_index",
+          "market",
+          "side",
+          "size",
+          "expiry_ms",
+          "requested_ts"
+        ],
+        "title": "LiveOrderSubmitIn",
+        "type": "object"
+      },
+      "LiveOrderSubmitOut": {
+        "description": "The truthful, typed outcome of a live submission (never a synthetic ack).",
+        "properties": {
+          "dispatch_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch State"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "order_intent_id": {
+            "title": "Order Intent Id",
+            "type": "integer"
+          },
+          "order_state": {
+            "title": "Order State",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requested_ts": {
+            "title": "Requested Ts",
+            "type": "integer"
+          },
+          "requires_reconciliation": {
+            "title": "Requires Reconciliation",
+            "type": "boolean"
+          },
+          "venue_order_id": {
+            "title": "Venue Order Id",
+            "type": "integer"
+          },
+          "venue_order_id_external": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue Order Id External"
+          }
+        },
+        "required": [
+          "order_intent_id",
+          "venue_order_id",
+          "order_state",
+          "dispatch_state",
+          "requires_reconciliation",
+          "duplicate",
+          "venue_order_id_external",
+          "reason",
+          "requested_ts"
+        ],
+        "title": "LiveOrderSubmitOut",
+        "type": "object"
+      },
       "LivePositionOut": {
         "additionalProperties": false,
         "properties": {
@@ -31370,6 +31546,109 @@
         "summary": "Email Verify Request",
         "tags": [
           "live-commands"
+        ]
+      }
+    },
+    "/v1/live/execution/orders": {
+      "post": {
+        "description": "Submit one approved order to the private signer, testnet-only.\n\nFails closed with a typed state; never returns a synthetic success. The\ndurable command is persisted before the signer is contacted, and only a\nsigner-returned venue acknowledgement advances the order to acknowledged.",
+        "operationId": "submit_live_order_v1_live_execution_orders_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveOrderSubmitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrderSubmitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Mutation rate limit exceeded (process-level limiter)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Submit Live Order",
+        "tags": [
+          "live-execution"
         ]
       }
     },

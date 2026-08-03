@@ -23,7 +23,8 @@ from pydantic import BaseModel, Field
 
 from .api import (
     routes_agents, routes_alerts, routes_assets, routes_auth, routes_launchpad,
-    routes_marketplace, routes_markets, routes_venues, routes_wallets,
+    routes_live_execution, routes_marketplace, routes_markets, routes_venues,
+    routes_wallets,
 )
 from .config import (
     settings,
@@ -841,6 +842,10 @@ app.include_router(v1_live_governance.router)
 app.include_router(v1_live_funding.router)
 app.include_router(v1_live_emergency.router)
 app.include_router(v1_live_comms.router)
+# Live-trading Plan 6A: the ACTIVE testnet execution route -- an authenticated
+# submit that flows request -> risk/preparation gate -> durable command ->
+# private-signer dispatch -> order state machine. Fails closed with typed states.
+app.include_router(routes_live_execution.router)
 app.include_router(routes_launchpad.router)
 
 
