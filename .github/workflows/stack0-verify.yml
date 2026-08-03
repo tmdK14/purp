@@ -1,0 +1,73 @@
+# Stack 0 verification — no-deploy CI guard + PostgreSQL 16 migration-integration
+# analysis. Contains NO deployment commands and executes none (enforced by the
+# guard job below, which scans this very workflow).
+name: Stack 0 verify
+
+on:
+  pull_request:
+  push:
+    branches: ["integration/plan6a-stack-0-ci"]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: no-deploy guard (unit tests + CLI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: pip install pytest
+      - name: guard + harness unit tests (standalone, no app)
+        run: python -m pytest scripts/ci/tests scripts/tests -q
+      - name: guard CLI against the no-deploy verification workflow + guard script
+        run: python scripts/ci/check_no_deploy_commands.py .github/workflows/stack0-verify.yml scripts/ci/check_no_deploy_commands.py
+
+  migration-analysis:
+    name: PostgreSQL 16 migration-integration (Path A + Path B)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: checkout main (Stack 0 PR head)
+        uses: actions/checkout@v4
+        with:
+          path: main
+      - name: checkout Plan 6A (PR #11 reference SHA)
+        uses: actions/checkout@v4
+        with:
+          ref: efee776896cf1a32c06e2f4f685ab6b2a2e53054
+          path: plan6a
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install Plan 6A deps (migrations import app.trading) + psycopg + alembic
+        working-directory: plan6a/apps/api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "psycopg[binary]"
+      - name: run migration-integration harness on PostgreSQL 16 (isolated temp DBs)
+        env:
+          PGDSN: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          python main/scripts/migration_integration_check.py \
+            --pg-dsn "$PGDSN" \
+            --main-worktree main \
+            --plan6a-worktree plan6a

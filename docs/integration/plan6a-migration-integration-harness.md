@@ -78,3 +78,19 @@ proves *graph* feasibility only. The **identity-model reconciliation**
 (`privy_identities` → `privy_auth_identities`) is a separate, reviewed migration
 with a data backfill; see ADR-0001. This harness must not be used to justify
 skipping that step.
+
+
+## Reviewer one-command (worktree mode)
+From a clean checkout, point the harness at a `main` checkout and a Plan 6A
+checkout; it derives the migration dirs + app path and prints main/Plan6A SHAs,
+PostgreSQL version, heads, merge head, tables, row-preservation and cleanup:
+```bash
+python scripts/migration_integration_check.py   --pg-dsn postgresql://user:pass@host:5432/postgres   --main-worktree <main-checkout>   --plan6a-worktree <plan6a-checkout>
+# or --sqlite for the portable self-test
+```
+The `--app-path` requirement (Plan 6A migrations import `app.trading`) is handled
+automatically in worktree mode. This exact analysis runs in CI on PostgreSQL 16
+via `.github/workflows/stack0-verify.yml` (job `migration-analysis`), which checks
+out `main` + the PR #11 Plan 6A SHA, installs the Plan 6A deps, and runs Path A/B
+against isolated temporary databases. See also the import-dependency merge
+blocker in `plan6a-migration-import-blockers.md`.

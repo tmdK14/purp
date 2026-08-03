@@ -187,3 +187,45 @@ authentication identity store.
 - The one-time backfill is the concentrated risk and must be gated by explicit
   verification and a rollback path.
 - A permanent dual authentication store is prohibited by this ADR.
+
+
+---
+
+## Validated code references (Stack 0 audit)
+
+Verified against `origin/main` (4726f66) and `live-trading/plan-6a` (efee776).
+
+### `privy_identities` (main) — AUTHENTICATION
+- Model: `apps/api/app/models.py:503-518` (PK `privy_user_id`:514; unique `primary_wallet_address`:515; `created/updated/last_verified_at`:516-518). No `environment`, no `disabled_at`.
+- Migration: `apps/api/alembic/versions/20260729_1200_privy_identities.py` (`uq_privy_identities_primary_wallet_address`; PG CHECK `^0x[0-9a-f]{40}$`).
+- Endpoint: `POST /auth/privy/exchange` (`routes_auth.py:95`; service call `:64`).
+- Writers: `services/privy_exchange.py` `_insert_binding_non_poisoning` `:89/:93/:99`; MATCH-branch timestamp update `~:190-194`.
+- Readers: get by DID `:161`; select by wallet `:163`. Only reader/writer is the exchange service.
+
+### `privy_auth_identities` (plan-6a) — AUTHENTICATION, environment-scoped
+- Model: `apps/api/app/models.py:531-568` (surrogate `id`:559; `environment`:561; `privy_user_id`:562; `primary_wallet_address`:563; `privy_session_id`:564; timestamps 565-567; `disabled_at`:568). Unique `(env,did)` + `(env,wallet)` `:549-555`.
+- Migration: `20260803_0003_live14_privy_auth_identities.py` (both uniques; PG CHECK).
+- Endpoint: `POST /auth/privy/exchange` (`routes_auth.py:139`; service call `:67`).
+- Writers: `_insert_binding_non_poisoning` `:125/:129/:135`; MATCH update `:291-296` (sets `privy_session_id`).
+- Readers: `_binding_for_did` `:140-146`; `_binding_for_wallet` `:149-155`. Disabled check -> `auth_failed`.
+
+### `agent_privy_wallets` (plan-6a) — CUSTODY, not authentication
+- Model: `apps/api/app/v1/models.py:175-218` (per-agent execution wallets; `environment` in {testnet,mainnet}; `status`; `policy_id`).
+- Only reader: `resolve_agent_privy_wallet`, `apps/api/app/signer/privy/signer.py:45-61`. No non-test writers.
+- Distinct namespace: environment domain {testnet,mainnet} vs auth {development,staging,production}. Never conflate with auth identity.
+
+### Production-data likelihood
+main's `POST /auth/privy/exchange` writes `privy_identities` and is merged into main (HEAD 4726f66 = merge of feat/privy-auth-backend). Production runs main, so production likely holds real `privy_identities` rows and zero `privy_auth_identities` rows (inferred from code + deploy topology; not a live DB read).
+
+### Proposed field mapping — `privy_identities` -> `privy_auth_identities` (Choice B; NOT implemented here)
+| Target (PrivyAuthIdentity) | Source (PrivyIdentity) | Rule |
+|---|---|---|
+| `id` | (none) | generated surrogate PK |
+| `environment` | (none) | constant `"production"` for existing main rows |
+| `privy_user_id` | `privy_user_id` | carry over |
+| `primary_wallet_address` | `primary_wallet_address` | carry over (already lowercase-normalized on both sides) |
+| `privy_session_id` | (none) | NULL |
+| `created_at` / `updated_at` / `last_verified_at` | same | carry over |
+| `disabled_at` | (none) | NULL |
+
+Uniqueness: main enforces global unique (PK DID, unique wallet); assigning all rows `environment="production"` preserves per-environment uniqueness with no expected collision. Backfill conflict policy: on `(environment,privy_user_id)` or `(environment,primary_wallet_address)` conflict, reconcile under review (never silently rebind). This backfill is a separate reviewed stack and is **not implemented in Stack 0**.
