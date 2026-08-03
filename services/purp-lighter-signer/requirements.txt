@@ -1,5 +1,12 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
-# lighter-sdk is intentionally NOT installed here yet: this scaffold does not sign.
-# It is added (pinned ==1.1.1) only when order signing is wired AND venue facts verified.
+# Order signing runs ONLY inside this isolated private service. Locked to the
+# verified official SDK; wheel sha256
+# 3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0, native
+# linux-amd64 signer sha256
+# e18ff6bad3b49c4fc17c2a9bbf0fba8430f6be84bcc4abbe35a2e2f4641963f9. Provides the
+# official ROBINHOOD_TESTNET endpoint profile (chain_id 300). Real signing stays
+# fail-closed (503) until venue facts are verified AND submission is enabled AND
+# an operator provisions the API key into this service's secret store only.
+lighter-sdk==1.1.2
