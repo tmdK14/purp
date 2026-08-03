@@ -22,6 +22,12 @@ if _ENV != "staging":
     print(f"REFUSED: PURP_ENVIRONMENT={_ENV!r} is not 'staging'; seed aborts.", file=sys.stderr)
     sys.exit(3)
 
+# Ensure the app root (parent of scripts/) is importable when run as a plain
+# script (`python scripts/seed_staging.py`) as well as a module (`python -m`).
+_APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _APP_ROOT not in sys.path:
+    sys.path.insert(0, _APP_ROOT)
+
 from datetime import datetime, timezone  # noqa: E402
 
 from sqlmodel import Session, select  # noqa: E402
