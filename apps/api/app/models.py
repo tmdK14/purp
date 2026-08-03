@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, Index
+from sqlalchemy import JSON, CheckConstraint, Column, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -501,12 +501,15 @@ class UserSession(SQLModel, table=True):
 
 
 class PrivyIdentity(SQLModel, table=True):
-    """Binds one Privy DID (``privy_user_id``) to one primary EVM wallet.
+    """TRANSITIONAL LEGACY auth-identity table — binds one Privy DID to one
+    primary EVM wallet (global, not environment-scoped).
 
-    Additive V1 hybrid-login table: it does not touch ``owner_address``,
-    ``user_sessions``, or ``auth_nonces``. ``primary_wallet_address`` is stored
-    normalized lowercase (``0x`` + 40 hex); the migration adds a PostgreSQL CHECK
-    backstop while SQLite relies on application-level ``normalize_address``.
+    As of Stack 1 the canonical authentication-identity store is
+    ``privy_auth_identities`` (:class:`PrivyAuthIdentity`). This table is retained
+    only for rollback safety and is backfilled into the canonical table
+    (migration ``s1identbackfill01``). Runtime readers/writers are switched in a
+    later authentication-runtime stack; **no permanent dual-write is permitted**.
+    ``primary_wallet_address`` is stored normalized lowercase (``0x`` + 40 hex).
     """
 
     __tablename__ = "privy_identities"
@@ -516,6 +519,36 @@ class PrivyIdentity(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     last_verified_at: datetime = Field(default_factory=utcnow)
+
+
+class PrivyAuthIdentity(SQLModel, table=True):
+    """CANONICAL authentication-identity binding (Stack 1): one Privy user (DID)
+    <-> one primary EVM wallet, scoped per deployment ``environment``.
+
+    Supersedes the transitional legacy ``privy_identities`` (kept for rollback).
+    Distinct from ``agent_privy_wallets`` (agent CUSTODY wallets — a separate
+    subsystem). Stores NO access/identity/refresh tokens, NO wallet signatures,
+    NO OTPs, NO Privy secrets, and NO private keys — only the DID, the
+    normalized-lowercase primary wallet, an optional Privy session id, and
+    lifecycle timestamps. Uniqueness is environment-scoped so a binding never
+    leaks across environments and neither a wallet nor a DID is silently rebound.
+    """
+
+    __tablename__ = "privy_auth_identities"
+    __table_args__ = (
+        UniqueConstraint("environment", "privy_user_id", name="uq_privy_auth_identity_env_did"),
+        UniqueConstraint("environment", "primary_wallet_address", name="uq_privy_auth_identity_env_wallet"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    environment: str = Field(index=True)
+    privy_user_id: str = Field(index=True)
+    primary_wallet_address: str = Field(index=True)
+    privy_session_id: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    last_verified_at: datetime = Field(default_factory=utcnow)
+    disabled_at: Optional[datetime] = Field(default=None)
 
 
 class AuditEvent(SQLModel, table=True):
