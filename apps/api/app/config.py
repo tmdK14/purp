@@ -12,7 +12,7 @@ import re
 import warnings
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Deprecated paper-simulation environment variables. The corresponding Settings
@@ -166,6 +166,18 @@ class Settings(BaseSettings):
     auth_nonce_ttl_seconds: int = 300
     auth_session_ttl_hours: int = 24
     mutation_rate_limit_per_minute: int = 30
+
+    # Privy hybrid login (staging auth-only). Disabled by default; when enabled,
+    # BOTH the app id and the ES256 verification key are required and validated at
+    # startup by `validate_privy_config` (fails closed). The verification key is
+    # wrapped in `SecretStr` so it never appears in repr, logs, or health output.
+    # Backend-only; the frontend receives only the PUBLIC app id.
+    # PURP_PRIVY_AUTH_ENABLED / PURP_PRIVY_APP_ID / PURP_PRIVY_VERIFICATION_KEY /
+    # PURP_PRIVY_IDENTITY_MAX_AGE_SECONDS.
+    privy_auth_enabled: bool = False
+    privy_app_id: str = ""
+    privy_verification_key: SecretStr = SecretStr("")
+    privy_identity_max_age_seconds: int = 300
 
 
     # Global request body-size cap (memory-exhaustion guard). Applies to every
@@ -732,6 +744,31 @@ def validate_database_config(settings: "Settings") -> None:
             f"environment={settings.environment!r}; a real remote database is "
             "required in staging/production."
         )
+
+
+def validate_privy_config(settings: "Settings") -> None:
+    """Fail startup if Privy hybrid login is misconfigured (fail closed).
+
+    ``privy_identity_max_age_seconds`` must always be positive. When Privy is
+    enabled (``PURP_PRIVY_AUTH_ENABLED=true``) BOTH ``PURP_PRIVY_APP_ID`` and
+    ``PURP_PRIVY_VERIFICATION_KEY`` must be present; a blank either way aborts
+    startup rather than silently accepting unverifiable tokens.
+    """
+    if settings.privy_identity_max_age_seconds <= 0:
+        raise RuntimeError(
+            "privy_identity_max_age_seconds must be greater than zero; set "
+            "PURP_PRIVY_IDENTITY_MAX_AGE_SECONDS to a positive number of seconds."
+        )
+    if settings.privy_auth_enabled:
+        missing = []
+        if not settings.privy_app_id:
+            missing.append("PURP_PRIVY_APP_ID")
+        if not settings.privy_verification_key.get_secret_value():
+            missing.append("PURP_PRIVY_VERIFICATION_KEY")
+        if missing:
+            raise RuntimeError(
+                "privy_auth_enabled=true requires " + " and ".join(missing) + "."
+            )
 
 
 settings = Settings()

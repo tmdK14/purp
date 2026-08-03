@@ -487,6 +487,16 @@ class AuthMeOut(BaseModel):
     expires_at: datetime
 
 
+class PrivyExchangeRequest(BaseModel):
+    """Body for ``POST /auth/privy/exchange`` (Plan 6A hybrid login). The Privy
+    access + identity tokens travel in the ``Authorization`` and ``privy-id-token``
+    headers, NOT in the body."""
+
+    address: str
+    nonce: str
+    signature: str
+
+
 # ---- Phase 4: marketplace --------------------------------------------------
 
 

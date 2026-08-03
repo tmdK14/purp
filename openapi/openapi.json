@@ -15808,6 +15808,96 @@
         ]
       }
     },
+    "/auth/privy/exchange": {
+      "post": {
+        "operationId": "privy_exchange_auth_privy_exchange_post",
+        "parameters": [
+          {
+            "description": "Bearer <Privy access token>",
+            "in": "header",
+            "name": "authorization",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Privy identity token",
+            "in": "header",
+            "name": "privy-id-token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Body for ``POST /auth/privy/exchange`` (Plan 6A hybrid login). The Privy\naccess + identity tokens travel in the ``Authorization`` and ``privy-id-token``\nheaders, NOT in the body.",
+                "properties": {
+                  "address": {
+                    "title": "Address",
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "title": "Nonce",
+                    "type": "string"
+                  },
+                  "signature": {
+                    "title": "Signature",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "address",
+                  "nonce",
+                  "signature"
+                ],
+                "title": "PrivyExchangeRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "INVALID_REQUEST"
+          },
+          "401": {
+            "description": "AUTHENTICATION_FAILED"
+          },
+          "404": {
+            "description": "Not Found (Privy auth disabled)"
+          },
+          "409": {
+            "description": "PRIMARY_WALLET_MISMATCH"
+          },
+          "429": {
+            "description": "rate limited (mutation limiter)"
+          },
+          "503": {
+            "description": "AUTH_SERVICE_UNAVAILABLE"
+          }
+        },
+        "summary": "Privy Exchange",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/verify": {
       "post": {
         "operationId": "verify_auth_verify_post",

@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, Index
+from sqlalchemy import JSON, CheckConstraint, Column, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -526,6 +526,44 @@ class AuditEvent(SQLModel, table=True):
     ip_address: str = ""
     user_agent: str = ""
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class PrivyAuthIdentity(SQLModel, table=True):
+    """Authentication-identity binding: one Privy user (DID) <-> one primary EVM
+    wallet, scoped per deployment ``environment`` (Plan 6A hybrid login).
+
+    Additive and isolated: it does NOT touch ``auth_nonces``, ``user_sessions``,
+    the wallet-binding identity tables, or the agent-custody table
+    ``agent_privy_wallets`` (a DISTINCT concept -- agent execution wallets, not
+    login identities). It stores NO access/identity/refresh tokens, NO wallet
+    signatures, NO OTPs, NO Privy secrets, and NO private keys -- only the DID,
+    the normalized-lowercase primary wallet, an optional Privy session id, and
+    lifecycle timestamps. ``primary_wallet_address`` is stored normalized
+    lowercase (``0x`` + 40 hex); the migration adds a PostgreSQL CHECK backstop.
+
+    Uniqueness is environment-scoped so a binding never leaks across environments,
+    and neither a wallet nor a DID can be silently rebound to another counterpart.
+    """
+
+    __tablename__ = "privy_auth_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "environment", "privy_user_id", name="uq_privy_auth_identity_env_did"
+        ),
+        UniqueConstraint(
+            "environment", "primary_wallet_address", name="uq_privy_auth_identity_env_wallet"
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    environment: str = Field(index=True)
+    privy_user_id: str = Field(index=True)
+    primary_wallet_address: str = Field(index=True)
+    privy_session_id: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    last_verified_at: datetime = Field(default_factory=utcnow)
+    disabled_at: Optional[datetime] = Field(default=None)
 
 
 # ---- Phase 4: strategy marketplace and transparent fees --------------------

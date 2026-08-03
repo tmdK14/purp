@@ -92,3 +92,56 @@ def assert_vault_invariants(session: Session, *, vault_id: int | None = None) ->
         session, vault_id=vault_id, now=datetime.now(timezone.utc)
     )
     assert not findings, [f"{f.check}: {f.message} {f.details}" for f in findings]
+
+
+# --------------------------------------------------------------------------- #
+# Plan 6A hybrid login: Privy ES256 token fixtures (used by test_privy_verify
+# and test_privy_exchange). Mint fresh keys per test; no real Privy keys.
+# --------------------------------------------------------------------------- #
+@pytest.fixture()
+def privy_keys():
+    """A fresh ES256 (P-256) keypair as PEM strings: (private_pem, public_pem)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    private_pem = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    public_pem = private_key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
+    return private_pem, public_pem
+
+
+@pytest.fixture()
+def make_token(privy_keys):
+    """Factory for signed Privy-shaped JWTs.
+
+    Defaults model a valid ACCESS token (non-empty ``sid``, no ``linked_accounts``).
+    Pass ``sid=None`` and ``extra={"linked_accounts": ...}`` for an IDENTITY token.
+    ``alg``/``key`` allow negative (wrong-alg / wrong-signature) cases.
+    """
+    import time as _time
+
+    import jwt as _jwt
+
+    default_priv_pem, _ = privy_keys
+
+    def _make(*, sub="did:privy:abc", aud="app-123", iss="privy.io", iat=None,
+              exp=None, sid="sid-abc", extra=None, alg="ES256", key=None):
+        now = int(_time.time())
+        payload = {"aud": aud, "iss": iss, "iat": iat if iat is not None else now,
+                   "exp": exp if exp is not None else now + 600}
+        if sub is not None:
+            payload["sub"] = sub
+        if sid is not None:
+            payload["sid"] = sid
+        if extra:
+            payload.update(extra)
+        return _jwt.encode(payload, key if key is not None else default_priv_pem, algorithm=alg)
+
+    return _make
