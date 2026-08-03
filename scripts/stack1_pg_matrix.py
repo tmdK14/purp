@@ -148,6 +148,23 @@ def main(argv: list[str]) -> int:
               rej_malformed and rej_mixed and rej_null and rej_dupuser,
               f"malformed={rej_malformed} mixed={rej_mixed} null={rej_null} dupDID={rej_dupuser}")
 
+        # Prove WHICH constraint makes each invalid state impossible at the legacy
+        # schema layer (do NOT assume uniqueness prevents mixed-case duplicates).
+        with e.connect() as cc:
+            notnull = cc.execute(text("select attnotnull from pg_attribute where "
+                                      "attrelid='privy_identities'::regclass and attname='primary_wallet_address'")).scalar()
+            pk = [r[0] for r in cc.execute(text("select conname from pg_constraint where conrelid='privy_identities'::regclass and contype='p'")).all()]
+            uq = [r[0] for r in cc.execute(text("select conname from pg_constraint where conrelid='privy_identities'::regclass and contype='u'")).all()]
+            chk = [(r[0], r[1]) for r in cc.execute(text("select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid='privy_identities'::regclass and contype='c'")).all()]
+        print("legacy privy_identities constraints ::", "wallet_NOT_NULL=", notnull, "PK=", pk, "UNIQUE=", uq, "CHECK=", chk)
+        lowercase_check = any("0-9a-f" in cd for _, cd in chk)
+        check("PathC proof: NOT NULL blocks null wallet", notnull is True)
+        check("PathC proof: PK blocks duplicate Privy user id", len(pk) == 1)
+        check("PathC proof: UNIQUE blocks exact-duplicate wallet", any("wallet" in x for x in uq))
+        check("PathC proof: lowercase CHECK blocks malformed AND mixed-case (not uniqueness)", lowercase_check,
+              "CHECK ~ '^0x[0-9a-f]{40}$' forbids uppercase, so mixed-case variants cannot coexist; "
+              "byte-exact UNIQUE alone would NOT prevent them (normalized-collision preflight is covered on SQLite).")
+
         # (ii) backfill aborts + rolls back on a pre-existing canonical conflict.
         pdb = new_db("s1_c_conflict")
         upgraded(pdb, "s1identcanon01")
