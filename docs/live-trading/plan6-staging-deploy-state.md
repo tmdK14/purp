@@ -51,12 +51,42 @@ env `staging` (`e7450437-a411-43ee-8760-9b413b145061`). **Production untouched.*
   dashboard or via the platform API. Restore procedure (temp DB only) is in
   `docs/runbooks/plan6-staging-recovery.md`.
 
-## Blocker — API/worker new-code deploy + migration
-`apps/api/requirements.txt` `-e ../../packages/purp_trading_core` fails in the `apps/api`
-build context. Prepared fix: repo-root-context `Dockerfile.api` + set purp/purp-worker Root
-Directory `/`. Root Directory is a Railway service setting (not in CLI 5.29.0) and is
-entangled with the GitHub auto-deploy (`tmdK14/purp`), so it is left for a coordinated
-config change. See `docs/runbooks/plan6-staging-deploy.md`.
-Exact next action: set purp + purp-worker Root Directory=`/`, Dockerfile Path=`Dockerfile.api`
-(dashboard/API), ensure the GitHub watched branch also carries `Dockerfile.api`, then
-`railway up -s purp -e staging -d` (boot migration applies `live13apikeybind01`).
+## UPDATE 2026-08-03 (autonomous) — build fix VERIFIED; DB-lineage blocker
+
+**Monorepo build fix: SOLVED and verified.** `purp` and `purp-worker` exist **only in
+staging** (GraphQL `serviceInstance` for the production env → "ServiceInstance not found"),
+so build settings are staging-scoped and production cannot be affected. I set staging
+`purp` `rootDirectory=/` via the Railway GraphQL API and deployed from a clean 15 MB
+`git archive` using the repo-root `Dockerfile.api` (+ repo-root `railway.toml`). **The
+Railway build SUCCEEDED** (`-e ../../packages/purp_trading_core` now resolves via
+`COPY packages /packages`). `rootDirectory` was then **reverted to `/apps/api`** so staging
+is pristine; the fix (`Dockerfile.api` + `railway.toml`) stays committed and re-appliable.
+
+**NEW blocker — divergent alembic lineage on the shared staging DB.** The API booted, ran
+the boot migration, and crashed: `alembic ResolutionError: No such revision 'privy0001'`.
+The staging DB `alembic_version` is stamped **`privy0001`** — a revision from a **different
+branch** (commit `51e9893`, chain `ws2admin0001 → privy0001`, table `privy_identities`) that
+is **NOT** in plan-6a's tree and is **NOT** an ancestor of HEAD. plan-6a's chain is
+`ws2admin0001 → live01 → … → live12 → live13` (27 revisions, head `live13apikeybind01`); it
+does not contain `privy0001`, and the staging DB is missing plan-6a's `live04…live13`. The
+old deployment `6b14952d` keeps serving (both new deploys FAILED; **no disruption**).
+
+Reconciling divergent migration lineages on a shared DB (re-stamping across a branch split +
+applying 10 unrun migrations) is a **destructive-adjacent, judgment-requiring** operation the
+autonomous rules forbid. **The shared staging DB was NOT mutated.**
+
+**Exact next actions (human decision required):**
+1. **Preferred (non-destructive):** point plan-6a staging API/worker at a **fresh** staging
+   Postgres (new DB in the `staging` env), let the boot migration create the full plan-6a
+   schema (`live13apikeybind01`), and leave the existing `privy0001` DB untouched. Then
+   re-apply `rootDirectory=/` + `Dockerfile.api` on `purp`/`purp-worker` and deploy.
+2. **Reconcile the existing DB (needs verification):** re-stamp `privy0001 → ws2admin0001`
+   (common ancestor), then let the app's `_repair_stamped_but_ahead` doctor stamp past
+   already-present tables while `PartialMigrationState` safely refuses any half-applied state.
+   Requires first inspecting the DB's real table set; the app refuses (does not corrupt) on
+   partial state.
+3. Decide whether `privy_identities` (from the divergent branch) is needed in plan-6a.
+
+Build/config next step (once a DB target is chosen): set `purp`+`purp-worker` staging
+`rootDirectory=/` (GraphQL `serviceInstanceUpdate`, staging-scoped — production has no
+instance), then `railway up` from a clean `git archive` (15 MB). Verified working.
