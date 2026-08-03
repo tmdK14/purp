@@ -32,6 +32,50 @@ DEPRECATED_SIMULATION_ENV_VARS: tuple[str, ...] = (
 )
 
 
+class SimulationModeRejected(RuntimeError):
+    """A deprecated simulation/paper env var was set to an ENABLING value.
+
+    Paper/simulation is not a runtime mode. A request to *select* it (a truthy
+    flag, or a non-zero paper balance) is rejected at startup — fail closed —
+    rather than silently ignored, so no environment can attempt to turn paper on.
+    """
+
+
+def _is_enabling_value(name: str, raw: str) -> bool:
+    """True if ``raw`` is an attempt to ENABLE paper/simulation.
+
+    Boolean flags: truthy = ``1/true/yes/on/enable(d)`` (case-insensitive).
+    ``PURP_V1_PAPER_INITIAL_BALANCE``: a non-zero numeric is an enabling value.
+    Anything else (``0/false/no/off/""`` or an unparseable balance) is inert.
+    """
+    v = raw.strip().lower()
+    if name == "PURP_V1_PAPER_INITIAL_BALANCE":
+        try:
+            return float(v) != 0.0
+        except ValueError:
+            return False
+    return v in {"1", "true", "yes", "on", "enable", "enabled"}
+
+
+def reject_enabled_simulation_env() -> None:
+    """Fail closed if any deprecated simulation var is set to an enabling value.
+
+    Present-but-inert values (e.g. ``=false``/``=0``) do NOT raise — they are
+    surfaced by :func:`warn_deprecated_simulation_env` — so a leftover disabled
+    flag never crashes a deployment, but an attempt to *select* paper does.
+    """
+    enabling = [
+        name
+        for name in DEPRECATED_SIMULATION_ENV_VARS
+        if name in os.environ and _is_enabling_value(name, os.environ[name])
+    ]
+    if enabling:
+        raise SimulationModeRejected(
+            "paper/simulation is not a runtime mode and cannot be enabled; "
+            "remove these environment variable(s): " + ", ".join(sorted(enabling))
+        )
+
+
 def warn_deprecated_simulation_env() -> None:
     """Warn (once per construction) for any deprecated simulation env var set.
 
@@ -540,8 +584,10 @@ class Settings(BaseSettings):
     security_hsts_enabled: bool = False
 
     def model_post_init(self, __context: object) -> None:
-        # Surface (but never activate) any deprecated paper-simulation env var
-        # that a legacy deployment still sets. Runs once per Settings build.
+        # Fail closed if any deprecated paper-simulation var is set to an
+        # ENABLING value (an attempt to select paper/simulation is rejected).
+        reject_enabled_simulation_env()
+        # Otherwise surface (but never activate) an inert legacy leftover.
         warn_deprecated_simulation_env()
 
     @model_validator(mode="after")

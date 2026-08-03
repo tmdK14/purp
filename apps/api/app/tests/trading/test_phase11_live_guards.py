@@ -91,20 +91,30 @@ def test_paper_configuration_is_rejected_or_ignored(monkeypatch) -> None:
       * emits a ``DeprecationWarning`` so operators know the var does nothing.
     Paper configuration therefore cannot select paper mode.
     """
-    from app.config import DEPRECATED_SIMULATION_ENV_VARS, Settings
+    from app.config import (
+        DEPRECATED_SIMULATION_ENV_VARS,
+        Settings,
+        SimulationModeRejected,
+    )
 
     paper_env_vars = (
         "PURP_PAPER_TRADING_ENABLED",
         "PURP_PAPER_DEPOSITS_ENABLED",
         "PURP_PAPER_WITHDRAWALS_ENABLED",
-        "PURP_V1_PAPER_INITIAL_BALANCE",
     )
+    # An ENABLING paper value is REJECTED at startup (fail closed), not ignored.
     for name in paper_env_vars:
-        monkeypatch.setenv(name, "true")
-        # Each is recognised only as a deprecated (ignored) compatibility var.
         assert name in DEPRECATED_SIMULATION_ENV_VARS
+        for other in DEPRECATED_SIMULATION_ENV_VARS:
+            monkeypatch.delenv(other, raising=False)
+        monkeypatch.setenv(name, "true")
+        with pytest.raises(SimulationModeRejected, match=name):
+            Settings()
 
-    # Construction emits a DeprecationWarning (compatibility signal, not behavior).
+    # An inert leftover (=false) constructs (warns) and adds no paper flag.
+    for other in DEPRECATED_SIMULATION_ENV_VARS:
+        monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv("PURP_PAPER_TRADING_ENABLED", "false")
     with pytest.warns(DeprecationWarning):
         settings = Settings()
 
@@ -119,8 +129,6 @@ def test_paper_configuration_is_rejected_or_ignored(monkeypatch) -> None:
     assert not (fields & set(removed_fields)), (
         "a deprecated paper flag reappeared as an active Settings field"
     )
-
-    # ...and no attribute on the constructed settings is a truthy paper toggle.
     for name in removed_fields:
         assert not getattr(settings, name, False)
 
