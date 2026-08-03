@@ -159,6 +159,20 @@ class Settings(BaseSettings):
     # Signing/read-auth live behind the Plan 3 signer ports.
     lighter_environment: str = "testnet"  # testnet | mainnet
 
+    # Live-trading Plan 6A: the private (Railway internal-network) URL of the
+    # isolated purp-lighter-signer service and the shared internal token the API
+    # presents on every request (header `x-internal-token`). Both default EMPTY
+    # so the dispatch client fails CLOSED (returns a DISABLED state, never
+    # simulates) until an operator wires the private signer. The token is a
+    # `SecretStr` so it never appears in repr, logs, or health output. Env:
+    # PURP_SIGNER_BASE_URL / PURP_SIGNER_INTERNAL_TOKEN / PURP_SIGNER_REQUEST_TTL_MS.
+    signer_base_url: str = ""
+    signer_internal_token: SecretStr = SecretStr("")
+    # Short per-request expiry sent as `expires_at_ms = now + ttl`. Kept small so
+    # a captured request cannot be replayed after a brief window; the signer also
+    # rejects an expired request (400).
+    signer_request_ttl_ms: int = 15000
+
     # Wallet-signature sessions. Nonces and opaque session-token hashes live in
     # the database; raw tokens are only returned once. The public mutation rate
     # limit is deliberately conservative and can be raised behind an API gateway.
