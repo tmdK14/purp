@@ -347,8 +347,9 @@ class Settings(BaseSettings):
     # across 169 coins outvotes a focused trader 169 to 2, at ~1% of equity per
     # leg. Capping the footprint makes a wallet speak with its real views.
     wallet_max_votes: int = 3
-    # Paper vault slots. Coins are chosen by feed potential among those the cohort
-    # covers, and slots fill as coverage appears rather than all at once.
+    # Marketplace cohort vault slots. Coins are chosen by feed potential among
+    # those the cohort covers, and slots fill as coverage appears rather than all
+    # at once.
     vault_max_count: int = 10
 
     # Keep the screener pre-populated without a manual "Refresh data": run the
