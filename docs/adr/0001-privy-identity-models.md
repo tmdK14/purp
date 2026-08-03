@@ -229,3 +229,75 @@ main's `POST /auth/privy/exchange` writes `privy_identities` and is merged into 
 | `disabled_at` | (none) | NULL |
 
 Uniqueness: main enforces global unique (PK DID, unique wallet); assigning all rows `environment="production"` preserves per-environment uniqueness with no expected collision. Backfill conflict policy: on `(environment,privy_user_id)` or `(environment,primary_wallet_address)` conflict, reconcile under review (never silently rebind). This backfill is a separate reviewed stack and is **not implemented in Stack 0**.
+
+
+---
+
+## Stack 1 — final decision & implementation (this stack)
+
+**Status: Accepted (Stack 1).** `privy_auth_identities` is the **canonical**
+authentication-identity store; `privy_identities` is **transitional legacy**
+retained only for rollback; `agent_privy_wallets` is separate **custody** and out
+of scope. **No permanent dual authentication store is permitted.**
+
+### Final canonical schema (`privy_auth_identities`)
+`id` (surrogate PK), `environment`, `privy_user_id`, `primary_wallet_address`
+(normalized lowercase), `privy_session_id` (nullable), `created_at`,
+`updated_at`, `last_verified_at`, `disabled_at` (nullable). Constraints: unique
+`(environment, privy_user_id)`, unique `(environment, primary_wallet_address)`,
+`environment IN (development,staging,production)`, non-empty DID + wallet, and a
+PostgreSQL `~ '^0x[0-9a-f]{40}$'` wallet-format CHECK. No token/signature/secret
+columns. Model: `apps/api/app/models.py` `PrivyAuthIdentity`.
+
+### Migration graph (real, non-analytical)
+Grafted **linearly onto main's `privy0001` head** (not the Stack 0 analytical
+merge): `privy0001 -> s1identcanon01 -> s1identbackfill01` (head). Fresh install
+and `main@privy0001` upgrade both converge to the single head
+`s1identbackfill01`, additively.
+
+### Final field mapping (backfill `s1identbackfill01`)
+`privy_user_id` -> `privy_user_id`; `lower(primary_wallet_address)` ->
+`primary_wallet_address`; `environment` := `'production'` for existing legacy
+rows; `privy_session_id`/`disabled_at` := NULL (no legacy equivalent);
+`created_at`/`updated_at`/`last_verified_at` carried over. Set-based, idempotent
+(authoritative NOT EXISTS), safe for an empty legacy table.
+
+### Conflict policy (fail-safe, sanitized)
+The backfill **aborts and rolls back** (never silently picks a row), emitting
+only a **count + category** (no DIDs/addresses), on: malformed legacy wallet;
+mixed-case/normalized wallet collision in legacy; or a pre-existing canonical row
+that conflicts with a legacy binding (same env+DID -> different wallet, or same
+env+wallet -> different DID). Environment-scoped unique constraints guarantee
+exactly one concurrent same-`(environment, privy_user_id)` insert succeeds.
+
+### Rollback behavior
+`downgrade s1identbackfill01` deletes only the backfilled `environment=production`
+canonical rows (Stack 1 switches no runtime writers, so no app has written
+canonical production rows); `downgrade s1identcanon01` drops the canonical table.
+The legacy `privy_identities` table and its data are **retained** throughout.
+
+### Legacy-table deprecation plan
+`privy_identities` is marked transitional legacy (model docstring). It is NOT
+dropped in Stack 1. New writes to it stop in the authentication-runtime stack
+(when readers/writers switch to `privy_auth_identities`); it is removed only in a
+separately reviewed future migration after a rollback window.
+
+### Where runtime readers/writers switch
+Not in Stack 1. The authentication-runtime stack repoints
+`app/services/privy_exchange.py` + `routes_auth.py` from `PrivyIdentity` to
+`PrivyAuthIdentity` (main's `/auth/privy/exchange` today writes `privy_identities`).
+
+### Production operational checklist (for the runtime stack)
+1. Apply Stack 1 migrations (canonical table + backfill) — verify
+   `privy_identities` count == `privy_auth_identities` (environment=production).
+2. Confirm the backfill did not abort (no conflict counts in migration logs).
+3. Only then deploy the auth-runtime cutover that writes/reads the canonical
+   table. 4. Retain `privy_identities` for the agreed rollback window before its
+   removal migration.
+
+### Scope note
+Stack 1 grafts ONLY the identity table + backfill onto `privy0001`; it does NOT
+graft the full Plan 6A structural schema (~50 `live_*` tables), which would
+require porting trading models (prohibited in Stack 1). The frozen
+`alembic/migration_support.py` + import-isolation test are provided so the later
+schema stack can bring the `live01-11` migrations self-contained.

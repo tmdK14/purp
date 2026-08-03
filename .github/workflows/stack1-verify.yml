@@ -1,0 +1,82 @@
+# Stack 1 verification — canonical Privy identity model + migration reconciliation.
+# Repository-only. Contains NO deployment commands (enforced by the no-deploy
+# guard job, which scans this workflow) and executes none.
+name: Stack 1 verify
+
+on:
+  pull_request:
+  push:
+    branches: ["integration/plan6a-stack-1-identity"]
+
+permissions:
+  contents: read
+
+jobs:
+  guard-and-units:
+    name: no-deploy guard + import-isolation + migration units
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install light deps
+        run: pip install pytest sqlalchemy sqlmodel alembic
+      - name: no-deploy guard + migration-analysis + import-isolation + migration_support tests
+        run: python -m pytest scripts/ci/tests scripts/tests -q
+      - name: no-deploy guard CLI (this workflow + Stack 0 workflow + guard script)
+        run: >-
+          python scripts/ci/check_no_deploy_commands.py
+          .github/workflows/stack1-verify.yml
+          .github/workflows/stack0-verify.yml
+          scripts/ci/check_no_deploy_commands.py
+      - name: repository secret scan (diff vs base)
+        run: |
+          git fetch origin "${GITHUB_BASE_REF:-integration/plan6a-stack-0-ci}" --depth=1 || true
+          MATCHES=$(git diff FETCH_HEAD...HEAD 2>/dev/null | grep '^+' | grep -viE '^\+\+\+' \
+            | grep -inE "BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|PRIVY_APP_SECRET[ :=]+[A-Za-z0-9]|password[\"']?[ :=]+[\"'][A-Za-z0-9]{10}" || true)
+          if [ -n "$MATCHES" ]; then echo "secret-like content found:"; echo "$MATCHES"; exit 1; fi
+          echo "secret scan clean"
+
+  pg16-identity-migration:
+    name: PostgreSQL 16 identity migration matrix (Path A-D + concurrency)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install backend deps + psycopg
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "psycopg[binary]"
+      - name: Alembic single-head check
+        working-directory: apps/api
+        env:
+          PURP_DATABASE_URL: sqlite:///./_head.db
+        run: |
+          heads=$(python -m alembic heads 2>/dev/null | grep -c "(head)")
+          echo "head count: $heads"
+          test "$heads" = "1"
+      - name: identity model + backfill tests (SQLite via real alembic)
+        working-directory: apps/api
+        run: python -m pytest app/tests/test_privy_auth_identity_migration.py -q
+      - name: PostgreSQL 16 migration matrix (Path A/B/C/D + concurrency, isolated temp DBs)
+        env:
+          PGDSN: postgresql://postgres:postgres@localhost:5432/postgres
+        run: python scripts/stack1_pg_matrix.py --pg-dsn "$PGDSN"
