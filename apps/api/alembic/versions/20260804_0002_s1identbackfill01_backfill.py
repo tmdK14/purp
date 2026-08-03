@@ -20,7 +20,7 @@ Create Date: 2026-08-04 00:02:00.000000
 """
 from __future__ import annotations
 
-from alembic import op
+from alembic import context, op
 from sqlalchemy import text
 
 revision = "s1identbackfill01"
@@ -54,7 +54,27 @@ def preflight_report(conn) -> dict:
     }
 
 
+_BACKFILL_INSERT = (
+    "INSERT INTO privy_auth_identities "
+    "(environment, privy_user_id, primary_wallet_address, privy_session_id, "
+    " created_at, updated_at, last_verified_at, disabled_at) "
+    "SELECT 'production', li.privy_user_id, lower(li.primary_wallet_address), NULL, "
+    "       li.created_at, li.updated_at, li.last_verified_at, NULL "
+    "FROM privy_identities li "
+    "WHERE NOT EXISTS (SELECT 1 FROM privy_auth_identities ca "
+    "  WHERE ca.environment = 'production' AND ca.privy_user_id = li.privy_user_id) "
+    "AND NOT EXISTS (SELECT 1 FROM privy_auth_identities ca "
+    "  WHERE ca.environment = 'production' AND ca.primary_wallet_address = lower(li.primary_wallet_address))"
+)
+
+
 def upgrade() -> None:
+    if context.is_offline_mode():
+        # Offline SQL generation (`alembic upgrade --sql`) cannot run the
+        # data-dependent preflight queries; emit the idempotent backfill INSERT.
+        # The online path below enforces the full preflight guards.
+        op.execute(_BACKFILL_INSERT)
+        return
     conn = op.get_bind()
 
     # --- preflight: validate BEFORE any insert; log sanitized counts only ---
@@ -79,20 +99,7 @@ def upgrade() -> None:
             "existing canonical row; explicit remediation required.")
 
     # --- backfill: idempotent, set-based, normalized lowercase wallet ---
-    conn.execute(text(
-        "INSERT INTO privy_auth_identities "
-        "(environment, privy_user_id, primary_wallet_address, privy_session_id, "
-        " created_at, updated_at, last_verified_at, disabled_at) "
-        "SELECT 'production', li.privy_user_id, lower(li.primary_wallet_address), NULL, "
-        "       li.created_at, li.updated_at, li.last_verified_at, NULL "
-        "FROM privy_identities li "
-        "WHERE NOT EXISTS ("
-        "  SELECT 1 FROM privy_auth_identities ca "
-        "  WHERE ca.environment = 'production' AND ca.privy_user_id = li.privy_user_id) "
-        "AND NOT EXISTS ("
-        "  SELECT 1 FROM privy_auth_identities ca "
-        "  WHERE ca.environment = 'production' AND ca.primary_wallet_address = lower(li.primary_wallet_address))"
-    ))
+    conn.execute(text(_BACKFILL_INSERT))
 
 
 def downgrade() -> None:

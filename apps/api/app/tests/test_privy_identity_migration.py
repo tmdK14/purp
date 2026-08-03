@@ -164,7 +164,9 @@ def test_existing_tables_remain_intact_after_upgrade(migrated):
 
 def test_downgrade_drops_only_privy_identities(tmp_path):
     database = tmp_path / "privy-down.db"
-    alembic(database, "upgrade", "head")
+    # Upgrade only through privy0001 (not the current repo head) so this diff
+    # isolates privy0001's own table regardless of later stacks' additive tables.
+    alembic(database, "upgrade", PRIVY_REVISION)
     before = table_names(database)
     assert "privy_identities" in before
 
@@ -196,7 +198,9 @@ def test_model_metadata_matches_migration(migrated):
 def test_single_alembic_head_remains_at_privy0001():
     heads = repository_alembic_heads()
     assert len(heads) == 1, f"expected a single head, got {sorted(heads)}"
-    assert repository_alembic_head() == PRIVY_REVISION
+    # Stack 1 advances the single head from privy0001 to the canonical-identity
+    # backfill (privy0001 remains an ancestor, so privy_identities still exists).
+    assert repository_alembic_head() == "s1identbackfill01"
 
 
 # --- postgres DDL (offline, no server) -------------------------------------
