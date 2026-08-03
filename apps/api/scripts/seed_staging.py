@@ -34,10 +34,11 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.database import engine  # noqa: E402
 from app.jobs.vault_accounting import marketplace_metrics_refresh  # noqa: E402
-from app.models import StrategyAgent  # noqa: E402
+from app.models import StrategyAgent, Vault  # noqa: E402
 from app.services.auth import Principal  # noqa: E402
 from app.v1.lifecycle import create_agent_aggregate  # noqa: E402
 from app.v1.schemas import AgentAggregateCreateRequest  # noqa: E402
+from app.v1.vaults.nav import record_snapshot  # noqa: E402
 
 # Deterministic, obviously-fake demo owner (NOT a real wallet; no key exists).
 DEMO_OWNER = "0x00000000000000000000000000000000dEmoSeed"
@@ -87,9 +88,25 @@ def main() -> int:
         # (eligibility = published + public + has-vault; paper-only). Idempotent:
         # it upserts one row per eligible vault each run.
         now = datetime.now(timezone.utc)
+        # Baseline paper NAV snapshot per demo vault via the supported service
+        # function (idempotent by period_key; paper-only; no fabricated profit —
+        # a fresh vault's baseline share price is 1.0 with zero paper capital).
+        demo_slugs = {s for s, *_ in _AGENTS}
+        nav_written = 0
+        for agent in session.exec(select(StrategyAgent).where(StrategyAgent.slug.in_(demo_slugs))).all():
+            if agent.vault_id is None:
+                continue
+            vault = session.get(Vault, agent.vault_id)
+            if vault is not None:
+                record_snapshot(session, vault, now=now, trigger="manual", period_key="seed-baseline")
+                nav_written += 1
+        # Metrics AFTER snapshots so they reflect this cycle's NAV observation.
         metrics = marketplace_metrics_refresh(session, now=now)
         session.commit()
-    print(f"SEED_RESULT created={created} updated={updated} unchanged={unchanged} marketplace_metrics_rows={metrics}")
+    print(
+        f"SEED_RESULT created={created} updated={updated} unchanged={unchanged} "
+        f"marketplace_metrics_rows={metrics} nav_snapshots={nav_written}"
+    )
     return 0
 
 
