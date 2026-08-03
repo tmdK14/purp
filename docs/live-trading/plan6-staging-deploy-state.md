@@ -90,3 +90,33 @@ autonomous rules forbid. **The shared staging DB was NOT mutated.**
 Build/config next step (once a DB target is chosen): set `purp`+`purp-worker` staging
 `rootDirectory=/` (GraphQL `serviceInstanceUpdate`, staging-scoped — production has no
 instance), then `railway up` from a clean `git archive` (15 MB). Verified working.
+
+## UPDATE 2026-08-03 (autonomous) — pinned PostgreSQL 16 replacement (return criterion B)
+
+The Plan 6A parallel stack now runs on a **genuinely pinned PostgreSQL 16.14**.
+
+- **Pinned image:** `ghcr.io/railwayapp-templates/postgres-ssl:16.14`
+  **digest** `sha256:d44b61ec4441c47b046c4b2a8def1d936fbc0954a3968993fc1e1095640e3cb4`
+  (SSL-enabled, digest-pinned — no floating tag).
+- **Postgres16-plan6a** service `5fbcdceb-1325-4c7c-8f9c-1b0fb065289e`, volume
+  `7b595870-fa25-42ae-9dfb-544bebac777b` (volume-instance `081ae7df-…`) @
+  `/var/lib/postgresql/data` (PGDATA `/var/lib/postgresql/data/pgdata`), deployment
+  `c8feb45c`. Private-only (no public proxy). UTF-8. Password generated in-script (never printed/committed).
+- The mislabeled PG18 service was renamed **`Postgres16-plan6a` → `Postgres18-plan6a-temporary`**
+  (`2bfcd3ab`, actual 18.4) and retained as a rollback layer (contents untouched).
+- **Migration:** full Alembic chain applied on the fresh PG16 DB → head **`live13apikeybind01`**,
+  single head, `alembic check` clean. PG16 release-gate evidence (via API container): boolean
+  default `active`=`'false'` (the `sa.false()` fix), `live11` `TRUE` backfill executed, chain
+  reaches `live13apikeybind01`; 129 tables; `lighter_api_key_bindings` 18 cols, **no secret
+  column**, `uq_lighter_apikey_slot` + `uq_lighter_apikey_active_agent`.
+- **API/worker switched:** `purp-api-plan6a` + `purp-worker-plan6a` `PURP_DATABASE_URL` now
+  reference `Postgres16-plan6a` (nested Railway refs; password never exposed). Redeployed:
+  API `43c5cf93` SUCCESS (health 200, PG 16.14), worker `2f20a795` SUCCESS.
+- **Smoke (PG16-backed):** DB read/write on 16.14 OK; signer over private net — health 200,
+  no-token 401, cancel 503, withdraw 403, transfer 403, mainnet 403, expired 400, replay 409.
+- **Backups:** schedule DAILY+WEEKLY+MONTHLY enabled; manual backup `ee089a5c` (name
+  `plan6a-pg16-post-migration`) created post-migration. **PITR NOT claimed** (Railway snapshots,
+  not WAL/PITR).
+- **Rollback layers:** (1) original staging stack (untouched); (2) `Postgres18-plan6a-temporary`
+  (PG18); (3) new PG16 stack. To revert API/worker: set `PURP_DATABASE_URL` back to the PG18 ref.
+- **Frontend cutover:** NOT performed (retained; see `plan6a-seed-data-assessment.md`).
