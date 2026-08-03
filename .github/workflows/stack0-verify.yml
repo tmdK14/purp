@@ -5,6 +5,7 @@ name: Stack 0 verify
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: ["integration/plan6a-stack-0-ci"]
 

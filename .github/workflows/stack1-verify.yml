@@ -5,6 +5,7 @@ name: Stack 1 verify
 
 on:
   pull_request:
+    branches: ["integration/plan6a-stack-0-ci", main]
   push:
     branches: ["integration/plan6a-stack-1-identity"]
 
