@@ -16,7 +16,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine, select
 
-from app.database import repository_alembic_head
+from app.database import repository_alembic_head, repository_alembic_heads
 from app.models import AgentDeployment, AuditEvent, StrategyAgent
 from app.services.auth import Principal
 from app.v1.credentials import PepperRegistry, issue_credential, rotate_credential
@@ -762,10 +762,14 @@ def test_postgresql_privy_exchange_same_nonce_race_has_one_winner(monkeypatch):
 
     # Require a real PostgreSQL DB migrated THROUGH privy0001 -- never SQLite.
     assert ENGINE.dialect.name == "postgresql"
-    assert repository_alembic_head() == "privy0001"
+    # Independent, non-tautological head checks: the repository graph must have
+    # exactly one head and it must be the expected Stack 1 revision; the DB must
+    # be AT that head (which descends through privy0001, so privy_identities exists).
+    _repo_heads = set(repository_alembic_heads())
+    assert _repo_heads == {"s1identbackfill01"}, f"expected single Stack 1 head, got {sorted(_repo_heads)}"
     with ENGINE.connect() as _conn:
         _db_revision = _conn.execute(text("select version_num from alembic_version")).scalar_one()
-    assert _db_revision == "privy0001"  # the disposable database is migrated through privy0001
+    assert _db_revision in _repo_heads  # DB at the single repo head
 
     priv = ec.generate_private_key(ec.SECP256R1())
     priv_pem = priv.private_bytes(

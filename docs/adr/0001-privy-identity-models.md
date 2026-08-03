@@ -301,3 +301,20 @@ graft the full Plan 6A structural schema (~50 `live_*` tables), which would
 require porting trading models (prohibited in Stack 1). The frozen
 `alembic/migration_support.py` + import-isolation test are provided so the later
 schema stack can bring the `live01-11` migrations self-contained.
+
+
+### Self-containment scope — completed vs deferred (Stack 1)
+**Completed in Stack 1:** the migration-safety *mechanism* — a frozen
+`alembic/migration_support.py` (state-name constants + a migration-safe
+`PreciseNumeric`, with tests asserting the historical values) and an
+**import-isolation test** that fails if ANY Alembic revision imports `app.*`/
+runtime code (only `migration_support` is sanctioned). Stack 1's own revisions
+are import-clean.
+**Deferred (NOT done here):** Stack 1 does **not** contain or modify the Plan 6A
+revisions `live01`–`live11`; those files are absent from this branch. It does
+**not** claim they are remediated. Importing them into the future
+structural-schema integration branch is **blocked** until their runtime imports
+(`app.trading.domain.states`, `app.v1.models.PreciseNumeric`, and 6 dead
+`app.v1.models` imports) are replaced with `migration_support` — the exact edits
+are in `docs/integration/plan6a-migration-import-blockers.md`. Stack 1 is not
+broadened into the trading-schema stack.
