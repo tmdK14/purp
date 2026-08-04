@@ -85,23 +85,41 @@ def _scalar(engine, sql: str, **params):
 
 
 def _seed_agent(engine, agent_id: int) -> None:
-    # Minimal FK parent for a vault row. Column set is deliberately small; the
-    # migration only reads/writes vault mode/status/archived.
+    # Minimal FK parent for a vault row. This raw INSERT bypasses the ORM, so it
+    # must supply every NOT NULL strategy_agents column that has no DB-level
+    # server_default: goal_text / status / status_reason / created_at /
+    # updated_at (owner_wallet_address / ticker / description / avatar_url /
+    # visibility all carry server_defaults and are omitted). 'draft' satisfies
+    # ck_strategy_agent_status.
     _exec(
         engine,
-        "INSERT INTO strategy_agents (id, owner_address, owner_wallet_address,"
-        " name, slug, ticker, status, visibility)"
-        " VALUES (:i, :a, :a, :n, :s, 'PGM', 'draft', 'private')"
+        "INSERT INTO strategy_agents"
+        " (id, owner_address, name, goal_text, status, status_reason,"
+        "  created_at, updated_at)"
+        " VALUES (:i, :a, :n, 'seed goal', 'draft', '',"
+        "         CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
         " ON CONFLICT (id) DO NOTHING",
-        i=agent_id, a="0x" + "a" * 40, n=f"agent-{agent_id}", s=f"agent-{agent_id}",
+        i=agent_id, a="0x" + "a" * 40, n=f"agent-{agent_id}",
     )
 
 
 def _insert_vault(engine, *, agent_id: int, mode: str, status: str = "draft") -> int:
+    # Raw INSERT (no ORM defaults), so supply every NOT NULL vault column that
+    # lacks a server_default. The eight Numeric(38,18) money columns and the two
+    # fee-bps integers take literal 0 (satisfying capacity/total_shares >= 0 and
+    # the 0..10000 bps CHECKs); cash_balance and archived carry server_defaults
+    # and are omitted. Timestamps are set explicitly (no server_default).
     row = _exec(
         engine,
-        "INSERT INTO vaults (agent_id, name, base_asset, mode, status)"
-        " VALUES (:a, :n, 'USDC', :m, :st) RETURNING id",
+        "INSERT INTO vaults"
+        " (agent_id, name, base_asset, mode, status, capacity, minimum_deposit,"
+        "  maximum_deposit_per_user, total_shares, gross_asset_value,"
+        "  net_asset_value, share_price, high_water_mark, performance_fee_bps,"
+        "  protocol_fee_share_bps, deposits_enabled, withdrawals_enabled,"
+        "  created_at, updated_at)"
+        " VALUES (:a, :n, 'USDC', :m, :st, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,"
+        "         false, false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        " RETURNING id",
         a=agent_id, n=f"vault-{agent_id}", m=mode, st=status,
     )
     return int(row.scalar())
