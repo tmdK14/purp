@@ -2168,40 +2168,6 @@
         "title": "Body_upload_source_launchpad_agents__agent_id__sources_upload_post",
         "type": "object"
       },
-      "CandlePoint": {
-        "properties": {
-          "close": {
-            "title": "Close",
-            "type": "number"
-          },
-          "high": {
-            "title": "High",
-            "type": "number"
-          },
-          "low": {
-            "title": "Low",
-            "type": "number"
-          },
-          "open": {
-            "title": "Open",
-            "type": "number"
-          },
-          "timestamp": {
-            "format": "date-time",
-            "title": "Timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "timestamp",
-          "open",
-          "high",
-          "low",
-          "close"
-        ],
-        "title": "CandlePoint",
-        "type": "object"
-      },
       "CohortCreateRequest": {
         "properties": {
           "description": {
@@ -4920,6 +4886,70 @@
         "title": "LiveAdditionalRiskIn",
         "type": "object"
       },
+      "LiveAgentAccount": {
+        "description": "One configured live-testnet Lighter account, venue-derived only.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "api_key_index": {
+            "title": "Api Key Index",
+            "type": "integer"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "data_source": {
+            "title": "Data Source",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "string"
+          },
+          "lighter_account_index": {
+            "title": "Lighter Account Index",
+            "type": "integer"
+          },
+          "open_orders": {
+            "title": "Open Orders",
+            "type": "integer"
+          },
+          "registration_status": {
+            "title": "Registration Status",
+            "type": "string"
+          },
+          "unknown_or_stale": {
+            "title": "Unknown Or Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent_id",
+          "environment",
+          "data_source",
+          "lighter_account_index",
+          "api_key_index",
+          "registration_status",
+          "configured",
+          "open_orders",
+          "fills",
+          "unknown_or_stale",
+          "freshness"
+        ],
+        "title": "LiveAgentAccount",
+        "type": "object"
+      },
       "LiveAgentDetailOut": {
         "additionalProperties": false,
         "properties": {
@@ -6177,6 +6207,37 @@
           "created_at"
         ],
         "title": "LiveMandateVersionOut",
+        "type": "object"
+      },
+      "LiveMarketplaceOut": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/LiveAgentAccount"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "data_source": {
+            "title": "Data Source",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "environment",
+          "data_source",
+          "agents"
+        ],
+        "title": "LiveMarketplaceOut",
         "type": "object"
       },
       "LiveNotificationListOut": {
@@ -12286,682 +12347,6 @@
         "title": "SourceOut",
         "type": "object"
       },
-      "StrategyCandlesOut": {
-        "properties": {
-          "candles": {
-            "items": {
-              "$ref": "#/components/schemas/CandlePoint"
-            },
-            "title": "Candles",
-            "type": "array"
-          },
-          "coin": {
-            "title": "Coin",
-            "type": "string"
-          },
-          "interval": {
-            "title": "Interval",
-            "type": "string"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "coin",
-          "interval",
-          "source",
-          "candles"
-        ],
-        "title": "StrategyCandlesOut",
-        "type": "object"
-      },
-      "StrategyDetailOut": {
-        "properties": {
-          "drivers": {
-            "items": {
-              "$ref": "#/components/schemas/StrategyDriver"
-            },
-            "title": "Drivers",
-            "type": "array"
-          },
-          "history": {
-            "items": {
-              "$ref": "#/components/schemas/StrategyHistoryPoint"
-            },
-            "title": "History",
-            "type": "array"
-          },
-          "strategy": {
-            "$ref": "#/components/schemas/StrategyMarketplaceOut"
-          },
-          "trades": {
-            "items": {
-              "$ref": "#/components/schemas/StrategyTrade"
-            },
-            "title": "Trades",
-            "type": "array"
-          }
-        },
-        "required": [
-          "strategy",
-          "history",
-          "trades",
-          "drivers"
-        ],
-        "title": "StrategyDetailOut",
-        "type": "object"
-      },
-      "StrategyDriver": {
-        "properties": {
-          "account_value_usd": {
-            "title": "Account Value Usd",
-            "type": "number"
-          },
-          "address": {
-            "title": "Address",
-            "type": "string"
-          },
-          "cluster_id": {
-            "title": "Cluster Id",
-            "type": "string"
-          },
-          "conviction": {
-            "title": "Conviction",
-            "type": "number"
-          },
-          "copyability_score": {
-            "title": "Copyability Score",
-            "type": "number"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "leverage_safety": {
-            "title": "Leverage Safety",
-            "type": "number"
-          },
-          "notional_usd": {
-            "title": "Notional Usd",
-            "type": "number"
-          },
-          "score_confidence": {
-            "title": "Score Confidence",
-            "type": "number"
-          },
-          "side": {
-            "title": "Side",
-            "type": "string"
-          },
-          "skill_score": {
-            "title": "Skill Score",
-            "type": "number"
-          },
-          "visibility_confidence": {
-            "title": "Visibility Confidence",
-            "type": "number"
-          },
-          "wallet_id": {
-            "title": "Wallet Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "wallet_id",
-          "address",
-          "label",
-          "side",
-          "notional_usd",
-          "account_value_usd",
-          "conviction",
-          "skill_score",
-          "copyability_score",
-          "score_confidence",
-          "visibility_confidence",
-          "leverage_safety",
-          "cluster_id"
-        ],
-        "title": "StrategyDriver",
-        "type": "object"
-      },
-      "StrategyFeeRequest": {
-        "properties": {
-          "basis_usd": {
-            "minimum": 0.0,
-            "title": "Basis Usd",
-            "type": "number"
-          },
-          "fee_type": {
-            "title": "Fee Type",
-            "type": "string"
-          },
-          "rate_bps": {
-            "maximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Rate Bps",
-            "type": "number"
-          },
-          "reference": {
-            "default": "",
-            "title": "Reference",
-            "type": "string"
-          },
-          "venue": {
-            "default": "",
-            "title": "Venue",
-            "type": "string"
-          }
-        },
-        "required": [
-          "fee_type",
-          "basis_usd",
-          "rate_bps"
-        ],
-        "title": "StrategyFeeRequest",
-        "type": "object"
-      },
-      "StrategyHistoryPoint": {
-        "properties": {
-          "confidence_high": {
-            "title": "Confidence High",
-            "type": "number"
-          },
-          "confidence_low": {
-            "title": "Confidence Low",
-            "type": "number"
-          },
-          "contributing_wallets": {
-            "title": "Contributing Wallets",
-            "type": "integer"
-          },
-          "data_coverage": {
-            "title": "Data Coverage",
-            "type": "number"
-          },
-          "effective_voices": {
-            "title": "Effective Voices",
-            "type": "number"
-          },
-          "execution_cost_usd": {
-            "title": "Execution Cost Usd",
-            "type": "number"
-          },
-          "expected_cost_bps": {
-            "title": "Expected Cost Bps",
-            "type": "number"
-          },
-          "funding_cost_usd": {
-            "title": "Funding Cost Usd",
-            "type": "number"
-          },
-          "gross_nav": {
-            "title": "Gross Nav",
-            "type": "number"
-          },
-          "hold_nav": {
-            "title": "Hold Nav",
-            "type": "number"
-          },
-          "independent_clusters": {
-            "title": "Independent Clusters",
-            "type": "number"
-          },
-          "model_version": {
-            "title": "Model Version",
-            "type": "string"
-          },
-          "nav": {
-            "title": "Nav",
-            "type": "number"
-          },
-          "price": {
-            "title": "Price",
-            "type": "number"
-          },
-          "raw_verdict": {
-            "title": "Raw Verdict",
-            "type": "number"
-          },
-          "signal_age_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Signal Age Seconds"
-          },
-          "signal_reason": {
-            "title": "Signal Reason",
-            "type": "string"
-          },
-          "target_allocation": {
-            "title": "Target Allocation",
-            "type": "number"
-          },
-          "timestamp": {
-            "format": "date-time",
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "turnover": {
-            "title": "Turnover",
-            "type": "number"
-          },
-          "visibility_confidence": {
-            "title": "Visibility Confidence",
-            "type": "number"
-          }
-        },
-        "required": [
-          "timestamp",
-          "price",
-          "raw_verdict",
-          "target_allocation",
-          "effective_voices",
-          "contributing_wallets",
-          "independent_clusters",
-          "confidence_low",
-          "confidence_high",
-          "data_coverage",
-          "visibility_confidence",
-          "signal_age_seconds",
-          "expected_cost_bps",
-          "signal_reason",
-          "model_version",
-          "nav",
-          "gross_nav",
-          "hold_nav",
-          "turnover",
-          "funding_cost_usd",
-          "execution_cost_usd"
-        ],
-        "title": "StrategyHistoryPoint",
-        "type": "object"
-      },
-      "StrategyListingCreateRequest": {
-        "properties": {
-          "capacity_usd": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capacity Usd"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "execution_fee_bps": {
-            "default": 0,
-            "maximum": 1000.0,
-            "minimum": 0.0,
-            "title": "Execution Fee Bps",
-            "type": "number"
-          },
-          "featured": {
-            "default": false,
-            "title": "Featured",
-            "type": "boolean"
-          },
-          "management_fee_bps_annual": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Management Fee Bps Annual",
-            "type": "number"
-          },
-          "minimum_allocation_usd": {
-            "default": 100,
-            "minimum": 0.0,
-            "title": "Minimum Allocation Usd",
-            "type": "number"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "paper_vault_id": {
-            "title": "Paper Vault Id",
-            "type": "integer"
-          },
-          "performance_fee_bps": {
-            "default": 1000,
-            "maximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Performance Fee Bps",
-            "type": "number"
-          },
-          "risk_tier": {
-            "default": "balanced",
-            "title": "Risk Tier",
-            "type": "string"
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          },
-          "status": {
-            "default": "paper",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "slug",
-          "name",
-          "paper_vault_id"
-        ],
-        "title": "StrategyListingCreateRequest",
-        "type": "object"
-      },
-      "StrategyMarketplaceOut": {
-        "properties": {
-          "capacity_usd": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capacity Usd"
-          },
-          "coin": {
-            "title": "Coin",
-            "type": "string"
-          },
-          "confidence_high": {
-            "title": "Confidence High",
-            "type": "number"
-          },
-          "confidence_low": {
-            "title": "Confidence Low",
-            "type": "number"
-          },
-          "contributing_wallets": {
-            "title": "Contributing Wallets",
-            "type": "integer"
-          },
-          "current_allocation": {
-            "title": "Current Allocation",
-            "type": "number"
-          },
-          "data_coverage": {
-            "title": "Data Coverage",
-            "type": "number"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "disclaimer": {
-            "title": "Disclaimer",
-            "type": "string"
-          },
-          "effective_voices": {
-            "title": "Effective Voices",
-            "type": "number"
-          },
-          "expected_cost_bps": {
-            "title": "Expected Cost Bps",
-            "type": "number"
-          },
-          "featured": {
-            "title": "Featured",
-            "type": "boolean"
-          },
-          "fees": {
-            "additionalProperties": true,
-            "title": "Fees",
-            "type": "object"
-          },
-          "gross_return_pct": {
-            "title": "Gross Return Pct",
-            "type": "number"
-          },
-          "hold_return_pct": {
-            "title": "Hold Return Pct",
-            "type": "number"
-          },
-          "independent_clusters": {
-            "title": "Independent Clusters",
-            "type": "number"
-          },
-          "max_drawdown_pct": {
-            "title": "Max Drawdown Pct",
-            "type": "number"
-          },
-          "min_effective_voices": {
-            "title": "Min Effective Voices",
-            "type": "number"
-          },
-          "minimum_allocation_usd": {
-            "title": "Minimum Allocation Usd",
-            "type": "number"
-          },
-          "model_version": {
-            "title": "Model Version",
-            "type": "string"
-          },
-          "modeled_costs": {
-            "additionalProperties": true,
-            "title": "Modeled Costs",
-            "type": "object"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "nav": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nav"
-          },
-          "observations": {
-            "title": "Observations",
-            "type": "integer"
-          },
-          "paper": {
-            "title": "Paper",
-            "type": "boolean"
-          },
-          "return_pct": {
-            "title": "Return Pct",
-            "type": "number"
-          },
-          "risk_tier": {
-            "title": "Risk Tier",
-            "type": "string"
-          },
-          "signal_age_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Signal Age Seconds"
-          },
-          "signal_reason": {
-            "title": "Signal Reason",
-            "type": "string"
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "strategy_id": {
-            "title": "Strategy Id",
-            "type": "integer"
-          },
-          "track_days": {
-            "title": "Track Days",
-            "type": "number"
-          },
-          "turnover": {
-            "title": "Turnover",
-            "type": "number"
-          },
-          "visibility_confidence": {
-            "title": "Visibility Confidence",
-            "type": "number"
-          },
-          "vs_hold_pct": {
-            "title": "Vs Hold Pct",
-            "type": "number"
-          }
-        },
-        "required": [
-          "strategy_id",
-          "slug",
-          "name",
-          "description",
-          "status",
-          "paper",
-          "risk_tier",
-          "coin",
-          "track_days",
-          "observations",
-          "nav",
-          "return_pct",
-          "gross_return_pct",
-          "hold_return_pct",
-          "vs_hold_pct",
-          "max_drawdown_pct",
-          "turnover",
-          "current_allocation",
-          "effective_voices",
-          "min_effective_voices",
-          "contributing_wallets",
-          "independent_clusters",
-          "confidence_low",
-          "confidence_high",
-          "data_coverage",
-          "visibility_confidence",
-          "signal_age_seconds",
-          "expected_cost_bps",
-          "signal_reason",
-          "model_version",
-          "fees",
-          "modeled_costs",
-          "minimum_allocation_usd",
-          "capacity_usd",
-          "featured",
-          "disclaimer"
-        ],
-        "title": "StrategyMarketplaceOut",
-        "type": "object"
-      },
-      "StrategyTrade": {
-        "description": "One allocation change, derived from consecutive snapshots. Newest first.",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "contributing_wallets": {
-            "title": "Contributing Wallets",
-            "type": "integer"
-          },
-          "delta_allocation": {
-            "title": "Delta Allocation",
-            "type": "number"
-          },
-          "effective_voices": {
-            "title": "Effective Voices",
-            "type": "number"
-          },
-          "entry_price": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entry Price"
-          },
-          "execution_cost_usd": {
-            "title": "Execution Cost Usd",
-            "type": "number"
-          },
-          "from_allocation": {
-            "title": "From Allocation",
-            "type": "number"
-          },
-          "nav": {
-            "title": "Nav",
-            "type": "number"
-          },
-          "notional_usd": {
-            "title": "Notional Usd",
-            "type": "number"
-          },
-          "price": {
-            "title": "Price",
-            "type": "number"
-          },
-          "realized_pnl_usd": {
-            "title": "Realized Pnl Usd",
-            "type": "number"
-          },
-          "side": {
-            "title": "Side",
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "date-time",
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "to_allocation": {
-            "title": "To Allocation",
-            "type": "number"
-          }
-        },
-        "required": [
-          "timestamp",
-          "action",
-          "side",
-          "price",
-          "delta_allocation",
-          "from_allocation",
-          "to_allocation",
-          "notional_usd",
-          "nav",
-          "entry_price",
-          "realized_pnl_usd",
-          "execution_cost_usd",
-          "effective_voices",
-          "contributing_wallets"
-        ],
-        "title": "StrategyTrade",
-        "type": "object"
-      },
       "StreamTicketOut": {
         "properties": {
           "expires_in_seconds": {
@@ -16821,7 +16206,7 @@
     },
     "/jobs/wallet-intelligence-once": {
       "post": {
-        "description": "Run wallet observations, scoring, cohort maintenance and paper ticks now.",
+        "description": "Run wallet observations, scoring and cohort maintenance now.",
         "operationId": "wallet_intelligence_once_endpoint_jobs_wallet_intelligence_once_post",
         "parameters": [
           {
@@ -19703,150 +19088,37 @@
     },
     "/marketplace/strategies": {
       "get": {
-        "operationId": "list_strategies_marketplace_strategies_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "status",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
-            }
-          },
-          {
-            "in": "query",
-            "name": "featured",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Featured"
-            }
-          },
-          {
-            "description": "return|drawdown|track_record|featured",
-            "in": "query",
-            "name": "sort_by",
-            "required": false,
-            "schema": {
-              "default": "return",
-              "description": "return|drawdown|track_record|featured",
-              "title": "Sort By",
-              "type": "string"
-            }
-          }
-        ],
+        "description": "Live-testnet marketplace: configured Lighter accounts + venue-derived state.\n\nReturns the explicit empty ``LIVE_TESTNET_NOT_CONFIGURED`` state when no\ntestnet account is configured. No synthetic data is ever produced.",
+        "operationId": "list_live_accounts_marketplace_strategies_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/StrategyMarketplaceOut"
-                  },
-                  "title": "Response List Strategies Marketplace Strategies Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/LiveMarketplaceOut"
                 }
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
-        "summary": "List Strategies",
-        "tags": [
-          "marketplace"
-        ]
-      },
-      "post": {
-        "operationId": "create_listing_marketplace_strategies_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StrategyListingCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Listing",
+        "summary": "List Live Accounts",
         "tags": [
           "marketplace"
         ]
       }
     },
-    "/marketplace/strategies/{strategy_id}": {
+    "/marketplace/strategies/{agent_id}": {
       "get": {
-        "operationId": "strategy_detail_marketplace_strategies__strategy_id__get",
+        "description": "Venue-derived detail for one configured live-testnet account, or 404.",
+        "operationId": "live_account_detail_marketplace_strategies__agent_id__get",
         "parameters": [
           {
             "in": "path",
-            "name": "strategy_id",
+            "name": "agent_id",
             "required": true,
             "schema": {
-              "title": "Strategy Id",
+              "title": "Agent Id",
               "type": "integer"
             }
           }
@@ -19856,7 +19128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StrategyMarketplaceOut"
+                  "$ref": "#/components/schemas/LiveAgentAccount"
                 }
               }
             },
@@ -19873,181 +19145,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Strategy Detail",
-        "tags": [
-          "marketplace"
-        ]
-      }
-    },
-    "/marketplace/strategies/{strategy_id}/candles": {
-      "get": {
-        "description": "OHLC for the vault's coin — real Hyperliquid candles, else our tick prices.",
-        "operationId": "strategy_candle_series_marketplace_strategies__strategy_id__candles_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "strategy_id",
-            "required": true,
-            "schema": {
-              "title": "Strategy Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "interval",
-            "required": false,
-            "schema": {
-              "default": "1h",
-              "pattern": "^(15m|1h|4h|1d)$",
-              "title": "Interval",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 7,
-              "maximum": 90,
-              "minimum": 1,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StrategyCandlesOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Strategy Candle Series",
-        "tags": [
-          "marketplace"
-        ]
-      }
-    },
-    "/marketplace/strategies/{strategy_id}/detail": {
-      "get": {
-        "operationId": "strategy_full_detail_marketplace_strategies__strategy_id__detail_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "strategy_id",
-            "required": true,
-            "schema": {
-              "title": "Strategy Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StrategyDetailOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Strategy Full Detail",
-        "tags": [
-          "marketplace"
-        ]
-      }
-    },
-    "/marketplace/strategies/{strategy_id}/fees": {
-      "post": {
-        "operationId": "record_fee_marketplace_strategies__strategy_id__fees_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "strategy_id",
-            "required": true,
-            "schema": {
-              "title": "Strategy Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StrategyFeeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Record Fee",
+        "summary": "Live Account Detail",
         "tags": [
           "marketplace"
         ]

@@ -1,168 +1,158 @@
-"""Public strategy marketplace and guarded fee-ledger administration."""
+"""Live-testnet marketplace read model.
+
+Replaces the REMOVED simulated cohort / paper-vault marketplace. This surface now
+reads ONLY real, venue-derived persisted records — the authoritative Lighter
+API-key bindings and the reconciled venue order/fill ledger. It never computes or
+returns synthetic NAV, synthetic PnL, synthetic candles, demo performance, fake
+AUM, or any paper fallback. When no Lighter testnet account is configured it
+returns an explicit empty ``LIVE_TESTNET_NOT_CONFIGURED`` state (never a 500 and
+never fabricated data).
+
+Scope note: this increment removed the runtime marketplace simulation product
+only. Every field below is derived from a real database record written by the
+live execution / reconciliation path.
+"""
 from __future__ import annotations
 
-import hmac
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from ..config import settings
-from ..database import engine, get_session
-from ..models import PaperVault, StrategyFeeAccrual, StrategyListing
-from ..schemas import (
-    StrategyCandlesOut, StrategyDetailOut, StrategyFeeRequest,
-    StrategyListingCreateRequest, StrategyMarketplaceOut,
-)
-from ..services.marketplace import (
-    cached_strategy_metrics, fee_amount, refresh_strategy_metrics_cache,
-    strategy_drivers, strategy_metrics,
-)
-from ..services.vault_candles import strategy_candles
-from ..services.vault_trades import derive_trades
-from ..models import PaperVaultSnapshot
+from ..database import get_session
+from ..trading.models.execution import VenueFill, VenueOrder
+from ..v1.models import LighterApiKeyBinding
 
 router = APIRouter(prefix="/marketplace", tags=["marketplace"])
 
+ENVIRONMENT = "testnet"
+DATA_SOURCE = "lighter"
+STATUS_CONFIGURED = "LIVE_TESTNET"
+STATUS_NOT_CONFIGURED = "LIVE_TESTNET_NOT_CONFIGURED"
 
-def require_marketplace_admin(x_admin_token: str | None = Header(default=None)) -> None:
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="admin endpoint disabled")
-    if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=403, detail="invalid admin token")
+# Order states that still represent live exposure / an unresolved command. Kept
+# local + defensive so a change to the state machine never silently mis-derives.
+try:  # pragma: no cover - import shape guard
+    from ..trading.domain.states import OrderState
+
+    _TERMINAL = {"FILLED", "CANCELLED", "REJECTED", "EXPIRED", "CLOSED"}
+    _OPEN_STATES = {s.name for s in OrderState if s.name not in _TERMINAL}
+    _UNKNOWN_STATES = {"UNKNOWN"} & {s.name for s in OrderState}
+except Exception:  # pragma: no cover
+    _OPEN_STATES = {"POLICY_APPROVED", "SIGNED", "SUBMITTED", "ACKNOWLEDGED", "PARTIALLY_FILLED", "UNKNOWN"}
+    _UNKNOWN_STATES = {"UNKNOWN"}
 
 
-@router.post("/strategies", dependencies=[Depends(require_marketplace_admin)])
-def create_listing(req: StrategyListingCreateRequest, session: Session = Depends(get_session)):
-    # New strategy listings reference a paper vault, whose performance is
-    # archived simulated data. Creating new listings is disabled until live
-    # trading ships; the paper vault estate is frozen and read-only.
-    raise HTTPException(
-        status_code=409,
-        detail="strategy listing creation is disabled; paper vaults are archived",
+class LiveAgentAccount(BaseModel):
+    """One configured live-testnet Lighter account, venue-derived only."""
+
+    agent_id: int
+    environment: str
+    data_source: str
+    lighter_account_index: int
+    api_key_index: int
+    registration_status: str
+    configured: bool
+    open_orders: int
+    fills: int
+    unknown_or_stale: bool
+    freshness: str  # ISO timestamp of the latest venue record, or "unknown"
+
+
+class LiveMarketplaceOut(BaseModel):
+    status: str
+    environment: str
+    data_source: str
+    agents: list[LiveAgentAccount]
+
+
+def _state_name(order: VenueOrder) -> str:
+    """Order state as an upper-case name, whether stored as an enum or a string."""
+    state = getattr(order, "state", None)
+    return getattr(state, "name", str(state)).upper() if state is not None else ""
+
+
+def _active_testnet_bindings(session: Session) -> list[LighterApiKeyBinding]:
+    return list(
+        session.exec(
+            select(LighterApiKeyBinding).where(
+                LighterApiKeyBinding.environment == ENVIRONMENT,
+                LighterApiKeyBinding.status == "ACTIVE",
+            )
+        ).all()
     )
 
 
-@router.get("/strategies", response_model=list[StrategyMarketplaceOut])
-def list_strategies(
-    response: Response,
-    status: str | None = None,
-    featured: bool | None = None,
-    sort_by: str = Query("return", description="return|drawdown|track_record|featured"),
-):
-    # Normal requests never open a database connection. The cache is warmed
-    # before startup completes and refreshed after each vault tick; this fallback
-    # only covers direct function use or an explicitly cleared cache.
-    rows = cached_strategy_metrics()
-    if rows is None:
-        with Session(engine) as session:
-            rows = refresh_strategy_metrics_cache(session)
-
-    if status:
-        rows = [row for row in rows if row["status"] == status]
-    if featured is not None:
-        rows = [row for row in rows if row["featured"] == featured]
-    keys = {
-        "return": lambda row: -row["return_pct"],
-        "drawdown": lambda row: row["max_drawdown_pct"],
-        "track_record": lambda row: -row["track_days"],
-        "featured": lambda row: (not row["featured"], -row["return_pct"]),
-    }
-    rows.sort(key=keys.get(sort_by, keys["return"]))
-    response.headers["Cache-Control"] = (
-        "public, max-age=300, s-maxage=300, stale-while-revalidate=3600"
+def _account_view(session: Session, binding: LighterApiKeyBinding) -> LiveAgentAccount:
+    acct = binding.lighter_account_index
+    # Orders are keyed by the venue sub-account index (itself env-scoped through
+    # the testnet-only binding above); VenueOrder has no separate environment col.
+    orders = list(
+        session.exec(
+            select(VenueOrder).where(VenueOrder.venue_account_index == acct)
+        ).all()
     )
-    return rows
-
-
-@router.get("/strategies/{strategy_id}", response_model=StrategyMarketplaceOut)
-def strategy_detail(strategy_id: int, session: Session = Depends(get_session)):
-    listing = session.get(StrategyListing, strategy_id)
-    if listing is None or listing.status == "paper":
-        # Paper strategy performance is archived simulated data and is no
-        # longer served to consumers.
-        raise HTTPException(status_code=404, detail="strategy not found")
-    return strategy_metrics(session, listing)
-
-
-# Detail is expensive (metrics + drivers + full history) but only changes when a
-# vault ticks, every ~30 min. A response cache keeps loads instant and shields the
-# endpoint from background-job contention on a small database — same reason the
-# market rows and candles are cached. TTL is minutes, not seconds: the data barely
-# changes within a tick cycle, and a warm cache is what keeps a cold miss (which
-# can run into tens of seconds while a collection/janitor pass competes for the DB)
-# from ever reaching a user.
-_DETAIL_TTL = 300.0
-_detail_cache: dict[int, tuple[float, dict]] = {}
-
-_HISTORY_FIELDS = (
-    "timestamp", "price", "raw_verdict", "target_allocation", "effective_voices",
-    "contributing_wallets", "independent_clusters", "confidence_low", "confidence_high",
-    "data_coverage", "visibility_confidence", "signal_age_seconds", "expected_cost_bps",
-    "signal_reason", "model_version", "nav", "gross_nav", "hold_nav", "turnover",
-    "funding_cost_usd", "execution_cost_usd",
-)
-
-
-@router.get("/strategies/{strategy_id}/detail", response_model=StrategyDetailOut)
-def strategy_full_detail(strategy_id: int, session: Session = Depends(get_session)):
-    import time
-
-    hit = _detail_cache.get(strategy_id)
-    if hit and time.time() - hit[0] < _DETAIL_TTL:
-        return hit[1]
-
-    listing = session.get(StrategyListing, strategy_id)
-    if listing is None or listing.status == "paper":
-        # Paper strategy detail is archived simulated data; not served.
-        raise HTTPException(status_code=404, detail="strategy not found")
-    history = session.exec(select(PaperVaultSnapshot).where(
-        PaperVaultSnapshot.vault_id == listing.paper_vault_id
-    ).order_by(PaperVaultSnapshot.timestamp.asc())).all()
-    # Serialize to plain dicts before caching — ORM rows are bound to this session.
-    # Trades are derived from the history we just loaded, so the ledger costs no
-    # extra query and can never disagree with the NAV series it explains.
-    payload = {
-        "strategy": strategy_metrics(session, listing),
-        "history": [{f: getattr(row, f) for f in _HISTORY_FIELDS} for row in history],
-        "trades": derive_trades(history),
-        "drivers": strategy_drivers(session, listing),
-    }
-    _detail_cache[strategy_id] = (time.time(), payload)
-    return payload
-
-
-@router.get("/strategies/{strategy_id}/candles", response_model=StrategyCandlesOut)
-async def strategy_candle_series(
-    strategy_id: int,
-    interval: str = Query("1h", pattern="^(15m|1h|4h|1d)$"),
-    days: int = Query(7, ge=1, le=90),
-    session: Session = Depends(get_session),
-):
-    """OHLC for the vault's coin — real Hyperliquid candles, else our tick prices."""
-    listing = session.get(StrategyListing, strategy_id)
-    if listing is None:
-        raise HTTPException(status_code=404, detail="strategy not found")
-    return await strategy_candles(session, listing, interval=interval, days=days)
-
-
-@router.post(
-    "/strategies/{strategy_id}/fees",
-    dependencies=[Depends(require_marketplace_admin)],
-)
-def record_fee(strategy_id: int, req: StrategyFeeRequest, session: Session = Depends(get_session)):
-    listing = session.get(StrategyListing, strategy_id)
-    if listing is None:
-        raise HTTPException(status_code=404, detail="strategy not found")
-    if req.fee_type not in {"execution", "performance", "management", "referral"}:
-        raise HTTPException(status_code=400, detail="invalid fee type")
-    fee = StrategyFeeAccrual(
-        strategy_id=strategy_id, fee_type=req.fee_type,
-        basis_usd=req.basis_usd, rate_bps=req.rate_bps,
-        amount_usd=fee_amount(req.basis_usd, req.rate_bps),
-        venue=req.venue, reference=req.reference,
+    open_orders = sum(1 for o in orders if _state_name(o) in _OPEN_STATES)
+    unknown = any(_state_name(o) in _UNKNOWN_STATES for o in orders)
+    # Fills link to the account only through their venue order (no account column).
+    order_ids = [o.id for o in orders if o.id is not None]
+    fills = (
+        list(session.exec(select(VenueFill).where(VenueFill.venue_order_id.in_(order_ids))).all())
+        if order_ids
+        else []
     )
-    session.add(fee)
-    session.commit()
-    session.refresh(fee)
-    refresh_strategy_metrics_cache(session)
-    return fee
+    stamps = [getattr(o, "created_at", None) for o in orders if getattr(o, "created_at", None)]
+    freshness = max(stamps).astimezone(timezone.utc).isoformat() if stamps else "unknown"
+    registration = getattr(binding, "registration_status", "UNREGISTERED")
+    return LiveAgentAccount(
+        agent_id=binding.agent_id,
+        environment=ENVIRONMENT,
+        data_source=DATA_SOURCE,
+        lighter_account_index=acct,
+        api_key_index=binding.api_key_index,
+        registration_status=registration,
+        configured=(registration == "REGISTERED"),
+        open_orders=open_orders,
+        fills=len(fills),
+        unknown_or_stale=(unknown or freshness == "unknown"),
+        freshness=freshness,
+    )
+
+
+@router.get("/strategies", response_model=LiveMarketplaceOut)
+def list_live_accounts(session: Session = Depends(get_session)) -> LiveMarketplaceOut:
+    """Live-testnet marketplace: configured Lighter accounts + venue-derived state.
+
+    Returns the explicit empty ``LIVE_TESTNET_NOT_CONFIGURED`` state when no
+    testnet account is configured. No synthetic data is ever produced.
+    """
+    bindings = _active_testnet_bindings(session)
+    if not bindings:
+        return LiveMarketplaceOut(
+            status=STATUS_NOT_CONFIGURED,
+            environment=ENVIRONMENT,
+            data_source=DATA_SOURCE,
+            agents=[],
+        )
+    return LiveMarketplaceOut(
+        status=STATUS_CONFIGURED,
+        environment=ENVIRONMENT,
+        data_source=DATA_SOURCE,
+        agents=[_account_view(session, b) for b in bindings],
+    )
+
+
+@router.get("/strategies/{agent_id}", response_model=LiveAgentAccount)
+def live_account_detail(agent_id: int, session: Session = Depends(get_session)) -> LiveAgentAccount:
+    """Venue-derived detail for one configured live-testnet account, or 404."""
+    binding = session.exec(
+        select(LighterApiKeyBinding).where(
+            LighterApiKeyBinding.environment == ENVIRONMENT,
+            LighterApiKeyBinding.status == "ACTIVE",
+            LighterApiKeyBinding.agent_id == agent_id,
+        )
+    ).first()
+    if binding is None:
+        raise HTTPException(status_code=404, detail="live account not configured")
+    return _account_view(session, binding)

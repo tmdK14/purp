@@ -33,7 +33,6 @@ from app.models import (
     PaperVault, PaperVaultSnapshot, StrategyListing, StrategyAgent, UserSession,
 )
 from app.services.auth import _hash
-from app.services.marketplace import refresh_strategy_metrics_cache
 from app.trading.models.immutability import ARCHIVED_MODELS, ArchivedRecordError
 from app.v1.models import PaperBalance, User
 
@@ -161,7 +160,11 @@ def _clear_overrides() -> None:
     app.dependency_overrides.clear()
 
 
-def test_marketplace_omits_paper_simulated_performance():
+def test_marketplace_is_live_testnet_and_never_surfaces_paper():
+    """The marketplace is now a live-testnet read model: a paper listing in the DB
+    is NEVER surfaced, and with no configured Lighter testnet account the endpoint
+    returns the explicit empty LIVE_TESTNET_NOT_CONFIGURED state (no synthetic
+    data, no paper fallback)."""
     engine = _engine()
     vault_id = _seed_paper_vault(engine)
     _seed_snapshot(engine, vault_id)
@@ -174,23 +177,29 @@ def test_marketplace_omits_paper_simulated_performance():
         session.commit()
         session.refresh(listing)
         listing_id = listing.id
-        # Build the read model from committed state; paper listings are excluded.
-        refreshed = refresh_strategy_metrics_cache(session)
-
-    assert refreshed == []
 
     client = _client(engine)
     try:
         listed = client.get("/marketplace/strategies")
         assert listed.status_code == 200
-        rows = listed.json()
-        assert all(not row["paper"] for row in rows)
-        assert all(row["slug"] != "btc-smart-money" for row in rows)
+        body = listed.json()
+        # Explicit empty live-testnet state -- no configured account, no agents.
+        assert body["status"] == "LIVE_TESTNET_NOT_CONFIGURED"
+        assert body["environment"] == "testnet" and body["data_source"] == "lighter"
+        assert body["agents"] == []
+        # The paper listing never leaks into the response, in any field.
+        assert "btc-smart-money" not in listed.text
+        assert "paper" not in listed.text.lower()
 
-        # Detail endpoints no longer serve simulated paper performance.
+        # The paper listing id is not a live account; the simulated detail/candles
+        # endpoints were removed entirely.
         assert client.get(f"/marketplace/strategies/{listing_id}").status_code == 404
         assert (
             client.get(f"/marketplace/strategies/{listing_id}/detail").status_code
+            == 404
+        )
+        assert (
+            client.get(f"/marketplace/strategies/{listing_id}/candles").status_code
             == 404
         )
     finally:
@@ -210,8 +219,9 @@ def test_new_strategy_listing_creation_is_refused():
             headers={"x-admin-token": monkey_token},
             json={"slug": "new-listing", "name": "New", "paper_vault_id": vault_id},
         )
-        assert response.status_code == 409
-        assert "archived" in response.json()["detail"].lower()
+        # Paper strategy-listing creation was removed with the simulated
+        # marketplace; the route no longer accepts POST (read-only live model).
+        assert response.status_code in (404, 405)
     finally:
         settings.admin_token = prev
         _clear_overrides()

@@ -134,10 +134,6 @@ async def lifespan(app: FastAPI):
     # distributed limiting is explicitly required.
     await asyncio.to_thread(runtime_rate_limiter.startup)
     init_db()
-    # Paying the aggregate cost during boot keeps it entirely out of the user
-    # request path. Railway does not route traffic to this instance until startup
-    # completes, so every served Vaults request has a ready in-memory snapshot.
-    await asyncio.to_thread(_refresh_marketplace_read_cache)
     janitor_task = (
         asyncio.create_task(_janitor_loop())
         if settings.retention_interval_seconds > 0
@@ -1077,10 +1073,8 @@ async def vacuum_full_endpoint():
     dependencies=[Depends(require_admin)],
 )
 async def wallet_intelligence_once_endpoint():
-    """Run wallet observations, scoring, cohort maintenance and paper ticks now."""
+    """Run wallet observations, scoring and cohort maintenance now."""
     result = await collect_wallet_intelligence_once()
-    if result["vaults_ticked"]:
-        await asyncio.to_thread(_refresh_marketplace_read_cache)
     return result
 
 
@@ -1324,10 +1318,6 @@ async def _wallet_intelligence_loop() -> None:
         job_result = "failure"
         try:
             result = await collect_wallet_intelligence_once()
-            if result["vaults_ticked"]:
-                # Build the next snapshot in a worker thread. The old complete
-                # snapshot remains available to readers until the atomic swap.
-                await asyncio.to_thread(_refresh_marketplace_read_cache)
             log_event(
                 _log, "INFO", "job.wallets.completed", "wallet intelligence pass completed",
                 job="wallet_intelligence", result="success",
@@ -1393,20 +1383,6 @@ async def _wallet_event_stream_after_discovery() -> None:
                 job="wallet_events", result="warning",
             )
     await wallet_event_stream_loop()
-
-
-def _refresh_marketplace_read_cache() -> None:
-    from sqlmodel import Session
-
-    from .database import engine
-    from .services.marketplace import refresh_strategy_metrics_cache
-
-    with Session(engine) as session:
-        rows = refresh_strategy_metrics_cache(session)
-    log_event(
-        _log, "INFO", "job.marketplace.cache_refreshed", "marketplace read cache refreshed",
-        job="marketplace", result="success", cached_vaults=len(rows),
-    )
 
 
 async def _source_refresh_loop() -> None:
