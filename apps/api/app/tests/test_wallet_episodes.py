@@ -6,7 +6,7 @@ from sqlmodel import SQLModel, Session, create_engine, select
 from app.models import TrackedWallet, WalletFillEvent, WalletTradeEpisode
 from app.services.wallet_episodes import record_wallet_fills
 from app.services.wallet_scoring import (
-    cluster_position_vectors, consensus_target, leverage_safety, score_copyability,
+    cluster_position_vectors, leverage_safety, score_copyability,
 )
 
 
@@ -155,19 +155,6 @@ def test_behavioral_cluster_counts_as_one_voice_and_leverage_is_penalized():
     assert clusters[3] != clusters[1]
 
     assert leverage_safety({"leverage": 10}) < leverage_safety({"leverage": 2})
-
-    positions = [
-        {
-            "wallet_id": wallet_id, "cluster_id": clusters[wallet_id],
-            "copyability_score": 80, "score_confidence": 1,
-            "account_value_usd": 100, "notional_usd": 100,
-            "portfolio_commitment": 1, "independence_factor": 0.5 if wallet_id < 3 else 1,
-            "visibility_confidence": 1, "freshness": 1, "leverage_safety": 1,
-            "signed_size": 1,
-        }
-        for wallet_id in (1, 2, 3)
-    ]
-    signal = consensus_target(positions, min_effective_voices=1)
-    assert signal["contributing_wallets"] == 3
-    assert signal["independent_clusters"] == 2
+    # (The ``consensus_target`` cohort-vote aggregation was removed with the dead
+    # paper-vault selection path; only the cluster/leverage helpers remain.)
 

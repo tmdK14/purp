@@ -46,10 +46,18 @@ class FakeProbe:
                 "api_key_present": True,
                 "submission_enabled": True,
                 "venue_facts_verified": True,
+                "native_signer_loaded": True,
+                "native_signer_sha256": (
+                    "e18ff6bad3b49c4fc17c2a9bbf0fba8430f6be84bcc4abbe35a2e2f4641963f9"
+                ),
+                "has_public_domain": False,
+                "unresolved_unknown_count": 0,
             },
         ),
+        eth_call_hex="0x64",  # nonzero USDG balance / allowance
         chain_id_error=None,
     ):
+        self.eth_call_hex = eth_call_hex
         self.chain_id_hex = chain_id_hex
         self.balance_hex = balance_hex
         self.order_book = order_book
@@ -87,6 +95,8 @@ class FakeProbe:
             return self.chain_id_hex
         if method == "eth_getBalance":
             return self.balance_hex
+        if method == "eth_call":
+            return self.eth_call_hex
         raise ValueError(f"unexpected rpc {method}")  # pragma: no cover
 
 
@@ -94,11 +104,24 @@ def all_pass_config(**overrides):
     base = dict(
         owner_address=OWNER,
         api_key_index=0,
-        signer_base_url="http://signer.local",
+        signer_base_url="http://signer.local",  # private ``.local`` host
         submission_enabled=True,
+        api_base_url="http://api.internal",
+        worker_health_url="http://worker.internal/health",
     )
     base.update(overrides)
     return mod.ReadinessConfig(**base)
+
+
+@pytest.fixture()
+def all_pass_env(monkeypatch):
+    """Pin the local-only checks (installed SDK, no-paper scan) for the happy path."""
+    monkeypatch.setattr(mod, "_installed_sdk_version", lambda: mod.LIGHTER_SDK_VERSION)
+    monkeypatch.setattr(mod, "_no_paper_scan_clean", lambda: (True, "no active paper references"))
+    monkeypatch.setattr(
+        mod, "_halt_state_check",
+        lambda: mod.Check("emergency_halt", mod.PASS, "no active halt"),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -107,6 +130,7 @@ def _pin_endpoint_profile(monkeypatch):
     branch-specific ``app.venues.lighter`` module being importable here."""
 
     class _Profile:
+        name = mod.ROBINHOOD_TESTNET_PROFILE_NAME
         api_url = "https://api.rh-testnet.lighter.xyz"
         chain_id = mod.SIGNING_CHAIN_ID
 
@@ -121,16 +145,20 @@ def _by_name(checks):
 # ---------------------------------------------------------------------------
 # Happy path.
 # ---------------------------------------------------------------------------
-def test_all_pass_ready_and_exit_zero(capsys, monkeypatch):
-    # The halt state is the only DB-backed check; stub its read-only getter so
-    # the fully-provisioned happy path is reachable without a database.
-    monkeypatch.setattr(
-        mod, "_halt_state_check", lambda: mod.Check("emergency_halt", mod.PASS, "no active halt")
-    )
+def test_all_pass_ready_and_exit_zero(capsys, all_pass_env):
     ok, checks = mod.run_readiness(FakeProbe(), all_pass_config())
     assert ok is True
-    assert len(checks) == 15
+    assert len(checks) == 25
     assert all(c.status == mod.PASS for c in checks), _by_name(checks)
+    # The expanded fact set is present.
+    names = set(_by_name(checks))
+    for expected in (
+        "sdk_version", "robinhood_testnet_profile", "native_signer",
+        "signer_no_public_domain", "api_health", "worker_health",
+        "owner_usdg_balance", "usdg_allowance", "no_unknown_execution_command",
+        "no_paper_scan",
+    ):
+        assert expected in names, expected
 
     code = mod.print_report(checks)
     assert code == 0
@@ -139,6 +167,68 @@ def test_all_pass_ready_and_exit_zero(capsys, monkeypatch):
     # Owner address is never printed in full.
     assert OWNER not in out
     assert "0x1234...5678" in out
+
+
+def test_sdk_version_mismatch_fails(all_pass_env, monkeypatch):
+    monkeypatch.setattr(mod, "_installed_sdk_version", lambda: "1.1.1")
+    ok, checks = mod.run_readiness(FakeProbe(), all_pass_config())
+    assert ok is False
+    assert _by_name(checks)["sdk_version"].status == mod.FAIL
+
+
+def test_native_signer_hash_mismatch_fails(all_pass_env):
+    probe = FakeProbe(signer_readiness=(200, {
+        "api_key_present": True, "submission_enabled": True, "venue_facts_verified": True,
+        "native_signer_loaded": True, "native_signer_sha256": "0x" + "0" * 64,
+        "has_public_domain": False, "unresolved_unknown_count": 0,
+    }))
+    ok, checks = mod.run_readiness(probe, all_pass_config())
+    assert ok is False
+    assert _by_name(checks)["native_signer"].status == mod.FAIL
+
+
+def test_public_signer_domain_fails(all_pass_env):
+    # A public https domain for the signer must FAIL the no-public-domain check.
+    cfg = all_pass_config(signer_base_url="https://signer.example.com")
+    ok, checks = mod.run_readiness(FakeProbe(), cfg)
+    assert ok is False
+    assert _by_name(checks)["signer_no_public_domain"].status == mod.FAIL
+
+
+def test_zero_usdg_balance_and_allowance_fail(all_pass_env):
+    ok, checks = mod.run_readiness(FakeProbe(eth_call_hex="0x0"), all_pass_config())
+    assert ok is False
+    by = _by_name(checks)
+    assert by["owner_usdg_balance"].status == mod.FAIL
+    assert by["usdg_allowance"].status == mod.FAIL
+
+
+def test_unresolved_unknown_command_fails(all_pass_env):
+    probe = FakeProbe(signer_readiness=(200, {
+        "api_key_present": True, "submission_enabled": True, "venue_facts_verified": True,
+        "native_signer_loaded": True,
+        "native_signer_sha256": "e18ff6bad3b49c4fc17c2a9bbf0fba8430f6be84bcc4abbe35a2e2f4641963f9",
+        "has_public_domain": False, "unresolved_unknown_count": 3,
+    }))
+    ok, checks = mod.run_readiness(probe, all_pass_config())
+    assert ok is False
+    assert _by_name(checks)["no_unknown_execution_command"].status == mod.FAIL
+
+
+def test_active_paper_scan_violation_fails(all_pass_env, monkeypatch):
+    monkeypatch.setattr(mod, "_no_paper_scan_clean", lambda: (False, "2 active paper violation(s)"))
+    ok, checks = mod.run_readiness(FakeProbe(), all_pass_config())
+    assert ok is False
+    assert _by_name(checks)["no_paper_scan"].status == mod.FAIL
+
+
+def test_no_credentials_is_not_ready_never_errors(capsys):
+    # With an empty config (no credentials) the command must return NOT-READY
+    # cleanly -- never raise, never simulate a pass.
+    ok, checks = mod.run_readiness(FakeProbe(), mod.ReadinessConfig())
+    assert ok is False
+    assert mod.print_report(checks) != 0
+    assert "RESULT: NOT-READY" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

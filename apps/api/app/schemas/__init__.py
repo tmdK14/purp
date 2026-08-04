@@ -367,7 +367,7 @@ class AgentPlanResponse(BaseModel):
     execution: dict
 
 
-# ---- Phase 2: wallet intelligence and paper vaults -------------------------
+# ---- Phase 2: wallet intelligence (paper-vault schemas were removed) -------
 
 
 class WalletPositionObservation(BaseModel):
@@ -428,10 +428,9 @@ class CohortCreateRequest(BaseModel):
     min_observations: int = Field(default=24, ge=2)
 
 
-# The wallet-cohort paper-vault request/response schemas (PaperVaultCreateRequest,
-# PaperVaultTickRequest, PaperVaultOut) were removed with the agent paper-vault
-# runtime: no active route creates, ticks, or lists a paper vault, so no
-# fallback surface can synthesize paper-vault state.
+# The wallet-cohort paper-vault schemas were removed with the agent paper-vault
+# runtime and are never reintroduced; no active route creates, ticks or lists a
+# paper vault, and no removed paper-vault surface synthesizes state.
 
 
 # ---- Phase 3 guarded execution schemas removed with System B (Plan 2) ----
@@ -485,8 +484,7 @@ class StrategyListingCreateRequest(BaseModel):
     slug: str
     name: str
     description: str = ""
-    paper_vault_id: int
-    status: str = "paper"
+    status: str = "restricted_live"
     risk_tier: str = "balanced"
     management_fee_bps_annual: float = Field(default=0, ge=0)
     performance_fee_bps: float = Field(default=1000, ge=0, le=10000)

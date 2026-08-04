@@ -48,8 +48,8 @@ def record_wallet_fills(
 
     `observed_prices` must be a current market-price map when fills came from a
     delayed REST poll.  A near-real-time stream may omit it and use the event
-    price.  Source, ingestion, decision and simulated-fill times remain separate
-    columns even where the current paper decision is immediate.
+    price.  Source, ingestion, decision and modeled copy-trade fill times remain
+    separate columns even where the modeled copy decision is immediate.
     """
     if not fills:
         return 0

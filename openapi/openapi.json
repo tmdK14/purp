@@ -15146,54 +15146,6 @@
         ]
       }
     },
-    "/jobs/purge-presignal-vault-history": {
-      "post": {
-        "description": "One-time: drop vault marks recorded before the first wallet was observed.\n\nKept off any timer. It is a correction for the window when vaults ticked with\nno cohort seeded, not routine maintenance — once the cutoff has passed there\nis nothing left for it to remove.",
-        "operationId": "purge_presignal_vault_history_endpoint_jobs_purge_presignal_vault_history_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Admin-Token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Purge Presignal Vault History Endpoint",
-        "tags": [
-          "jobs"
-        ]
-      }
-    },
     "/jobs/retention-once": {
       "post": {
         "description": "Force a retention pass now (ops escape hatch for a filling volume).",

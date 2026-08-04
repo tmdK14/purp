@@ -521,30 +521,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/purge-presignal-vault-history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Purge Presignal Vault History Endpoint
-         * @description One-time: drop vault marks recorded before the first wallet was observed.
-         *
-         *     Kept off any timer. It is a correction for the window when vaults ticked with
-         *     no cohort seeded, not routine maintenance — once the cutoff has passed there
-         *     is nothing left for it to remove.
-         */
-        post: operations["purge_presignal_vault_history_endpoint_jobs_purge_presignal_vault_history_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/jobs/retention-once": {
         parameters: {
             query?: never;
@@ -10514,37 +10490,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-        };
-    };
-    purge_presignal_vault_history_endpoint_jobs_purge_presignal_vault_history_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Admin-Token"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

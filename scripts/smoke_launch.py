@@ -159,7 +159,7 @@ class SeededRuntime:
 
 
 def _seed_runtime() -> SeededRuntime:
-    """Seed the paper agent graph the checks need.
+    """Seed the live-testnet agent graph the checks need.
 
     Reuses ``verify_live_sdk._seed_runtime``'s
     User -> StrategyAgent -> AgentVersion -> Vault -> VaultRiskLimits ->

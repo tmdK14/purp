@@ -66,6 +66,23 @@ ZKLIGHTER_DEPOSIT = "0x8413Cd5B9856B6D156A8A1066D778885FeaE38F8"
 FAUCET = "0xE831a22E1b09D2F25dae664BAe2EA45F8e257dd0"
 APIKEY_NOT_FOUND_CODE = 21109
 
+# Pinned SDK / native-signer facts (docs/live-trading/plan6a-phase3-verified-facts.md
+# and apps/api/requirements-execution.txt). Sanitized values only.
+LIGHTER_SDK_VERSION = "1.1.2"
+LIGHTER_SDK_WHEEL_SHA256 = "3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0"
+ROBINHOOD_TESTNET_PROFILE_NAME = "robinhood_testnet"
+# Accept either the linux-amd64 .so or the windows-amd64 .dll signer hash.
+NATIVE_SIGNER_SHA256 = frozenset({
+    "e18ff6bad3b49c4fc17c2a9bbf0fba8430f6be84bcc4abbe35a2e2f4641963f9",  # linux-amd64
+    "6e5ede71ecc3f74002752421f823d9493459ade7f6e01b37539b5be4c4299b66",  # windows-amd64
+})
+# ERC-20 selectors for on-chain USDG balance / allowance reads (read-only eth_call).
+_ERC20_BALANCE_OF = "0x70a08231"
+_ERC20_ALLOWANCE = "0xdd62ed3e"
+# A signer base url must resolve to a private/internal host, never a public domain.
+_PRIVATE_HOST_SUFFIXES = (".internal", ".railway.internal", ".local", ".svc", ".cluster.local")
+_PRIVATE_HOST_EXACT = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
 PASS = "PASS"
 FAIL = "FAIL"
 UNKNOWN = "UNKNOWN"
@@ -116,6 +133,8 @@ class ReadinessConfig:
     api_key_index: Optional[int] = None
     signer_base_url: Optional[str] = None
     submission_enabled: Optional[bool] = None
+    api_base_url: Optional[str] = None
+    worker_health_url: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -191,6 +210,24 @@ _SUBMIT_ENV = (
     "PURP_LIVE_SUBMISSION_ENABLED",
     "LIVE_SUBMISSION_ENABLED",
 )
+_API_BASE_ATTRS = (
+    "live_api_base_url",
+    "api_base_url",
+    "public_api_base_url",
+)
+_API_BASE_ENV = (
+    "PURP_LIVE_API_BASE_URL",
+    "PURP_API_BASE_URL",
+    "API_BASE_URL",
+)
+_WORKER_HEALTH_ATTRS = (
+    "worker_health_url",
+    "agent_worker_health_url",
+)
+_WORKER_HEALTH_ENV = (
+    "PURP_WORKER_HEALTH_URL",
+    "WORKER_HEALTH_URL",
+)
 
 
 def _get_settings() -> Any:
@@ -248,11 +285,16 @@ def load_config() -> ReadinessConfig:
                 submit_raw = raw
                 break
 
+    api_base = _first(settings, _API_BASE_ATTRS, _API_BASE_ENV)
+    worker_health = _first(settings, _WORKER_HEALTH_ATTRS, _WORKER_HEALTH_ENV)
+
     return ReadinessConfig(
         owner_address=owner,
         api_key_index=api_key_index,
         signer_base_url=signer.rstrip("/") if signer else None,
         submission_enabled=_as_bool(submit_raw),
+        api_base_url=api_base.rstrip("/") if api_base else None,
+        worker_health_url=worker_health.rstrip("/") if worker_health else None,
     )
 
 
@@ -308,6 +350,77 @@ def _to_float(value: Any) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _pad_address(addr: str) -> str:
+    return str(addr).lower().replace("0x", "").rjust(64, "0")
+
+
+def _eth_call_uint(probe: Probe, to: str, data: str) -> Optional[int]:
+    raw = probe.rpc(RH_RPC_URL, "eth_call", [{"to": to, "data": data}, "latest"])
+    if raw in (None, "0x", ""):
+        return None
+    return int(str(raw), 16)
+
+
+def _host_of(url: str) -> str:
+    from urllib.parse import urlparse
+
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _is_private_host(host: str) -> bool:
+    if not host:
+        return False
+    if host in _PRIVATE_HOST_EXACT:
+        return True
+    if any(host.endswith(sfx) for sfx in _PRIVATE_HOST_SUFFIXES):
+        return True
+    if host.startswith(("10.", "192.168.", "127.")):
+        return True
+    if host.startswith("172."):
+        try:
+            return 16 <= int(host.split(".")[1]) <= 31
+        except (IndexError, ValueError):
+            return False
+    return False
+
+
+def _installed_sdk_version() -> Optional[str]:
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+    except Exception:  # pragma: no cover
+        return None
+    for dist in ("lighter-sdk", "lighter_sdk", "lighter"):
+        try:
+            return version(dist)
+        except PackageNotFoundError:
+            continue
+        except Exception:
+            continue
+    return None
+
+
+def _no_paper_scan_clean() -> tuple[Optional[bool], str]:
+    """Run the active no-paper scan in-process. Returns (clean, reason)."""
+    try:
+        import importlib.util
+
+        scan_path = Path(__file__).resolve().parent / "scan_active_no_paper.py"
+        spec = importlib.util.spec_from_file_location("_readiness_scan_no_paper", scan_path)
+        if spec is None or spec.loader is None:
+            return None, "scan module not found"
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        violations = module.scan()
+        if violations:
+            return False, f"{len(violations)} active paper violation(s)"
+        return True, "no active paper/simulation references"
+    except Exception as exc:  # noqa: BLE001
+        return None, f"scan error: {type(exc).__name__}"
 
 
 # ---------------------------------------------------------------------------
@@ -584,7 +697,178 @@ def run_readiness(
     else:
         add("submission_enabled", FAIL, "submission flag not enabled")
 
-    # 15. Emergency halt state ---------------------------------------------
+    # 15. SDK distribution pinned to 1.1.2 ---------------------------------
+    sdk_ver = _installed_sdk_version()
+    if sdk_ver is None:
+        add("sdk_version", UNKNOWN, "lighter-sdk not importable in this env")
+    elif sdk_ver == LIGHTER_SDK_VERSION:
+        add("sdk_version", PASS, f"lighter-sdk=={sdk_ver}")
+    else:
+        add("sdk_version", FAIL, f"lighter-sdk=={sdk_ver}, expected {LIGHTER_SDK_VERSION}")
+
+    # 16. Official ROBINHOOD_TESTNET profile equality ----------------------
+    try:
+        if endpoint_profile is None:
+            add("robinhood_testnet_profile", UNKNOWN, "endpoint_profile module unavailable")
+        else:
+            prof = endpoint_profile("testnet")
+            if prof.name == ROBINHOOD_TESTNET_PROFILE_NAME and prof.chain_id == SIGNING_CHAIN_ID:
+                add("robinhood_testnet_profile", PASS, f"name={prof.name} chain_id={prof.chain_id}")
+            else:
+                add("robinhood_testnet_profile", FAIL, f"name={prof.name} chain_id={prof.chain_id}")
+    except Exception as exc:
+        add("robinhood_testnet_profile", UNKNOWN, f"module error: {type(exc).__name__}")
+
+    # 17. Native signer library loaded + hash verified ---------------------
+    if not cfg.signer_base_url:
+        add("native_signer", UNKNOWN, "signer base url not configured")
+    else:
+        try:
+            resp = probe.get(cfg.signer_base_url + "/readiness")
+            body = resp.json()
+            loaded = _as_bool(_find_first_value(body, ("native_signer_loaded", "signer_loaded")))
+            digest = _find_first_value(
+                body, ("native_signer_sha256", "signer_sha256", "native_signer_hash")
+            )
+            digest = str(digest).lower().replace("0x", "") if digest is not None else None
+            if resp.status_code == 200 and loaded is True and digest in NATIVE_SIGNER_SHA256:
+                add("native_signer", PASS, "native signer loaded; sha256 verified")
+            elif resp.status_code == 200 and digest is not None and digest not in NATIVE_SIGNER_SHA256:
+                add("native_signer", FAIL, "native signer sha256 mismatch")
+            elif resp.status_code == 200 and loaded is False:
+                add("native_signer", FAIL, "native signer not loaded")
+            else:
+                add("native_signer", UNKNOWN, "signer readiness lacks native-signer fields")
+        except Exception as exc:
+            add("native_signer", UNKNOWN, f"signer error: {type(exc).__name__}")
+
+    # 18. Signer has no public domain / TCP proxy --------------------------
+    if not cfg.signer_base_url:
+        add("signer_no_public_domain", UNKNOWN, "signer base url not configured")
+    else:
+        host = _host_of(cfg.signer_base_url)
+        private = _is_private_host(host)
+        exposed: Optional[bool]
+        try:
+            resp = probe.get(cfg.signer_base_url + "/readiness")
+            exposed = _as_bool(
+                _find_first_value(
+                    resp.json(),
+                    ("has_public_domain", "public_domain", "tcp_proxy", "publicly_exposed"),
+                )
+            )
+        except Exception:
+            exposed = None
+        if not private:
+            add("signer_no_public_domain", FAIL, f"signer host {host or '<none>'} is not private/internal")
+        elif exposed is True:
+            add("signer_no_public_domain", FAIL, "signer reports a public domain / TCP proxy")
+        else:
+            add("signer_no_public_domain", PASS, f"private host {host}; no public domain")
+
+    # 19. API service health -----------------------------------------------
+    if not cfg.api_base_url:
+        add("api_health", UNKNOWN, "api base url not configured")
+    else:
+        try:
+            resp = probe.get(cfg.api_base_url + "/health")
+            body = resp.json()
+            healthy = resp.status_code == 200 and (
+                not isinstance(body, dict)
+                or str(body.get("status", "ok")).lower() in ("ok", "healthy", "up")
+            )
+            if healthy:
+                add("api_health", PASS, "api /health 200")
+            else:
+                add("api_health", FAIL, f"api /health {resp.status_code}")
+        except Exception as exc:
+            add("api_health", UNKNOWN, f"api error: {type(exc).__name__}")
+
+    # 20. Worker health ----------------------------------------------------
+    worker_url = cfg.worker_health_url or (
+        cfg.api_base_url + "/health/worker" if cfg.api_base_url else None
+    )
+    if not worker_url:
+        add("worker_health", UNKNOWN, "worker health url not configured")
+    else:
+        try:
+            resp = probe.get(worker_url)
+            body = resp.json()
+            healthy = resp.status_code == 200 and (
+                not isinstance(body, dict)
+                or str(body.get("status", "ok")).lower() in ("ok", "healthy", "up", "running")
+            )
+            if healthy:
+                add("worker_health", PASS, "worker health 200")
+            else:
+                add("worker_health", FAIL, f"worker health {resp.status_code}")
+        except Exception as exc:
+            add("worker_health", UNKNOWN, f"worker error: {type(exc).__name__}")
+
+    # 21. Owner USDG balance (read-only on-chain eth_call) -----------------
+    if not owner:
+        add("owner_usdg_balance", FAIL, "owner address required")
+    else:
+        try:
+            bal = _eth_call_uint(probe, USDG_TOKEN, _ERC20_BALANCE_OF + _pad_address(owner))
+            if bal is None:
+                add("owner_usdg_balance", FAIL, "USDG balanceOf returned no data")
+            elif bal > 0:
+                add("owner_usdg_balance", PASS, "USDG balance > 0")
+            else:
+                add("owner_usdg_balance", FAIL, "zero USDG balance")
+        except Exception as exc:
+            add("owner_usdg_balance", UNKNOWN, f"rpc error: {type(exc).__name__}")
+
+    # 22. USDG allowance to the deposit contract ---------------------------
+    if not owner:
+        add("usdg_allowance", FAIL, "owner address required")
+    else:
+        try:
+            data = _ERC20_ALLOWANCE + _pad_address(owner) + _pad_address(ZKLIGHTER_DEPOSIT)
+            allow = _eth_call_uint(probe, USDG_TOKEN, data)
+            if allow is None:
+                add("usdg_allowance", FAIL, "allowance returned no data")
+            elif allow > 0:
+                add("usdg_allowance", PASS, f"allowance to {mask_address(ZKLIGHTER_DEPOSIT)} > 0")
+            else:
+                add("usdg_allowance", FAIL, "zero allowance to deposit contract")
+        except Exception as exc:
+            add("usdg_allowance", UNKNOWN, f"rpc error: {type(exc).__name__}")
+
+    # 23. No unresolved UNKNOWN execution command --------------------------
+    if not cfg.signer_base_url:
+        add("no_unknown_execution_command", UNKNOWN, "signer base url not configured")
+    else:
+        try:
+            resp = probe.get(cfg.signer_base_url + "/readiness")
+            unresolved = _find_first_value(
+                resp.json(),
+                ("unresolved_unknown_count", "unknown_execution_commands", "pending_unknown"),
+            )
+            try:
+                count = int(unresolved) if unresolved is not None else None
+            except (TypeError, ValueError):
+                count = None
+            if count == 0:
+                add("no_unknown_execution_command", PASS, "no unresolved UNKNOWN command")
+            elif count is not None and count > 0:
+                add("no_unknown_execution_command", FAIL, f"{count} unresolved UNKNOWN command(s)")
+            else:
+                add("no_unknown_execution_command", UNKNOWN, "signer readiness lacks unknown-command field")
+        except Exception as exc:
+            add("no_unknown_execution_command", UNKNOWN, f"signer error: {type(exc).__name__}")
+
+    # 24. Global active no-paper scan passes -------------------------------
+    clean, reason = _no_paper_scan_clean()
+    if clean is True:
+        add("no_paper_scan", PASS, reason)
+    elif clean is False:
+        add("no_paper_scan", FAIL, reason)
+    else:
+        add("no_paper_scan", UNKNOWN, reason)
+
+    # 25. Emergency halt state ---------------------------------------------
     checks.append(_halt_state_check())
 
     ok = all(c.status == PASS for c in checks)

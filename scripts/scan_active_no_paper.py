@@ -58,18 +58,21 @@ ENFORCED_ROOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # (legacy at-rest rows are archived by the ``v1_vault_live_mode`` migration
     # and named only in the allowlisted alembic history + rejection tests).
     ("apps/api/app/v1", (".py",)),
-    # Plan 6A (Launchpad agent paper/shadow deployment removal): the Launchpad
-    # agent-deployment contract is now restricted_live-only. The agent runtime,
-    # the agent-creation service and the Launchpad request/response schemas must
-    # be free of active paper/shadow deployment features (legacy at-rest rows are
-    # archived by the ``agent_deployment_live_mode`` migration and named only in
-    # the allowlisted alembic history + rejection tests). These are scoped as
-    # explicit files rather than whole trees so the unrelated, archived
-    # wallet-intelligence paper-vault estate (route_testing/vault_selection/
-    # wallet_* / schemas/__init__ wallet-cohort schemas) is not pulled in here.
-    ("apps/api/app/services/agent_runtime.py", (".py",)),
-    ("apps/api/app/services/agent_creator.py", (".py",)),
-    ("apps/api/app/schemas/launchpad.py", (".py",)),
+    # Integration-readiness increment: the no-paper gate is now GLOBAL across the
+    # active backend runtime. The whole app-service layer, the trading runtime,
+    # the standalone signer/emergency services and the active scripts must be free
+    # of active paper/shadow/simulation features. Legacy at-rest definitions and
+    # fail-closed rejection guards are allowlisted below (see is_allowlisted):
+    # immutable alembic history, the archived-model immutability guard, the
+    # config rejection guard, and the rejection/migration tests.
+    ("apps/api/app/services", (".py",)),
+    ("apps/api/app/schemas", (".py",)),
+    ("apps/api/app/trading", (".py",)),
+    ("services/signer", (".py",)),
+    ("services/purp-lighter-signer", (".py",)),
+    ("services/emergency-controller", (".py",)),
+    ("services/emergency-gateway", (".py",)),
+    ("scripts", (".py", ".mjs")),
     ("apps/app/app", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/components", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/lib", (".ts", ".tsx", ".js", ".jsx")),
@@ -106,6 +109,15 @@ def is_allowlisted(path: Path) -> bool:
         return True
     name = path.name
     if name == "scan-no-paper.mjs" or name == "scan_active_no_paper.py":
+        return True
+    # Migration-safe legacy definition: the archived-model immutability guard
+    # names the frozen paper tables solely to BLOCK writes to them. It is not
+    # active paper runtime; it is the enforcement that keeps them read-only.
+    if posix.endswith("app/trading/models/immutability.py"):
+        return True
+    # PG16 migration matrices seed paper/shadow rows only to PROVE the migration
+    # rejects/archives them (migration-safety proofs, not active paper runtime).
+    if name.endswith("_pg_matrix.py"):
         return True
     # ``test_*paper*`` rejection tests + the other named rejection suites.
     stem = name

@@ -1,6 +1,14 @@
-# Plan 6A verification — no-deploy, no cloud credentials, no terraform apply/import.
-# Runs the checks that this dev sandbox cannot (real PostgreSQL 16, Terraform validate,
-# scanners) so they execute automatically in CI. Manually triggerable.
+# Plan 6A verification — backend + infrastructure only. No deploy, no cloud
+# credentials, no terraform apply/import. Runs the checks this dev sandbox cannot
+# (real PostgreSQL 16, no-deploy/no-paper guards, signer suite). Manually triggerable.
+#
+# Frontend build/e2e is intentionally NOT here: the definitive frontend build is
+# owned by the UI branch (ui/frontend-polish). This workflow verifies backend +
+# infra and the network-free frontend no-paper text scan only.
+#
+# The GCP/Terraform `terraform` job was removed: infra/ is the DEPRECATED GCP
+# composition (see infra/DEPRECATED-GCP.md); the live architecture is Railway +
+# Cloudflare Pages + Privy. Terraform is never applied and no longer linted here.
 name: plan6a-verify
 
 on:
@@ -12,17 +20,27 @@ permissions:
   contents: read
 
 jobs:
-  guard:
+  guards:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fail if any prohibited cloud-mutating command is present in this workflow
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: No-deploy guard (structured, YAML-aware) + its tests
         run: |
-          set -e
-          if grep -REn "terraform +(apply|import|destroy)|gcloud +.*(create|delete)|wrangler +pages +deploy|railway +up" .github/workflows/plan6a-verify.yml; then
-            echo "Prohibited mutating command found in the verification workflow"; exit 1
-          fi
-          echo "guard: no apply/import/deploy in the verification workflow"
+          python scripts/guard_no_deploy_commands.py
+          python -m pytest scripts/tests/test_guard_no_deploy_commands.py -q
+      - name: Global active no-paper scan (backend + services + scripts + frontend)
+        run: python scripts/scan_active_no_paper.py
+      - name: Live-testnet readiness command tests
+        run: python -m pytest scripts/tests/test_check_live_testnet_readiness.py -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Frontend no-paper release gate (network-free text scan)
+        run: node scripts/scan-no-paper.mjs
 
   backend-postgres:
     runs-on: ubuntu-latest
@@ -53,9 +71,9 @@ jobs:
       PURP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/purp_test
       PURP_TEST_REDIS_URL: redis://localhost:6379/0
       # The suite runs from apps/api, but a handful of CLI/backup tests import the
-      # repo-root ``tools`` *namespace* package (no __init__.py). Put the repo root
-      # on PYTHONPATH so that namespace package resolves deterministically at
-      # interpreter startup. PYTHONPATH does not feed the DB config resolver.
+      # repo-root ``tools`` package. Put the repo root on PYTHONPATH so it resolves
+      # deterministically (the site-packages ``tools`` must not shadow it).
+      # PYTHONPATH does not feed the DB config resolver.
       PYTHONPATH: ${{ github.workspace }}
     defaults:
       run:
@@ -75,6 +93,9 @@ jobs:
           python -c "import sqlalchemy as sa, os; v=sa.create_engine(os.environ['PURP_DATABASE_URL']).connect().execute(sa.text('SHOW server_version')).scalar(); print('PostgreSQL server version:', v); assert v.split('.')[0]=='16', v"
           python -m alembic upgrade head
           python -m alembic check
+      - name: OpenAPI drift (served contract matches committed snapshot)
+        working-directory: ${{ github.workspace }}
+        run: python scripts/export_openapi.py --check
       - name: PostgreSQL concurrency release gate
         run: python -m pytest app/tests/postgres_release_gate.py -q
       - name: Redis multi-worker gate
@@ -89,65 +110,16 @@ jobs:
       - name: Full backend suite (canonical env)
         run: python -m pytest -q
 
-  terraform:
+  signer:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/signer
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-python@v5
         with:
-          terraform_version: "1.9.8"
-          terraform_wrapper: false
-      - name: fmt
-        run: terraform fmt -recursive -check infra
-      - name: validate (all envs, backend disabled)
-        run: |
-          set -e
-          for env in local test testnet-staging prod-mainnet-disabled; do
-            echo "== $env =="
-            (cd infra/envs/$env && terraform init -backend=false -input=false && terraform validate)
-          done
-      - uses: terraform-linters/setup-tflint@v4
-        with:
-          tflint_version: "v0.53.0"
-      - name: tflint
-        run: (cd infra && tflint --recursive)
-      - name: checkov
-        run: |
-          pip install "checkov>=3.2,<3.3"
-          checkov -d infra --framework terraform --compact --soft-fail
-      - name: conftest policy suite (incl. red-green fixtures)
-        run: |
-          CT=0.56.0
-          curl -sSL -o conftest.tgz "https://github.com/open-policy-agent/conftest/releases/download/v${CT}/conftest_${CT}_Linux_x86_64.tar.gz"
-          tar -xzf conftest.tgz conftest
-          # real infra must pass (exclude intentionally-insecure fixtures)
-          mapfile -t TFS < <(find infra -name '*.tf' -not -path '*/.terraform/*' -not -path '*/fixtures/*')
-          ./conftest test "${TFS[@]}" --parser hcl2 -p infra/policy --all-namespaces
-          # fixtures MUST be denied (invert: expect failure)
-          if ./conftest test infra/policy/fixtures --parser hcl2 -p infra/policy --all-namespaces; then
-            echo "policy fixtures were NOT denied — policy regression"; exit 1
-          else
-            echo "policy correctly denies the insecure fixtures"
-          fi
-
-  frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: apps/app build + unit + e2e
-        working-directory: apps/app
-        run: |
-          npm ci
-          npm run build
-          npx vitest run
-          npx playwright install --with-deps chromium
-          npx playwright test
-      - name: apps/web build + unit
-        working-directory: apps/web
-        run: |
-          npm ci
-          npm run build
-          npx vitest run
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Private signer service suite
+        run: python -m pytest tests -q

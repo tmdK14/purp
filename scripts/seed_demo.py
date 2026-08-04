@@ -433,7 +433,7 @@ def _upsert_vault(
         session.add(vault)
     vault.name = f"{spec['name']} Vault"
     vault.base_asset = "USDC"
-    vault.mode = "paper"
+    vault.mode = "restricted_live"
     vault.status = "active"
     vault.capacity = _d("1000000")
     vault.net_asset_value = _d(spec["aum"])
@@ -487,8 +487,8 @@ def _upsert_deployment(
     deployment.agent_version_id = version.id
     deployment.spec_hash = f"demo-spec-{spec['slug']}"
     deployment.owner_address = DEMO_OWNER_WALLET
-    deployment.mode = "paper"
-    deployment.environment = "paper"
+    deployment.mode = "restricted_live"
+    deployment.environment = "restricted_live"
     deployment.status = spec["deploy_status"]
     # An online agent has a fresh heartbeat; a disconnected/paused one does not.
     deployment.last_heartbeat_at = now if spec["deploy_status"] == "running" else (
@@ -546,7 +546,7 @@ def _upsert_metrics(
         row = VaultMarketplaceMetrics(vault_id=vault.id, agent_id=agent.id)
         session.add(row)
     row.agent_id = agent.id
-    row.mode = "paper"
+    row.mode = "restricted_live"
     row.runtime_status = spec["runtime_status"]
     row.nav_status = "complete"
     row.share_price = _d(spec["share_price"])
