@@ -42,8 +42,14 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s
           --health-timeout 5s --health-retries 10
+    # NOTE: DATABASE_URL / PURP_DATABASE_URL are deliberately NOT exported at the
+    # job level. Only those two feed app.config._resolve_database_url, so a broad
+    # export would leak the PostgreSQL DSN into ordinary unit/config tests (e.g.
+    # test_config.test_blank_db_url_falls_back_to_sqlite, which sets
+    # PURP_DATABASE_URL="" and asserts the SQLite fallback). PURP_TEST_POSTGRES_DSN
+    # / PURP_TEST_REDIS_URL are read only by the explicit release gates and never
+    # feed the config resolver, so they stay at job level.
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/purp_test
       PURP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/purp_test
       PURP_TEST_REDIS_URL: redis://localhost:6379/0
     defaults:
@@ -56,7 +62,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Alembic upgrade head + check (real PostgreSQL 16)
+        # PostgreSQL-specific step: the DSN is scoped here only, and we assert the
+        # server really is PostgreSQL 16.
+        env:
+          PURP_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/purp_test
         run: |
+          python -c "import sqlalchemy as sa, os; v=sa.create_engine(os.environ['PURP_DATABASE_URL']).connect().execute(sa.text('SHOW server_version')).scalar(); print('PostgreSQL server version:', v); assert v.split('.')[0]=='16', v"
           python -m alembic upgrade head
           python -m alembic check
       - name: PostgreSQL concurrency release gate
@@ -65,7 +76,12 @@ jobs:
         run: python -m pytest app/tests/redis_release_gate.py -q
       - name: Log-redaction + safety-critical suites
         run: python -m pytest app/tests/test_log_redaction_plan6a.py -q
-      - name: Full backend suite
+      - name: Config-resolver fallback regression (canonical env, no DATABASE_URL leak)
+        # Explicit guard that a blank PURP_DATABASE_URL falls back to SQLite when
+        # no generic DATABASE_URL is intentionally provided. This is the exact
+        # test that the previous job-level DATABASE_URL export made fail.
+        run: python -m pytest app/tests/test_config.py -q
+      - name: Full backend suite (canonical env)
         run: python -m pytest -q
 
   terraform:
