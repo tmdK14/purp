@@ -1100,7 +1100,6 @@ def test_lifespan_cancels_and_awaits_runtime_health_monitor(monkeypatch):
     monkeypatch.setattr(main_module, "runtime_health_loop", monitored_loop)
     monkeypatch.setattr(main_module.runtime_rate_limiter, "startup", lambda: None)
     monkeypatch.setattr(main_module, "init_db", lambda: None)
-    monkeypatch.setattr(main_module, "_refresh_marketplace_read_cache", lambda: None)
     monkeypatch.setattr(settings, "runtime_monitor_seconds", 1)
     monkeypatch.setattr(settings, "retention_interval_seconds", 0)
     monkeypatch.setattr(settings, "auto_collect", False)
