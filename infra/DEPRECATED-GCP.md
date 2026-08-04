@@ -26,8 +26,15 @@ Plan 6 moved to a lean architecture:
   for the follow-up version+bucket delete. The bucket holds **no secrets** (verified:
   `resources=[]`, `outputs={}`). It must be deleted from the GCP console (see runbook).
 
-CI still runs `terraform validate` on these modules purely as a lint of dormant code;
-it performs no `apply`, `import`, or cloud mutation.
+The `terraform` job was **removed** from the active verification workflow
+(`.github/workflows/plan6a-verify.yml`) in the integration-readiness increment:
+the live architecture is Railway + Cloudflare + Privy, so linting dormant GCP
+Terraform kept a permanently-red CI job (36 `tflint` style issues on modules that
+provision nothing) for abandoned infrastructure. This `infra/` tree is retained
+as **archived historical reference only** — never `terraform apply`/`import`/
+`validate`-ed in CI, never a cloud mutation. If GCP is ever revived, restore the
+job with per-module `required_version`/`required_providers` blocks and prune the
+unused variables first.
 
 ## Re-introducing GCP
 
