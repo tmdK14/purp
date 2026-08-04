@@ -263,3 +263,168 @@ clean `git archive HEAD` export (16 MB) linked per-service.
   zero domains) and an accidental empty project `purp-signer-deploy` (deleted).
   purp-staging was verified intact throughout. The clean per-service deploy used
   `git archive HEAD` exports linked with explicit `--project/--environment/--service`.
+
+---
+
+## 9. INTERNAL PRIVATE-NETWORK VERIFICATION (2026-08-05)
+
+Read-only verification executed **from inside Railway private networking** via
+`railway ssh` (a temporary command attached to each existing service — no
+redeploy, no variable change, no new project/domain). **No mutation occurred:**
+DB queries ran in a `SET SESSION READ ONLY` connection; the readiness/scan
+scripts were streamed to ephemeral `/tmp` and removed; only counts / PASS-FAIL
+were printed; no secret value was displayed.
+
+### 9.1 Deployed artifact provenance (exact wording)
+
+Provenance was established by **content hashing the running containers** against
+git blobs, not by trusting labels. `git archive` on Windows (`core.autocrlf=true`)
+re-encoded the exported tree to **CRLF**, so container files hash to the
+CRLF-normalized form of their `0331efe` blobs; after CR-stripping they are
+**byte-identical** to `0331efe`.
+
+| Service | Deployment ID | Deployed (local TZ) | Application code |
+|---|---|---|---|
+| `purp-lighter-signer` | `ab6b57fb-7ac7-4c4b-9c4a-9576867fc613` | 2026-08-05 03:54:57 +06:00 | `services/purp-lighter-signer/app` (`main.py`) == `0331efe`; combined `01d6c80e…` |
+| `purp-api-plan6a` | `b20d9c67-3291-4be7-b407-a8498b73fa56` | 2026-08-05 03:57:39 +06:00 | full `app/` tree (481 `.py`) == `0331efe`; combined `a9ecea0b…` (CR-normalized) |
+| `purp-worker-plan6a` | `f1864306-8843-4750-977d-c4c5880a0315` | 2026-08-05 04:01:24 +06:00 | full `app/` tree (481 `.py`) == `0331efe`; combined `a9ecea0b…` (identical to API) |
+
+- **Verified application-code baseline:** `0331efecad478003795f100cc23ab3f7e08a0cf9`.
+  Commits above it (`6732e96`, `c5ddc46`) are **documentation-only** — their
+  `config.py`/`main.py`/`endpoint_profile.py` blobs are byte-identical to `0331efe`,
+  so they carry no code into the artifact.
+- **Built from a git archive:** yes (per §8; independently corroborated by the
+  CRLF line-ending signature in every container file).
+- **`PURP_BUILD_COMMIT` is a STALE service variable, NOT the deployed code SHA.**
+  API and worker both carry `PURP_BUILD_COMMIT=441fbaa3…`, which is an **ancestor
+  of `0331efe`** (older, pre-paper-removal) and does **not** match the deployed
+  files. The deployed code was proven to be `0331efe` by hashing, not by this
+  label. The signer sets no `PURP_BUILD_COMMIT`.
+- SDK: `lighter-sdk==1.1.2` is installed **in the signer** (authoritative signer)
+  and the native signer binary is present there. The **API and worker images do
+  not ship the venue SDK** (by design — they never sign). Runtime-verified.
+
+### 9.2 25-check readiness run (inside API container, private URLs wired)
+
+Command: repo `scripts/check_live_testnet_readiness.py`, uploaded to `/tmp`, run
+with `PURP_SIGNER_BASE_URL=$PURP_SIGNER_URL` (private `.railway.internal`) and
+`PURP_API_BASE_URL=http://127.0.0.1:8080`. **Overall: `RESULT: NOT-READY`**
+(9 PASS · 11 FAIL · 5 UNKNOWN).
+
+**Probe-contract gap (important, honest finding):** the deployed
+`purp-lighter-signer` `/readiness` intentionally exposes only
+`{ready, reason, submission_enabled, venue_facts_verified, api_key_configured,
+service}`. It does **not** expose the `native_signer_*`, `api_key_present`, or
+`unresolved_unknown_count` fields the `0331efe` probe looks for, the API image
+omits the SDK, the worker has no HTTP `/health`, and the halt state has no
+DB-free getter. Consequently five checks resolve **UNKNOWN/FAIL in the probe**.
+Rather than fabricate a PASS, each underlying engineering fact was
+**independently verified by direct evidence** (right-most column). None of these
+can be turned green without a code change, which would require a forbidden
+redeploy.
+
+| Engineering check | Probe result | Resolved (direct evidence) |
+|---|---|---|
+| API health | **PASS** | `GET /health` 200 (private) |
+| Worker health | FAIL (probe hits non-existent `/health/worker`) | **PASS** — worker Online; genuine live loop (`agent loop 60s`, `source refresh 3600s`); no HTTP by design (DB heartbeat mechanism); no order/paper loop |
+| Private signer health | **PASS** | `GET /health` 200 over `.railway.internal` |
+| Signer no public domain | **PASS** | `railway domain list` → none |
+| Signer no public TCP proxy | **PASS** | `railway tcp-proxy list` → none |
+| SDK `lighter-sdk==1.1.2` | UNKNOWN (absent in API image) | **PASS** — signer reports `lighter-sdk 1.1.2` |
+| Official Robinhood testnet profile | **PASS** | `name=robinhood_testnet chain_id=300` |
+| Signing domain `300` | **PASS** | `signing_domain=300` |
+| Robinhood chain ID `46630` | **PASS** | live `eth_chainId=46630` |
+| Native signer loaded | UNKNOWN (readiness lacks field) | **PASS** — `lighter-signer-linux-amd64.so` present in signer |
+| Native signer hash verified | UNKNOWN (readiness lacks field) | **PASS** — sha256 `e18ff6ba…` == pinned `NATIVE_SIGNER_SHA256` (linux-amd64) |
+| Global no-paper scan | **PASS** | authoritative local scan on `0331efe`-identical tree = **0 active violations** (the in-container run is non-authoritative/false-clean from a flattened root) |
+| Emergency controls | UNKNOWN (no DB-free getter) | **PASS** — DB `live_halt_incidents WHERE resolved=false` = 0 (fail-closed, no active halt) |
+| Unresolved UNKNOWN-command | UNKNOWN (readiness lacks field) | **PASS** — DB `live_venue_orders WHERE state='UNKNOWN'` = 0 |
+
+Operator/credential checks (correctly **NOT-READY**, unchanged): owner wallet,
+owner ETH (gas), owner USDG balance, signer-only API key, API-key registration,
+USDG allowance, deposited collateral, submission-enabled. `signer_readiness`
+FAILs as designed (`submission_enabled=False`, `venue_facts_verified=False`).
+
+### 9.3 Signer private verification (deployed `0331efe` code)
+
+- `/health` → `{"status":"ok","service":"purp-lighter-signer"}`.
+- `/readiness` → `ready=false`, `reason=LIGHTER_ROBINHOOD_VENUE_FACTS_UNVERIFIED`,
+  `submission_enabled=false`, `venue_facts_verified=false`, `api_key_configured=false`
+  (private key absent). Not ready **because credentials/submission are absent** —
+  fail-closed.
+- No public Railway domain; no public TCP proxy (both `railway …list` empty).
+- Internal auth required: `POST /v1/order` is guarded by `X-Internal-Token`
+  (`hmac.compare_digest`); `/health`+`/readiness` are unauthenticated reads.
+- Allowed operations = create limit-IOC / cancel / cancel-all / reduce-only close
+  only. **Denied by construction** (no route/operation exists, proven by the
+  hash-matched `0331efe` code + `_DENIED` set): withdrawals, transfers, generic
+  message signing, arbitrary transaction/SDK invocation, API-key export. The
+  internal token was never printed.
+
+### 9.4 Read-only database safety inspection (counts only)
+
+Single alembic head `agentdeploylive01` (chain
+`live13apikeybind01 → live14privyauth01 → v1vaultlive01 → agentdeploylive01`).
+
+| Count | Value |
+|---|---|
+| Active paper vault rows (not archived) | **0** |
+| Active paper/shadow deployments | **0** |
+| Archived legacy vaults | **3** |
+| Archived legacy deployments | **3** |
+| Unresolved `UNKNOWN` execution commands (`live_venue_orders.state='UNKNOWN'`) | **0** |
+| Pending order intents (live + V1) | **0** |
+| Submitted-but-unreconciled venue orders | **0** |
+| Active emergency halt records | **0** |
+| API-key registration bindings (total / pending / registered / failed) | **0 / 0 / 0 / 0** |
+| Failed reconciliation records | **0** |
+
+No user IDs, wallet addresses, keys, signatures, DB URLs, or tokens were
+selected or printed. **No row was mutated** (read-only session).
+
+### 9.5 No unintended venue activity
+
+No account index and no registered API key exist for this deployment
+(`agent_api_keys`=0, `lighter_api_key_bindings`=0, signer `api_key_configured=false`,
+no owner address configured). Per protocol the venue-account result is:
+
+**`NOT-READY: account credentials unavailable`**
+
+Corroborating real (non-simulated) DB evidence that this deployment created no
+venue activity: `live_venue_orders`=0, `live_order_intents`=0,
+`live_emergency_exit_attempts`=0, `live_revocation_records`=0 — i.e. no order
+created, no open order, no fill, no collateral movement, no API-key registration.
+
+### 9.6 Deployed configuration (sanitized booleans)
+
+- API/worker: `PURP_PAPER_TRADING_ENABLED` = false; `PURP_PAPER_DEPOSITS_ENABLED`
+  / `PURP_PAPER_WITHDRAWALS_ENABLED` = false; `PURP_EXECUTION_ENABLED` = false;
+  `PURP_AGENT_LIVE_TRADING_ENABLED` = false; `PURP_PUBLIC_LIVE_ENABLED` /
+  `PURP_RESTRICTED_LIVE_ENABLED` = false; `PURP_AGENT_NETWORK_ENABLED` = false.
+  `PURP_AGENT_WORKER_ENABLED` = false on API, true on worker (expected).
+- No owner/account/api-key/submission credential vars present on API or worker.
+- `PURP_SIGNER_URL` resolves to `purp-lighter-signer.railway.internal` (private
+  networking); `PURP_SIGNER_INTERNAL_TOKEN` is configured but never displayed.
+- Signer: `PURP_LIGHTER_SUBMISSION_ENABLED` = false; `PURP_LIGHTER_VENUE_FACTS_VERIFIED`
+  = false; private API key absent; public domains = 0; TCP proxies = 0.
+
+### 9.7 Log & secret scan
+
+Bounded, sanitized capture of API, worker, and signer logs — **0 matches** for
+private keys, long hex blobs, credential-bearing DSNs (Postgres/Redis), bearer
+tokens, or `internal_token`/`api_key`/`secret` values. Worker logs show the
+genuine live loop and deprecated paper flags warned as ignored. API logs show the
+sanitized boot-migration counts. Signer logs show `/health`+`/readiness` 200 only.
+No owner private key, Lighter private API key, internal signer token, DB URL,
+complete auth token, complete signature, or credential-bearing request body was
+exposed.
+
+### 9.8 Remaining operator prerequisites (unchanged; not begun)
+
+RH testnet faucet → owner ETH (gas) + USDG · owner-wallet provisioning (Privy) ·
+signer-only API-key generation into the signer · operator-authorized API-key
+registration on Lighter testnet · USDG approval + deposit · submission enablement
+· operator-authorized real Lighter **testnet** known-answer order.
+
+Next increment (named, **not started**): **Operator-authorized Lighter testnet
+onboarding**.
