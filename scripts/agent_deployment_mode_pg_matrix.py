@@ -125,9 +125,12 @@ def _insert_deployment(
 ) -> int:
     # Raw INSERT (no ORM defaults): supply every NOT NULL agent_deployments column
     # lacking a server_default. Float/int columns take literal 0; timestamps are
-    # explicit; environment/archived/etc. carry server_defaults and are omitted
-    # unless archived is requested.
-    archived_sql = "true" if archived else "false"
+    # explicit; environment/etc. carry server_defaults and are omitted. The
+    # `archived` column only exists AFTER this revision, so it is referenced only
+    # when archived=True is explicitly requested (Paths B/C seed at PRE_REVISION,
+    # where the column does not yet exist; the migration backfills the default).
+    archived_col = ", archived" if archived else ""
+    archived_val = ", true" if archived else ""
     row = _exec(
         engine,
         "INSERT INTO agent_deployments"
@@ -135,12 +138,12 @@ def _insert_deployment(
         "  mode, status, status_reason, starting_equity_usd, equity_usd,"
         "  peak_equity_usd, day_start_equity_usd, day_started_on,"
         "  evaluation_interval_seconds, consecutive_errors, consecutive_stale_runs,"
-        f"  archived, created_at, updated_at)"
+        f"  created_at, updated_at{archived_col})"
         " VALUES (:a, :v, 'seedspec', :o, :idem,"
         "         :m, :st, '', 0, 0,"
         "         0, 0, '2026-01-01',"
         "         60, 0, 0,"
-        f"         {archived_sql}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        f"         CURRENT_TIMESTAMP, CURRENT_TIMESTAMP{archived_val})"
         " RETURNING id",
         a=agent_id, v=version_id, o="0x" + "b" * 40,
         idem=f"seed-{agent_id}-{mode}", m=mode, st=status,
