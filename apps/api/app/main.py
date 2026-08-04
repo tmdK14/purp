@@ -42,7 +42,6 @@ from .jobs.runtime_health import runtime_health_loop
 from .schemas import CollectResult
 from .v1 import admin_login as v1_admin_login
 from .v1 import admin_routes as v1_admin_routes
-from .v1 import investor_routes as v1_investor_routes
 from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
@@ -827,7 +826,6 @@ app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)
 app.include_router(v1_admin_routes.admin_controls_router)
 app.include_router(v1_admin_login.router)
-app.include_router(v1_investor_routes.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)
 # Live-trading Plan 5: versioned live-agent HTTP surface exposing the Plan 3/4

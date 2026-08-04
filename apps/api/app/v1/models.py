@@ -890,54 +890,11 @@ class FeeAccrual(SQLModel, table=True):
     settled_at: Optional[datetime] = None
 
 
-class PaperBalance(SQLModel, table=True):
-    """Cached materialization of one user's paper USDC ledger.
-
-    The ``paper_balance_entries`` ledger is authoritative; this row is only
-    ever written in the same transaction that appends an entry.
-    """
-
-    __tablename__ = "paper_balances"
-    __table_args__ = (
-        Index("uq_paper_balance_user", "user_id", unique=True),
-        CheckConstraint("balance >= 0", name="ck_paper_balance_nonnegative"),
-    )
-
-    id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="users.id")
-    balance: Decimal = decimal_field("0")
-    created_at: datetime = Field(default_factory=utcnow)
-    updated_at: datetime = Field(default_factory=utcnow)
-
-
-class PaperBalanceEntry(SQLModel, table=True):
-    __tablename__ = "paper_balance_entries"
-    __table_args__ = (
-        Index("ix_paper_balance_entry_user_created", "user_id", "created_at"),
-        Index(
-            "uq_paper_balance_entry_idempotency",
-            "user_id",
-            "entry_type",
-            "idempotency_key",
-            unique=True,
-        ),
-        CheckConstraint(
-            "entry_type IN ('initial_grant','admin_grant','deposit_debit',"
-            "'withdrawal_credit','adjustment')",
-            name="ck_paper_balance_entry_type",
-        ),
-    )
-
-    id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="users.id", index=True)
-    entry_type: str
-    amount: Decimal = decimal_field("0")  # signed
-    balance_after: Decimal = decimal_field("0")
-    reference_type: str = ""
-    reference_id: Optional[int] = None
-    idempotency_key: str
-    note: str = ""
-    created_at: datetime = Field(default_factory=utcnow)
+# NOTE: the frozen paper-balance investor ORM models were relocated OUT of the
+# active application metadata to ``alembic/_legacy_models.py`` when the
+# paper-balance investor runtime was removed. Their underlying tables are
+# retained (inert, for audit) but no active route/service/job/model references
+# them; the definitions live only in the migration-only legacy module.
 
 
 class ReconciliationAlert(SQLModel, table=True):

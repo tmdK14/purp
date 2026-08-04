@@ -621,7 +621,7 @@ export interface paths {
         put?: never;
         /**
          * Wallet Intelligence Once Endpoint
-         * @description Run wallet observations, scoring, cohort maintenance and paper ticks now.
+         * @description Run wallet observations, scoring and cohort maintenance now.
          */
         post: operations["wallet_intelligence_once_endpoint_jobs_wallet_intelligence_once_post"];
         delete?: never;
@@ -1377,26 +1377,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Strategies */
-        get: operations["list_strategies_marketplace_strategies_get"];
-        put?: never;
-        /** Create Listing */
-        post: operations["create_listing_marketplace_strategies_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/marketplace/strategies/{strategy_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Strategy Detail */
-        get: operations["strategy_detail_marketplace_strategies__strategy_id__get"];
+        /**
+         * List Live Accounts
+         * @description Live-testnet marketplace: configured Lighter accounts + venue-derived state.
+         *
+         *     Returns the explicit empty ``LIVE_TESTNET_NOT_CONFIGURED`` state when no
+         *     testnet account is configured. No synthetic data is ever produced.
+         */
+        get: operations["list_live_accounts_marketplace_strategies_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1405,7 +1393,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/marketplace/strategies/{strategy_id}/candles": {
+    "/marketplace/strategies/{agent_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1413,46 +1401,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Strategy Candle Series
-         * @description OHLC for the vault's coin — real Hyperliquid candles, else our tick prices.
+         * Live Account Detail
+         * @description Venue-derived detail for one configured live-testnet account, or 404.
          */
-        get: operations["strategy_candle_series_marketplace_strategies__strategy_id__candles_get"];
+        get: operations["live_account_detail_marketplace_strategies__agent_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/marketplace/strategies/{strategy_id}/detail": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Strategy Full Detail */
-        get: operations["strategy_full_detail_marketplace_strategies__strategy_id__detail_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/marketplace/strategies/{strategy_id}/fees": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Record Fee */
-        post: operations["record_fee_marketplace_strategies__strategy_id__fees_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2012,26 +1966,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/paper-grants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Grant paper USDC to a user
-         * @description Administrative simulated-balance grant. Audited and idempotent.
-         */
-        post: operations["admin_paper_grant_endpoint_v1_admin_paper_grants_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/reconciliation/run": {
         parameters: {
             query?: never;
@@ -2043,7 +1977,7 @@ export interface paths {
         put?: never;
         /**
          * Run read-only reconciliation diagnostics
-         * @description Computes structured accounting/domain mismatches for the requested `scope` (`vault`/`agent`/`market`/`accounting-period`/`global`, a discriminated union -- every non-global member's target field is required and a missing one 422s rather than ever widening to `global`) and `checks` (a bounded subset of `cash`, `positions`, `orders_fills`, `shares`, `vault_total_shares`, `nav`, `paper_balances`, `fees`, `runtime_state`; only the requested checks run). READ-ONLY with respect to domain and accounting state: the only writes this endpoint makes are the framework's audit event and idempotency record. `dry_run` defaults to, and is pinned at, `true` -- WS2 has no remediation path, so an explicit `dry_run=false` is rejected at request validation rather than silently ignored. The audit event records scope, checks, mismatch count, duration, and result; mismatches themselves are returned with stable `code`s in the response body only.
+         * @description Computes structured accounting/domain mismatches for the requested `scope` (`vault`/`agent`/`market`/`accounting-period`/`global`, a discriminated union -- every non-global member's target field is required and a missing one 422s rather than ever widening to `global`) and `checks` (a bounded subset of `cash`, `positions`, `orders_fills`, `shares`, `vault_total_shares`, `nav`, `fees`, `runtime_state`; only the requested checks run). READ-ONLY with respect to domain and accounting state: the only writes this endpoint makes are the framework's audit event and idempotency record. `dry_run` defaults to, and is pinned at, `true` -- WS2 has no remediation path, so an explicit `dry_run=false` is rejected at request validation rather than silently ignored. The audit event records scope, checks, mismatch count, duration, and result; mismatches themselves are returned with stable `code`s in the response body only.
          */
         post: operations["adminReconciliationRun"];
         delete?: never;
@@ -3466,6 +3400,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live/execution/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Live Order
+         * @description Submit one approved order to the private signer, testnet-only.
+         *
+         *     Fails closed with a typed state; never returns a synthetic success. The
+         *     durable command is persisted before the signer is contacted, and only a
+         *     signer-returned venue acknowledgement advances the order to acknowledged.
+         */
+        post: operations["submit_live_order_v1_live_execution_orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live/notification-readiness": {
         parameters: {
             query?: never;
@@ -3563,77 +3521,6 @@ export interface paths {
         put?: never;
         /** Test Push */
         post: operations["test_push_v1_live_push_subscriptions_test_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/paper-balance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the caller's paper USDC balance
-         * @description Simulated balance only; it has no monetary value. While paper deposits are enabled, the first read applies the one-time initial grant.
-         */
-        get: operations["get_paper_balance_endpoint_v1_paper_balance_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/portfolio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the caller's paper portfolio */
-        get: operations["portfolio_endpoint_v1_portfolio_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/portfolio/activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the caller's paper-ledger activity */
-        get: operations["portfolio_activity_endpoint_v1_portfolio_activity_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/portfolio/vaults/{vault_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the caller's position in one vault */
-        get: operations["portfolio_vault_endpoint_v1_portfolio_vaults__vault_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4025,43 +3912,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/vaults/{vault_id}/deposit/quote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Quote a paper deposit
-         * @description Validates everything a deposit would validate; changes nothing.
-         */
-        post: operations["deposit_quote_endpoint_v1_vaults__vault_id__deposit_quote_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/deposits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Deposit paper USDC into a vault */
-        post: operations["deposit_endpoint_v1_vaults__vault_id__deposits_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/vaults/{vault_id}/fees": {
         parameters: {
             query?: never;
@@ -4080,43 +3930,6 @@ export interface paths {
          * @description Owner-only. Fee terms are locked once investors hold shares -- a developer can never change the fee retroactively for current investors.
          */
         patch: operations["configure_vault_fees_endpoint_v1_vaults__vault_id__fees_patch"];
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/nav": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read a vault's NAV series
-         * @description Downsampled to the last snapshot per interval bucket, capped at 500 points per response. Never the unlimited history.
-         */
-        get: operations["vault_nav_series_endpoint_v1_vaults__vault_id__nav_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/performance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read a vault's performance metrics */
-        get: operations["vault_performance_endpoint_v1_vaults__vault_id__performance_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/vaults/{vault_id}/risk-limits": {
@@ -4148,43 +3961,6 @@ export interface paths {
         put?: never;
         /** Transition a V1 vault state */
         post: operations["transition_vault_endpoint_v1_vaults__vault_id__state_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/withdrawal/quote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Quote a paper withdrawal
-         * @description Validates everything a withdrawal would validate; changes nothing.
-         */
-        post: operations["withdrawal_quote_endpoint_v1_vaults__vault_id__withdrawal_quote_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/withdrawals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Withdraw paper USDC from a vault */
-        post: operations["withdrawal_endpoint_v1_vaults__vault_id__withdrawals_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4306,34 +4082,6 @@ export interface components {
              */
             scope: "accounting-period";
         };
-        /** ActivityItemOut */
-        ActivityItemOut: {
-            /**
-             * Amount
-             * @description Signed fixed-precision decimal string.
-             */
-            amount: string;
-            /**
-             * Balance After
-             * @description Fixed-precision decimal string.
-             */
-            balance_after: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Id */
-            id: number;
-            /** Kind */
-            kind: string;
-            /** Note */
-            note: string;
-            /** Transaction Id */
-            transaction_id: number | null;
-            /** Vault Id */
-            vault_id: number | null;
-        };
         /** ActivityOut */
         ActivityOut: {
             /** Agent Id */
@@ -4359,13 +4107,6 @@ export interface components {
             severity: string;
             /** Summary */
             summary: string;
-        };
-        /** ActivityPageOut */
-        ActivityPageOut: {
-            /** Items */
-            items: components["schemas"]["ActivityItemOut"][];
-            /** Next Cursor */
-            next_cursor: number | null;
         };
         /** AddWalletNonceRequest */
         AddWalletNonceRequest: {
@@ -5154,22 +4895,6 @@ export interface components {
             /** File */
             file: string;
         };
-        /** CandlePoint */
-        CandlePoint: {
-            /** Close */
-            close: number;
-            /** High */
-            high: number;
-            /** Low */
-            low: number;
-            /** Open */
-            open: number;
-            /**
-             * Timestamp
-             * Format: date-time
-             */
-            timestamp: string;
-        };
         /** CohortCreateRequest */
         CohortCreateRequest: {
             /**
@@ -5462,58 +5187,6 @@ export interface components {
             /** Trading Account Id */
             trading_account_id?: number | null;
         };
-        /** DepositQuoteOut */
-        DepositQuoteOut: {
-            /**
-             * Amount
-             * @description Fixed-precision decimal string.
-             */
-            amount: string;
-            /**
-             * Estimated Shares
-             * @description Fixed-precision decimal string.
-             */
-            estimated_shares: string;
-            /** Performance Fee Bps */
-            performance_fee_bps: number;
-            /** Protocol Fee Share Bps */
-            protocol_fee_share_bps: number;
-            /**
-             * Quote Expires At
-             * Format: date-time
-             */
-            quote_expires_at: string;
-            /** Risk Acknowledgement */
-            risk_acknowledgement: string;
-            /**
-             * Share Price
-             * @description Fixed-precision decimal string.
-             */
-            share_price: string;
-            /** Vault Mode */
-            vault_mode: string;
-        };
-        /** DepositQuoteRequest */
-        DepositQuoteRequest: {
-            /**
-             * Amount
-             * @description Positive fixed-precision decimal string.
-             */
-            amount: string;
-        };
-        /** DepositRequest */
-        DepositRequest: {
-            /**
-             * Amount
-             * @description Positive fixed-precision decimal string.
-             */
-            amount: string;
-            /**
-             * Quoted Share Price
-             * @description The share price this deposit was quoted at. When present, the deposit is rejected if the live price drifted beyond the configured tolerance.
-             */
-            quoted_share_price?: string | null;
-        };
         /**
          * DetailError
          * @description FastAPI's default error body, returned wherever no V1 handler applies.
@@ -5705,7 +5378,7 @@ export interface components {
          * DiagnosticCheck
          * @enum {string}
          */
-        DiagnosticCheck: "cash" | "positions" | "orders_fills" | "shares" | "vault_total_shares" | "nav" | "paper_balances" | "fees" | "runtime_state";
+        DiagnosticCheck: "cash" | "positions" | "orders_fills" | "shares" | "vault_total_shares" | "nav" | "fees" | "runtime_state";
         /** DraftDeploymentCreate */
         DraftDeploymentCreate: {
             /** Agent Version Id */
@@ -6410,6 +6083,34 @@ export interface components {
             /** Mandate Version Id */
             mandate_version_id: number;
         };
+        /**
+         * LiveAgentAccount
+         * @description One configured live-testnet Lighter account, venue-derived only.
+         */
+        LiveAgentAccount: {
+            /** Agent Id */
+            agent_id: number;
+            /** Api Key Index */
+            api_key_index: number;
+            /** Configured */
+            configured: boolean;
+            /** Data Source */
+            data_source: string;
+            /** Environment */
+            environment: string;
+            /** Fills */
+            fills: number;
+            /** Freshness */
+            freshness: string;
+            /** Lighter Account Index */
+            lighter_account_index: number;
+            /** Open Orders */
+            open_orders: number;
+            /** Registration Status */
+            registration_status: string;
+            /** Unknown Or Stale */
+            unknown_or_stale: boolean;
+        };
         /** LiveAgentDetailOut */
         LiveAgentDetailOut: {
             /** Active Mandate Version Id */
@@ -6906,6 +6607,17 @@ export interface components {
             /** Version Number */
             version_number: number;
         };
+        /** LiveMarketplaceOut */
+        LiveMarketplaceOut: {
+            /** Agents */
+            agents: components["schemas"]["LiveAgentAccount"][];
+            /** Data Source */
+            data_source: string;
+            /** Environment */
+            environment: string;
+            /** Status */
+            status: string;
+        };
         /** LiveNotificationListOut */
         LiveNotificationListOut: {
             /** Notifications */
@@ -6974,6 +6686,89 @@ export interface components {
             strategy_version_id?: number | null;
             /** Submitted At */
             submitted_at?: string | null;
+        };
+        /**
+         * LiveOrderSubmitIn
+         * @description The durable-command inputs an authenticated caller supplies.
+         *
+         *     Decimal fields are accepted as strings so no float ever enters a money /
+         *     quantity value. Governance version ids and per-order risk caps are NOT
+         *     accepted here -- they are resolved from the agent's authoritative rows. The
+         *     idempotency key is supplied via the ``Idempotency-Key`` header, matching every
+         *     other mutating ``/v1/live`` command.
+         */
+        LiveOrderSubmitIn: {
+            /** Account Index */
+            account_index: number;
+            /** Api Key Index */
+            api_key_index: number;
+            /** Correlation Id */
+            correlation_id?: string | null;
+            /** Environment */
+            environment: string;
+            /**
+             * Expected Pre Position
+             * @default 0
+             */
+            expected_pre_position: string;
+            /** Expiry Ms */
+            expiry_ms: number;
+            /** Market */
+            market: string;
+            /** Market Index */
+            market_index: number;
+            /**
+             * Max Post Position
+             * @default 0
+             */
+            max_post_position: string;
+            /**
+             * Nonce
+             * @default 0
+             */
+            nonce: number;
+            /**
+             * Order Type
+             * @default marketable_limit
+             */
+            order_type: string;
+            /** Price */
+            price?: string | null;
+            /**
+             * Reduce Only
+             * @default false
+             */
+            reduce_only: boolean;
+            /** Requested Ts */
+            requested_ts: number;
+            /** Side */
+            side: string;
+            /** Size */
+            size: string;
+        };
+        /**
+         * LiveOrderSubmitOut
+         * @description The truthful, typed outcome of a live submission (never a synthetic ack).
+         */
+        LiveOrderSubmitOut: {
+            /** Dispatch State */
+            dispatch_state: string | null;
+            /** Duplicate */
+            duplicate: boolean;
+            /** Order Intent Id */
+            order_intent_id: number;
+            /** Order State */
+            order_state: string;
+            /** Reason */
+            reason: string | null;
+            /** Requested Ts */
+            requested_ts: number;
+            /** Requires Reconciliation */
+            requires_reconciliation: boolean;
+            /** Venue Order Id */
+            venue_order_id: number;
+            /** Venue Order Id External */
+            venue_order_id_external: string | null;
         };
         /** LivePositionOut */
         LivePositionOut: {
@@ -8162,62 +7957,6 @@ export interface components {
              */
             next_cursor?: number | null;
         };
-        /** PaperBalanceOut */
-        PaperBalanceOut: {
-            /**
-             * Balance
-             * @description Fixed-precision decimal string.
-             */
-            balance: string;
-            /**
-             * Currency
-             * @default PAPER_USDC
-             * @constant
-             */
-            currency: "PAPER_USDC";
-            /**
-             * Initial Granted
-             * @description Whether the one-time initial paper grant has been applied.
-             */
-            initial_granted: boolean;
-        };
-        /** PaperGrantOut */
-        PaperGrantOut: {
-            /**
-             * Amount
-             * @description Fixed-precision decimal string.
-             */
-            amount: string;
-            /**
-             * Balance After
-             * @description Fixed-precision decimal string.
-             */
-            balance_after: string;
-            /** Entry Id */
-            entry_id: number;
-            /**
-             * Replayed
-             * @default false
-             */
-            replayed: boolean;
-            /** User Id */
-            user_id: number;
-        };
-        /** PaperGrantRequest */
-        PaperGrantRequest: {
-            /**
-             * Amount
-             * @description Positive fixed-precision decimal string.
-             */
-            amount: string;
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-            /** User Id */
-            user_id: number;
-        };
         /** PaperVaultCreate */
         PaperVaultCreate: {
             /**
@@ -8285,126 +8024,6 @@ export interface components {
             observed_at?: string | null;
             /** Price */
             price: number;
-        };
-        /** PortfolioOut */
-        PortfolioOut: {
-            /**
-             * Currency
-             * @default PAPER_USDC
-             * @constant
-             */
-            currency: "PAPER_USDC";
-            /**
-             * Paper Balance
-             * @description Fixed-precision decimal string.
-             */
-            paper_balance: string;
-            summary: components["schemas"]["PortfolioSummaryOut"];
-            /** Vaults */
-            vaults: components["schemas"]["PortfolioVaultRowOut"][];
-        };
-        /**
-         * PortfolioSummaryOut
-         * @description Server-computed aggregates; see ``vaults/portfolio.py`` for formulas.
-         *
-         *     ``current_value``, ``profit``, ``return_fraction`` and ``unrealized_pnl``
-         *     are null together whenever any currently held vault is unpriced -- a
-         *     partial sum would understate the truth, so nothing is ever silently
-         *     treated as zero. ``total_deposited`` and ``realized_pnl`` need no live
-         *     price. All monetary fields are null when the investor has never held a
-         *     vault position at all.
-         */
-        PortfolioSummaryOut: {
-            /**
-             * Current Value
-             * @description Fixed-precision decimal string.
-             */
-            current_value: string | null;
-            /**
-             * Fees Paid Estimate
-             * @description Fixed-precision decimal string. Settled performance fees pro-rated by the investor's current share balance against each accrual's snapshotted total shares -- an estimate, exact only when that balance is unchanged since settlement.
-             */
-            fees_paid_estimate: string;
-            /** Held Vault Count */
-            held_vault_count: number;
-            /**
-             * Profit
-             * @description Fixed-precision decimal string.
-             */
-            profit: string | null;
-            /**
-             * Realized Pnl
-             * @description Fixed-precision decimal string.
-             */
-            realized_pnl: string | null;
-            /**
-             * Return Fraction
-             * @description Fixed-precision decimal string.
-             */
-            return_fraction: string | null;
-            /**
-             * Total Deposited
-             * @description Fixed-precision decimal string.
-             */
-            total_deposited: string | null;
-            /** Unpriced Vault Count */
-            unpriced_vault_count: number;
-            /**
-             * Unrealized Pnl
-             * @description Fixed-precision decimal string.
-             */
-            unrealized_pnl: string | null;
-        };
-        /** PortfolioVaultDetailOut */
-        PortfolioVaultDetailOut: {
-            account: components["schemas"]["PortfolioVaultRowOut"];
-            vault: components["schemas"]["PublicVaultOut"];
-        };
-        /** PortfolioVaultRowOut */
-        PortfolioVaultRowOut: {
-            /**
-             * Average Entry Share Price
-             * @description Fixed-precision decimal string.
-             */
-            average_entry_share_price: string;
-            /**
-             * Nav Status
-             * @enum {string}
-             */
-            nav_status: "complete" | "unavailable";
-            /**
-             * Share Price
-             * @description Null while NAV is unavailable.
-             */
-            share_price: string | null;
-            /**
-             * Shares
-             * @description Fixed-precision decimal string.
-             */
-            shares: string;
-            /**
-             * Total Deposited
-             * @description Fixed-precision decimal string.
-             */
-            total_deposited: string;
-            /**
-             * Total Withdrawn
-             * @description Fixed-precision decimal string.
-             */
-            total_withdrawn: string;
-            /**
-             * Value
-             * @description Null while NAV is unavailable.
-             */
-            value: string | null;
-            /** Vault Id */
-            vault_id: number;
-            /** Vault Mode */
-            vault_mode: string;
-            /** Vault Name */
-            vault_name: string;
-            /** Vault Status */
-            vault_status: string;
         };
         /** PositionOut */
         PositionOut: {
@@ -9433,290 +9052,6 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** StrategyCandlesOut */
-        StrategyCandlesOut: {
-            /** Candles */
-            candles: components["schemas"]["CandlePoint"][];
-            /** Coin */
-            coin: string;
-            /** Interval */
-            interval: string;
-            /** Source */
-            source: string;
-        };
-        /** StrategyDetailOut */
-        StrategyDetailOut: {
-            /** Drivers */
-            drivers: components["schemas"]["StrategyDriver"][];
-            /** History */
-            history: components["schemas"]["StrategyHistoryPoint"][];
-            strategy: components["schemas"]["StrategyMarketplaceOut"];
-            /** Trades */
-            trades: components["schemas"]["StrategyTrade"][];
-        };
-        /** StrategyDriver */
-        StrategyDriver: {
-            /** Account Value Usd */
-            account_value_usd: number;
-            /** Address */
-            address: string;
-            /** Cluster Id */
-            cluster_id: string;
-            /** Conviction */
-            conviction: number;
-            /** Copyability Score */
-            copyability_score: number;
-            /** Label */
-            label: string;
-            /** Leverage Safety */
-            leverage_safety: number;
-            /** Notional Usd */
-            notional_usd: number;
-            /** Score Confidence */
-            score_confidence: number;
-            /** Side */
-            side: string;
-            /** Skill Score */
-            skill_score: number;
-            /** Visibility Confidence */
-            visibility_confidence: number;
-            /** Wallet Id */
-            wallet_id: number;
-        };
-        /** StrategyFeeRequest */
-        StrategyFeeRequest: {
-            /** Basis Usd */
-            basis_usd: number;
-            /** Fee Type */
-            fee_type: string;
-            /** Rate Bps */
-            rate_bps: number;
-            /**
-             * Reference
-             * @default
-             */
-            reference: string;
-            /**
-             * Venue
-             * @default
-             */
-            venue: string;
-        };
-        /** StrategyHistoryPoint */
-        StrategyHistoryPoint: {
-            /** Confidence High */
-            confidence_high: number;
-            /** Confidence Low */
-            confidence_low: number;
-            /** Contributing Wallets */
-            contributing_wallets: number;
-            /** Data Coverage */
-            data_coverage: number;
-            /** Effective Voices */
-            effective_voices: number;
-            /** Execution Cost Usd */
-            execution_cost_usd: number;
-            /** Expected Cost Bps */
-            expected_cost_bps: number;
-            /** Funding Cost Usd */
-            funding_cost_usd: number;
-            /** Gross Nav */
-            gross_nav: number;
-            /** Hold Nav */
-            hold_nav: number;
-            /** Independent Clusters */
-            independent_clusters: number;
-            /** Model Version */
-            model_version: string;
-            /** Nav */
-            nav: number;
-            /** Price */
-            price: number;
-            /** Raw Verdict */
-            raw_verdict: number;
-            /** Signal Age Seconds */
-            signal_age_seconds: number | null;
-            /** Signal Reason */
-            signal_reason: string;
-            /** Target Allocation */
-            target_allocation: number;
-            /**
-             * Timestamp
-             * Format: date-time
-             */
-            timestamp: string;
-            /** Turnover */
-            turnover: number;
-            /** Visibility Confidence */
-            visibility_confidence: number;
-        };
-        /** StrategyListingCreateRequest */
-        StrategyListingCreateRequest: {
-            /** Capacity Usd */
-            capacity_usd?: number | null;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /**
-             * Execution Fee Bps
-             * @default 0
-             */
-            execution_fee_bps: number;
-            /**
-             * Featured
-             * @default false
-             */
-            featured: boolean;
-            /**
-             * Management Fee Bps Annual
-             * @default 0
-             */
-            management_fee_bps_annual: number;
-            /**
-             * Minimum Allocation Usd
-             * @default 100
-             */
-            minimum_allocation_usd: number;
-            /** Name */
-            name: string;
-            /** Paper Vault Id */
-            paper_vault_id: number;
-            /**
-             * Performance Fee Bps
-             * @default 1000
-             */
-            performance_fee_bps: number;
-            /**
-             * Risk Tier
-             * @default balanced
-             */
-            risk_tier: string;
-            /** Slug */
-            slug: string;
-            /**
-             * Status
-             * @default paper
-             */
-            status: string;
-        };
-        /** StrategyMarketplaceOut */
-        StrategyMarketplaceOut: {
-            /** Capacity Usd */
-            capacity_usd: number | null;
-            /** Coin */
-            coin: string;
-            /** Confidence High */
-            confidence_high: number;
-            /** Confidence Low */
-            confidence_low: number;
-            /** Contributing Wallets */
-            contributing_wallets: number;
-            /** Current Allocation */
-            current_allocation: number;
-            /** Data Coverage */
-            data_coverage: number;
-            /** Description */
-            description: string;
-            /** Disclaimer */
-            disclaimer: string;
-            /** Effective Voices */
-            effective_voices: number;
-            /** Expected Cost Bps */
-            expected_cost_bps: number;
-            /** Featured */
-            featured: boolean;
-            /** Fees */
-            fees: {
-                [key: string]: unknown;
-            };
-            /** Gross Return Pct */
-            gross_return_pct: number;
-            /** Hold Return Pct */
-            hold_return_pct: number;
-            /** Independent Clusters */
-            independent_clusters: number;
-            /** Max Drawdown Pct */
-            max_drawdown_pct: number;
-            /** Min Effective Voices */
-            min_effective_voices: number;
-            /** Minimum Allocation Usd */
-            minimum_allocation_usd: number;
-            /** Model Version */
-            model_version: string;
-            /** Modeled Costs */
-            modeled_costs: {
-                [key: string]: unknown;
-            };
-            /** Name */
-            name: string;
-            /** Nav */
-            nav: number | null;
-            /** Observations */
-            observations: number;
-            /** Paper */
-            paper: boolean;
-            /** Return Pct */
-            return_pct: number;
-            /** Risk Tier */
-            risk_tier: string;
-            /** Signal Age Seconds */
-            signal_age_seconds: number | null;
-            /** Signal Reason */
-            signal_reason: string;
-            /** Slug */
-            slug: string;
-            /** Status */
-            status: string;
-            /** Strategy Id */
-            strategy_id: number;
-            /** Track Days */
-            track_days: number;
-            /** Turnover */
-            turnover: number;
-            /** Visibility Confidence */
-            visibility_confidence: number;
-            /** Vs Hold Pct */
-            vs_hold_pct: number;
-        };
-        /**
-         * StrategyTrade
-         * @description One allocation change, derived from consecutive snapshots. Newest first.
-         */
-        StrategyTrade: {
-            /** Action */
-            action: string;
-            /** Contributing Wallets */
-            contributing_wallets: number;
-            /** Delta Allocation */
-            delta_allocation: number;
-            /** Effective Voices */
-            effective_voices: number;
-            /** Entry Price */
-            entry_price: number | null;
-            /** Execution Cost Usd */
-            execution_cost_usd: number;
-            /** From Allocation */
-            from_allocation: number;
-            /** Nav */
-            nav: number;
-            /** Notional Usd */
-            notional_usd: number;
-            /** Price */
-            price: number;
-            /** Realized Pnl Usd */
-            realized_pnl_usd: number;
-            /** Side */
-            side: string;
-            /**
-             * Timestamp
-             * Format: date-time
-             */
-            timestamp: string;
-            /** To Allocation */
-            to_allocation: number;
-        };
         /** StreamTicketOut */
         StreamTicketOut: {
             /** Expires In Seconds */
@@ -10114,46 +9449,6 @@ export interface components {
          * @enum {string}
          */
         VaultStatus: "draft" | "active" | "paused" | "closing" | "closed";
-        /** VaultTransactionOut */
-        VaultTransactionOut: {
-            /** Asset */
-            asset: string;
-            /**
-             * Asset Amount
-             * @description Fixed-precision decimal string.
-             */
-            asset_amount: string;
-            /** Completed At */
-            completed_at: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Id */
-            id: number;
-            /**
-             * Replayed
-             * @default false
-             */
-            replayed: boolean;
-            /**
-             * Share Amount
-             * @description Fixed-precision decimal string.
-             */
-            share_amount: string;
-            /**
-             * Share Price
-             * @description Fixed-precision decimal string.
-             */
-            share_price: string;
-            /** Status */
-            status: string;
-            /** Transaction Type */
-            transaction_type: string;
-            /** Vault Id */
-            vault_id: number;
-        };
         /** VenueComparisonResponse */
         VenueComparisonResponse: {
             /** Base Asset */
@@ -10353,67 +9648,6 @@ export interface components {
              * @default 0.75
              */
             visibility_confidence: number;
-        };
-        /** WithdrawalQuoteOut */
-        WithdrawalQuoteOut: {
-            /**
-             * Available Liquidity
-             * @description The vault's simulated cash. Paper-only observability; not a liquidity promise and never one live mode may inherit.
-             */
-            available_liquidity: string;
-            /**
-             * Estimated Amount
-             * @description Fixed-precision decimal string.
-             */
-            estimated_amount: string;
-            /**
-             * Fee
-             * @description Fixed-precision decimal string. Always 0 in paper V1.
-             */
-            fee: string;
-            /**
-             * Quote Expires At
-             * Format: date-time
-             */
-            quote_expires_at: string;
-            /**
-             * Share Price
-             * @description Fixed-precision decimal string.
-             */
-            share_price: string;
-            /**
-             * Shares To Burn
-             * @description Fixed-precision decimal string.
-             */
-            shares_to_burn: string;
-        };
-        /** WithdrawalQuoteRequest */
-        WithdrawalQuoteRequest: {
-            /**
-             * Shares
-             * @description Positive fixed-precision decimal string of shares.
-             */
-            shares?: string | null;
-            /**
-             * Withdraw All
-             * @description Withdraw the entire share balance.
-             * @default false
-             */
-            withdraw_all: boolean;
-        };
-        /** WithdrawalRequest */
-        WithdrawalRequest: {
-            /**
-             * Shares
-             * @description Positive fixed-precision decimal string of shares.
-             */
-            shares?: string | null;
-            /**
-             * Withdraw All
-             * @description Withdraw the entire share balance.
-             * @default false
-             */
-            withdraw_all: boolean;
         };
         /** AlertOut */
         app__schemas__AlertOut: {
@@ -13140,14 +12374,9 @@ export interface operations {
             };
         };
     };
-    list_strategies_marketplace_strategies_get: {
+    list_live_accounts_marketplace_strategies_get: {
         parameters: {
-            query?: {
-                status?: string | null;
-                featured?: boolean | null;
-                /** @description return|drawdown|track_record|featured */
-                sort_by?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -13160,61 +12389,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StrategyMarketplaceOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["LiveMarketplaceOut"];
                 };
             };
         };
     };
-    create_listing_marketplace_strategies_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-admin-token"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StrategyListingCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    strategy_detail_marketplace_strategies__strategy_id__get: {
+    live_account_detail_marketplace_strategies__agent_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                strategy_id: number;
+                agent_id: number;
             };
             cookie?: never;
         };
@@ -13226,109 +12411,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StrategyMarketplaceOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    strategy_candle_series_marketplace_strategies__strategy_id__candles_get: {
-        parameters: {
-            query?: {
-                interval?: string;
-                days?: number;
-            };
-            header?: never;
-            path: {
-                strategy_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StrategyCandlesOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    strategy_full_detail_marketplace_strategies__strategy_id__detail_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                strategy_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StrategyDetailOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    record_fee_marketplace_strategies__strategy_id__fees_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-admin-token"?: string | null;
-            };
-            path: {
-                strategy_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StrategyFeeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LiveAgentAccount"];
                 };
             };
             /** @description Validation Error */
@@ -14561,61 +13644,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    admin_paper_grant_endpoint_v1_admin_paper_grants_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization?: string | null;
-                "X-Admin-Token"?: string | null;
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PaperGrantRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaperGrantOut"];
                 };
             };
             /** @description Validation failed. Either shape, depending on the failing check. */
@@ -19151,6 +18179,60 @@ export interface operations {
             };
         };
     };
+    submit_live_order_v1_live_execution_orders_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveOrderSubmitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveOrderSubmitOut"];
+                };
+            };
+            /** @description Validation failed. Either shape, depending on the failing check. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Mutation rate limit exceeded (process-level limiter). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+        };
+    };
     notification_readiness_v1_live_notification_readiness_get: {
         parameters: {
             query?: {
@@ -19484,171 +18566,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    get_paper_balance_endpoint_v1_paper_balance_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaperBalanceOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    portfolio_endpoint_v1_portfolio_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PortfolioOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    portfolio_activity_endpoint_v1_portfolio_activity_get: {
-        parameters: {
-            query?: {
-                cursor?: number | null;
-                limit?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ActivityPageOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    portfolio_vault_endpoint_v1_portfolio_vaults__vault_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PortfolioVaultDetailOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
                 };
             };
             /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
@@ -20741,117 +19658,6 @@ export interface operations {
             };
         };
     };
-    deposit_quote_endpoint_v1_vaults__vault_id__deposit_quote_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DepositQuoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DepositQuoteOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    deposit_endpoint_v1_vaults__vault_id__deposits_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization?: string | null;
-                "Idempotency-Key": string;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DepositRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultTransactionOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
     configure_vault_fees_endpoint_v1_vaults__vault_id__fees_patch: {
         parameters: {
             query?: never;
@@ -20895,90 +19701,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    vault_nav_series_endpoint_v1_vaults__vault_id__nav_get: {
-        parameters: {
-            query?: {
-                interval?: string;
-                from?: string | null;
-                to?: string | null;
-            };
-            header?: never;
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NavSeriesOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    vault_performance_endpoint_v1_vaults__vault_id__performance_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultPerformanceOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
                 };
             };
             /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
@@ -21115,117 +19837,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VaultOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    withdrawal_quote_endpoint_v1_vaults__vault_id__withdrawal_quote_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WithdrawalQuoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WithdrawalQuoteOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    withdrawal_endpoint_v1_vaults__vault_id__withdrawals_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization?: string | null;
-                "Idempotency-Key": string;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WithdrawalRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultTransactionOut"];
                 };
             };
             /** @description Validation failed. Either shape, depending on the failing check. */

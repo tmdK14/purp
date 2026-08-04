@@ -53,7 +53,6 @@ from .vaults.invariants import (
     ZERO,
     _check_fee_splits,
     _check_nav_components,
-    _check_paper_balances,
     _check_vault_cash,
 )
 
@@ -65,7 +64,6 @@ class DiagnosticCheck(StrEnum):
     SHARES = "shares"
     VAULT_TOTAL_SHARES = "vault_total_shares"
     NAV = "nav"
-    PAPER_BALANCES = "paper_balances"
     FEES = "fees"
     RUNTIME_STATE = "runtime_state"
 
@@ -306,17 +304,6 @@ def _check_fees(session: Session, vault: Vault, *, period_key: str | None) -> li
     return findings
 
 
-def _check_paper_balances_diag(session: Session) -> list[Mismatch]:
-    """REUSED: ``invariants._check_paper_balances`` only selects PaperBalance
-    and PaperBalanceEntry rows and compares the cached total to the derived
-    ledger sum -- global (user-scoped, not vault-scoped) by construction."""
-    return [
-        _mismatch("PAPER_BALANCE_LEDGER_MISMATCH" if finding.check == "paper_balance_ledger" else "PAPER_BALANCE_NEGATIVE",
-                   DiagnosticCheck.PAPER_BALANCES, None, finding.message, **finding.details)
-        for finding in _check_paper_balances(session)
-    ]
-
-
 def _check_runtime_state(session: Session, vault: Vault) -> list[Mismatch]:
     """REIMPLEMENTED, purely by reading: ``VaultRiskState``'s own coherence
     rule (also asserted at the DB level by
@@ -381,9 +368,6 @@ def run_diagnostics(
     started = time.perf_counter()
     check_set = {DiagnosticCheck(item) for item in checks}
     findings: list[Mismatch] = []
-
-    if DiagnosticCheck.PAPER_BALANCES in check_set and scope == "global":
-        findings.extend(_check_paper_balances_diag(session))
 
     for vault in vaults:
         if DiagnosticCheck.CASH in check_set:

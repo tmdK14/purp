@@ -18,17 +18,24 @@ from sqlalchemy import create_engine, insert as sa_insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel
 
-from app import models as _legacy_models  # noqa: F401 - registers strategy_agents for FK resolution
+from app import models as _app_models  # noqa: F401 - registers strategy_agents for FK resolution
 from app.v1.models import (
     FeeAccrual,
     NavSnapshot,
-    PaperBalance,
-    PaperBalanceEntry,
     ReconciliationAlert,
 )
 
 
 API_ROOT = Path(__file__).resolve().parents[2]
+
+# The frozen paper-balance investor estate (paper_balances / paper_balance_entries)
+# was relocated out of the active app metadata to ``alembic/_legacy_models.py``
+# when the paper-balance investor runtime was removed. The tables still exist in
+# the migrated schema; import their migration-only definitions here (registering
+# them on ``SQLModel.metadata``) so these schema/constraint tests can reference
+# ``PaperBalance`` / ``PaperBalanceEntry`` and compare metadata against the DB.
+sys.path.insert(0, str(API_ROOT / "alembic"))
+from _legacy_models import PaperBalance, PaperBalanceEntry  # noqa: E402
 PHASE3_REVISION = "a1c4f7e93b20"
 PHASE4_REVISION = "b7e2a9c45d10"
 

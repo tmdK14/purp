@@ -369,7 +369,7 @@ def test_endpoint_does_not_mutate_domain_state(client):
         client, key="task14-no-mutate-1", scope="global",
         checks=[
             "cash", "positions", "orders_fills", "shares", "vault_total_shares",
-            "nav", "paper_balances", "fees", "runtime_state",
+            "nav", "fees", "runtime_state",
         ],
     )
     assert resp.status_code == 200, resp.text

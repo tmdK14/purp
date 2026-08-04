@@ -110,7 +110,6 @@ _GENERIC_ADMIN_CONTROL_BODY = {"reason": "forbidden-admin-sweep test reason", "c
 # not the generic `AdminControlRequest` shape (the pre-existing WS1
 # `admin_router` endpoints, and the `reconciliation/run` discriminated union).
 _BODY_OVERRIDES: dict[str, dict | None] = {
-    "/v1/admin/paper-grants": {"user_id": 1, "amount": "1.00"},
     "/v1/admin/vaults/{vault_id}/fees/settle": {
         "period_key": "forbidden-sweep-period",
         "period_start": "2024-01-01T00:00:00Z",
@@ -250,11 +249,11 @@ def test_admin_endpoint_enumeration_is_non_empty():
     missing = required_control_endpoints - set(ALL_ADMIN_ENDPOINTS)
     assert not missing, f"walked route table is missing expected admin controls: {missing}"
 
-    # And the pre-WS2 admin_router endpoints (paper-grants, fee
-    # settle/reverse, vault-accounting job, invariants, generic feature-flag
-    # override) are still swept too.
+    # And the pre-WS2 admin_router endpoints (fee settle/reverse,
+    # vault-accounting job, invariants, generic feature-flag override) are still
+    # swept too. (The paper-grants admin endpoint was removed with the
+    # paper-balance investor runtime.)
     required_legacy_endpoints = {
-        ("POST", "/v1/admin/paper-grants"),
         ("POST", "/v1/admin/vaults/{vault_id}/fees/settle"),
         ("POST", "/v1/admin/fee-accruals/{accrual_id}/reverse"),
         ("POST", "/v1/admin/jobs/vault-accounting/run"),

@@ -14,7 +14,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.config import settings
-from app.tests.test_phase4_deposits import auth, deposit, grant, world  # noqa: F401
+from app.tests._phase4_seed import auth, deposit, grant, world  # noqa: F401
 from app.tests.test_phase4_fees import NOW, PERIOD_START, configure, settle, vault_state
 from app.v1.errors import ErrorCode, V1Error
 from app.v1.models import FeeAccrual, VaultTransaction
@@ -54,33 +54,25 @@ def test_system_keys_all_carry_the_reserved_prefix():
         "SYS:fee:fee:0",           # case variant
     ],
 )
-def test_client_cannot_claim_a_system_key(world, hostile_key):
-    grant(world)
-    response = world.post(
-        f"/v1/vaults/{world.ids['vault_id']}/deposits",
-        headers=auth({"Idempotency-Key": hostile_key}),
-        json={"amount": "100"},
-    )
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-    with Session(world.engine) as session:
-        assert session.exec(select(VaultTransaction)).all() == []
+def test_client_cannot_claim_a_system_key(hostile_key):
+    """The shared ``_idempotency_key`` request guard (applied by every
+    state-changing V1 route) rejects any client-supplied key in the reserved
+    ``sys:`` namespace with a typed 422 before any handler runs."""
+    from app.v1.routes import _idempotency_key
+
+    with pytest.raises(V1Error) as caught:
+        _idempotency_key(hostile_key)
+    assert caught.value.status_code == 422
+    assert caught.value.code == ErrorCode.VALIDATION_ERROR
 
 
-def test_normal_client_keys_pass_the_reservation_guard(world):
-    """The ``sys:`` reservation must not over-reject ordinary keys. A normal key
-    is never bounced with the reserved-namespace 422; it reaches the endpoint,
-    which now refuses with the archival ``DEPOSITS_DISABLED`` (the deposit flow
-    that once returned 201 was removed with the paper estate)."""
-    grant(world)
+def test_normal_client_keys_pass_the_reservation_guard():
+    """The ``sys:`` reservation must not over-reject ordinary keys: a normal key
+    passes the guard unchanged and is handed to the route."""
+    from app.v1.routes import _idempotency_key
+
     for key in ("ordinary-key-1", "system-adjacent", "sys-without-colon-8chars"):
-        response = world.post(
-            f"/v1/vaults/{world.ids['vault_id']}/deposits",
-            headers=auth({"Idempotency-Key": key}),
-            json={"amount": "20"},
-        )
-        assert response.status_code == 409, (key, response.text)
-        assert response.json()["code"] == "DEPOSITS_DISABLED", (key, response.text)
+        assert _idempotency_key(key) == key
 
 
 # --- settlement and reversal write only sys:-prefixed transaction keys ------

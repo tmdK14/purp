@@ -18,11 +18,18 @@ import pytest
 from sqlalchemy import create_engine, insert as sa_insert, inspect, text
 from sqlmodel import Session, SQLModel
 
-from app import models as _legacy_models  # noqa: F401 - registers strategy_agents
-from app.v1.models import PaperBalance, PreciseNumeric, Vault
+from app import models as _app_models  # noqa: F401 - registers strategy_agents
+from app.v1.models import PreciseNumeric, Vault
 
 
 API_ROOT = Path(__file__).resolve().parents[2]
+
+# ``paper_balances`` was relocated out of the active app metadata to
+# ``alembic/_legacy_models.py`` when the paper-balance investor runtime was
+# removed; the table still exists in the migrated schema. Import its
+# migration-only definition here so this affinity test can reference it.
+sys.path.insert(0, str(API_ROOT / "alembic"))
+from _legacy_models import PaperBalance  # noqa: E402
 PHASE3_REVISION = "a1c4f7e93b20"
 PHASE4_REVISION = "b7e2a9c45d10"
 

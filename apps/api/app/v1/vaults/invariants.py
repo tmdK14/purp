@@ -29,8 +29,6 @@ from ..observability.metrics import ACCOUNTING_INVARIANT_FAILURES_TOTAL
 from ..models import (
     FeeAccrual,
     NavSnapshot,
-    PaperBalance,
-    PaperBalanceEntry,
     ReconciliationAlert,
     Vault,
     VaultAccount,
@@ -91,93 +89,6 @@ def _check_share_supply(session: Session, vault: Vault) -> list[InvariantFinding
                 expected=q(vault.total_shares), actual=total,
             )
         )
-    return findings
-
-
-def _check_paper_balances(session: Session) -> list[InvariantFinding]:
-    findings = []
-    rows = session.exec(select(PaperBalance)).all()
-    for row in rows:
-        if q(row.balance) < 0:
-            findings.append(
-                _finding(
-                    "paper_balance_nonnegative", None,
-                    "A paper balance is negative",
-                    user_id=row.user_id, balance=q(row.balance),
-                )
-            )
-        entries = session.exec(
-            select(PaperBalanceEntry.amount).where(
-                PaperBalanceEntry.user_id == row.user_id
-            )
-        ).all()
-        derived = ZERO
-        for amount in entries:
-            derived = q(add(derived, q(amount)))
-        if derived != q(row.balance):
-            findings.append(
-                _finding(
-                    "paper_balance_ledger", None,
-                    "A cached paper balance disagrees with its ledger",
-                    user_id=row.user_id, ledger=derived, cached=q(row.balance),
-                )
-            )
-    return findings
-
-
-def _paper_transactions(
-    session: Session, vault: Vault, transaction_type: str
-) -> list[VaultTransaction]:
-    rows = session.exec(
-        select(VaultTransaction).where(
-            VaultTransaction.vault_id == vault.id,
-            VaultTransaction.transaction_type == transaction_type,
-            VaultTransaction.status == "completed",
-        )
-    ).all()
-    return [row for row in rows if row.metadata_.get("paper") is True]
-
-
-def _check_flow_ledger(
-    session: Session,
-    vault: Vault,
-    *,
-    transaction_type: str,
-    entry_type: str,
-    check: str,
-    sign: int,
-) -> list[InvariantFinding]:
-    findings = []
-    for transaction in _paper_transactions(session, vault, transaction_type):
-        expected = q(transaction.asset_amount)
-        if transaction_type == "withdraw" and expected == 0:
-            continue  # zero payouts write no entry, deliberately
-        entries = session.exec(
-            select(PaperBalanceEntry).where(
-                PaperBalanceEntry.entry_type == entry_type,
-                PaperBalanceEntry.reference_type == "vault_transaction",
-                PaperBalanceEntry.reference_id == transaction.id,
-            )
-        ).all()
-        if len(entries) != 1:
-            findings.append(
-                _finding(
-                    check, vault.id,
-                    f"A completed {transaction_type} has {len(entries)} ledger entries",
-                    transaction_id=transaction.id,
-                )
-            )
-            continue
-        moved = q(entries[0].amount)
-        wanted = expected if sign > 0 else q(neg(expected))
-        if moved != wanted:
-            findings.append(
-                _finding(
-                    check, vault.id,
-                    f"A completed {transaction_type} moved the wrong amount",
-                    transaction_id=transaction.id, expected=wanted, actual=moved,
-                )
-            )
     return findings
 
 
@@ -330,23 +241,8 @@ def run_invariant_checks(
 ) -> list[InvariantFinding]:
     """Run every check, returning findings (empty means the books balance)."""
     findings: list[InvariantFinding] = []
-    findings.extend(_check_paper_balances(session))
     for vault in _paper_vaults(session, vault_id):
         findings.extend(_check_share_supply(session, vault))
-        findings.extend(
-            _check_flow_ledger(
-                session, vault,
-                transaction_type="deposit", entry_type="deposit_debit",
-                check="deposit_debited_once", sign=-1,
-            )
-        )
-        findings.extend(
-            _check_flow_ledger(
-                session, vault,
-                transaction_type="withdraw", entry_type="withdrawal_credit",
-                check="withdrawal_credited_once", sign=1,
-            )
-        )
         findings.extend(_check_investor_value(session, vault, now=now))
         findings.extend(_check_nav_components(session, vault))
         findings.extend(_check_vault_cash(session, vault))

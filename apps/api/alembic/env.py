@@ -17,10 +17,18 @@ from sqlmodel import SQLModel
 
 # `alembic` may be invoked from anywhere; make `app` importable regardless.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# ...and make this alembic directory importable so the migration-only
+# ``_legacy_models`` module (frozen paper estate) can be imported below.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.config import settings  # noqa: E402
 from app import models  # noqa: E402,F401  (registers every table on the metadata)
 from app.trading import models as trading_models  # noqa: E402,F401  (live-trading domain tables)
+# Frozen paper-balance investor estate (paper_balances / paper_balance_entries).
+# These tables are retained inert for audit; their definitions live outside the
+# active app metadata (see the module docstring) and are registered here so
+# Alembic history/compare still accounts for them without any app runtime import.
+import _legacy_models  # noqa: E402,F401
 
 config = context.config
 if config.config_file_name is not None:

@@ -211,7 +211,7 @@ def _drive_the_app_to_exercise_labels(client: TestClient) -> None:
     client.get("/v1/vaults/999999999/nav")
     client.get("/v1/runtime/heartbeat")
     client.get("/totally/unknown/route/xyz")
-    client.get("/v1/admin/paper-grants")
+    client.get("/v1/admin/accounting/invariants")
 
     # Direct helper/metric calls to guarantee every bounded label gets at
     # least one observed value from *this* test run, independent of what

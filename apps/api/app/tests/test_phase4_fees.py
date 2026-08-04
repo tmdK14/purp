@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 
 from app.config import settings
 from app.tests.conftest import assert_vault_invariants
-from app.tests.test_phase4_deposits import auth, deposit, grant, world  # noqa: F401
+from app.tests._phase4_seed import auth, deposit, grant, world  # noqa: F401
 from app.tests.test_phase4_nav import install_market, market_row
 from app.v1.errors import ErrorCode, V1Error
 from app.v1.models import FeeAccrual, NavSnapshot, Vault, VaultTransaction
@@ -372,7 +372,7 @@ def test_a_new_investor_generation_resets_the_high_water_mark(world):
     must reset the mark to 1.00; profit to 1050 (price 1.05, BELOW the old
     1.08 mark) accrues 0.05 x 1000 x 20% = 10 and settles exactly that.
     """
-    from app.tests.test_phase4_withdrawals import withdraw
+    from app.tests._phase4_seed import withdraw
 
     configure(world, cash="1100")
     settle(world, key="fee:1")

@@ -371,30 +371,6 @@ def test_require_available_increments_nav_unavailable_and_raises(session):
     assert after == before + 1
 
 
-# --- Deposits (v1/vaults/deposits.py) ---------------------------------------
-
-
-def test_paper_deposit_ledger_is_archived_and_refuses(session):
-    """Plan 1 archived the paper balance ledger and the paper deposit path, so
-    the ``execute_deposit`` instrumentation site no longer runs: a deposit can
-    never mutate the ledger and ``DEPOSITS_TOTAL`` is never incremented. The two
-    former success/failure counter tests collapse to this single typed refusal
-    at the ledger mutation a deposit would perform -- ``debit`` refuses with
-    ``EXECUTION_DISABLED`` -- and the counter stays at zero."""
-    from app.v1.errors import V1Error
-    from app.v1.vaults import paper_balances
-
-    before = _count(obs_metrics.DEPOSITS_TOTAL, result="success")
-    with pytest.raises(V1Error) as raised:
-        paper_balances.debit(
-            session, user_id=1, amount=Decimal("100"),
-            entry_type="deposit_debit", idempotency_key="metrics-deposit-1",
-        )
-    assert raised.value.code.value == "EXECUTION_DISABLED"
-    after = _count(obs_metrics.DEPOSITS_TOTAL, result="success")
-    assert after == before
-
-
 # --- Accounting invariant failures (v1/vaults/invariants.py) ----------------
 
 

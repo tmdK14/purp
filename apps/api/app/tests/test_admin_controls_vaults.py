@@ -1,11 +1,12 @@
 """TDD coverage for admin controls 3-4 (Phase 6 WS2 Task 7): vault deposits close/open.
 
-Close/open toggle the vault-local ``deposits_enabled`` flag. Plan 1 archived the
-paper deposit path (the ``/v1/vaults/{id}/deposits`` endpoint now refuses
-unconditionally with ``DEPOSITS_DISABLED``) and removed the global
-``PAPER_DEPOSITS`` emergency flag together with the ``effective_deposits_available``
-field, so the surviving coverage is the vault-local control itself: its state
-change, idempotency, reason validation, audit, and admin-principal gating.
+Close/open toggle the vault-local ``deposits_enabled`` flag. The paper-balance
+investor deposit endpoint (``/v1/vaults/{id}/deposits``) was removed entirely
+with the paper-balance investor runtime (an investor deposit attempt now 404s),
+and the global ``PAPER_DEPOSITS`` emergency flag together with the
+``effective_deposits_available`` field were removed earlier, so the surviving
+coverage is the vault-local control itself: its state change, idempotency,
+reason validation, audit, and admin-principal gating.
 """
 from __future__ import annotations
 
@@ -189,10 +190,10 @@ def _body(reason: str = VALID_REASON, confirm: bool = True) -> dict:
 
 
 def _investor_deposit_attempt(client, vault_id: int, *, key: str):
-    # Plan 1 archived the paper balance ledger (credit/debit refuse), so no
-    # balance is seeded: the deposit endpoint refuses unconditionally before it
-    # would ever price a mint. A valid investor bearer is still minted so the
-    # request reaches the endpoint's typed refusal rather than an auth error.
+    # The paper-balance investor deposit endpoint was removed with the
+    # paper-balance investor runtime, so this request now hits a route that no
+    # longer exists (404). A valid investor bearer is still minted so the 404 is
+    # a genuine "route removed", not an auth rejection at a surviving route.
     raw = "investor-" + secrets.token_urlsafe(24)
     with Session(client.engine) as session:
         _get_or_create_user(session, INVESTOR)
@@ -230,11 +231,11 @@ def test_close_then_deposit_attempt_is_rejected(client):
         vault = session.get(Vault, vault_id)
         assert vault.deposits_enabled is False
 
-    # Plan 1: the paper deposit path is archived, so a deposit is refused
-    # unconditionally with DEPOSITS_DISABLED regardless of the vault-local flag.
+    # The paper-balance investor deposit endpoint was removed entirely, so an
+    # investor deposit attempt now hits a nonexistent route (404) regardless of
+    # the admin vault-local deposits flag.
     deposit_resp = _investor_deposit_attempt(client, vault_id, key="task7-deposit-after-close")
-    assert deposit_resp.status_code == 409, deposit_resp.text
-    assert deposit_resp.json()["code"] == "DEPOSITS_DISABLED"
+    assert deposit_resp.status_code == 404, deposit_resp.text
 
 
 def test_open_returns_local_deposits_enabled(client):

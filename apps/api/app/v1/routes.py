@@ -44,7 +44,6 @@ from .models import (
     AgentVersion,
     Fill,
     Order,
-    PaperBalanceEntry,
     Position,
     RiskDecision,
     TradeIntent,
@@ -55,7 +54,6 @@ from .models import (
 )
 from .models import ReadinessRun
 from .money import parse_money, qs
-from .vaults import paper_balances
 from .readiness import readiness_run_out
 from .redaction import contains_secret
 from .runtime_telemetry import public_trade_intents_statement
@@ -117,10 +115,7 @@ from .schemas import (
     FeeSettleRequest,
     InvariantFindingOut,
     InvariantReportOut,
-    PaperBalanceOut,
     VaultFeeConfigRequest,
-    PaperGrantOut,
-    PaperGrantRequest,
     PublicVaultOut,
     ReadinessRunOut,
     StreamTicketOut,
@@ -1006,91 +1001,6 @@ def get_owner_risk_state_endpoint(
     return _owner_risk_state_out(vault.id, state)
 
 
-@router.get(
-    "/paper-balance",
-    response_model=PaperBalanceOut,
-    summary="Read the caller's paper USDC balance",
-    description=(
-        "Simulated balance only; it has no monetary value. While paper deposits "
-        "are enabled, the first read applies the one-time initial grant."
-    ),
-)
-def get_paper_balance_endpoint(
-    response: Response,
-    principal: Principal = Depends(require_principal),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:read")
-    # An authenticated balance must never be served from a shared cache.
-    response.headers["Cache-Control"] = "private, no-store"
-    user = get_or_create_user(session, principal.address)
-    balance = paper_balances.ensure_initial_grant(session, user.id)
-    granted = (
-        session.exec(
-            select(PaperBalanceEntry).where(
-                PaperBalanceEntry.user_id == user.id,
-                PaperBalanceEntry.entry_type == "initial_grant",
-            )
-        ).first()
-        is not None
-    )
-    session.commit()
-    return PaperBalanceOut(
-        balance=qs(balance.balance),
-        initial_granted=granted,
-    )
-
-
-@admin_router.post(
-    "/paper-grants",
-    response_model=PaperGrantOut,
-    summary="Grant paper USDC to a user",
-    description="Administrative simulated-balance grant. Audited and idempotent.",
-)
-def admin_paper_grant_endpoint(
-    request: PaperGrantRequest,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    if session.get(User, request.user_id) is None:
-        raise HTTPException(status_code=404, detail="user not found")
-    try:
-        amount = parse_money(request.amount)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    try:
-        entry = paper_balances.admin_grant(
-            session,
-            user_id=request.user_id,
-            amount=amount,
-            idempotency_key=idempotency_key,
-            note=request.note,
-            actor=admin.actor_id,
-        )
-    except V1Error as error:
-        if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
-            raise
-        entry_id = error.details.get("entry_id")
-        entry = session.get(PaperBalanceEntry, int(entry_id)) if entry_id else None
-        if entry is None:
-            raise
-        return PaperGrantOut(
-            entry_id=entry.id,
-            user_id=entry.user_id,
-            amount=qs(entry.amount),
-            balance_after=qs(entry.balance_after),
-            replayed=True,
-        )
-    session.commit()
-    return PaperGrantOut(
-        entry_id=entry.id,
-        user_id=entry.user_id,
-        amount=qs(entry.amount),
-        balance_after=qs(entry.balance_after),
-    )
-
-
 @router.post(
     "/agents/{agent_id}/stream-ticket",
     response_model=StreamTicketOut,
@@ -1411,10 +1321,10 @@ def get_vault_endpoint(
         admin is not None or (principal is not None and agent.owner_address == principal.address)
     ):
         return _vault_out(vault)
-    from .investor_routes import _public_vault_out
+    from .vaults.public_projection import public_vault_out
 
     response.headers["Cache-Control"] = "public, max-age=30"
-    return _public_vault_out(vault)
+    return public_vault_out(vault)
 
 
 @router.get(

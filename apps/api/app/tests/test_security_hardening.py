@@ -69,8 +69,19 @@ def client(monkeypatch):
     app.dependency_overrides.clear()
 
 
+# A stable authenticated admin route used purely as a protected-route fixture
+# (the former paper-grants admin endpoint was removed with the paper-balance
+# investor runtime). ``/v1/admin/vaults/{id}/fees/settle`` is gated by the same
+# ``require_admin_principal`` + idempotency guard and 404s on a missing vault.
+_ADMIN_ROUTE = "/v1/admin/vaults/999999/fees/settle"
+
+
 def _grant_body() -> dict:
-    return {"user_id": 999999, "amount": "10.00", "note": "task2"}
+    return {
+        "period_key": "fee:task2",
+        "period_start": "2026-07-01T00:00:00+00:00",
+        "period_end": "2026-07-31T00:00:00+00:00",
+    }
 
 
 def test_admin_token_compared_constant_time():
@@ -104,12 +115,12 @@ def test_optional_principal_admin_token_compared_constant_time():
 
 
 def test_admin_token_behavior_preserved(client):
-    """`/v1/admin/paper-grants` site (Phase 6 WS2 Task 3: now gated by
+    """A protected admin route (Phase 6 WS2 Task 3: gated by
     `require_admin_principal`, not the retired `require_principal` admin
     branch): correct token authorizes, wrong token is rejected with the
     generic non-revealing admin-auth failure."""
     correct = client.post(
-        "/v1/admin/paper-grants",
+        _ADMIN_ROUTE,
         json=_grant_body(),
         headers={
             "X-Admin-Token": ADMIN_TOKEN,
@@ -117,14 +128,14 @@ def test_admin_token_behavior_preserved(client):
         },
     )
     # Reaches the handler past the admin gate; fails later only because the
-    # target user does not exist.
+    # target vault does not exist.
     assert correct.status_code == 404, correct.text
-    assert correct.json()["detail"] == "user not found"
+    assert correct.json()["detail"] == "vault not found"
 
     # A wrong token never reaches the handler at all -- require_admin_principal
     # itself rejects it, with the same body as every other admin-auth failure.
     wrong = client.post(
-        "/v1/admin/paper-grants",
+        _ADMIN_ROUTE,
         json=_grant_body(),
         headers={
             "X-Admin-Token": "not-the-admin-token",
@@ -149,7 +160,7 @@ def test_admin_token_never_authorizes_when_unset(client, monkeypatch):
 
     for header_value in (ADMIN_TOKEN, "not-the-admin-token"):
         response = client.post(
-            "/v1/admin/paper-grants",
+            _ADMIN_ROUTE,
             json=_grant_body(),
             headers={
                 "X-Admin-Token": header_value,
@@ -160,7 +171,7 @@ def test_admin_token_never_authorizes_when_unset(client, monkeypatch):
         assert response.json()["detail"] == "admin endpoint disabled (no token configured)"
 
     empty = client.post(
-        "/v1/admin/paper-grants",
+        _ADMIN_ROUTE,
         json=_grant_body(),
         headers={"X-Admin-Token": "", "Idempotency-Key": "task2-admin-grant-empty"},
     )

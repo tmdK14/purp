@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from app.config import settings
 from app.jobs import vault_accounting
-from app.tests.test_phase4_deposits import deposit, grant, world  # noqa: F401
+from app.tests._phase4_seed import deposit, grant, world  # noqa: F401
 from app.tests.test_phase4_fees import set_cash
 from app.v1.models import FeeAccrual, NavSnapshot, ReconciliationAlert, Vault
 from app.v1.money import q

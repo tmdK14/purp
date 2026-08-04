@@ -1447,7 +1447,7 @@ def _reconciliation_run_apply(
         "required and a missing one 422s rather than ever widening to "
         "`global`) and `checks` (a bounded subset of `cash`, `positions`, "
         "`orders_fills`, `shares`, `vault_total_shares`, `nav`, "
-        "`paper_balances`, `fees`, `runtime_state`; only the requested checks "
+        "`fees`, `runtime_state`; only the requested checks "
         "run). READ-ONLY with respect to domain and accounting state: the "
         "only writes this endpoint makes are the framework's audit event and "
         "idempotency record. `dry_run` defaults to, and is pinned at, `true` "

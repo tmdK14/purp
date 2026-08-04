@@ -8,7 +8,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.config import settings
-from app.tests.test_phase4_deposits import world  # noqa: F401
+from app.tests._phase4_seed import world  # noqa: F401
 from app.tests.test_phase4_fees import NOW, configure, settle, vault_state
 from app.v1.models import FeeAccrual
 from app.v1.money import q
@@ -107,7 +107,7 @@ def test_periods_lists_settlements_and_reversals(world, owner_auth, monkeypatch)
 
 
 def test_a_stranger_gets_404(world):
-    from app.tests.test_phase4_deposits import auth
+    from app.tests._phase4_seed import auth
 
     configure(world, cash="1100")
     response = world.get(

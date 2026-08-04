@@ -28,7 +28,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from app.models import AuditEvent, PaperVault, PaperVaultSnapshot
-from app.v1.models import AgentVersion, PaperBalance, PaperBalanceEntry
+from app.v1.models import AgentVersion
 
 from .execution import (
     BalanceSnapshot,
@@ -230,8 +230,6 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
 # inserts, no edits, no deletes. Reads are unaffected. The tables are NOT
 # dropped; only application (ORM) writes are refused, at flush time.
 ARCHIVED_MODELS: tuple[type, ...] = (
-    PaperBalance,
-    PaperBalanceEntry,
     PaperVault,
     PaperVaultSnapshot,
 )

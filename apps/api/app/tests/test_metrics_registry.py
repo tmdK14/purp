@@ -186,7 +186,7 @@ def test_endpoint_group_for_missing_route_collapses_to_other():
 
 def test_endpoint_group_for_runtime_and_admin():
     assert obs_metrics.endpoint_group_for(_FakeRequest("/v1/runtime/heartbeat")) == "runtime"
-    assert obs_metrics.endpoint_group_for(_FakeRequest("/v1/admin/paper-grants")) == "admin"
+    assert obs_metrics.endpoint_group_for(_FakeRequest("/v1/admin/accounting/invariants")) == "admin"
 
 
 # --- status_class_for ---------------------------------------------------

@@ -34,7 +34,7 @@ from app.models import (
 )
 from app.services.auth import _hash
 from app.trading.models.immutability import ARCHIVED_MODELS, ArchivedRecordError
-from app.v1.models import PaperBalance, User
+from app.v1.models import User
 
 
 def _engine():
@@ -76,22 +76,16 @@ def _seed_snapshot(engine, vault_id: int) -> None:
 
 def test_archived_registry_covers_the_paper_estate():
     names = {model.__name__ for model in ARCHIVED_MODELS}
-    assert names == {
-        "PaperBalance", "PaperBalanceEntry", "PaperVault", "PaperVaultSnapshot",
-    }
+    # The paper-balance investor estate (PaperBalance / PaperBalanceEntry) was
+    # removed from the running product and relocated to migration-only legacy
+    # models, so it is no longer part of the ORM archival guard. The paper/shadow
+    # marketplace vault estate remains archived read-only.
+    assert names == {"PaperVault", "PaperVaultSnapshot"}
 
 
 # --------------------------------------------------------------------------- #
 # ORM guard: insert / update / delete are refused
 # --------------------------------------------------------------------------- #
-
-def test_orm_insert_of_paper_balance_is_refused():
-    engine = _engine()
-    with Session(engine) as session:
-        session.add(PaperBalance(user_id=1, balance=Decimal("0")))
-        with pytest.raises(ArchivedRecordError):
-            session.flush()
-
 
 def test_orm_insert_of_paper_vault_snapshot_is_refused():
     engine = _engine()
@@ -275,7 +269,10 @@ def test_vault_creation_endpoint_refuses():
         _clear_overrides()
 
 
-def test_paper_deposit_and_withdrawal_endpoints_refuse():
+def test_paper_deposit_and_withdrawal_endpoints_are_removed():
+    """The paper-balance investor deposit/withdrawal endpoints were removed with
+    the paper-balance investor runtime: the routes no longer exist, so they
+    return 404 (not a 409 archival refusal)."""
     engine = _engine()
     _seed_owner_and_agent(engine)  # seeds the investor's wallet session
     client = _client(engine)
@@ -288,8 +285,7 @@ def test_paper_deposit_and_withdrawal_endpoints_refuse():
             },
             json={"amount": "100"},
         )
-        assert deposit.status_code == 409
-        assert deposit.json()["code"] == "DEPOSITS_DISABLED"
+        assert deposit.status_code == 404
 
         withdrawal = client.post(
             "/v1/vaults/1/withdrawals",
@@ -299,8 +295,7 @@ def test_paper_deposit_and_withdrawal_endpoints_refuse():
             },
             json={"withdraw_all": True},
         )
-        assert withdrawal.status_code == 409
-        assert withdrawal.json()["code"] == "WITHDRAWALS_DISABLED"
+        assert withdrawal.status_code == 404
     finally:
         _clear_overrides()
 
