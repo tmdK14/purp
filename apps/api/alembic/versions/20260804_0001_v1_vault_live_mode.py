@@ -144,14 +144,14 @@ def _archive_legacy_rows(bind) -> None:
     # §5 requires an explicit operator re-activation after venue readiness.
     bind.execute(
         sa.text(
-            "UPDATE vaults SET archived = 1, "
+            "UPDATE vaults SET archived = true, "
             "status = CASE WHEN status = 'active' THEN 'closed' ELSE status END "
             "WHERE mode IN ('paper','shadow')"
         )
     )
     bind.execute(
         sa.text(
-            "UPDATE orders SET archived = 1 "
+            "UPDATE orders SET archived = true "
             "WHERE execution_mode IN ('paper','shadow')"
         )
     )
