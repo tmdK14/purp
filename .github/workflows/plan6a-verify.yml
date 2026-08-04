@@ -52,6 +52,11 @@ jobs:
     env:
       PURP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/purp_test
       PURP_TEST_REDIS_URL: redis://localhost:6379/0
+      # The suite runs from apps/api, but a handful of CLI/backup tests import the
+      # repo-root ``tools`` *namespace* package (no __init__.py). Put the repo root
+      # on PYTHONPATH so that namespace package resolves deterministically at
+      # interpreter startup. PYTHONPATH does not feed the DB config resolver.
+      PYTHONPATH: ${{ github.workspace }}
     defaults:
       run:
         working-directory: apps/api
