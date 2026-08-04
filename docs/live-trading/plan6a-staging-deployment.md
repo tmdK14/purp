@@ -5,11 +5,13 @@ Branch: `live-trading/plan-6a` · Railway account: Tahmid (tahmidchy863@gmail.co
 Project: `purp-staging` (`88480e72-7a1a-408f-af82-fc652fe14691`)
 Environment: `staging` (`e7450437-a411-43ee-8760-9b413b145061`)
 
-> **Status of this increment:** the deployment CHECKPOINT, the fail-closed
-> CONFIG AUDIT, the SIGNER BOUNDARY proof, and this RUNBOOK are complete. The
-> irreversible cloud mutations (`railway up` rebuilds, boot-time Alembic
-> migrations, DB backup) are **left for an operator to execute** with the
-> commands below — see "Why the deploy is operator-gated".
+> **Status of this increment:** DEPLOYED. After the operator created + verified a
+> manual `Postgres16-plan6a` backup (`2026-08-05 03:34`, 4.28 GB, Completed,
+> Locked) and authorized the deploy, all three backend services were rebuilt from
+> the current remote head and are Online. The boot migration reached head
+> `agentdeploylive01` on the live staging DB. See "§8 DEPLOYMENT EXECUTED".
+> Submission stays disabled; no key registration / approval / deposit / order /
+> frontend deploy was performed. Frontend deployment remains deferred to Codex.
 
 ---
 
@@ -206,3 +208,58 @@ railway redeploy --service purp-lighter-signer --deployment 1a75491a-e784-467f-b
 6. Operator-authorized real Lighter **testnet** known-answer order.
 
 Do not perform mainnet or real-money activity. Do not merge PR #11/#12/#13.
+
+---
+
+## 8. DEPLOYMENT EXECUTED (2026-08-05)
+
+Backup gate satisfied by operator: manual `Postgres16-plan6a` backup, stamp
+`2026-08-05 03:34`, size 4.28 GB, status Completed, Locked. Pre-deploy config
+fix applied: `PURP_PAPER_TRADING_ENABLED` set `false` (`--skip-deploys`) on
+`purp-api-plan6a` + `purp-worker-plan6a` (the `0331efe` code rejects an *enabling*
+value at boot; `false` is inert). Deployed in order signer → api → worker from a
+clean `git archive HEAD` export (16 MB) linked per-service.
+
+| Service | New deployment ID (SUCCESS) | Rollback (previous) ID |
+|---|---|---|
+| purp-lighter-signer | `ab6b57fb-7ac7-4c4b-9c4a-9576867fc613` | `1a75491a-e784-467f-b7b5-423a388af059` |
+| purp-api-plan6a | `b20d9c67-3291-4be7-b407-a8498b73fa56` | `23212d4e-9638-43f0-b3dd-835540da1cdc` |
+| purp-worker-plan6a | `f1864306-8843-4750-977d-c4c5880a0315` | `1caecc73-e867-49a9-8599-fef9f51136c5` |
+
+### Verified
+- **Signer:** build installed `lighter-sdk-1.1.2`; uvicorn started on private
+  networking; `railway domain list` → **no public domain**. Fail-closed
+  (submission + venue-facts false).
+- **API:** boot migration on the live staging Postgres 16 ran
+  `live14privyauth01 → v1vaultlive01 → agentdeploylive01` (single head), archiving
+  the pre-existing legacy paper estate (sanitized counts only: vaults total=3
+  paper=3→archived; deployments total=3 paper=3→archived; no signer/venue state
+  fabricated). `SimulationModeRejected` did NOT fire. `GET /health` → **200**
+  `{"status":"ok"}`. OpenAPI: **no paper routes/enums**, `purge-presignal` absent,
+  `AgentStatus` has no paper/shadow. Former paper routes → **404**
+  (`/v1/paper-vaults`, `/jobs/purge-presignal-vault-history`). Auth routes healthy
+  (`/auth/nonce` 405/422). Live execution route present + fail-closed
+  (`POST /v1/live/execution/orders` unauth → **401**).
+- **Worker:** built `Dockerfile.worker` (`COPY apps/api/start_worker.py`; CMD
+  `python start_worker.py`); genuine live jobs only (agent loop 60s, source
+  refresh 3600s); deprecated paper flags logged as **ignored / activate no
+  behavior**; no order loop / no paper / simulated / synthetic jobs (all paper
+  deployments were archived by the migration, so nothing is claimable).
+- **Readiness (`scripts/check_live_testnet_readiness.py`):** `RESULT: NOT-READY`.
+  PASS: robinhood chain 46630, endpoint profile, signing domain 300, SDK==1.1.2,
+  ROBINHOOD_TESTNET profile, no-paper scan clean, collateral route. FAIL (operator
+  creds): owner wallet, gas, USDG balance/allowance, api-key slot/registered,
+  collateral balance, submission (disabled). (Local run: signer/api URLs UNKNOWN;
+  a staging-internal `railway ssh` run resolves those.)
+- **Secret/log scan:** api/worker/signer deploy logs contain no private keys,
+  tokens, signatures, or credentials (config guard logs variable *names* only;
+  migration logs are sanitized counts).
+
+### Notes / follow-ups
+- The deprecated `PURP_PAPER_*` env vars remain set to `false` (inert, warned).
+  Optional operator cleanup: delete them (triggers a redeploy of the same image).
+- Two unintended CLI mutations occurred during setup and were reverted before the
+  real deploy: an accidental public domain on the signer (deleted; re-verified
+  zero domains) and an accidental empty project `purp-signer-deploy` (deleted).
+  purp-staging was verified intact throughout. The clean per-service deploy used
+  `git archive HEAD` exports linked with explicit `--project/--environment/--service`.
