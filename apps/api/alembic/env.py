@@ -39,6 +39,11 @@ config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"
 target_metadata = SQLModel.metadata
 
 
+# CHECK constraints created for the postgres dialect only (DB backstops) that are
+# intentionally absent from the SQLModel metadata.
+_POSTGRES_ONLY_BACKSTOP_CHECKS = frozenset({"ck_privy_auth_identity_wallet_format"})
+
+
 def _include_object(obj, name, type_, reflected, compare_to) -> bool:  # noqa: ANN001
     """Keep autogenerate focused on tables this app actually owns.
 
@@ -47,6 +52,13 @@ def _include_object(obj, name, type_, reflected, compare_to) -> bool:  # noqa: A
     other services on the same Postgres instance.
     """
     if type_ == "table" and reflected and name not in target_metadata.tables:
+        return False
+    # PostgreSQL-only DB-backstop CHECK constraints are created by a migration
+    # for the postgres dialect ONLY and are intentionally NOT declared on the
+    # dialect-agnostic SQLModel (see live14_privy_auth_identities). Exclude them
+    # from autogenerate so ``alembic check`` does not spuriously propose dropping
+    # them on PostgreSQL (they are absent on SQLite, so this is a no-op there).
+    if type_ == "check_constraint" and reflected and name in _POSTGRES_ONLY_BACKSTOP_CHECKS:
         return False
     return True
 

@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyyaml
+      - run: pip install pyyaml pytest
       - name: No-deploy guard (structured, YAML-aware) + its tests
         run: |
           python scripts/guard_no_deploy_commands.py
@@ -120,6 +120,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt pytest
       - name: Private signer service suite
         run: python -m pytest tests -q
