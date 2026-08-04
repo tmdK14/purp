@@ -338,11 +338,11 @@ def start_readiness_run(
         key,
         payload,
     )
-    if principal.environment != "paper":
+    if principal.environment != "restricted_live":
         raise V1Error(
             409,
             ErrorCode.READINESS_RESTRICTED,
-            "Automated readiness is available only in paper mode",
+            "Automated readiness is available only in the restricted_live environment",
         )
     probe = ReadinessRun(
         agent_id=principal.agent_id,
@@ -356,14 +356,14 @@ def start_readiness_run(
     )
     _, deployment, version, credential, limits = _load_authority(session, probe)
     if (
-        deployment.mode != "paper"
-        or deployment.environment != "paper"
-        or credential.environment != "paper"
+        deployment.mode != "restricted_live"
+        or deployment.environment != "restricted_live"
+        or credential.environment != "restricted_live"
     ):
         raise V1Error(
             409,
             ErrorCode.READINESS_RESTRICTED,
-            "Automated readiness is available only in paper mode",
+            "Automated readiness is available only in the restricted_live environment",
         )
     claim = claim_idempotency(
         session,

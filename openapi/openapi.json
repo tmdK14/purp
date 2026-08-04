@@ -197,7 +197,7 @@
             "$ref": "#/components/schemas/VaultRiskLimitsRequest"
           },
           "vault": {
-            "$ref": "#/components/schemas/PaperVaultCreate"
+            "$ref": "#/components/schemas/VaultConfigCreate"
           },
           "version": {
             "$ref": "#/components/schemas/InitialAgentVersionCreate"
@@ -2888,8 +2888,8 @@
       "DeveloperEarningsOut": {
         "properties": {
           "currency": {
-            "const": "PAPER_USDC",
-            "default": "PAPER_USDC",
+            "const": "USDC",
+            "default": "USDC",
             "title": "Currency",
             "type": "string"
           },
@@ -3198,14 +3198,14 @@
             "title": "Agent Version Id"
           },
           "environment": {
-            "const": "paper",
-            "default": "paper",
+            "const": "restricted_live",
+            "default": "restricted_live",
             "title": "Environment",
             "type": "string"
           },
           "mode": {
-            "const": "paper",
-            "default": "paper",
+            "const": "restricted_live",
+            "default": "restricted_live",
             "title": "Mode",
             "type": "string"
           },
@@ -3517,11 +3517,7 @@
             "title": "Max Drawdown"
           },
           "mode": {
-            "enum": [
-              "paper",
-              "shadow",
-              "live"
-            ],
+            "const": "live",
             "title": "Mode",
             "type": "string"
           },
@@ -4553,11 +4549,7 @@
           "environment": {
             "anyOf": [
               {
-                "enum": [
-                  "paper",
-                  "shadow",
-                  "restricted_live"
-                ],
+                "const": "restricted_live",
                 "type": "string"
               },
               {
@@ -9347,33 +9339,6 @@
         "title": "OwnerTradeIntentPageOut",
         "type": "object"
       },
-      "PaperVaultCreate": {
-        "properties": {
-          "base_asset": {
-            "const": "USDC",
-            "default": "USDC",
-            "title": "Base Asset",
-            "type": "string"
-          },
-          "capacity": {
-            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
-            "title": "Capacity",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "capacity"
-        ],
-        "title": "PaperVaultCreate",
-        "type": "object"
-      },
       "PositionOut": {
         "properties": {
           "entry_price": {
@@ -9473,11 +9438,7 @@
             "type": "integer"
           },
           "mode": {
-            "enum": [
-              "paper",
-              "shadow",
-              "live"
-            ],
+            "const": "live",
             "title": "Mode",
             "type": "string"
           },
@@ -12140,8 +12101,14 @@
         "title": "ValidationError",
         "type": "object"
       },
-      "VaultCreateRequest": {
+      "VaultConfigCreate": {
         "properties": {
+          "base_asset": {
+            "const": "USDC",
+            "default": "USDC",
+            "title": "Base Asset",
+            "type": "string"
+          },
           "capacity": {
             "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
             "title": "Capacity",
@@ -12158,7 +12125,7 @@
           "name",
           "capacity"
         ],
-        "title": "VaultCreateRequest",
+        "title": "VaultConfigCreate",
         "type": "object"
       },
       "VaultFeeConfigRequest": {
@@ -12758,18 +12725,6 @@
           "vault_id"
         ],
         "title": "VaultScopeRequest",
-        "type": "object"
-      },
-      "VaultStateRequest": {
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/VaultStatus"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "title": "VaultStateRequest",
         "type": "object"
       },
       "VaultStatus": {
@@ -22481,7 +22436,7 @@
     },
     "/v1/agents/{agent_id}/earnings": {
       "get": {
-        "description": "Public paper V1: every amount is simulated and never paid out.",
+        "description": "Live-testnet V1: every amount is denominated in testnet USDC and never paid out.",
         "operationId": "developer_earnings_endpoint_v1_agents__agent_id__earnings_get",
         "parameters": [
           {
@@ -22549,7 +22504,7 @@
             "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
           }
         },
-        "summary": "Read an agent's simulated developer earnings",
+        "summary": "Read an agent's developer earnings",
         "tags": [
           "v1"
         ]
@@ -24321,113 +24276,6 @@
         ]
       }
     },
-    "/v1/agents/{agent_id}/vaults": {
-      "post": {
-        "description": "Creates accounting configuration only; Phase 1 performs no deposits, withdrawals, fees, or paper execution.",
-        "operationId": "create_vault_endpoint_v1_agents__agent_id__vaults_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "agent_id",
-            "required": true,
-            "schema": {
-              "title": "Agent Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 8,
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VaultCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VaultOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorEnvelope"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Validation failed. Either shape, depending on the failing check."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Mutation rate limit exceeded (process-level limiter)."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
-          }
-        },
-        "summary": "Create the agent's one V1 paper vault",
-        "tags": [
-          "v1"
-        ]
-      }
-    },
     "/v1/agents/{agent_id}/versions": {
       "get": {
         "operationId": "list_versions_endpoint_v1_agents__agent_id__versions_get",
@@ -24886,11 +24734,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "paper",
-                    "shadow",
-                    "live"
-                  ],
+                  "const": "live",
                   "type": "string"
                 },
                 {
@@ -32987,106 +32831,6 @@
         ]
       }
     },
-    "/v1/vaults/{vault_id}": {
-      "get": {
-        "description": "The owner (or an admin) receives the full vault record; everyone else receives the public card, which never carries any investor's account information.",
-        "operationId": "get_vault_endpoint_v1_vaults__vault_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vault_id",
-            "required": true,
-            "schema": {
-              "title": "Vault Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-admin-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/VaultOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/PublicVaultOut"
-                    }
-                  ],
-                  "title": "Response Get Vault Endpoint V1 Vaults  Vault Id  Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorEnvelope"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Validation failed. Either shape, depending on the failing check."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
-          }
-        },
-        "summary": "Read a V1 paper vault",
-        "tags": [
-          "v1"
-        ]
-      }
-    },
     "/v1/vaults/{vault_id}/fees": {
       "patch": {
         "description": "Owner-only. Fee terms are locked once investors hold shares -- a developer can never change the fee retroactively for current investors.",
@@ -33189,291 +32933,6 @@
           }
         },
         "summary": "Configure a vault's performance fee terms",
-        "tags": [
-          "v1"
-        ]
-      }
-    },
-    "/v1/vaults/{vault_id}/risk-limits": {
-      "get": {
-        "operationId": "get_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vault_id",
-            "required": true,
-            "schema": {
-              "title": "Vault Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VaultRiskLimitsOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorEnvelope"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Validation failed. Either shape, depending on the failing check."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
-          }
-        },
-        "summary": "Read current platform-owned vault risk limits",
-        "tags": [
-          "v1"
-        ]
-      },
-      "put": {
-        "operationId": "set_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vault_id",
-            "required": true,
-            "schema": {
-              "title": "Vault Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 8,
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VaultRiskLimitsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VaultRiskLimitsOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorEnvelope"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Validation failed. Either shape, depending on the failing check."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Mutation rate limit exceeded (process-level limiter)."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
-          }
-        },
-        "summary": "Create or replace platform-owned vault risk limits",
-        "tags": [
-          "v1"
-        ]
-      }
-    },
-    "/v1/vaults/{vault_id}/state": {
-      "post": {
-        "operationId": "transition_vault_endpoint_v1_vaults__vault_id__state_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vault_id",
-            "required": true,
-            "schema": {
-              "title": "Vault Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 8,
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VaultStateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VaultOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorEnvelope"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Validation failed. Either shape, depending on the failing check."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Mutation rate limit exceeded (process-level limiter)."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetailError"
-                }
-              }
-            },
-            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
-          }
-        },
-        "summary": "Transition a V1 vault state",
         "tags": [
           "v1"
         ]

@@ -374,15 +374,19 @@ def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
     from app.v1.models import Order
     from app.v1.orders import EXECUTION_MODES
 
-    assert EXECUTION_MODES == {"paper", "shadow"}
+    # After the v1_vault_live_mode contract the only accepted execution mode is
+    # restricted_live (the live-testnet mode); paper/shadow were removed. An
+    # archived legacy order row may retain its historical mode, but no new order
+    # can persist a simulated mode.
+    assert EXECUTION_MODES == {"restricted_live"}
     execution_mode_check = next(
         constraint
         for constraint in Order.__table__.constraints
         if getattr(constraint, "name", None) == "ck_order_execution_mode_simulated"
     )
     check_sql = str(execution_mode_check.sqltext)
-    assert "'paper'" in check_sql and "'shadow'" in check_sql
-    assert "'live'" not in check_sql and "'real'" not in check_sql
+    assert "'restricted_live'" in check_sql
+    assert "'paper'" not in check_sql and "'shadow'" not in check_sql
     # `RuntimeCapabilitiesOut.execution_enabled` is a bare `bool`, not a `const`,
     # so the published schema alone cannot encode the paper-only guarantee --
     # asserting `type == "boolean"` here would pass even with execution enabled.
@@ -402,7 +406,7 @@ def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
             key_prefix="purp_test_0",
             agent_id=1,
             deployment_id=1,
-            environment="paper",
+            environment="restricted_live",
             scopes=frozenset({"market:read"}),
             agent_version_id=1,
             agent_version_number=1,

@@ -116,8 +116,8 @@ def _seed_agent(session: Session, *, owner: str, name: str, slug: str) -> dict:
         spec_hash=f"{slug}-spec",
         owner_address=owner,
         idempotency_key=f"{slug}-deployment",
-        mode="paper",
-        environment="paper",
+        mode="restricted_live",
+        environment="restricted_live",
         status="running",
     )
     session.add(deployment)
@@ -144,7 +144,7 @@ def _issue_credential(session: Session, *, agent_id: int, deployment_id: int, sc
         key_prefix=generated.prefix,
         key_hash=generated.digest,
         scopes=scopes,
-        environment="paper",
+        environment="restricted_live",
         digest_algorithm=generated.digest_algorithm,
         pepper_version=generated.pepper_version,
         credential_schema_version=generated.credential_schema_version,
@@ -202,7 +202,9 @@ FORBIDDEN_ENDPOINTS = [
     # removed with the paper-balance investor runtime; those capabilities no
     # longer exist as routes at all (proven separately to return 404).
     ("POST", "/v1/agents/{agent_id}/keys", "create keys"),
-    ("PUT", "/v1/vaults/{vault_id}/risk-limits", "increase risk limits"),
+    # PUT /v1/vaults/{vault_id}/risk-limits was removed with the V1 paper-vault
+    # management surface; its capability is proven denied by its 404 absence in
+    # test_runtime_credential_cannot_increase_risk_limits below.
     ("PATCH", "/v1/vaults/{vault_id}/fees", "change fees"),
     ("PATCH", "/v1/agents/{agent_id}", "change vault ownership (nearest owner route)"),
     ("POST", "/v1/admin/vaults/{vault_id}/fees/settle", "admin endpoint"),
@@ -269,10 +271,10 @@ def test_runtime_credential_cannot_change_vault_ownership(client, seeded_runtime
 
 
 def test_runtime_credential_cannot_increase_risk_limits(client, seeded_runtime_cred):
-    """risk:increase: /v1/runtime/risk-limits is GET-only (runtime_routes.py:218)
-    -- no runtime write path exists. Proven via the scope layer plus the
-    nearest owner-gated write route, PUT /v1/vaults/{vault_id}/risk-limits
-    (routes.py:1443).
+    """risk:increase: /v1/runtime/risk-limits is GET-only (runtime_routes.py)
+    -- no runtime write path exists. The owner-gated PUT
+    /v1/vaults/{vault_id}/risk-limits was removed with the V1 paper-vault
+    management surface, so the write capability does not exist as a route at all.
     """
     assert "risk:increase" in FORBIDDEN_RUNTIME_SCOPES
     assert "risk:increase" not in CANONICAL_RUNTIME_SCOPES
@@ -280,17 +282,17 @@ def test_runtime_credential_cannot_increase_risk_limits(client, seeded_runtime_c
 
     # The only runtime-facing risk-limits route is this GET (read:risk is a
     # canonical scope); there is no runtime PUT/POST/PATCH sibling anywhere
-    # in runtime_routes.py, so a write attempt can only be proven at the
-    # owner-gated route below.
+    # in runtime_routes.py.
     get_only = client.get("/v1/runtime/risk-limits", headers=runtime_headers(cred))
     assert get_only.request.method == "GET"
 
+    # The owner-gated write route was removed: the capability 404s.
     resp = client.put(
         f"/v1/vaults/{vault_id}/risk-limits",
         headers=runtime_headers(cred),
         json={},
     )
-    assert resp.status_code in (401, 403), resp.text
+    assert resp.status_code == 404, resp.text
 
 
 def test_runtime_credential_cannot_change_fees(client, seeded_runtime_cred):

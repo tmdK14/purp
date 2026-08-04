@@ -73,7 +73,7 @@ def world(monkeypatch):
         vault = Vault(
             agent_id=agent.id,
             name="Deposit Vault",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             deposits_enabled=True,
             withdrawals_enabled=True,

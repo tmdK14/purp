@@ -1271,143 +1271,23 @@ def revoke_api_key_endpoint(
     )
 
 
-@router.post(
-    "/agents/{agent_id}/vaults",
-    response_model=VaultOut,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create the agent's one V1 paper vault",
-    description="Creates accounting configuration only; Phase 1 performs no deposits, withdrawals, fees, or paper execution.",
-)
-def create_vault_endpoint(
-    agent_id: int,
-    request: VaultCreateRequest,
-    principal: Principal = Depends(require_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:trade")
-    # Vault creation is disabled while the platform holds its non-trading state.
-    # No new paper or live vaults are opened until live trading ships (Plan 1).
-    raise V1Error(
-        409,
-        ErrorCode.EXECUTION_DISABLED,
-        "New vault creation is disabled until live trading ships; the paper "
-        "vault estate is archived and no new vaults are opened.",
-    )
+# --- V1 paper-vault management routes REMOVED (v1_vault_live_mode) ---------
+# The former POST /agents/{agent_id}/vaults, GET /vaults/{vault_id},
+# GET+PUT /vaults/{vault_id}/risk-limits and POST /vaults/{vault_id}/state
+# routes are gone: they created/activated a vault with no configured live
+# venue account. They are not aliased, redirected or 410'd -- the paths are
+# simply unregistered, so every former route now 404s. A live-testnet vault
+# is created only inside the agent aggregate (draft, disabled) and can never
+# activate without venue readiness. Proven by
+# app/tests/trading/test_no_v1_vault_paper_mode.py.
 
-
-@router.get(
-    "/vaults/{vault_id}",
-    response_model=VaultOut | PublicVaultOut,
-    summary="Read a V1 paper vault",
-    description=(
-        "The owner (or an admin) receives the full vault record; everyone "
-        "else receives the public card, which never carries any investor's "
-        "account information."
-    ),
-)
-def get_vault_endpoint(
-    vault_id: int,
-    response: Response,
-    principal: Principal | None = Depends(_optional_principal),
-    admin: AdminPrincipal | None = Depends(_optional_machine_admin),
-    session: Session = Depends(get_session),
-):
-    vault = session.get(Vault, vault_id)
-    if vault is None:
-        raise HTTPException(status_code=404, detail="vault not found")
-    agent = session.get(StrategyAgent, vault.agent_id)
-    if agent is not None and (
-        admin is not None or (principal is not None and agent.owner_address == principal.address)
-    ):
-        return _vault_out(vault)
-    from .vaults.public_projection import public_vault_out
-
-    response.headers["Cache-Control"] = "public, max-age=30"
-    return public_vault_out(vault)
-
-
-@router.get(
-    "/vaults/{vault_id}/risk-limits",
-    response_model=VaultRiskLimitsOut,
-    summary="Read current platform-owned vault risk limits",
-)
-def get_vault_risk_limits_endpoint(
-    vault_id: int,
-    principal: Principal = Depends(require_principal),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:read")
-    _owned_vault(session, vault_id, principal)
-    limits = session.exec(
-        select(VaultRiskLimits).where(VaultRiskLimits.vault_id == vault_id)
-    ).one_or_none()
-    if limits is None:
-        raise HTTPException(status_code=404, detail="vault risk limits not found")
-    return _risk_limits_out(limits)
-
-
-@router.post("/vaults/{vault_id}/state", response_model=VaultOut, summary="Transition a V1 vault state")
-def transition_vault_endpoint(
-    vault_id: int,
-    request: VaultStateRequest,
-    principal: Principal = Depends(require_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:trade")
-    vault = _owned_vault(session, vault_id, principal)
-    try:
-        return _vault_out(transition_vault(
-            session,
-            vault=vault,
-            target=request.status,
-            actor_id=principal.address,
-            idempotency_key=idempotency_key,
-        ))
-    except InvalidStateTransition as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@router.put(
-    "/vaults/{vault_id}/risk-limits",
-    response_model=VaultRiskLimitsOut,
-    summary="Create or replace platform-owned vault risk limits",
-)
-def set_vault_risk_limits_endpoint(
-    vault_id: int,
-    request: VaultRiskLimitsRequest,
-    principal: Principal = Depends(require_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:trade")
-    vault = _owned_vault(session, vault_id, principal)
-    data = request.model_dump()
-    decimal_fields = (
-        "max_leverage", "max_position_notional", "max_position_pct_nav",
-        "max_total_exposure_pct_nav", "max_market_exposure_pct_nav", "max_daily_loss_pct",
-        "max_drawdown_pct", "max_order_notional", "minimum_liquidity",
-    )
-    for field in decimal_fields:
-        data[field] = Decimal(data[field])
-        if data[field] < 0:
-            raise HTTPException(status_code=422, detail=f"{field} must be nonnegative")
-    record = set_vault_risk_limits(
-        session,
-        vault=vault,
-        values=data,
-        actor_id=principal.address,
-        idempotency_key=idempotency_key,
-    )
-    return _risk_limits_out(record)
 
 
 @router.get(
     "/agents/{agent_id}/earnings",
     response_model=DeveloperEarningsOut,
-    summary="Read an agent's simulated developer earnings",
-    description="Public paper V1: every amount is simulated and never paid out.",
+    summary="Read an agent's developer earnings",
+    description="Live-testnet V1: every amount is denominated in testnet USDC and never paid out.",
 )
 def developer_earnings_endpoint(
     agent_id: int,
@@ -1433,7 +1313,7 @@ def developer_earnings_endpoint(
     return DeveloperEarningsOut(
         simulated=True,
         vault_id=summary.vault_id,
-        currency="PAPER_USDC",
+        currency="USDC",
         nav_available=summary.nav_available,
         gross_vault_profit=_opt(summary.gross_vault_profit),
         high_water_mark=qs(summary.high_water_mark),

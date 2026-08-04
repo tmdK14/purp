@@ -159,7 +159,7 @@ def test_launched_agents_appear_in_the_public_explore_market(client):
         deployment = AgentDeployment(
             agent_id=agent["id"], route_version_id=0, spec_hash="a" * 64,
             owner_address=OWNER, idempotency_key="public-market-test",
-            mode="paper", status="running", starting_equity_usd=10_000,
+            mode="restricted_live", status="running", starting_equity_usd=10_000,
             equity_usd=10_250, peak_equity_usd=10_300,
         )
         session.add(deployment)
@@ -176,7 +176,7 @@ def test_launched_agents_appear_in_the_public_explore_market(client):
     assert response.status_code == 200
     row = response.json()[0]
     assert row["id"] == agent["id"]
-    assert row["mode"] == "paper"
+    assert row["mode"] == "restricted_live"
     assert row["equity_usd"] == 10_250
     assert row["net_return_pct"] == 0.025
     assert row["trade_count"] == 7
@@ -208,7 +208,7 @@ def test_explore_filters_visibility_and_publication_before_applying_limit(client
                     spec_hash=str(index) * 64,
                     owner_address=OWNER,
                     idempotency_key=f"explore-boundary-{index}",
-                    mode="paper",
+                    mode="restricted_live",
                     status="running",
                     created_at=created + timedelta(seconds=index),
                 )

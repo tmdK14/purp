@@ -163,7 +163,7 @@ def test_exact_round_trip_through_the_migrated_schema(fresh_head, value):
                 user_id=1, balance=q(abs(value)), created_at=now, updated_at=now
             )
         )
-        vault = Vault(agent_id=1, name="rt", mode="paper", status="active",
+        vault = Vault(agent_id=1, name="rt", mode="restricted_live", status="active",
                       cash_balance=q(value))
         session.add(vault)
         session.commit()

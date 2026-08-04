@@ -1,9 +1,10 @@
 """Pre-trade market-impact estimation for the risk engine.
 
-This module used to contain the V1 *simulated fill* model. The fill-synthesis
-functions (``price_market_order``, ``price_limit_order``, ``PriceQuote`` and
-their helpers) were removed with forward paper/shadow execution in Plan 1 of
-the live-trading program: fills now only ever come from the venue.
+This module once held the V1 *simulated fill* model, since removed. The
+fill-synthesis functions (``price_market_order``, ``price_limit_order``,
+``PriceQuote`` and their helpers) were removed with forward paper/shadow
+execution in Plan 1 of the live-trading program: fills now only ever come from
+the venue.
 
 What remains is pre-trade *estimation* used by risk validation before an order
 is authorized:

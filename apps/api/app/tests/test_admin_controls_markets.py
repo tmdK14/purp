@@ -110,7 +110,7 @@ def _seed_world(engine) -> dict:
             agent_id=agent.id,
             name="Task10 Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("100000"),
             cash_balance=Decimal("100000"),
@@ -133,8 +133,8 @@ def _seed_world(engine) -> dict:
             spec_hash="task10-spec",
             owner_address=WALLET,
             idempotency_key="task10-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -171,7 +171,7 @@ def _seed_world(engine) -> dict:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=RUNTIME_SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -262,7 +262,7 @@ def _mint_runtime_credential(engine) -> str:
         deployment = AgentDeployment(
             agent_id=agent.id, route_version_id=None, agent_version_id=version.id,
             spec_hash="runtime-cred-spec", owner_address=WALLET,
-            idempotency_key="runtime-cred-deploy", mode="paper", environment="paper",
+            idempotency_key="runtime-cred-deploy", mode="restricted_live", environment="restricted_live",
             status="running",
         )
         session.add(deployment)
@@ -271,7 +271,7 @@ def _mint_runtime_credential(engine) -> str:
         credential = AgentApiKey(
             agent_id=agent.id, deployment_id=deployment.id, key_prefix=generated.prefix,
             key_hash=generated.digest, scopes=["market:read", "heartbeat:write"],
-            environment="paper", digest_algorithm=generated.digest_algorithm,
+            environment="restricted_live", digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
             legacy_scope_version=1,

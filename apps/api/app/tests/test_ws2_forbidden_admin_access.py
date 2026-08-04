@@ -188,7 +188,7 @@ def _mint_runtime_credential(engine) -> str:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=sorted(CANONICAL_RUNTIME_SCOPES),
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,

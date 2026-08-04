@@ -134,7 +134,7 @@ def _mint_runtime_credential(engine) -> str:
         deployment = AgentDeployment(
             agent_id=agent.id, route_version_id=None, agent_version_id=version.id,
             spec_hash="runtime-cred-spec", owner_address=WALLET,
-            idempotency_key="runtime-cred-deploy", mode="paper", environment="paper",
+            idempotency_key="runtime-cred-deploy", mode="restricted_live", environment="restricted_live",
             status="running",
         )
         session.add(deployment)
@@ -143,7 +143,7 @@ def _mint_runtime_credential(engine) -> str:
         credential = AgentApiKey(
             agent_id=agent.id, deployment_id=deployment.id, key_prefix=generated.prefix,
             key_hash=generated.digest, scopes=["market:read", "heartbeat:write"],
-            environment="paper", digest_algorithm=generated.digest_algorithm,
+            environment="restricted_live", digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
             legacy_scope_version=1,
@@ -172,7 +172,7 @@ def _seed_vault(
         cash_balance = q(Decimal("1500")) if cash_mismatch else q(Decimal("1000"))
         total_shares = q(Decimal("1500")) if share_mismatch else q(Decimal("1000"))
         vault = Vault(
-            agent_id=agent.id, name=f"{name} Vault", mode="paper", status="active",
+            agent_id=agent.id, name=f"{name} Vault", mode="restricted_live", status="active",
             capacity=q(Decimal("0")), cash_balance=cash_balance,
             total_shares=total_shares, share_price=q(Decimal("1")),
             net_asset_value=q(Decimal("1000")),

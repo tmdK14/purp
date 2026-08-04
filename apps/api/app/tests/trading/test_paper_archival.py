@@ -262,9 +262,9 @@ def test_vault_creation_endpoint_refuses():
             },
             json={"name": "Nope Vault", "capacity": "1000"},
         )
-        assert response.status_code == 409
-        body = response.json()
-        assert body["code"] == "EXECUTION_DISABLED"
+        # The V1 paper-vault creation route was removed with the paper-mode
+        # contract (v1_vault_live_mode): the path is unregistered -> 404.
+        assert response.status_code == 404
     finally:
         _clear_overrides()
 

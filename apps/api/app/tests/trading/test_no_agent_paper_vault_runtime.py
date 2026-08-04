@@ -216,9 +216,12 @@ def test_execution_seam_refuses_every_mode_with_no_paper_fallback(engine):
     from app.v1.models import Vault
 
     with Session(engine) as session:
+        # ``adapter_for`` is a pure function of ``vault.mode`` and needs no
+        # persisted row. The vault is intentionally NOT flushed: the
+        # v1_vault_live_mode CHECK now forbids persisting a paper vault at all,
+        # which only strengthens this guard (the seam refuses the mode regardless
+        # of whether it could ever be stored).
         vault = Vault(agent_id=1, name="guard-vault", mode="paper", status="active")
-        session.add(vault)
-        session.flush()
         with pytest.raises(V1Error) as raised:
             adapter_for(session, vault)
     assert raised.value.code.value == "EXECUTION_DISABLED"

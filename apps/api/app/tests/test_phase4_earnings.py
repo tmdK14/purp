@@ -46,7 +46,7 @@ def test_summary_after_settlement(world, owner_auth):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["simulated"] is True
-    assert body["currency"] == "PAPER_USDC"
+    assert body["currency"] == "USDC"
     assert body["settled"]["gross"] == "20.000000000000000000"
     assert body["settled"]["developer"] == "18.000000000000000000"
     assert body["settled"]["protocol"] == "2.000000000000000000"

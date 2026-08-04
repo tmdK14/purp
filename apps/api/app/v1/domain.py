@@ -17,8 +17,8 @@ class AgentStatus(StrEnum):
 
 
 class DeploymentMode(StrEnum):
-    PAPER = "paper"
-    SHADOW = "shadow"
+    # Live-testnet is the only accepted deployment mode. Paper and shadow were
+    # removed from the accepted vocabulary (v1_vault_live_mode).
     RESTRICTED_LIVE = "restricted_live"
 
 

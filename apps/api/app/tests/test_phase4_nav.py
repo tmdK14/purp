@@ -71,7 +71,7 @@ def install_market(monkeypatch, *rows: dict) -> None:
 
 def make_vault(session, *, cash="1100", shares="1000", fee_bps=2000, hwm="1") -> Vault:
     row = Vault(
-        agent_id=next(_counter), name="nav-vault", mode="paper", status="active",
+        agent_id=next(_counter), name="nav-vault", mode="restricted_live", status="active",
         cash_balance=q(Decimal(cash)), total_shares=q(Decimal(shares)),
         performance_fee_bps=fee_bps, high_water_mark=q(Decimal(hwm)),
         share_price=q(Decimal("1")),
@@ -273,6 +273,6 @@ def test_execution_is_disabled_for_every_vault_mode(session, monkeypatch):
             adapter_for(session, subject)
         assert caught.value.code == ErrorCode.EXECUTION_DISABLED
 
-    subject.mode = "paper"  # restore a valid mode before the autoflushing read
+    subject.mode = "restricted_live"  # restore a valid mode before the autoflushing read
     # No execution path ran, so no snapshot of any kind was written.
     assert session.exec(select(NavSnapshot)).all() == []

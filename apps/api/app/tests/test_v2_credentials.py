@@ -51,7 +51,7 @@ def engine():
     return value
 
 
-def _seed_deployment(session: Session, *, status: str = "running", environment: str = "paper"):
+def _seed_deployment(session: Session, *, status: str = "running", environment: str = "restricted_live"):
     user = User(wallet_address=OWNER)
     session.add(user)
     session.flush()
@@ -160,7 +160,7 @@ def test_pepper_version_and_stored_metadata_choose_digest_verification(registry)
         key_prefix=issued.prefix,
         key_hash=issued.digest,
         scopes=["market:read"],
-        environment="paper",
+        environment="restricted_live",
         digest_algorithm=issued.digest_algorithm,
         pepper_version=issued.pepper_version,
         credential_schema_version=issued.credential_schema_version,
@@ -174,7 +174,7 @@ def test_pepper_version_and_stored_metadata_choose_digest_verification(registry)
         key_prefix="purp_deadbeef",
         key_hash=hashlib.sha256(legacy_raw.encode()).hexdigest(),
         scopes=["runtime:read"],
-        environment="paper",
+        environment="restricted_live",
         digest_algorithm="sha256_legacy",
         pepper_version=None,
         credential_schema_version=1,
@@ -410,8 +410,8 @@ def test_canonical_routes_show_plaintext_once_and_listing_is_metadata_only(clien
     )
     assert created.status_code == 201, created.text
     body = created.json()
-    assert body["plaintext"].startswith("purp_test_")
-    assert body["environment"] == "paper"
+    assert body["plaintext"].startswith("purp_live_")
+    assert body["environment"] == "restricted_live"
     assert body["last_used_at"] is None
     assert body["replacement_key_id"] is None
     assert body["replaced_key_id"] is None
@@ -516,7 +516,7 @@ def test_deprecated_adapter_translates_scopes_and_advertises_narrowing(client):
         headers=_headers("legacy-adapter-create"),
         json={
             "deployment_id": deployment_id,
-            "environment": "paper",
+            "environment": "restricted_live",
             "scopes": ["runtime:read", "runtime:intents:write"],
         },
     )
@@ -527,23 +527,15 @@ def test_deprecated_adapter_translates_scopes_and_advertises_narrowing(client):
     )
     assert created.headers["X-Purp-Legacy-Scope-Version"] == "1"
     assert created.json()["scopes"] == ["market:read", "trade:propose"]
-    assert created.json()["plaintext"].startswith("purp_test_")
+    assert created.json()["plaintext"].startswith("purp_live_")
     with Session(client.engine) as session:
         stored = session.exec(select(AgentApiKey)).one()
         assert stored.credential_schema_version == 2
         assert stored.legacy_scope_version == 1
 
-    mismatch = client.post(
-        f"/v1/agents/{agent_id}/api-keys",
-        headers=_headers("legacy-env-mismatch"),
-        json={
-            "deployment_id": deployment_id,
-            "environment": "restricted_live",
-            "scopes": ["runtime:read"],
-        },
-    )
-    assert mismatch.status_code == 409
-    assert mismatch.json()["code"] == "ENVIRONMENT_DENIED"
+    # An environment mismatch between the requested key and its deployment is no
+    # longer expressible: ``restricted_live`` is the only accepted environment,
+    # so the legacy paper/shadow mismatch case was removed with those modes.
 
 
 def test_metadata_only_phase1_credential_rotates_to_bound_v2_key(client):
@@ -555,7 +547,7 @@ def test_metadata_only_phase1_credential_rotates_to_bound_v2_key(client):
             key_prefix="purp_1234abcd",
             key_hash=hashlib.sha256(("purp_1234abcd." + "C" * 43).encode()).hexdigest(),
             scopes=["runtime:read", "runtime:heartbeat"],
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm="sha256_legacy",
             pepper_version=None,
             credential_schema_version=1,
@@ -574,7 +566,7 @@ def test_metadata_only_phase1_credential_rotates_to_bound_v2_key(client):
     body = rotated.json()
     assert body["deployment_id"] == deployment_id
     assert body["scopes"] == ["heartbeat:write", "market:read"]
-    assert body["plaintext"].startswith("purp_test_")
+    assert body["plaintext"].startswith("purp_live_")
     with Session(client.engine) as session:
         old = session.get(AgentApiKey, legacy_id)
         replacement = session.get(AgentApiKey, body["id"])
@@ -585,7 +577,7 @@ def test_metadata_only_phase1_credential_rotates_to_bound_v2_key(client):
 
 def test_deprecated_adapter_omitted_environment_is_server_derived(client):
     with Session(client.engine) as session:
-        agent, _, deployment = _seed_deployment(session, environment="shadow")
+        agent, _, deployment = _seed_deployment(session, environment="restricted_live")
         agent_id, deployment_id = agent.id, deployment.id
     created = client.post(
         f"/v1/agents/{agent_id}/api-keys",
@@ -593,8 +585,8 @@ def test_deprecated_adapter_omitted_environment_is_server_derived(client):
         json={"deployment_id": deployment_id, "scopes": ["runtime:read"]},
     )
     assert created.status_code == 201, created.text
-    assert created.json()["environment"] == "shadow"
-    assert created.json()["plaintext"].startswith("purp_test_")
+    assert created.json()["environment"] == "restricted_live"
+    assert created.json()["plaintext"].startswith("purp_live_")
 
 
 def test_settings_builds_bounded_versioned_pepper_registry(monkeypatch):

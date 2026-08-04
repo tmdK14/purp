@@ -132,7 +132,7 @@ def _make_vault(session, agent, *, cash, shares, capacity="0") -> Vault:
     vault = Vault(
         agent_id=agent.id,
         name=f"{agent.name} Vault",
-        mode="paper",
+        mode="restricted_live",
         status="active",
         capacity=q(Decimal(capacity)),
         cash_balance=q(Decimal(cash)),
@@ -186,7 +186,7 @@ def _deployment(session, agent, *, status, last_heartbeat_at=None) -> AgentDeplo
     row = AgentDeployment(
         agent_id=agent.id,
         agent_version_id=version.id,
-        mode="paper",
+        mode="restricted_live",
         status=status,
         spec_hash=f"spec-{next(_counter)}",
         owner_address=agent.owner_address,
@@ -268,7 +268,7 @@ def test_published_agent_full_projection(client, published_world):
     assert body["agent"]["ticker"] == "ALPH"
     assert body["agent"]["strategy_category"] == "momentum"
     assert body["developer"] == {"id": body["developer"]["id"], "display_name": "Alpha Team"}
-    assert body["mode"] == "paper"
+    assert body["mode"] == "live"
     assert body["runtime_status"] == "online"
     assert body["vault"]["id"] == vault_id
     assert body["close_only"] is False

@@ -867,6 +867,12 @@ class AgentDeployment(SQLModel, table=True):
         # One deployment per idempotency key: a double-clicked Deploy button must
         # not start the same agent twice.
         Index("ix_deployment_idempotency", "agent_id", "idempotency_key", unique=True),
+        # NOTE: this shared deployment table is consumed by the out-of-scope
+        # Launchpad runtime as well as the V1 lifecycle. The V1 deployment
+        # contract is restricted_live-only and is enforced at the V1 boundary
+        # (schemas.DraftDeploymentCreate, lifecycle.create_agent_aggregate and
+        # the credential/readiness gates). The table's own vocabulary stays
+        # broad so the Launchpad flow is untouched.
         CheckConstraint(
             "mode IN ('paper','shadow','live','restricted_live')",
             name="ck_agent_deployment_mode",

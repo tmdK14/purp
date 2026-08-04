@@ -361,7 +361,7 @@ def write_log_batch(
     return LogBatchAcceptedOut(id=event.id, log_count=len(logs))
 
 
-def _paper_vault(
+def _restricted_live_vault(
     session: Session, principal: RuntimePrincipal
 ) -> Vault:
     projection = session.exec(
@@ -377,20 +377,24 @@ def _paper_vault(
         raise V1Error(
             409,
             ErrorCode.DEPLOYMENT_UNAVAILABLE,
-            "Runtime paper vault is unavailable",
+            "Runtime vault is unavailable",
         )
     deployment, vault = projection
+    # Live-testnet is the only accepted vocabulary. An archived legacy row or
+    # any non-``restricted_live`` mode fails closed here; execution itself is
+    # separately gated by venue readiness (see execution/interface.py).
     if (
-        principal.environment != "paper"
-        or deployment.environment != "paper"
-        or deployment.mode != "paper"
-        or vault.mode != "paper"
+        vault.archived
+        or principal.environment != "restricted_live"
+        or deployment.environment != "restricted_live"
+        or deployment.mode != "restricted_live"
+        or vault.mode != "restricted_live"
     ):
         raise V1Error(
             409,
             ErrorCode.ENVIRONMENT_DENIED,
-            "Structural trade intents are paper-only",
-            {"required_environment": "paper"},
+            "Structural trade intents require the restricted_live environment",
+            {"required_environment": "restricted_live"},
         )
     return vault
 
@@ -491,13 +495,13 @@ def submit_structural_intent(
     _require_payload_size(
         request, settings.runtime_decision_max_bytes, "trade intent"
     )
-    if request.readiness_run_id is not None and principal.environment != "paper":
+    if request.readiness_run_id is not None and principal.environment != "restricted_live":
         raise V1Error(
             409,
             ErrorCode.READINESS_RESTRICTED,
-            "Automated readiness intents are available only in paper mode",
+            "Automated readiness intents are available only in the restricted_live environment",
         )
-    vault = _paper_vault(session, principal)
+    vault = _restricted_live_vault(session, principal)
     _validate_readiness_intent(session, principal, request)
     read_runtime_market_data(
         session,

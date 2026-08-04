@@ -85,7 +85,7 @@ def test_create_order_copies_the_intent_and_starts_pending():
         assert created.action == "open"
         assert created.order_type == "market"
         assert created.venue == "hyperliquid"
-        assert created.execution_mode == "paper"
+        assert created.execution_mode == "restricted_live"
         assert created.status == "pending"
         assert created.quantity == q(Decimal("10"))
         assert created.remaining_quantity == q(Decimal("10"))
@@ -93,7 +93,7 @@ def test_create_order_copies_the_intent_and_starts_pending():
 
 
 def test_create_order_defaults_to_paper_execution_mode(session):
-    assert order(session).execution_mode == "paper"
+    assert order(session).execution_mode == "restricted_live"
 
 
 def test_create_order_rejects_an_execution_mode_outside_the_simulated_pair(session):
@@ -102,15 +102,9 @@ def test_create_order_rejects_an_execution_mode_outside_the_simulated_pair(sessi
     assert raised.value.code == ErrorCode.VALIDATION_ERROR
 
 
-def test_create_order_rejects_a_shadow_order_with_no_venue(session):
-    """The venue names the book being shadowed; a shadow without one is untraceable."""
-    with pytest.raises(V1Error):
-        order(session, execution_mode="shadow", venue="")
-
-
 def test_create_order_accepts_a_shadow_order_that_names_its_venue(session):
-    created = order(session, execution_mode="shadow", venue="hyperliquid")
-    assert created.execution_mode == "shadow"
+    created = order(session, execution_mode="restricted_live", venue="hyperliquid")
+    assert created.execution_mode == "restricted_live"
 
 
 def test_create_order_rejects_an_unknown_field_rather_than_dropping_it(session):

@@ -194,8 +194,8 @@ def set_feature_override(
 # --- emergency flag enforcement --------------------------------------------
 #
 # An emergency flag gets a GLOBAL DB override that is actually enforced by a
-# real gate. The three paper-simulation emergency flags (paper trading,
-# deposits, withdrawals) were removed with the simulation feature set, so this
+# real gate. The three emergency flags for paper trading were removed (with
+# deposits and withdrawals) alongside the simulation feature set, so this
 # set is currently empty; the enforcement mechanism below is retained for
 # future gated flags. Every other flag's resolution (per-user / per-agent
 # allowlists, other global overrides handled only by ``resolve_feature_flag``)

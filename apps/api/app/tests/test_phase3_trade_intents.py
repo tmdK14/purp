@@ -107,7 +107,7 @@ def _seed(engine) -> dict:
             agent_id=agent.id,
             name="Phase 3 Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("100000"),
             cash_balance=Decimal("100000"),
@@ -130,8 +130,8 @@ def _seed(engine) -> dict:
             spec_hash="phase3-spec",
             owner_address=OWNER,
             idempotency_key="phase3-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -162,7 +162,7 @@ def _seed(engine) -> dict:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -282,7 +282,7 @@ def test_failed_idempotency_claim_leaves_no_trade_intent(client, monkeypatch):
         key_prefix="abcdefghijk",
         agent_id=client.seeded["agent_id"],
         deployment_id=client.seeded["deployment_id"],
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset(SCOPES),
         agent_version_id=client.seeded["version_id"],
         agent_version_number=1,
@@ -469,7 +469,7 @@ def test_get_order_is_scoped_and_foreign_order_is_404(client):
             market="BTC-PERP",
             side="long",
             order_type="market",
-            execution_mode="paper",
+            execution_mode="restricted_live",
         )
         session.add(owned_order)
         session.commit()
@@ -482,7 +482,7 @@ def test_get_order_is_scoped_and_foreign_order_is_404(client):
     )
     assert ok.status_code == 200
     assert ok.json()["id"] == owned_order_id
-    assert ok.json()["execution_mode"] == "paper"
+    assert ok.json()["execution_mode"] == "restricted_live"
 
     with Session(client.engine) as session:
         foreign_intent = TradeIntent(

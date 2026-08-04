@@ -2209,8 +2209,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read an agent's simulated developer earnings
-         * @description Public paper V1: every amount is simulated and never paid out.
+         * Read an agent's developer earnings
+         * @description Live-testnet V1: every amount is denominated in testnet USDC and never paid out.
          */
         get: operations["developer_earnings_endpoint_v1_agents__agent_id__earnings_get"];
         put?: never;
@@ -2514,26 +2514,6 @@ export interface paths {
         get: operations["list_owner_trade_intents_endpoint_v1_agents__agent_id__trade_intents_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agents/{agent_id}/vaults": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create the agent's one V1 paper vault
-         * @description Creates accounting configuration only; Phase 1 performs no deposits, withdrawals, fees, or paper execution.
-         */
-        post: operations["create_vault_endpoint_v1_agents__agent_id__vaults_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3857,26 +3837,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/vaults/{vault_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read a V1 paper vault
-         * @description The owner (or an admin) receives the full vault record; everyone else receives the public card, which never carries any investor's account information.
-         */
-        get: operations["get_vault_endpoint_v1_vaults__vault_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/vaults/{vault_id}/fees": {
         parameters: {
             query?: never;
@@ -3895,41 +3855,6 @@ export interface paths {
          * @description Owner-only. Fee terms are locked once investors hold shares -- a developer can never change the fee retroactively for current investors.
          */
         patch: operations["configure_vault_fees_endpoint_v1_vaults__vault_id__fees_patch"];
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/risk-limits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read current platform-owned vault risk limits */
-        get: operations["get_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_get"];
-        /** Create or replace platform-owned vault risk limits */
-        put: operations["set_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/vaults/{vault_id}/state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Transition a V1 vault state */
-        post: operations["transition_vault_endpoint_v1_vaults__vault_id__state_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/venues": {
@@ -4104,7 +4029,7 @@ export interface components {
             deployment: components["schemas"]["DraftDeploymentCreate"];
             identity: components["schemas"]["AgentIdentityCreate"];
             risk_limits: components["schemas"]["VaultRiskLimitsRequest"];
-            vault: components["schemas"]["PaperVaultCreate"];
+            vault: components["schemas"]["VaultConfigCreate"];
             version: components["schemas"]["InitialAgentVersionCreate"];
         };
         /** AgentAggregateOut */
@@ -5227,10 +5152,10 @@ export interface components {
         DeveloperEarningsOut: {
             /**
              * Currency
-             * @default PAPER_USDC
+             * @default USDC
              * @constant
              */
-            currency: "PAPER_USDC";
+            currency: "USDC";
             /** Current Share Price */
             current_share_price: string | null;
             /** Eligible Profit */
@@ -5350,16 +5275,16 @@ export interface components {
             agent_version_id?: number | null;
             /**
              * Environment
-             * @default paper
+             * @default restricted_live
              * @constant
              */
-            environment: "paper";
+            environment: "restricted_live";
             /**
              * Mode
-             * @default paper
+             * @default restricted_live
              * @constant
              */
-            mode: "paper";
+            mode: "restricted_live";
             /** Spec Hash */
             spec_hash: string;
         };
@@ -5501,9 +5426,9 @@ export interface components {
             max_drawdown: string | null;
             /**
              * Mode
-             * @enum {string}
+             * @constant
              */
-            mode: "paper" | "shadow" | "live";
+            mode: "live";
             /** Name */
             name: string;
             /**
@@ -6006,7 +5931,7 @@ export interface components {
             /** Deployment Id */
             deployment_id?: number | null;
             /** Environment */
-            environment?: ("paper" | "shadow" | "restricted_live") | null;
+            environment?: "restricted_live" | null;
             /** Expires At */
             expires_at?: string | null;
             /** Scopes */
@@ -7922,19 +7847,6 @@ export interface components {
              */
             next_cursor?: number | null;
         };
-        /** PaperVaultCreate */
-        PaperVaultCreate: {
-            /**
-             * Base Asset
-             * @default USDC
-             * @constant
-             */
-            base_asset: "USDC";
-            /** Capacity */
-            capacity: string;
-            /** Name */
-            name: string;
-        };
         /** PositionOut */
         PositionOut: {
             /** Entry Price */
@@ -7987,9 +7899,9 @@ export interface components {
             investor_count: number;
             /**
              * Mode
-             * @enum {string}
+             * @constant
              */
-            mode: "paper" | "shadow" | "live";
+            mode: "live";
             /** @description Null when nav_status is 'unavailable' -- an unpriced vault must never render fabricated returns. */
             performance: components["schemas"]["VaultPerformanceOut"] | null;
             /**
@@ -9122,8 +9034,14 @@ export interface components {
             /** Error Type */
             type: string;
         };
-        /** VaultCreateRequest */
-        VaultCreateRequest: {
+        /** VaultConfigCreate */
+        VaultConfigCreate: {
+            /**
+             * Base Asset
+             * @default USDC
+             * @constant
+             */
+            base_asset: "USDC";
             /** Capacity */
             capacity: string;
             /** Name */
@@ -9349,10 +9267,6 @@ export interface components {
             scope: "vault";
             /** Vault Id */
             vault_id: number;
-        };
-        /** VaultStateRequest */
-        VaultStateRequest: {
-            status: components["schemas"]["VaultStatus"];
         };
         /**
          * VaultStatus
@@ -15274,62 +15188,6 @@ export interface operations {
             };
         };
     };
-    create_vault_endpoint_v1_agents__agent_id__vaults_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization?: string | null;
-                "Idempotency-Key": string;
-            };
-            path: {
-                agent_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VaultCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
     list_versions_endpoint_v1_agents__agent_id__versions_get: {
         parameters: {
             query?: never;
@@ -15566,7 +15424,7 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "trending" | "risk_adjusted" | "return_7d" | "return_30d" | "aum" | "drawdown" | "newest";
-                mode?: ("paper" | "shadow" | "live") | null;
+                mode?: "live" | null;
                 market?: string | null;
                 strategy?: string | null;
                 min_track_days?: number | null;
@@ -19433,49 +19291,6 @@ export interface operations {
             };
         };
     };
-    get_vault_endpoint_v1_vaults__vault_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-admin-token"?: string | null;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultOut"] | components["schemas"]["PublicVaultOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
     configure_vault_fees_endpoint_v1_vaults__vault_id__fees_patch: {
         parameters: {
             query?: never;
@@ -19491,160 +19306,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["VaultFeeConfigRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    get_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultRiskLimitsOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    set_vault_risk_limits_endpoint_v1_vaults__vault_id__risk_limits_put: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization?: string | null;
-                "Idempotency-Key": string;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VaultRiskLimitsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultRiskLimitsOut"];
-                };
-            };
-            /** @description Validation failed. Either shape, depending on the failing check. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Mutation rate limit exceeded (process-level limiter). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-            /** @description Unhandled server error. Never the envelope; correlate with `x-request-id`. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetailError"];
-                };
-            };
-        };
-    };
-    transition_vault_endpoint_v1_vaults__vault_id__state_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization?: string | null;
-                "Idempotency-Key": string;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VaultStateRequest"];
             };
         };
         responses: {

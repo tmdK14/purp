@@ -455,8 +455,8 @@ def runtime_trade_intent(
 ) -> TradeIntentOut | TradeIntentAcceptedOut:
     validate_readiness_run(session, principal, readiness_run_id)
     if readiness_run_id is None and request.readiness_run_id is None:
-        # Emergency paper-trading chokepoint: server-side, before risk
-        # evaluation or paper-order creation, and enforced regardless of the
+        # Emergency risk-increase chokepoint: server-side, before risk
+        # evaluation or order creation, and enforced regardless of the
         # client/runtime's own readiness or connectivity state. Only
         # open/increase (risk-increasing) actions are blocked; reduce/close
         # always keep flowing so a globally-disabled vault can still shed

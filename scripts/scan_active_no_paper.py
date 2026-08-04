@@ -26,9 +26,11 @@ Design notes
       SQLModel tables solely to freeze them). These are proven by
       ``app/tests/trading/test_no_simulation_runtime.py`` /
       ``test_phase11_live_guards.py``.
-    - the legacy ``app/v1`` paper engine and the generated ``packages`` client,
-      whose deletion (inventory steps 4-6) must land before this gate expands to
-      them without going red.
+    - the generated ``packages`` client and ``openapi/**`` snapshot, whose paper
+      references are regenerated away by the contract export; they are gated by
+      the frontend ``scripts/scan-no-paper.mjs`` release gate instead. The
+      ``app/v1`` runtime is now IN scope: the V1 vault/deployment/order/credential
+      contract accepts only ``restricted_live``.
 
 Usage: ``python scripts/scan_active_no_paper.py`` (exit 0 = clean).
 """
@@ -49,6 +51,13 @@ ENFORCED_ROOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # exposes any paper-vault create/tick/list operation, so the API routers are
     # now enforced free of paper-vault features.
     ("apps/api/app/api", (".py",)),
+    # Plan 6A (V1 vault live-mode): the V1 runtime no longer accepts the
+    # simulated ``paper``/``shadow`` vault, deployment, order or credential
+    # vocabulary -- ``restricted_live`` is the only accepted mode. The whole
+    # ``app/v1`` tree is now enforced free of active paper/simulation features
+    # (legacy at-rest rows are archived by the ``v1_vault_live_mode`` migration
+    # and named only in the allowlisted alembic history + rejection tests).
+    ("apps/api/app/v1", (".py",)),
     ("apps/app/app", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/components", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/lib", (".ts", ".tsx", ".js", ".jsx")),

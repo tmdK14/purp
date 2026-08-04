@@ -300,7 +300,7 @@ def test_evaluate_approved_intent_increments_only_the_approved_counter():
 def _paper_vault(session, *, cash="100000") -> "object":
     from app.v1.models import Vault
 
-    row = Vault(agent_id=1, name="metrics-vault", mode="paper", status="active",
+    row = Vault(agent_id=1, name="metrics-vault", mode="restricted_live", status="active",
                 cash_balance=Decimal(cash))
     session.add(row)
     session.flush()

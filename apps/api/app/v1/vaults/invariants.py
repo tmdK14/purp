@@ -9,8 +9,8 @@ emits an ``accounting.alert`` runtime event onto the existing SSE surface.
 Scope notes:
 
 - Deposit/withdrawal ledger checks cover transactions carrying the Phase 4
-  ``{"paper": true}`` metadata flag; baseline rows seeded directly by fixtures
-  or earlier phases predate the paper-balance ledger and are exempt.
+  ledger metadata flag; baseline rows seeded directly by fixtures or earlier
+  phases predate that ledger and are exempt.
 - A withdrawal with a zero payout writes no ledger entry (a zero credit is
   meaningless), so check 5 requires ``asset_amount > 0``.
 - Value checks abstain (rather than guess) while NAV is unavailable.
@@ -58,8 +58,8 @@ def _finding(check: str, vault_id: int | None, message: str, **details) -> Invar
     )
 
 
-def _paper_vaults(session: Session, vault_id: int | None) -> list[Vault]:
-    statement = select(Vault).where(Vault.mode == "paper")
+def _live_vaults(session: Session, vault_id: int | None) -> list[Vault]:
+    statement = select(Vault).where(Vault.mode == "restricted_live")
     if vault_id is not None:
         statement = statement.where(Vault.id == vault_id)
     return list(session.exec(statement).all())
@@ -241,7 +241,7 @@ def run_invariant_checks(
 ) -> list[InvariantFinding]:
     """Run every check, returning findings (empty means the books balance)."""
     findings: list[InvariantFinding] = []
-    for vault in _paper_vaults(session, vault_id):
+    for vault in _live_vaults(session, vault_id):
         findings.extend(_check_share_supply(session, vault))
         findings.extend(_check_investor_value(session, vault, now=now))
         findings.extend(_check_nav_components(session, vault))

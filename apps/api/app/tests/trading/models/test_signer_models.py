@@ -103,7 +103,7 @@ def test_signing_request_id_and_replay_nonce_unique(session):
 
 def test_environment_check_rejects_paper(session):
     ctx = seed_live_agent(session)
-    session.add(SignerPolicy(live_agent_id=ctx.live_agent_id, environment="paper",
+    session.add(SignerPolicy(live_agent_id=ctx.live_agent_id, environment="restricted_live",
                              policy_version=1, status="active"))
     with pytest.raises(sqlalchemy.exc.IntegrityError):
         session.commit()

@@ -70,8 +70,8 @@ from .runtime_auth import RuntimePrincipal
 from .runtime_telemetry import (
     _client_intent_conflict,
     _deployment_key_conflict,
-    _paper_vault,
     _require_payload_size,
+    _restricted_live_vault,
 )
 from .schemas import (
     OrderOut,
@@ -425,10 +425,10 @@ def submit_trade_intent(
             {"resource_type": "trade_intent", "resource_id": str(existing_key.id)},
         )
 
-    # 2. Bounded payload and the paper-only environment gate, both before the
-    # durable claim so a rejected request leaves no processing row behind.
+    # 2. Bounded payload and the restricted_live environment gate, both before
+    # the durable claim so a rejected request leaves no processing row behind.
     _require_payload_size(request, settings.runtime_decision_max_bytes, "trade intent")
-    vault = _paper_vault(session, principal)
+    vault = _restricted_live_vault(session, principal)
 
     # 3. Claim idempotency durably (savepoint discipline lives in the helper).
     claim = claim_idempotency(

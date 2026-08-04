@@ -137,7 +137,7 @@ def _seed(engine) -> dict:
             agent_id=agent.id,
             name="Release Carry Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("100000"),
             cash_balance=Decimal("100000"),
@@ -161,8 +161,8 @@ def _seed(engine) -> dict:
             spec_hash="release-carry-spec",
             owner_address=OWNER,
             idempotency_key="release-carry-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -204,7 +204,7 @@ def _seed(engine) -> dict:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=sorted(CANONICAL_RUNTIME_SCOPES),
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,

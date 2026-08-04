@@ -127,7 +127,7 @@ def client(monkeypatch):
             agent_id=agent.id,
             name="Runtime Writes Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("10000"),
             cash_balance=Decimal("10000"),
@@ -149,8 +149,8 @@ def client(monkeypatch):
             spec_hash="runtime-writes-spec",
             owner_address=OWNER,
             idempotency_key="runtime-writes-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -186,7 +186,7 @@ def client(monkeypatch):
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=WRITE_SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -367,7 +367,7 @@ def test_decision_service_preclassifies_before_calling_mutable_validators(
         key_prefix="abcdefghijk",
         agent_id=client.seeded["agent_id"],
         deployment_id=client.seeded["deployment_id"],
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset({"decision:write"}),
         agent_version_id=client.seeded["version_id"],
         agent_version_number=1,
@@ -768,7 +768,7 @@ def test_competing_log_batch_insert_is_classified_as_replay_without_retry(tmp_pa
         key_prefix="abcdefghijk",
         agent_id=11,
         deployment_id=13,
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset({"logs:write"}),
         agent_version_id=17,
         agent_version_number=1,
@@ -970,7 +970,7 @@ def test_simultaneous_trade_intent_writers_create_one_resource_and_one_claim(
         key_prefix="abcdefghijk",
         agent_id=11,
         deployment_id=13,
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset({"trade:propose"}),
         agent_version_id=17,
         agent_version_number=1,
@@ -983,7 +983,7 @@ def test_simultaneous_trade_intent_writers_create_one_resource_and_one_claim(
 
     monkeypatch.setattr(
         runtime_telemetry,
-        "_paper_vault",
+        "_restricted_live_vault",
         lambda _session, _principal: SimpleNamespace(id=19),
     )
     monkeypatch.setattr(
@@ -1218,7 +1218,7 @@ def test_rotated_credential_cannot_reuse_a_deployment_intent_key(client):
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=WRITE_SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -1443,54 +1443,43 @@ def test_readiness_intent_rejects_oversize_notional_and_foreign_run(client):
         assert session.exec(select(IdempotencyRecord)).all() == []
 
 
-def test_structural_intents_reject_nonpaper_environment(client):
+def test_structural_intents_require_restricted_live_environment(client):
+    # restricted_live is the only accepted environment. An archived (mode !=
+    # restricted_live) vault fails the gate closed with ENVIRONMENT_DENIED and
+    # persists no intent -- proving the gate is the single restricted_live fact.
     with Session(client.engine) as session:
         credential = session.get(AgentApiKey, client.seeded["credential_id"])
         deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
+        vault = session.get(Vault, client.seeded["vault_id"])
         credential.environment = "restricted_live"
         deployment.environment = "restricted_live"
         deployment.mode = "restricted_live"
-        session.add_all([credential, deployment])
+        # Archive the vault: an archived vault can never carry live intents (and
+        # can never be 'active', per ck_vault_archived_never_active).
+        vault.archived = True
+        vault.status = "closed"
+        session.add_all([credential, deployment, vault])
         session.commit()
 
     response = client.post(
         "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("intent-live-denied"),
+        headers=client.runtime_headers("intent-archived-denied"),
         json=_close_intent(),
     )
 
     assert response.status_code == 409
     assert response.json()["code"] == "ENVIRONMENT_DENIED"
-    assert response.json()["details"] == {"required_environment": "paper"}
+    assert response.json()["details"] == {"required_environment": "restricted_live"}
     with Session(client.engine) as session:
         assert session.exec(select(TradeIntent)).all() == []
         assert session.exec(select(IdempotencyRecord)).all() == []
 
 
-def test_restricted_live_runtime_cannot_run_automated_readiness_intent(client):
-    with Session(client.engine) as session:
-        credential = session.get(AgentApiKey, client.seeded["credential_id"])
-        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
-        credential.environment = "restricted_live"
-        deployment.environment = "restricted_live"
-        deployment.mode = "restricted_live"
-        session.add_all([credential, deployment])
-        session.commit()
-
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("readiness-live-denied"),
-        json=_intent_payload(
-            notional_usd="1",
-            readiness_run_id=client.seeded["readiness_run_id"],
-        ),
-    )
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "READINESS_RESTRICTED"
-    with Session(client.engine) as session:
-        assert session.exec(select(TradeIntent)).all() == []
-        assert session.exec(select(IdempotencyRecord)).all() == []
+# NOTE: the former ``test_restricted_live_runtime_cannot_run_automated_readiness_intent``
+# was removed: readiness intents are now GATED TO restricted_live (previously
+# paper-only), so a restricted_live runtime is the *allowed* case, not a denied
+# one. The restricted_live-only readiness gate is proven by
+# test_v2_readiness.py::test_readiness_requires_restricted_live_environment.
 
 
 def test_public_intent_projection_always_excludes_readiness_rows(client):

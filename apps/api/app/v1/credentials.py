@@ -230,7 +230,7 @@ def _validate_binding(
         raise V1Error(409, ErrorCode.DEPLOYMENT_UNAVAILABLE, "Archived agent cannot receive credentials")
     if deployment.status in TERMINAL_DEPLOYMENT_STATUSES:
         raise V1Error(409, ErrorCode.DEPLOYMENT_UNAVAILABLE, "Terminal deployment cannot receive credentials")
-    if deployment.environment not in {"paper", "shadow", "restricted_live"}:
+    if deployment.environment not in {"restricted_live"}:
         raise V1Error(409, ErrorCode.ENVIRONMENT_DENIED, "Deployment environment is unavailable")
     if deployment.agent_version_id is None:
         raise V1Error(409, ErrorCode.DEPLOYMENT_UNAVAILABLE, "Deployment has no active immutable version")

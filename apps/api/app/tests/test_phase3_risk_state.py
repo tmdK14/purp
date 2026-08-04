@@ -71,7 +71,7 @@ def session():
             agent_id=agent.id,
             name="Risk State Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             cash_balance=Decimal("9000"),
             net_asset_value=Decimal("10000"),
@@ -85,8 +85,8 @@ def session():
             spec_hash="risk-state-spec",
             owner_address=OWNER,
             idempotency_key="risk-state-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         open_session.add_all([limits, deployment])
@@ -408,7 +408,7 @@ def _seed_orders_and_positions(session):
             trade_intent_id=intent.id,
             vault_id=seeded["vault_id"],
             agent_id=seeded["agent_id"],
-            execution_mode="paper",
+            execution_mode="restricted_live",
             market="BTC-PERP",
             side="long",
             action="open",

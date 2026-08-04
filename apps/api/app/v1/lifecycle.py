@@ -159,7 +159,14 @@ def create_agent_aggregate(
     request: AgentAggregateCreateRequest,
     idempotency_key: str,
 ) -> AgentAggregateOut:
-    """Create the complete paper-agent aggregate in one commit."""
+    """Create the complete agent aggregate in one commit.
+
+    The vault and deployment are created in the ``restricted_live`` live-testnet
+    vocabulary, but always disabled at rest: the vault starts ``draft`` and the
+    deployment ``pending``. Neither can execute until venue readiness passes
+    (see ``execution/interface.py``); creation grants no capital or runtime
+    permission and never a simulated (paper/shadow) mode.
+    """
     try:
         claim = claim_idempotency(
             session,
@@ -203,7 +210,7 @@ def create_agent_aggregate(
             name=request.vault.name,
             base_asset=request.vault.base_asset,
             capacity=vault_capacity,
-            mode="paper",
+            mode="restricted_live",
             status="draft",
         )
         session.add_all([version, vault])
@@ -219,8 +226,8 @@ def create_agent_aggregate(
             spec_hash=request.deployment.spec_hash,
             owner_address=principal.address,
             idempotency_key=idempotency_key,
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="pending",
             started_at=None,
         )
@@ -498,13 +505,13 @@ def create_deployment(
             owner_address=locked_agent.owner_address,
             idempotency_key=idempotency_key,
             # Must match the environment the supersession query filtered on
-            # above; hardcoding "paper" here would leave two active deployments
+            # above; hardcoding a value here would leave two active deployments
             # the day a second environment is accepted. `mode` stays an
             # independent field: it is the live-execution gate (see
             # readiness.py and runtime_telemetry.py, which require mode AND
-            # environment to be "paper" as two separate facts). Deriving one
-            # from the other would collapse that pair, so each Literal must be
-            # widened deliberately.
+            # environment to be "restricted_live" as two separate facts).
+            # Deriving one from the other would collapse that pair, so each
+            # Literal must be widened deliberately.
             mode=request.mode,
             environment=request.environment,
             status="pending",

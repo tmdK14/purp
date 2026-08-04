@@ -322,7 +322,7 @@ class Runtime(SQLModel, table=True):
     name: str
     protocol_version: str = "1.0"
     endpoint_url: str = ""
-    environment: str = "paper"
+    environment: str = "restricted_live"
     status: str = "registered"
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
@@ -333,7 +333,9 @@ class AgentApiKey(SQLModel, table=True):
     __table_args__ = (
         Index("ix_agent_api_key_prefix", "key_prefix", unique=True),
         Index("uq_agent_api_key_replaced_key_id", "replaced_key_id", unique=True),
-        CheckConstraint("environment IN ('paper','shadow','restricted_live')", name="ck_agent_api_key_environment"),
+        # Live-testnet is the only environment an active credential may carry.
+        # A legacy paper/shadow key may survive only once it is revoked (frozen).
+        CheckConstraint("environment = 'restricted_live' OR revoked_at IS NOT NULL", name="ck_agent_api_key_environment"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -342,7 +344,7 @@ class AgentApiKey(SQLModel, table=True):
     key_prefix: str
     key_hash: str = Field(index=True, unique=True)
     scopes: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    environment: str = "paper"
+    environment: str = "restricted_live"
     digest_algorithm: str = "sha256_legacy"
     pepper_version: int | None = None
     credential_schema_version: int = 1
@@ -440,16 +442,28 @@ class Vault(SQLModel, table=True):
         CheckConstraint("total_shares >= 0", name="ck_vault_total_shares_nonnegative"),
         CheckConstraint("performance_fee_bps >= 0 AND performance_fee_bps <= 10000", name="ck_vault_performance_fee_bps"),
         CheckConstraint("protocol_fee_share_bps >= 0 AND protocol_fee_share_bps <= 10000", name="ck_vault_protocol_fee_share_bps"),
-        CheckConstraint("mode IN ('paper','shadow','restricted_live')", name="ck_vault_mode"),
+        # Live-testnet is the ONLY mode an active vault may carry. Paper and
+        # shadow are removed from the accepted vocabulary: a vault is either the
+        # real ``restricted_live`` testnet mode or an ``archived`` legacy row
+        # that can never activate (see the ``archived`` marker below and the
+        # ``v1_vault_live_mode`` migration). Widening this back to a simulated
+        # mode *is* reintroducing paper trading; the name says so.
+        CheckConstraint("mode = 'restricted_live' OR archived", name="ck_vault_mode"),
         CheckConstraint("status IN ('draft','active','paused','closing','closed')", name="ck_vault_status"),
+        # An archived (legacy paper/shadow) vault is disabled forever: it can
+        # carry a legacy mode value but must never be active.
+        CheckConstraint("NOT archived OR status <> 'active'", name="ck_vault_archived_never_active"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id")
     name: str
     base_asset: str = "USDC"
-    mode: str = "paper"
+    mode: str = "restricted_live"
     status: str = Field(default="draft", index=True)
+    # Disabled/archived legacy marker. A True value freezes the row: it may
+    # retain a legacy paper/shadow ``mode`` for history but can never activate.
+    archived: bool = Field(default=False, index=True)
     capacity: Decimal = decimal_field("0")
     minimum_deposit: Decimal = decimal_field("0")
     maximum_deposit_per_user: Decimal = decimal_field("0")
@@ -609,11 +623,12 @@ class Order(SQLModel, table=True):
         Index("ix_order_vault_status", "vault_id", "status"),
         Index("ix_order_pending_expiry", "status", "expires_at"),
         CheckConstraint("status IN ('pending','submitted','partially_filled','filled','cancelled','rejected','failed','expired')", name="ck_order_status"),
-        # The sole database-level "no real order" guarantee. Widening this
-        # constraint *is* deleting the gate; the name is meant to say so out
-        # loud in whatever diff proposes it.
-        CheckConstraint("execution_mode IN ('paper','shadow')", name="ck_order_execution_mode_simulated"),
-        CheckConstraint("execution_mode <> 'shadow' OR venue <> ''", name="ck_order_shadow_names_its_venue"),
+        # Live-testnet is the only accepted execution mode. The simulated
+        # ``paper``/``shadow`` modes were removed from the accepted vocabulary;
+        # a legacy order row may retain its historical mode only when it is
+        # ``archived`` (frozen, inert). Widening this back to a simulated mode
+        # *is* reintroducing paper execution; the name says so.
+        CheckConstraint("execution_mode = 'restricted_live' OR archived", name="ck_order_execution_mode_simulated"),
         CheckConstraint("side IN ('long','short')", name="ck_order_side"),
         CheckConstraint("action IN ('open','increase','reduce','close')", name="ck_order_action"),
         CheckConstraint("time_in_force IN ('gtc','ioc','fok')", name="ck_order_time_in_force"),
@@ -623,13 +638,15 @@ class Order(SQLModel, table=True):
     trade_intent_id: int = Field(foreign_key="trade_intents.id", index=True)
     vault_id: int = Field(foreign_key="vaults.id", index=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
-    # How the order executed. Constrained to simulated modes; this is the sole
-    # database-level "no real order" guarantee.
-    execution_mode: str = "paper"
+    # How the order executed. Constrained to the live-testnet mode; this is the
+    # sole database-level execution-mode gate.
+    execution_mode: str = "restricted_live"
+    # Disabled/archived legacy marker for a frozen paper/shadow order row.
+    archived: bool = Field(default=False, index=True)
     # Which market's book priced this order. '' when Purp's normalized cache
-    # priced it with no single upstream venue. Deliberately unconstrained: a
-    # shadow order must be able to record the real venue it shadows, and adding
-    # a market must never require touching the safety constraint above.
+    # priced it with no single upstream venue. Deliberately unconstrained:
+    # adding a market must never require touching the execution-mode constraint
+    # above.
     venue: str = ""
     venue_order_id: str = ""
     client_order_id: str = ""
@@ -961,7 +978,7 @@ class VaultMarketplaceMetrics(SQLModel, table=True):
 
     vault_id: int = Field(foreign_key="vaults.id", primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id")
-    mode: str = "paper"
+    mode: str = "restricted_live"
     runtime_status: str = "none"
     share_price: Optional[Decimal] = optional_decimal_field()
     aum: Optional[Decimal] = optional_decimal_field()

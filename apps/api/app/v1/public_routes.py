@@ -198,8 +198,10 @@ _SPARKLINE_LIMIT = 32
 
 # Public mode names differ from the internal vault mode: `restricted_live`
 # reads as `live` on every public surface, and never leaks the internal name.
-_MODE_PUBLIC_TO_INTERNAL = {"paper": "paper", "shadow": "shadow", "live": "restricted_live"}
-_MODE_INTERNAL_TO_PUBLIC = {"paper": "paper", "shadow": "shadow", "restricted_live": "live"}
+# Paper and shadow were removed from the accepted vocabulary; `restricted_live`
+# is the only internal mode, `live` its only public spelling.
+_MODE_PUBLIC_TO_INTERNAL = {"live": "restricted_live"}
+_MODE_INTERNAL_TO_PUBLIC = {"restricted_live": "live"}
 
 # LIKE wildcard escaping: `%`/`_` (and the escape character itself) in a
 # user-supplied `q`/`market` value must match literally, not as SQL wildcard
@@ -370,7 +372,7 @@ def explore_agents_endpoint(
     sort: Literal[
         "trending", "risk_adjusted", "return_7d", "return_30d", "aum", "drawdown", "newest"
     ] = Query(default="trending"),
-    mode: Literal["paper", "shadow", "live"] | None = Query(default=None),
+    mode: Literal["live"] | None = Query(default=None),
     market: str | None = Query(default=None),
     strategy: str | None = Query(default=None),
     min_track_days: int | None = Query(default=None, ge=0),
@@ -514,7 +516,7 @@ def explore_agents_endpoint(
             ticker=agent.ticker,
             avatar_url=agent.avatar_url,
             developer=_developer_out(agent, users_by_id),
-            mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "paper"),
+            mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "live"),
             runtime_status=metrics.runtime_status,
             return_7d=qs(metrics.return_7d) if metrics.return_7d is not None else None,
             return_30d=qs(metrics.return_30d) if metrics.return_30d is not None else None,
@@ -833,7 +835,7 @@ def public_agent_detail_endpoint(agent_id: int, session: Session = Depends(get_s
             created_at=agent.created_at,
         ),
         developer=_public_developer_out(agent, users_by_id),
-        mode=_MODE_INTERNAL_TO_PUBLIC.get(vault.mode, "paper"),
+        mode=_MODE_INTERNAL_TO_PUBLIC.get(vault.mode, "live"),
         runtime_status=runtime_status,
         vault=public_vault_out(vault),
         performance=performance_out,
@@ -1624,7 +1626,7 @@ def developer_profile_endpoint(developer_id: int, session: Session = Depends(get
             ticker=agent.ticker,
             avatar_url=agent.avatar_url,
             developer=_developer_out(agent, users_by_id),
-            mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "paper"),
+            mode=_MODE_INTERNAL_TO_PUBLIC.get(metrics.mode, "live"),
             runtime_status=metrics.runtime_status,
             return_7d=qs(metrics.return_7d) if metrics.return_7d is not None else None,
             return_30d=qs(metrics.return_30d) if metrics.return_30d is not None else None,

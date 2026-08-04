@@ -111,7 +111,7 @@ class LegacyAgentApiKeyCreateRequest(BaseModel):
 
     deployment_id: int | None = None
     scopes: list[str] = Field(min_length=1, max_length=8)
-    environment: Literal["paper", "shadow", "restricted_live"] | None = None
+    environment: Literal["restricted_live"] | None = None
     expires_at: datetime | None = None
 
 
@@ -174,7 +174,7 @@ class VaultCreateRequest(BaseModel):
     capacity: str = Field(pattern=DECIMAL_PATTERN)
 
 
-class PaperVaultCreate(VaultCreateRequest):
+class VaultConfigCreate(VaultCreateRequest):
     base_asset: Literal["USDC"] = "USDC"
 
 
@@ -234,9 +234,12 @@ class VaultRiskLimitsOut(VaultRiskLimitsRequest):
 
 
 class DraftDeploymentCreate(BaseModel):
+    # The only accepted deployment vocabulary is the live-testnet mode. Paper
+    # and shadow were removed; a request naming them is rejected by pydantic
+    # (422) rather than silently converted to live.
     agent_version_id: int | None = Field(default=None, gt=0)
-    environment: Literal["paper"] = "paper"
-    mode: Literal["paper"] = "paper"
+    environment: Literal["restricted_live"] = "restricted_live"
+    mode: Literal["restricted_live"] = "restricted_live"
     spec_hash: str = Field(min_length=1, max_length=128)
 
 
@@ -264,7 +267,7 @@ class DeploymentOut(BaseModel):
 class AgentAggregateCreateRequest(BaseModel):
     identity: AgentIdentityCreate
     version: InitialAgentVersionCreate
-    vault: PaperVaultCreate
+    vault: VaultConfigCreate
     risk_limits: VaultRiskLimitsRequest
     deployment: DraftDeploymentCreate
 
@@ -1113,7 +1116,7 @@ class DeveloperEarningsSplitOut(BaseModel):
 class DeveloperEarningsOut(BaseModel):
     simulated: Literal[True] = True
     vault_id: int
-    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
+    currency: Literal["USDC"] = "USDC"
     nav_available: bool
     gross_vault_profit: str | None
     high_water_mark: str
@@ -1150,7 +1153,7 @@ class ExploreAgentCardOut(BaseModel):
     ticker: str
     avatar_url: str
     developer: ExploreDeveloperOut
-    mode: Literal["paper", "shadow", "live"]
+    mode: Literal["live"]
     runtime_status: Literal["online", "stale", "offline", "none"]
     return_7d: str | None = Field(description="Fixed-precision decimal string.")
     return_30d: str | None = Field(description="Fixed-precision decimal string.")
@@ -1284,7 +1287,7 @@ class PublicAgentDetailOut(BaseModel):
 
     agent: PublicAgentRefOut
     developer: PublicDeveloperRefOut
-    mode: Literal["paper", "shadow", "live"]
+    mode: Literal["live"]
     runtime_status: Literal["online", "stale", "offline", "none"]
     vault: PublicVaultOut
     performance: VaultPerformanceOut | None = Field(

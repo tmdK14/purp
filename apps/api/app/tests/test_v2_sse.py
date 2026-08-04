@@ -55,8 +55,8 @@ def client(monkeypatch, tmp_path):
             spec_hash="sse-spec",
             owner_address=OWNER,
             idempotency_key="sse-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         session.add_all(

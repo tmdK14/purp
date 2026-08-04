@@ -317,9 +317,9 @@ def test_machine_admin_token_can_view_private_agent_and_vault(agent_vault_client
     assert agent_resp.status_code == 200, agent_resp.text
     assert agent_resp.json()["id"] == agent_id
 
+    # The GET /v1/vaults/{id} read was removed with the V1 paper-vault surface.
     vault_resp = client.get(f"/v1/vaults/{vault_id}", headers={"X-Admin-Token": ADMIN_TOKEN})
-    assert vault_resp.status_code == 200, vault_resp.text
-    assert vault_resp.json()["id"] == vault_id
+    assert vault_resp.status_code == 404, vault_resp.text
 
 
 def test_wallet_for_different_owner_cannot_view_private_agent_or_vault(agent_vault_client):
@@ -335,12 +335,9 @@ def test_wallet_for_different_owner_cannot_view_private_agent_or_vault(agent_vau
     agent_resp = client.get(f"/v1/agents/{agent_id}", headers=headers)
     assert agent_resp.status_code == 404, agent_resp.text
 
-    # A never-published private agent has no public projection either, so the
-    # vault falls back to `_public_vault_out`, not a 404 -- but it must never
-    # be the private, investor-account-bearing projection.
+    # The GET /v1/vaults/{id} read was removed with the V1 paper-vault surface.
     vault_resp = client.get(f"/v1/vaults/{vault_id}", headers=headers)
-    assert vault_resp.status_code == 200, vault_resp.text
-    assert "cash_balance" not in vault_resp.json()
+    assert vault_resp.status_code == 404, vault_resp.text
 
 
 def test_invalid_machine_admin_token_does_not_widen_visibility(agent_vault_client):
@@ -355,9 +352,9 @@ def test_invalid_machine_admin_token_does_not_widen_visibility(agent_vault_clien
     agent_resp = client.get(f"/v1/agents/{agent_id}", headers=headers)
     assert agent_resp.status_code == 404, agent_resp.text
 
+    # The GET /v1/vaults/{id} read was removed with the V1 paper-vault surface.
     vault_resp = client.get(f"/v1/vaults/{vault_id}", headers=headers)
-    assert vault_resp.status_code == 200, vault_resp.text
-    assert "cash_balance" not in vault_resp.json()
+    assert vault_resp.status_code == 404, vault_resp.text
 
 
 def test_generic_feature_flags_endpoint_rejects_human_admin(client):

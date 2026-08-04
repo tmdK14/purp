@@ -213,7 +213,7 @@ def _seed_runtime() -> SeededRuntime:
         vault = Vault(
             agent_id=agent.id,
             name="Smoke Launch Vault",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             capacity=Decimal("10000"),
             net_asset_value=Decimal("10000"),
@@ -235,8 +235,8 @@ def _seed_runtime() -> SeededRuntime:
             spec_hash="smoke-launch",
             owner_address=owner,
             idempotency_key="smoke-launch-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         session.add_all([agent, limits, deployment])
@@ -267,19 +267,19 @@ def _seed_runtime() -> SeededRuntime:
             VaultMarketplaceMetrics(
                 vault_id=vault.id,
                 agent_id=agent.id,
-                mode="paper",
+                mode="restricted_live",
                 nav_status="unavailable",
                 deposits_open=False,
             )
         )
-        generated = generate_agent_key("paper", settings.pepper_registry)
+        generated = generate_agent_key("restricted_live", settings.pepper_registry)
         credential = AgentApiKey(
             agent_id=agent.id,
             deployment_id=deployment.id,
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=sorted(CANONICAL_RUNTIME_SCOPES),
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -473,7 +473,7 @@ def _run_checks(
             dep = session.get(AgentDeployment, seeded.deployment_id)
             _require(dep is not None, "deployment row missing")
             _require(dep.status == "running", f"status={dep.status!r}")
-            _require(dep.environment == "paper", f"environment={dep.environment!r}")
+            _require(dep.environment == "restricted_live", f"environment={dep.environment!r}")
             _require(
                 dep.agent_version_id == seeded.version_id,
                 "deployment not bound to seeded version",
@@ -500,7 +500,7 @@ def _run_checks(
                 sorted(record.scopes) == canonical_scopes,
                 "credential scopes are not the canonical set",
             )
-            _require(record.environment == "paper", f"environment={record.environment!r}")
+            _require(record.environment == "restricted_live", f"environment={record.environment!r}")
         return "seeded deployment-bound runtime credential with canonical scopes"
 
     runner.run("07_runtime_credential", check_credential)
