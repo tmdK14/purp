@@ -428,29 +428,10 @@ class CohortCreateRequest(BaseModel):
     min_observations: int = Field(default=24, ge=2)
 
 
-class PaperVaultCreateRequest(BaseModel):
-    slug: str
-    name: str
-    coin: str
-    cohort_id: int
-    entry_threshold: float = Field(default=0.12, ge=0, le=1)
-    exit_threshold: float = Field(default=0.08, ge=0, le=1)
-    min_effective_voices: float = Field(default=3.0, ge=1)
-
-
-class PaperVaultTickRequest(BaseModel):
-    price: float = Field(gt=0)
-    observed_at: Optional[datetime] = None
-
-
-class PaperVaultOut(BaseModel):
-    id: int
-    slug: str
-    name: str
-    coin: str
-    cohort_id: int
-    created_at: datetime
-    latest: Optional[dict] = None
+# The wallet-cohort paper-vault request/response schemas (PaperVaultCreateRequest,
+# PaperVaultTickRequest, PaperVaultOut) were removed with the agent paper-vault
+# runtime: no active route creates, ticks, or lists a paper vault, so no
+# fallback surface can synthesize paper-vault state.
 
 
 # ---- Phase 3 guarded execution schemas removed with System B (Plan 2) ----

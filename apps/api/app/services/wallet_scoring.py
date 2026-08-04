@@ -402,30 +402,7 @@ def consensus_target(
     }
 
 
-def mark_paper_vault(
-    *, previous_nav: float, previous_hold_nav: float, previous_price: float,
-    current_price: float, previous_allocation: float, target_allocation: float,
-    annualized_funding: float | None = None, elapsed_hours: float = 0.0,
-    execution_cost_bps: float = 0.0,
-) -> dict:
-    price_return = current_price / previous_price - 1 if previous_price > 0 else 0.0
-    gross_nav = previous_nav * (1.0 + previous_allocation * price_return)
-    # Signed allocation × signed funding: positive means the position pays.
-    funding_fraction = (
-        previous_allocation * annualized_funding * elapsed_hours / (365 * 24)
-        if annualized_funding is not None and elapsed_hours > 0 else 0.0
-    )
-    funding_cost = previous_nav * funding_fraction
-    turnover = abs(target_allocation - previous_allocation)
-    execution_cost = previous_nav * turnover * max(0.0, execution_cost_bps) / 10_000
-    nav = gross_nav - funding_cost - execution_cost
-    hold_nav = previous_hold_nav * (1.0 + price_return)
-    return {
-        "nav": round(nav, 8),
-        "gross_nav": round(gross_nav, 8),
-        "hold_nav": round(hold_nav, 8),
-        "turnover": round(turnover, 6),
-        "funding_cost_usd": round(funding_cost, 8),
-        "execution_cost_usd": round(execution_cost, 8),
-        "cost_model": "funding_plus_spread_impact" if annualized_funding is not None or execution_cost_bps else "frictionless",
-    }
+# ``mark_paper_vault`` -- the per-tick paper-vault NAV/hold-NAV marking helper --
+# was removed with the agent paper-vault runtime. Forward paper simulation no
+# longer runs, so no synthetic NAV, turnover, or funding/execution cost is ever
+# computed for a paper vault.

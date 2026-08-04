@@ -1,5 +1,5 @@
 from app.services.wallet_scoring import (
-    consensus_target, effective_voices, mark_paper_vault, max_drawdown, score_wallet,
+    consensus_target, effective_voices, max_drawdown, score_wallet,
 )
 
 
@@ -45,13 +45,3 @@ def test_consensus_sits_in_cash_when_weight_is_concentrated():
     result = consensus_target(positions, min_effective_voices=3)
     assert result["target_allocation"] == 0
     assert result["reason"] == "insufficient_effective_voices"
-
-
-def test_paper_mark_uses_previous_allocation_without_lookahead():
-    result = mark_paper_vault(
-        previous_nav=100, previous_hold_nav=100, previous_price=100,
-        current_price=110, previous_allocation=-0.5, target_allocation=0.25,
-    )
-    assert result["nav"] == 95
-    assert result["hold_nav"] == 110
-    assert result["turnover"] == 0.75

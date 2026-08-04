@@ -45,6 +45,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ENFORCED_ROOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("apps/api/app/jobs", (".py",)),
     ("apps/api/app/venues", (".py",)),
+    # Plan 6A (agent paper-vault removal): the public HTTP surface no longer
+    # exposes any paper-vault create/tick/list operation, so the API routers are
+    # now enforced free of paper-vault features.
+    ("apps/api/app/api", (".py",)),
     ("apps/app/app", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/components", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/lib", (".ts", ".tsx", ".js", ".jsx")),
@@ -166,14 +170,27 @@ def _is_guarded(line: str) -> bool:
     return any(rx.search(line) for rx in _NEGATION)
 
 
+# A removal-marker/negation can span a multi-line docstring: the guard word
+# ("never", "removed", "no longer" ...) often sits on the sentence's first
+# physical line while a forbidden token lands on the next wrapped line. Treat a
+# matching line as guarded when the negation appears within this many lines
+# above it, so removal-marker prose is not a violation regardless of wrapping.
+_NEGATION_LOOKBACK = 3
+
+
 def find_violations(text: str, path: Path) -> list[tuple[int, str]]:
     """Return (line_number, line) pairs that reintroduce a paper feature."""
+    lines = text.splitlines()
     hits: list[tuple[int, str]] = []
-    for lineno, line in enumerate(text.splitlines(), start=1):
+    for index, line in enumerate(lines):
         if _is_guarded(line):
             continue
-        if any(rx.search(line) for rx in FORBIDDEN):
-            hits.append((lineno, line.strip()[:120]))
+        if not any(rx.search(line) for rx in FORBIDDEN):
+            continue
+        window = lines[max(0, index - _NEGATION_LOOKBACK):index]
+        if any(_is_guarded(prior) for prior in window):
+            continue
+        hits.append((index + 1, line.strip()[:120]))
     return hits
 
 
@@ -205,19 +222,66 @@ def scan(repo_root: Path = REPO_ROOT) -> list[str]:
     return violations
 
 
+def _count_forbidden_matches(text: str) -> int:
+    total = 0
+    for line in text.splitlines():
+        if any(rx.search(line) for rx in FORBIDDEN):
+            total += 1
+    return total
+
+
+def _reference_counts(repo_root: Path = REPO_ROOT) -> tuple[int, int]:
+    """Count paper references in the two *allowed* buckets, for §10 reporting.
+
+    - historical: immutable Alembic revision history + documentation/markdown;
+    - rejection-test: the ``test_*paper*`` / named rejection suites that exist
+      precisely to PROVE paper is rejected / its routes 404.
+    """
+    historical = 0
+    rejection = 0
+    for path in sorted(repo_root.rglob("*")):
+        if not path.is_file() or path.suffix not in {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".md"}:
+            continue
+        if any(part in SKIP_DIR_PARTS for part in path.parts):
+            continue
+        posix = path.as_posix()
+        is_history = "/alembic/versions/" in posix or "/docs/" in posix or path.suffix == ".md"
+        name = path.name
+        is_rejection = name.startswith("test_") and "paper" in name
+        if not (is_history or is_rejection):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        count = _count_forbidden_matches(text)
+        if is_history:
+            historical += count
+        elif is_rejection:
+            rejection += count
+    return historical, rejection
+
+
 def main() -> int:
     violations = scan()
+    historical, rejection = _reference_counts()
     if violations:
         sys.stderr.write(
             "FAIL: active-code paper/simulation scan found "
             f"{len(violations)} prohibited reference(s):\n"
         )
         sys.stderr.write("\n".join(violations) + "\n")
+        sys.stderr.write(f"active violations: {len(violations)}\n")
+        sys.stderr.write(f"historical allowed references: {historical}\n")
+        sys.stderr.write(f"rejection-test references: {rejection}\n")
         return 1
     sys.stdout.write(
         "OK: no prohibited paper/simulation references in the active "
         "backend + frontend runtime\n"
     )
+    sys.stdout.write("active violations: 0\n")
+    sys.stdout.write(f"historical allowed references: {historical}\n")
+    sys.stdout.write(f"rejection-test references: {rejection}\n")
     return 0
 
 

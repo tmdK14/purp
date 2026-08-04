@@ -1,4 +1,9 @@
-"""Persistence orchestration for wallet observations and paper vault ticks."""
+"""Persistence orchestration for wallet observations and cohort scoring.
+
+The paper-vault tick path (``tick_paper_vault``) was removed with the agent
+paper-vault runtime: forward paper simulation no longer runs, so no snapshot is
+ever marked or written to ``paper_vault_snapshots``.
+"""
 from __future__ import annotations
 
 import json
@@ -10,13 +15,13 @@ from sqlmodel import Session, select
 
 from ..config import settings
 from ..models import (
-    PaperVault, PaperVaultSnapshot, TrackedWallet, WalletCashflow, WalletCohort,
+    TrackedWallet, WalletCashflow, WalletCohort,
     WalletCohortMember, WalletCoinScore, WalletPositionSnapshot, WalletScore,
     WalletSnapshot, WalletTradeEpisode,
 )
 from .wallet_episodes import finite_episode_dicts
 from .wallet_scoring import (
-    cluster_position_vectors, consensus_target, leverage_safety, mark_paper_vault,
+    cluster_position_vectors, leverage_safety,
     score_copyability, score_wallet,
 )
 
@@ -318,75 +323,3 @@ def eligible_cohort_positions(
             row["independence_factor"] = independence
             by_coin.setdefault(row.pop("coin"), []).append(row)
     return by_coin
-
-
-def tick_paper_vault(
-    session: Session, vault: PaperVault, price: float, observed_at=None,
-    *, annualized_funding: float | None = None, execution_cost_bps: float = 0.0,
-    positions: list[dict] | None = None,
-) -> PaperVaultSnapshot:
-    cohort = session.get(WalletCohort, vault.cohort_id)
-    if cohort is None:
-        raise ValueError("vault cohort not found")
-    if positions is None:
-        positions = eligible_cohort_positions(session, cohort).get(vault.coin, [])
-
-    previous = session.exec(select(PaperVaultSnapshot).where(
-        PaperVaultSnapshot.vault_id == vault.id
-    ).order_by(PaperVaultSnapshot.timestamp.desc())).first()
-    prior_allocation = previous.target_allocation if previous else 0.0
-    signal = consensus_target(
-        positions, previous_allocation=prior_allocation,
-        entry_threshold=vault.entry_threshold, exit_threshold=vault.exit_threshold,
-        min_effective_voices=vault.min_effective_voices,
-        require_confident_edge=True,
-        expected_cost_bps=execution_cost_bps,
-    )
-    marked = {
-        "nav": 100.0, "gross_nav": 100.0, "hold_nav": 100.0,
-        "turnover": abs(signal["target_allocation"]), "funding_cost_usd": 0.0,
-        "execution_cost_usd": 0.0, "cost_model": "frictionless",
-    }
-    if not previous and execution_cost_bps > 0:
-        initial_cost = 100.0 * marked["turnover"] * execution_cost_bps / 10_000
-        marked.update(
-            nav=round(100.0 - initial_cost, 8),
-            execution_cost_usd=round(initial_cost, 8),
-            cost_model="funding_plus_spread_impact",
-        )
-    if previous:
-        now = observed_at or datetime.now(timezone.utc)
-        previous_ts = previous.timestamp
-        if previous_ts.tzinfo is None:
-            previous_ts = previous_ts.replace(tzinfo=timezone.utc)
-        if now.tzinfo is None:
-            now = now.replace(tzinfo=timezone.utc)
-        elapsed_hours = max(0.0, (now - previous_ts).total_seconds() / 3600)
-        marked = mark_paper_vault(
-            previous_nav=previous.nav, previous_hold_nav=previous.hold_nav,
-            previous_price=previous.price, current_price=price,
-            previous_allocation=previous.target_allocation,
-            target_allocation=signal["target_allocation"],
-            annualized_funding=annualized_funding,
-            elapsed_hours=elapsed_hours,
-            execution_cost_bps=execution_cost_bps,
-        )
-    snapshot = PaperVaultSnapshot(
-        vault_id=vault.id, timestamp=observed_at or datetime.now(timezone.utc), price=price,
-        raw_verdict=signal["raw_verdict"], target_allocation=signal["target_allocation"],
-        effective_voices=signal["effective_voices"],
-        contributing_wallets=signal["contributing_wallets"], **marked,
-        independent_clusters=signal["independent_clusters"],
-        confidence_low=signal["confidence_low"],
-        confidence_high=signal["confidence_high"],
-        data_coverage=signal["data_coverage"],
-        visibility_confidence=signal["visibility_confidence"],
-        signal_age_seconds=signal["signal_age_seconds"],
-        expected_cost_bps=signal["expected_cost_bps"],
-        signal_reason=signal["reason"],
-        model_version="vault-signal-v2.0",
-    )
-    session.add(snapshot)
-    session.commit()
-    session.refresh(snapshot)
-    return snapshot

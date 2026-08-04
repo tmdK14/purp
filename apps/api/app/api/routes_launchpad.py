@@ -1219,7 +1219,7 @@ async def run_deployment_now(
     principal: Principal = Depends(require_principal),
     session: Session = Depends(get_session),
 ):
-    """Evaluate one cycle immediately (the forward paper test's manual trigger)."""
+    """Evaluate one deployment cycle immediately (the manual run trigger)."""
     require_scope(principal, "account:trade")
     deployment = _owned_deployment(session, deployment_id, principal)
     if deployment.status != "running":

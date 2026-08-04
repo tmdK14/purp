@@ -79,8 +79,6 @@ _EXPECTED_METRIC_FAMILIES: frozenset[str] = frozenset(
         "purp_runtime_heartbeat_stale_agents",
         "purp_intents",
         "purp_intent_rejections",
-        "purp_paper_orders",
-        "purp_paper_fills",
         "purp_execution_failures",
         "purp_risk_rule_duration_seconds",
         "purp_deposits",
@@ -237,10 +235,6 @@ def _drive_the_app_to_exercise_labels(client: TestClient) -> None:
     obs_metrics.RUNTIME_HEARTBEATS_TOTAL.labels(result="failure").inc()
     obs_metrics.INTENTS_TOTAL.labels(result="approved").inc()
     obs_metrics.INTENTS_TOTAL.labels(result="rejected").inc()
-    obs_metrics.PAPER_ORDERS_TOTAL.labels(fill_status="filled").inc()
-    obs_metrics.PAPER_ORDERS_TOTAL.labels(fill_status="partial").inc()
-    obs_metrics.PAPER_ORDERS_TOTAL.labels(fill_status="unfilled").inc()
-    obs_metrics.PAPER_FILLS_TOTAL.labels(result="success").inc()
     obs_metrics.EXECUTION_FAILURES_TOTAL.labels(result="failure").inc()
     obs_metrics.DEPOSITS_TOTAL.labels(result="success").inc()
     obs_metrics.WITHDRAWALS_TOTAL.labels(result="success").inc()

@@ -90,8 +90,6 @@ def _registered_metric_names() -> set[str]:
         obs_metrics.RUNTIME_HEARTBEAT_STALE_AGENTS.set(0)
         obs_metrics.INTENTS_TOTAL.labels(result="approved").inc()
         obs_metrics.INTENT_REJECTIONS_TOTAL.labels(error_code="none").inc()
-        obs_metrics.PAPER_ORDERS_TOTAL.labels(fill_status="filled").inc()
-        obs_metrics.PAPER_FILLS_TOTAL.labels(result="success").inc()
         obs_metrics.EXECUTION_FAILURES_TOTAL.labels(result="failure").inc()
         obs_metrics.observe_risk_rule(RULES[0][0], 0.001)
         obs_metrics.DEPOSITS_TOTAL.labels(result="success").inc()

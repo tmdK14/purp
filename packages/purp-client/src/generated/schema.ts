@@ -1245,7 +1245,7 @@ export interface paths {
         put?: never;
         /**
          * Run Deployment Now
-         * @description Evaluate one cycle immediately (the forward paper test's manual trigger).
+         * @description Evaluate one deployment cycle immediately (the manual run trigger).
          */
         post: operations["run_deployment_now_launchpad_deployments__deployment_id__run_post"];
         delete?: never;
@@ -1668,41 +1668,6 @@ export interface paths {
         get: operations["venue_comparison_markets__market_id__venue_comparison_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/paper-vaults": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Paper Vaults */
-        get: operations["list_paper_vaults_paper_vaults_get"];
-        put?: never;
-        /** Create Paper Vault */
-        post: operations["create_paper_vault_paper_vaults_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/paper-vaults/{vault_id}/tick": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Paper Vault Tick */
-        post: operations["paper_vault_tick_paper_vaults__vault_id__tick_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7970,61 +7935,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** PaperVaultCreateRequest */
-        PaperVaultCreateRequest: {
-            /** Cohort Id */
-            cohort_id: number;
-            /** Coin */
-            coin: string;
-            /**
-             * Entry Threshold
-             * @default 0.12
-             */
-            entry_threshold: number;
-            /**
-             * Exit Threshold
-             * @default 0.08
-             */
-            exit_threshold: number;
-            /**
-             * Min Effective Voices
-             * @default 3
-             */
-            min_effective_voices: number;
-            /** Name */
-            name: string;
-            /** Slug */
-            slug: string;
-        };
-        /** PaperVaultOut */
-        PaperVaultOut: {
-            /** Cohort Id */
-            cohort_id: number;
-            /** Coin */
-            coin: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Id */
-            id: number;
-            /** Latest */
-            latest?: {
-                [key: string]: unknown;
-            } | null;
-            /** Name */
-            name: string;
-            /** Slug */
-            slug: string;
-        };
-        /** PaperVaultTickRequest */
-        PaperVaultTickRequest: {
-            /** Observed At */
-            observed_at?: string | null;
-            /** Price */
-            price: number;
-        };
         /** PositionOut */
         PositionOut: {
             /** Entry Price */
@@ -12858,98 +12768,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VenueComparisonResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_paper_vaults_paper_vaults_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaperVaultOut"][];
-                };
-            };
-        };
-    };
-    create_paper_vault_paper_vaults_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-admin-token"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PaperVaultCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    paper_vault_tick_paper_vaults__vault_id__tick_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-admin-token"?: string | null;
-            };
-            path: {
-                vault_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PaperVaultTickRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
