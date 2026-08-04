@@ -1489,8 +1489,6 @@
         "enum": [
           "draft",
           "testing",
-          "paper",
-          "shadow",
           "restricted_live",
           "paused",
           "failed",
@@ -2249,10 +2247,7 @@
           "mode": {
             "anyOf": [
               {
-                "enum": [
-                  "paper",
-                  "live"
-                ],
+                "const": "live",
                 "type": "string"
               },
               {
@@ -2571,11 +2566,6 @@
             "title": "Id",
             "type": "integer"
           },
-          "paper": {
-            "default": true,
-            "title": "Paper",
-            "type": "boolean"
-          },
           "portfolio_after": {
             "additionalProperties": true,
             "title": "Portfolio After",
@@ -2739,12 +2729,8 @@
             "type": "string"
           },
           "mode": {
-            "default": "paper",
-            "enum": [
-              "paper",
-              "shadow",
-              "live"
-            ],
+            "const": "live",
+            "default": "live",
             "title": "Mode",
             "type": "string"
           },
@@ -9367,11 +9353,6 @@
               }
             ],
             "title": "Opened At"
-          },
-          "paper": {
-            "default": true,
-            "title": "Paper",
-            "type": "boolean"
           },
           "side": {
             "title": "Side",

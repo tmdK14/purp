@@ -1,0 +1,63 @@
+# Launchpad agent-deployment-mode PostgreSQL 16 migration matrix (Paths A-E).
+# Narrowly scoped: runs scripts/agent_deployment_mode_pg_matrix.py against a real
+# PostgreSQL 16 service container. No deploy, no cloud credentials, no production
+# secrets -- generated test data only.
+name: agent-deployment-mode-pg16-matrix
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ["live-trading/plan-6a", "live-trading/plan-6*"]
+  pull_request:
+    paths:
+      # Alembic revisions
+      - "apps/api/alembic/**"
+      # Launchpad agent-deployment models + runtime + schemas
+      - "apps/api/app/models.py"
+      - "apps/api/app/v1/**"
+      - "apps/api/app/services/agent_runtime.py"
+      - "apps/api/app/schemas/launchpad.py"
+      # The migration matrix script itself
+      - "scripts/agent_deployment_mode_pg_matrix.py"
+      # This workflow
+      - ".github/workflows/agent-deployment-mode-pg16-matrix.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pg16-matrix:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install API dependencies
+        working-directory: apps/api
+        run: pip install -r requirements.txt
+      - name: Record PostgreSQL server version
+        env:
+          PGPASSWORD: postgres
+        run: |
+          python - <<'PY'
+          import sqlalchemy as sa
+          e = sa.create_engine("postgresql+psycopg2://postgres:postgres@localhost:5432/postgres", future=True)
+          with e.connect() as c:
+              print("PostgreSQL server version:", c.execute(sa.text("SHOW server_version")).scalar())
+          e.dispose()
+          PY
+      - name: Run agent-deployment-mode PG16 migration matrix (Paths A-E)
+        run: >-
+          python scripts/agent_deployment_mode_pg_matrix.py
+          --pg-dsn "postgresql+psycopg2://postgres:postgres@localhost:5432/postgres"

@@ -8,8 +8,10 @@ from typing import TypeVar
 class AgentStatus(StrEnum):
     DRAFT = "draft"
     TESTING = "testing"
-    PAPER = "paper"
-    SHADOW = "shadow"
+    # `paper` and `shadow` were removed from the active agent vocabulary: an
+    # agent advances straight from `testing` to `restricted_live` (real live
+    # testnet) once live-testnet readiness passes. Legacy paper/shadow rows are
+    # archived by the agent-deployment live-mode migration, never auto-activated.
     RESTRICTED_LIVE = "restricted_live"
     PAUSED = "paused"
     FAILED = "failed"
@@ -85,11 +87,9 @@ class InvalidStateTransition(ValueError):
 
 _TRANSITIONS: dict[StrEnum, frozenset[StrEnum]] = {
     AgentStatus.DRAFT: frozenset({AgentStatus.TESTING, AgentStatus.ARCHIVED}),
-    AgentStatus.TESTING: frozenset({AgentStatus.DRAFT, AgentStatus.PAPER, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
-    AgentStatus.PAPER: frozenset({AgentStatus.SHADOW, AgentStatus.PAUSED, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
-    AgentStatus.SHADOW: frozenset({AgentStatus.PAPER, AgentStatus.RESTRICTED_LIVE, AgentStatus.PAUSED, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
+    AgentStatus.TESTING: frozenset({AgentStatus.DRAFT, AgentStatus.RESTRICTED_LIVE, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
     AgentStatus.RESTRICTED_LIVE: frozenset({AgentStatus.PAUSED, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
-    AgentStatus.PAUSED: frozenset({AgentStatus.TESTING, AgentStatus.PAPER, AgentStatus.SHADOW, AgentStatus.RESTRICTED_LIVE, AgentStatus.ARCHIVED}),
+    AgentStatus.PAUSED: frozenset({AgentStatus.TESTING, AgentStatus.RESTRICTED_LIVE, AgentStatus.ARCHIVED}),
     AgentStatus.FAILED: frozenset({AgentStatus.TESTING, AgentStatus.PAUSED, AgentStatus.ARCHIVED}),
     AgentStatus.ARCHIVED: frozenset(),
     DeploymentStatus.PENDING: frozenset({DeploymentStatus.STARTING, DeploymentStatus.RUNNING, DeploymentStatus.STOPPED, DeploymentStatus.FAILED}),
@@ -140,11 +140,9 @@ _TRANSITIONS: dict[StrEnum, frozenset[StrEnum]] = {
 _TYPED_TRANSITIONS: dict[type[StrEnum], dict[StrEnum, frozenset[StrEnum]]] = {
     AgentStatus: {
         AgentStatus.DRAFT: frozenset({AgentStatus.TESTING, AgentStatus.ARCHIVED}),
-        AgentStatus.TESTING: frozenset({AgentStatus.DRAFT, AgentStatus.PAPER, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
-        AgentStatus.PAPER: frozenset({AgentStatus.SHADOW, AgentStatus.PAUSED, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
-        AgentStatus.SHADOW: frozenset({AgentStatus.PAPER, AgentStatus.RESTRICTED_LIVE, AgentStatus.PAUSED, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
+        AgentStatus.TESTING: frozenset({AgentStatus.DRAFT, AgentStatus.RESTRICTED_LIVE, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
         AgentStatus.RESTRICTED_LIVE: frozenset({AgentStatus.PAUSED, AgentStatus.FAILED, AgentStatus.ARCHIVED}),
-        AgentStatus.PAUSED: frozenset({AgentStatus.TESTING, AgentStatus.PAPER, AgentStatus.SHADOW, AgentStatus.RESTRICTED_LIVE, AgentStatus.ARCHIVED}),
+        AgentStatus.PAUSED: frozenset({AgentStatus.TESTING, AgentStatus.RESTRICTED_LIVE, AgentStatus.ARCHIVED}),
         AgentStatus.FAILED: frozenset({AgentStatus.TESTING, AgentStatus.PAUSED, AgentStatus.ARCHIVED}),
         AgentStatus.ARCHIVED: frozenset(),
     },

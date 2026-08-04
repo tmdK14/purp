@@ -309,30 +309,30 @@ def run_once(
     started = utcnow()
     try:
         # ------------------------------------------------------------------
-        # Plan 1 (live-trading program): deliberate non-trading state.
-        # Forward paper/shadow execution was removed; live execution has no
-        # adapter until Plan 2 wires the live-only port. Every mode fails
-        # safely here — simulation is never a fallback.
+        # Fail-closed: the only accepted deployment mode is restricted_live
+        # (real live testnet). Any other value — including archived legacy rows
+        # frozen by the agent-deployment live-mode migration — is inert and must
+        # never execute. Simulation is never a fallback.
         # ------------------------------------------------------------------
-        if deployment.mode in ("paper", "shadow"):
+        if deployment.archived or deployment.mode != "restricted_live":
             if deployment.status != "stopped":
                 deployment.status = "stopped"
                 deployment.status_reason = (
-                    "forward simulation removed (live-trading Plan 1); "
-                    "records are archived read-only"
+                    "non-live deployment is archived and inert; "
+                    "records are read-only"
                 )
                 _alert(
-                    session, deployment, "simulation_retired",
-                    "Forward paper/shadow execution has been removed. This "
-                    "deployment is archived; its history remains readable.",
+                    session, deployment, "deployment_archived",
+                    "This deployment is not an active live-testnet deployment; "
+                    "it is archived and its history remains readable.",
                     severity="warning",
                 )
                 _activity(
                     session, deployment, run, "archived",
-                    "Deployment archived: forward simulation was removed.",
+                    "Deployment archived: only restricted_live deployments run.",
                     severity="warning",
                 )
-            raise RunSkipped("forward simulation removed (live-trading Plan 1)")
+            raise RunSkipped("non-live deployment is inert (restricted_live only)")
         try:
             require_port(None)  # Plan 2 injects the live adapter; none exists yet.
         except ExecutionUnavailable as unavailable:
@@ -555,7 +555,7 @@ def _maybe_enter(
             triggered_rules_json=json.dumps(fired),
             calculations_json=json.dumps(calculations, default=str),
             rejection_reason="; ".join(evaluation.blocked_by),
-            price=view.price, paper=deployment.mode == "paper",
+            price=view.price,
         )
         session.add(decision)
         session.flush()
@@ -575,7 +575,7 @@ def _maybe_enter(
             triggered_rules_json=json.dumps(fired),
             calculations_json=json.dumps(calculations, default=str),
             rejection_reason="confirmation conditions not met",
-            price=view.price, paper=deployment.mode == "paper",
+            price=view.price,
         )
         session.add(decision)
         session.flush()
@@ -620,7 +620,7 @@ def _maybe_enter(
         rejection_reason=verdict.rejection_reason,
         proposed_size_usd=round(proposed, 2),
         final_size_usd=verdict.size_usd if verdict.approved else 0.0,
-        price=view.price, paper=deployment.mode == "paper",
+        price=view.price,
     )
     session.add(decision)
     session.flush()
@@ -859,5 +859,4 @@ def _snapshot(
         fees_usd=round(sum(d.fees_usd for d in closed), 4),
         realized_pnl_usd=round(sum(d.realized_pnl_usd for d in closed), 4),
         unrealized_pnl_usd=round(unrealized, 4),
-        paper=deployment.mode == "paper",
     ))

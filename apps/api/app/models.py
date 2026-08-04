@@ -628,7 +628,7 @@ class StrategyAgent(SQLModel, table=True):
         Index("ix_agent_owner_created", "owner_address", "created_at"),
         Index("ix_agent_status_published", "status", "published_at"),
         CheckConstraint(
-            "status IN ('draft','profiling','routing','testing','ready','paper','shadow','live','restricted_live','paused','failed','archived')",
+            "status IN ('draft','profiling','routing','testing','ready','live','restricted_live','paused','failed','archived')",
             name="ck_strategy_agent_status",
         ),
     )
@@ -646,7 +646,7 @@ class StrategyAgent(SQLModel, table=True):
     # an interpretation of this, and interpretations get revised — so the source
     # of truth for "what did they actually ask for" must not be overwritten.
     goal_text: str = ""
-    # draft | profiling | routing | testing | ready | paper | live | paused | failed
+    # draft | profiling | routing | testing | ready | live | restricted_live | paused | failed | archived
     status: str = Field(default="draft", index=True)
     status_reason: str = ""
     visibility: str = "private"
@@ -858,7 +858,7 @@ class AgentConversationMessage(SQLModel, table=True):
 
 
 class AgentDeployment(SQLModel, table=True):
-    """An approved route version running in paper or live mode."""
+    """An approved route version running in restricted_live (live testnet) mode."""
 
     __tablename__ = "agent_deployments"
     __table_args__ = (
@@ -867,15 +867,19 @@ class AgentDeployment(SQLModel, table=True):
         # One deployment per idempotency key: a double-clicked Deploy button must
         # not start the same agent twice.
         Index("ix_deployment_idempotency", "agent_id", "idempotency_key", unique=True),
-        # NOTE: this shared deployment table is consumed by the out-of-scope
-        # Launchpad runtime as well as the V1 lifecycle. The V1 deployment
-        # contract is restricted_live-only and is enforced at the V1 boundary
-        # (schemas.DraftDeploymentCreate, lifecycle.create_agent_aggregate and
-        # the credential/readiness gates). The table's own vocabulary stays
-        # broad so the Launchpad flow is untouched.
+        # The Launchpad agent-deployment contract is now restricted_live-only,
+        # aligned with the V1 vault/order contract. `paper`/`shadow`/`live` were
+        # removed from the active vocabulary by the agent-deployment live-mode
+        # migration; legacy rows are archived (never auto-activated) and the
+        # `archived` marker keeps the CHECK satisfiable for that frozen history.
         CheckConstraint(
-            "mode IN ('paper','shadow','live','restricted_live')",
+            "mode = 'restricted_live' OR archived",
             name="ck_agent_deployment_mode",
+        ),
+        # An archived deployment can never be in a runtime-executing state.
+        CheckConstraint(
+            "NOT archived OR status <> 'running'",
+            name="ck_agent_deployment_archived_never_running",
         ),
         CheckConstraint(
             "status IN ('pending','starting','running','degraded','disconnected','paused','stopping','stopped','killed','failed')",
@@ -899,9 +903,15 @@ class AgentDeployment(SQLModel, table=True):
     spec_hash: str = Field(index=True)
     owner_address: str = Field(index=True)
     idempotency_key: str = ""
-    mode: str = Field(default="paper", index=True)  # paper | live
+    mode: str = Field(default="restricted_live", index=True)  # restricted_live only
     status: str = Field(default="running", index=True)  # running | paused | killed | failed
-    environment: str = "paper"
+    environment: str = "restricted_live"
+    # One-way archival marker for frozen legacy paper/shadow/live deployments.
+    # An archived deployment is inert: it can never be `running`
+    # (ck_agent_deployment_archived_never_running) and requires an explicit
+    # operator migration after full live-testnet readiness before any new
+    # executable deployment is created.
+    archived: bool = Field(default=False, index=True)
     status_reason: str = ""
     starting_equity_usd: float = 10_000.0
     equity_usd: float = 10_000.0
@@ -1010,10 +1020,9 @@ class AgentDecision(SQLModel, table=True):
     fees_usd: float = 0.0
     slippage_usd: float = 0.0
     realized_pnl_usd: float = 0.0
-    # Set once execution reaches a venue; null for paper.
+    # Set once execution reaches a venue.
     execution_intent_id: Optional[int] = Field(default=None, foreign_key="execution_intents.id")
     portfolio_after_json: str = "{}"
-    paper: bool = True
     created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
@@ -1083,7 +1092,6 @@ class AgentPositionSnapshot(SQLModel, table=True):
     funding_paid_usd: float = 0.0
     opened_at: Optional[datetime] = None
     status: str = "open"  # open | closed
-    paper: bool = True
 
 
 class AgentMetricSnapshot(SQLModel, table=True):
@@ -1106,7 +1114,6 @@ class AgentMetricSnapshot(SQLModel, table=True):
     funding_usd: float = 0.0
     realized_pnl_usd: float = 0.0
     unrealized_pnl_usd: float = 0.0
-    paper: bool = True
 
 
 class AgentAlert(SQLModel, table=True):

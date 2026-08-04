@@ -4527,7 +4527,7 @@ export interface components {
          * AgentStatus
          * @enum {string}
          */
-        AgentStatus: "draft" | "testing" | "paper" | "shadow" | "restricted_live" | "paused" | "failed" | "archived";
+        AgentStatus: "draft" | "testing" | "restricted_live" | "paused" | "failed" | "archived";
         /** AgentSummaryOut */
         AgentSummaryOut: {
             /**
@@ -4850,7 +4850,7 @@ export interface components {
             /** Max Leverage */
             max_leverage?: number | null;
             /** Mode */
-            mode?: ("paper" | "live") | null;
+            mode?: "live" | null;
             /** Per Trade Fraction */
             per_trade_fraction?: number | null;
             /** Require Trade Approval */
@@ -4982,11 +4982,6 @@ export interface components {
             final_size_usd: number;
             /** Id */
             id: number;
-            /**
-             * Paper
-             * @default true
-             */
-            paper: boolean;
             /** Portfolio After */
             portfolio_after?: {
                 [key: string]: unknown;
@@ -5065,10 +5060,10 @@ export interface components {
             idempotency_key: string;
             /**
              * Mode
-             * @default paper
-             * @enum {string}
+             * @default live
+             * @constant
              */
-            mode: "paper" | "shadow" | "live";
+            mode: "live";
             /**
              * Starting Equity Usd
              * @default 10000
@@ -7855,11 +7850,6 @@ export interface components {
             mark_price?: number | null;
             /** Opened At */
             opened_at?: string | null;
-            /**
-             * Paper
-             * @default true
-             */
-            paper: boolean;
             /** Side */
             side: string;
             /** Size Usd */

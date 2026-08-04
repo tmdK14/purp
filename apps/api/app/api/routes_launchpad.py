@@ -1019,7 +1019,7 @@ def _deployment_out(session: Session, deployment: AgentDeployment) -> Deployment
             PositionOut(
                 symbol=p.symbol, side=p.side, size_usd=p.size_usd, entry_price=p.entry_price,
                 mark_price=p.mark_price, unrealized_pnl_usd=p.unrealized_pnl_usd,
-                opened_at=p.opened_at, paper=p.paper,
+                opened_at=p.opened_at,
             )
             for p in positions
         ],
@@ -1116,9 +1116,9 @@ def _set_deployment_status(
     agent = session.get(StrategyAgent, deployment.agent_id)
     if agent is not None:
         agent.status = {
-            "running": {
-                "paper": "paper", "shadow": "shadow", "live": "restricted_live",
-            }.get(deployment.mode, "failed"),
+            # restricted_live is the only executable deployment mode; a running
+            # deployment maps the agent to restricted_live, anything else fails.
+            "running": "restricted_live" if deployment.mode == "restricted_live" else "failed",
             "paused": "paused", "killed": "paused", "failed": "failed",
         }.get(status, agent.status)
         agent.updated_at = utcnow()
@@ -1313,7 +1313,7 @@ def _decision_out(decision: AgentDecision) -> DecisionOut:
         price=decision.price, fill_price=decision.fill_price, fees_usd=decision.fees_usd,
         slippage_usd=decision.slippage_usd, realized_pnl_usd=decision.realized_pnl_usd,
         portfolio_after=json.loads(decision.portfolio_after_json or "{}"),
-        paper=decision.paper, created_at=decision.created_at,
+        created_at=decision.created_at,
     )
 
 
@@ -1340,7 +1340,7 @@ def list_positions(
         PositionOut(
             symbol=p.symbol, side=p.side, size_usd=p.size_usd, entry_price=p.entry_price,
             mark_price=p.mark_price, unrealized_pnl_usd=p.unrealized_pnl_usd,
-            opened_at=p.opened_at, paper=p.paper, status=p.status,
+            opened_at=p.opened_at, status=p.status,
         )
         for p in rows
     ]

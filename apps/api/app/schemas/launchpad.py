@@ -39,7 +39,7 @@ class ControlsRequest(BaseModel):
     use_news: Optional[bool] = None
     consult_other_agents: Optional[bool] = None
     require_trade_approval: Optional[bool] = None
-    mode: Optional[Literal["paper", "live"]] = None
+    mode: Optional[Literal["live"]] = None
 
 
 class SourceCreateRequest(BaseModel):
@@ -198,10 +198,11 @@ class AgentDetailOut(AgentSummaryOut):
 
 
 class DeploymentCreateRequest(BaseModel):
-    # Paper is the default. Shadow runs the full live path and stops before
-    # submitting, recording what would have been sent; live additionally requires
-    # every readiness gate, including a shadow history.
-    mode: Literal["paper", "shadow", "live"] = "paper"
+    # `live` (public) maps deterministically to the internal `restricted_live`
+    # (real live testnet) mode. `paper`/`shadow` were removed from the accepted
+    # vocabulary: a request carrying them fails validation (422) rather than
+    # being translated into any executable state.
+    mode: Literal["live"] = "live"
     starting_equity_usd: float = Field(default=10_000.0, gt=0, le=10_000_000)
     trading_account_id: Optional[int] = None
     idempotency_key: str = Field(default="", max_length=120)
@@ -215,7 +216,6 @@ class PositionOut(BaseModel):
     mark_price: Optional[float] = None
     unrealized_pnl_usd: float = 0.0
     opened_at: Optional[datetime] = None
-    paper: bool = True
     status: str = "open"
 
 
@@ -291,7 +291,6 @@ class DecisionOut(BaseModel):
     slippage_usd: float = 0.0
     realized_pnl_usd: float = 0.0
     portfolio_after: dict = Field(default_factory=dict)
-    paper: bool = True
     created_at: datetime
 
 

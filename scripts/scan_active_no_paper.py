@@ -58,6 +58,18 @@ ENFORCED_ROOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # (legacy at-rest rows are archived by the ``v1_vault_live_mode`` migration
     # and named only in the allowlisted alembic history + rejection tests).
     ("apps/api/app/v1", (".py",)),
+    # Plan 6A (Launchpad agent paper/shadow deployment removal): the Launchpad
+    # agent-deployment contract is now restricted_live-only. The agent runtime,
+    # the agent-creation service and the Launchpad request/response schemas must
+    # be free of active paper/shadow deployment features (legacy at-rest rows are
+    # archived by the ``agent_deployment_live_mode`` migration and named only in
+    # the allowlisted alembic history + rejection tests). These are scoped as
+    # explicit files rather than whole trees so the unrelated, archived
+    # wallet-intelligence paper-vault estate (route_testing/vault_selection/
+    # wallet_* / schemas/__init__ wallet-cohort schemas) is not pulled in here.
+    ("apps/api/app/services/agent_runtime.py", (".py",)),
+    ("apps/api/app/services/agent_creator.py", (".py",)),
+    ("apps/api/app/schemas/launchpad.py", (".py",)),
     ("apps/app/app", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/components", (".ts", ".tsx", ".js", ".jsx")),
     ("apps/app/lib", (".ts", ".tsx", ".js", ".jsx")),
@@ -208,7 +220,10 @@ def iter_source_files(repo_root: Path = REPO_ROOT):
         root = repo_root / rel
         if not root.exists():
             continue
-        for path in sorted(root.rglob("*")):
+        # A root may be a single file (precise Launchpad-surface scoping) or a
+        # directory (walked recursively).
+        candidates = [root] if root.is_file() else sorted(root.rglob("*"))
+        for path in candidates:
             if not path.is_file() or path.suffix not in suffixes:
                 continue
             if any(part in SKIP_DIR_PARTS for part in path.parts):
