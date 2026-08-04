@@ -203,14 +203,31 @@ def path_c_legacy_paper_shadow(admin, db_url, engine) -> None:
 def path_d_unknown_mode_aborts(admin, db_url, engine) -> None:
     _alembic(db_url, "upgrade", PRE_REVISION)
     _seed_agent(engine, 30)
+    # The pre-revision ck_vault_mode CHECK already forbids any value outside
+    # ('paper','shadow','restricted_live'), so a malformed 'wat' row cannot be
+    # inserted normally. Drop just that CHECK to simulate a database whose data
+    # integrity predates or otherwise escaped the constraint -- exactly the
+    # defensive scenario the migration's _abort_on_unknown guard exists for --
+    # then prove the upgrade refuses to run and rolls back with no partial work.
+    _exec(engine, "ALTER TABLE vaults DROP CONSTRAINT ck_vault_mode")
     _insert_vault(engine, agent_id=30, mode="wat", status="draft")
     result = _alembic(db_url, "upgrade", "head", expect_ok=False)
     assert result.returncode != 0, "D: an unknown mode must abort the upgrade"
-    # Rolled back cleanly: still at the pre-revision, new CHECK never applied.
+    # Rolled back cleanly: still at the pre-revision, migration is not applied.
     current = _alembic(db_url, "current")
     assert PRE_REVISION in current.stdout and NEW_REVISION not in current.stdout, current.stdout
-    vault_check = _check_clause(engine, "ck_vault_mode")
-    assert "archived" not in vault_check, "D: new CHECK must not have landed"
+    # No partial migration: the archived column (added first in upgrade()) must
+    # have been rolled back, and the original row must be untouched.
+    has_archived = _scalar(
+        engine,
+        "SELECT COUNT(*) FROM information_schema.columns "
+        "WHERE table_name = 'vaults' AND column_name = 'archived'",
+    )
+    assert has_archived == 0, "D: archived column must not persist (clean rollback)"
+    row = _exec(
+        engine, "SELECT mode, status FROM vaults WHERE agent_id = 30"
+    ).one()
+    assert row.mode == "wat" and row.status == "draft", row
     print("  D unknown mode fails safe + rolls back: PASS")
 
 
