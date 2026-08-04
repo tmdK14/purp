@@ -86,6 +86,14 @@ jobs:
         # no generic DATABASE_URL is intentionally provided. This is the exact
         # test that the previous job-level DATABASE_URL export made fail.
         run: python -m pytest app/tests/test_config.py -q
+      - name: Diagnose repo-root tools resolution
+        run: |
+          echo "PWD=$(pwd)  GITHUB_WORKSPACE=$GITHUB_WORKSPACE  PYTHONPATH=$PYTHONPATH"
+          ls -la "$GITHUB_WORKSPACE/tools" || echo "NO tools dir"
+          ls -la "$GITHUB_WORKSPACE/tools/purp_admin" | head -3 || echo "NO purp_admin dir"
+          python -c "import sys; print('sys.path[:5]=', sys.path[:5])"
+          python -c "import tools; print('tools.__path__=', list(tools.__path__))" || echo "import tools FAILED"
+          python -c "import tools.purp_admin; print('import tools.purp_admin OK')" || echo "import tools.purp_admin FAILED"
       - name: Full backend suite (canonical env)
         run: python -m pytest -q
 
