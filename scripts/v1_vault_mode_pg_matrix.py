@@ -150,6 +150,15 @@ def path_a_fresh_install(admin, db_url, engine) -> None:
     assert "archived" in vault_check, vault_check
     order_check = _check_clause(engine, "ck_order_execution_mode_simulated")
     assert "restricted_live" in order_check and "paper" not in order_check, order_check
+    # Emit the verbatim final PostgreSQL CHECK definitions (pg_get_constraintdef)
+    # as the canonical, catalog-inspected evidence for this contract.
+    for cname in (
+        "ck_vault_mode",
+        "ck_vault_archived_never_active",
+        "ck_order_execution_mode_simulated",
+        "ck_agent_api_key_environment",
+    ):
+        print(f"  [pg check] {cname} = {_check_clause(engine, cname)}")
     _seed_agent(engine, 1)
     # restricted_live accepted; paper rejected.
     _insert_vault(engine, agent_id=1, mode="restricted_live")
