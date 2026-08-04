@@ -85,7 +85,7 @@ def _make_agent(
     *,
     name,
     owner_address,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
 ) -> StrategyAgent:

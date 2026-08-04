@@ -93,7 +93,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Phase 3 Cat",
             slug="phase3-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

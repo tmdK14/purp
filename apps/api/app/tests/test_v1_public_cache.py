@@ -115,7 +115,7 @@ def eligible_agent(engine) -> dict:
             name=f"Cache Agent {n}",
             slug=f"cache-agent-{n}",
             ticker="CACH",
-            status="paper",
+            status="restricted_live",
             visibility="public",
             published_at=FIXED_NOW - timedelta(days=10),
             created_at=FIXED_NOW - timedelta(days=10),

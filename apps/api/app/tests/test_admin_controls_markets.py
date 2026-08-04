@@ -96,7 +96,7 @@ def _seed_world(engine) -> dict:
             owner_user_id=user.id,
             name="Task10 Cat",
             slug=f"task10-cat-{secrets.token_hex(4)}",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

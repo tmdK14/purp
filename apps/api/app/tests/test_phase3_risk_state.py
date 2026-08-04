@@ -62,7 +62,7 @@ def session():
             owner_user_id=user.id,
             name="Risk State Cat",
             slug="risk-state-cat",
-            status="paper",
+            status="restricted_live",
         )
         open_session.add(agent)
         open_session.flush()

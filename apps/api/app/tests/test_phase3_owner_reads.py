@@ -80,7 +80,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Owner Reads Cat",
             slug="owner-reads-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -554,7 +554,7 @@ def test_risk_state_on_a_vaultless_agent_is_409_not_404(client):
             owner_wallet_address=OWNER,
             name="Vaultless",
             slug="vaultless-agent",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.commit()

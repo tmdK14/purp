@@ -66,7 +66,7 @@ def world(monkeypatch):
             owner_wallet_address="0x" + "c3" * 20,
             name="Deposit Cat",
             slug="deposit-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

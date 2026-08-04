@@ -238,7 +238,7 @@ def _seed_owner_and_agent(engine) -> int:
         )
         agent = StrategyAgent(
             owner_address=_OWNER, owner_wallet_address=_OWNER,
-            name="Archival Cat", slug="archival-cat", status="paper",
+            name="Archival Cat", slug="archival-cat", status="restricted_live",
         )
         session.add(agent)
         session.commit()

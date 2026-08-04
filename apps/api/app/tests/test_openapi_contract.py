@@ -63,7 +63,7 @@ def test_openapi_contract_has_v1_enums_tags_decimal_strings_and_idempotency(tmp_
     assert document["paths"]["/v1/runtime/capabilities"]["get"]["tags"] == ["runtime"]
     assert document["paths"]["/v1/admin/feature-flags"]["put"]["tags"] == ["admin"]
     assert document["components"]["schemas"]["AgentStatus"]["enum"] == [
-        "draft", "testing", "paper", "shadow", "restricted_live", "paused", "failed", "archived"
+        "draft", "testing", "restricted_live", "paused", "failed", "archived"
     ]
     assert document["components"]["schemas"]["VaultOut"]["properties"]["capacity"]["type"] == "string"
 

@@ -123,7 +123,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Release Carry Cat",
             slug="release-carry-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

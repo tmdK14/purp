@@ -97,7 +97,7 @@ def _context() -> SimpleNamespace:
     return SimpleNamespace(
         principal=SimpleNamespace(scopes=frozenset({"orders:write"})),
         deployment=SimpleNamespace(status="running"),
-        agent=SimpleNamespace(status="paper"),
+        agent=SimpleNamespace(status="restricted_live"),
         vault=SimpleNamespace(status="active"),
         limits=_limits(),
         state=VaultRiskState(vault_id=1, day_start_nav=Decimal("0"), peak_nav=Decimal("0")),
@@ -199,7 +199,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Phase 3 Perf Cat",
             slug="phase3-perf-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

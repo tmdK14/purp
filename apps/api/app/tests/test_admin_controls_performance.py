@@ -163,7 +163,7 @@ def _seed_published_agent(
         agent = StrategyAgent(
             owner_address=owner_address, owner_wallet_address=owner_address, owner_user_id=user.id,
             name=name, slug=f"{name.lower().replace(' ', '-')}-{secrets.token_hex(4)}",
-            status="paper", visibility="public", published_at=NOW - timedelta(days=30),
+            status="restricted_live", visibility="public", published_at=NOW - timedelta(days=30),
             created_at=NOW - timedelta(days=30),
         )
         session.add(agent)

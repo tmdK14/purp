@@ -224,7 +224,7 @@ def _risk_context(now, **over):
     defaults = dict(
         principal=SimpleNamespace(scopes=frozenset({"orders:write"})),
         deployment=SimpleNamespace(status="running"),
-        agent=SimpleNamespace(status="paper"),
+        agent=SimpleNamespace(status="restricted_live"),
         vault=SimpleNamespace(status="active"),
         limits=_risk_limits(),
         state=_risk_state(),

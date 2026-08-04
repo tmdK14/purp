@@ -72,7 +72,7 @@ def client(monkeypatch):
             owner_user_id=user.id,
             name="Runtime Reads Cat",
             slug="runtime-reads-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

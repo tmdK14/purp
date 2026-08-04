@@ -139,7 +139,7 @@ def _seed_vault(engine, *, deployment_status: str = "running") -> tuple[int, int
         agent = StrategyAgent(
             owner_address=WALLET, owner_wallet_address=WALLET, owner_user_id=user.id,
             name="Task8 Agent", slug=f"task8-agent-{secrets.token_hex(4)}",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -291,7 +291,7 @@ def _seed_vault_two_deployments(
             owner_address=WALLET, owner_wallet_address=WALLET, owner_user_id=user.id,
             name="Task8 Multi-Deployment Agent",
             slug=f"task8-multi-agent-{secrets.token_hex(4)}",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -375,7 +375,7 @@ def test_set_manual_close_only_rejects_agent_with_no_deployment(client):
             owner_address=WALLET, owner_wallet_address=WALLET, owner_user_id=user.id,
             name="Task8 No-Deployment Agent",
             slug=f"task8-no-deploy-agent-{secrets.token_hex(4)}",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

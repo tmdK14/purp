@@ -95,7 +95,7 @@ def session(monkeypatch):
             owner_user_id=user.id,
             name="Risk Context Cat",
             slug="risk-context-cat",
-            status="paper",
+            status="restricted_live",
         )
         open_session.add(agent)
         open_session.flush()

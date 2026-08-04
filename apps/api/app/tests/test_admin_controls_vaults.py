@@ -157,7 +157,7 @@ def _seed_vault(engine, *, deposits_enabled: bool) -> int:
         agent = StrategyAgent(
             owner_address=WALLET, owner_wallet_address=WALLET, owner_user_id=user.id,
             name="Task7 Agent", slug=f"task7-agent-{secrets.token_hex(4)}",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

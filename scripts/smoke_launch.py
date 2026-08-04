@@ -198,7 +198,7 @@ def _seed_runtime() -> SeededRuntime:
             name="Smoke Launch Agent",
             slug="smoke-launch-agent",
             ticker="SMOKE",
-            status="paper",
+            status="restricted_live",
             visibility="public",
             published_at=now,
         )
@@ -465,8 +465,8 @@ def _run_checks(
     runner.run("05_version_activated", check_version_activated)
 
     # 6 -----------------------------------------------------------------
-    # AgentDeployment is SEEDED; verified against the durable row (a paper,
-    # running, version-bound deployment). It is additionally exercised live by
+    # AgentDeployment is SEEDED; verified against the durable row (a
+    # restricted_live, running, version-bound deployment). It is additionally exercised live by
     # the runtime credential in checks 8-11 (every runtime call resolves it).
     def check_deployment() -> str:
         with Session(engine) as session:
@@ -478,7 +478,7 @@ def _run_checks(
                 dep.agent_version_id == seeded.version_id,
                 "deployment not bound to seeded version",
             )
-        return f"seeded AgentDeployment id={seeded.deployment_id} paper/running/version-bound"
+        return f"seeded AgentDeployment id={seeded.deployment_id} restricted_live/running/version-bound"
 
     runner.run("06_deployment", check_deployment)
 

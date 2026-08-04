@@ -168,7 +168,7 @@ def test_launched_agents_appear_in_the_public_explore_market(client):
         session.add(AgentMetricSnapshot(
             deployment_id=deployment.id, equity_usd=10_250,
             net_return_pct=0.025, max_drawdown_pct=0.011,
-            trade_count=7, win_rate=0.6, paper=True,
+            trade_count=7, win_rate=0.6,
         ))
         session.commit()
 
@@ -194,7 +194,7 @@ def test_explore_filters_visibility_and_publication_before_applying_limit(client
                 owner_address=OWNER,
                 name=f"explore-boundary-{index}",
                 slug=f"explore-boundary-{index}",
-                status="paper",
+                status="restricted_live",
                 visibility="public" if is_public else ("unlisted" if index % 2 else "private"),
                 published_at=created if is_public else (created if index == 3 else None),
                 created_at=created + timedelta(seconds=index),

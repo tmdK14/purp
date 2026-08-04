@@ -97,7 +97,7 @@ def _seed(engine) -> dict:
             owner_wallet_address=OWNER,
             name="Phase 3 Events Cat",
             slug="phase3-events-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

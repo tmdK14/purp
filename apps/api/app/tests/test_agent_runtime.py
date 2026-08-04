@@ -110,7 +110,7 @@ def deploy(session, spec: StrategySpec, *, equity: float = 10_000.0) -> AgentDep
     session.refresh(version)
     deployment = AgentDeployment(
         agent_id=agent.id, route_version_id=version.id, spec_hash=version.spec_hash,
-        owner_address=OWNER, mode="paper", starting_equity_usd=equity, equity_usd=equity,
+        owner_address=OWNER, mode="restricted_live", starting_equity_usd=equity, equity_usd=equity,
         peak_equity_usd=equity, day_start_equity_usd=equity,
         day_started_on=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     )
@@ -123,11 +123,11 @@ def deploy(session, spec: StrategySpec, *, equity: float = 10_000.0) -> AgentDep
 # ---- The cycle ---------------------------------------------------------------
 
 
-def test_a_paper_cycle_archives_instead_of_trading(env):
-    """Plan 1 (live-trading program) removed forward simulation. A paper
-    deployment's next cycle archives it (status ``stopped``) and trades nothing;
-    the retirement is announced through the same alert/activity plumbing every
-    other lifecycle event uses. This is the canonical successor to the old
+def test_a_restricted_live_cycle_pauses_without_a_live_adapter(env):
+    """Forward paper/shadow simulation was removed; ``restricted_live`` is the
+    only executable deployment mode. With no live execution adapter wired yet, a
+    restricted_live cycle safe-stops (status ``paused``) and trades nothing —
+    there is no simulated fallback. This is the canonical successor to the old
     "a cycle opens a position" test — the safe non-trading state.
     """
     session, _ = env
@@ -136,22 +136,16 @@ def test_a_paper_cycle_archives_instead_of_trading(env):
     session.commit()
 
     assert run.status == "skipped"
-    assert "forward simulation removed" in run.skip_reason
-    assert deployment.status == "stopped"
-    assert "archived" in deployment.status_reason
-    # Nothing executed: no decision, no position.
+    assert deployment.status == "paused"
+    assert "unavailable" in deployment.status_reason
+    # Nothing executed: no decision, no open position.
     assert session.exec(select(AgentDecision)).all() == []
     assert session.exec(
         select(AgentPositionSnapshot).where(AgentPositionSnapshot.status == "open")
     ).all() == []
-    # The retirement is surfaced as an alert and as plain-language activity.
+    # The unavailable live path is surfaced as an alert; no simulated fallback.
     alerts = session.exec(select(AgentAlert)).all()
-    assert any(a.alert_type == "simulation_retired" for a in alerts)
-    events = session.exec(select(AgentActivityEvent)).all()
-    assert any(e.kind == "archived" for e in events)
-    summary = next(e.summary for e in events if e.kind == "archived")
-    # An activity summary is plain prose, not a JSON dump.
-    assert "{" not in summary
+    assert any(a.alert_type == "execution_unavailable" for a in alerts)
 
 
 # ---- Risk enforcement --------------------------------------------------------
@@ -337,11 +331,11 @@ def test_runtime_retention_prunes_history_but_keeps_live_state(env):
 
     session, _ = env
     deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)  # archives; writes run + activity + alert
+    agent_runtime.run_once(session, deployment)  # pauses; writes run + alert (no live adapter)
     session.commit()
 
     assert session.exec(select(AgentRun)).all()
-    assert session.exec(select(AgentActivityEvent)).all()
+    assert session.exec(select(AgentAlert)).all()
 
     # Age the append-only rows past the window.
     old = datetime.now(timezone.utc) - timedelta(days=400)
@@ -389,7 +383,7 @@ def test_two_keyless_deployments_do_not_collide(env):
     second = AgentDeployment(
         agent_id=first.agent_id, route_version_id=first.route_version_id,
         spec_hash=first.spec_hash, owner_address=OWNER, idempotency_key=uuid4().hex,
-        mode="paper", starting_equity_usd=10_000, equity_usd=10_000,
+        mode="restricted_live", starting_equity_usd=10_000, equity_usd=10_000,
         peak_equity_usd=10_000, day_start_equity_usd=10_000,
         day_started_on=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     )

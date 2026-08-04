@@ -103,7 +103,7 @@ def _make_agent(
     name,
     ticker,
     owner_address,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
     owner_user_id=None,

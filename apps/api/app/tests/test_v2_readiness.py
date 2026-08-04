@@ -99,7 +99,7 @@ def client(monkeypatch, tmp_path):
             owner_user_id=user.id,
             name="Readiness Cat",
             slug="readiness-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()

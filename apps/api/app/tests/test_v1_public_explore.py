@@ -71,7 +71,7 @@ def _make_agent(
     name,
     ticker,
     owner_address,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
     avatar_url="",
