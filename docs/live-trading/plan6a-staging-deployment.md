@@ -428,3 +428,77 @@ registration on Lighter testnet · USDG approval + deposit · submission enablem
 
 Next increment (named, **not started**): **Operator-authorized Lighter testnet
 onboarding**.
+
+---
+
+## 10. AUTHORITATIVE READINESS GATE DEPLOYED (2026-08-05, second deploy)
+
+Deployed SHA: `a49585678788f01452a25e1832f86f53e011a4c0` (CI fully green:
+plan6a-verify guards/backend-postgres/signer/lighter-signer + both PG16
+matrices). Backup gate: existing locked `Postgres16-plan6a` backup
+(`2026-08-05 03:34`, 4.28 GB). No new migrations (head stays
+`agentdeploylive01`).
+
+### What changed
+- Signer `/readiness` v2 canonical contract (sdk, native-signer sha256,
+  profile/signing-domain, fence-configured booleans, build provenance +
+  artifact self-verification) + black-box denial suite + new CI job.
+- Real worker health: Redis heartbeat (`purp-worker-heartbeat/v1`) written
+  every cycle; `GET /health/worker` fails closed on missing/invalid/stale.
+- `GET /health/execution` (sanitized safety counts) and `GET /health/build`
+  (attestation passthrough + runtime tree-hash self-verification).
+- Readiness command: canonical location `apps/api/scripts/` (ships in the API
+  image), 25 → 28 fail-closed checks; no-paper proof via build attestation
+  against the deployed artifact; cross-service build-provenance check.
+- `purp-build-info/v1` attestation written into each deploy context by
+  `scripts/make_build_attestation.py`; committed placeholders fail closed.
+- Stale `PURP_BUILD_COMMIT` variables deleted from api + worker (provenance is
+  now build-derived, never a manual variable).
+
+### Deployments (rollback = previous)
+
+| Service | New deployment (SUCCESS) | Prior rollback ID |
+|---|---|---|
+| purp-lighter-signer | `42454927-4de6-471f-b8fb-9f03fcc5919a` | `ab6b57fb-…` (restored faithfully as `3827ac9a-…` before the new deploy) |
+| purp-api-plan6a | `58d6a5ea-afa2-4907-a8a2-28b5b4d949c2` | `b20d9c67-…` |
+| purp-worker-plan6a | `21465c9d-df73-4d15-a42d-5d9bc37f35e7` | `f1864306-…` |
+
+### Deploy incident + mechanics lesson (recorded honestly)
+`railway up` uploads the **linked directory**, not the shell cwd. A single
+export dir linked once produced three signer deployments built from the repo
+root (`Dockerfile.api` → the API image on the signer service; fail-closed,
+private-only, own sqlite — no staging data touched). Recovery: the known-good
+`0331efe` signer context was rebuilt and verified (`3827ac9a`), then the
+corrected v2 signer deployed from an isolated signer-only export
+(`/tmp/purp-deploy-signer`, 1 MB context). Rule of record: **one isolated,
+individually linked export directory per service** (`purp-deploy-signer`,
+`purp-deploy-api`, `purp-deploy-worker`).
+
+### Deployed readiness gate (run inside the API container, private URLs)
+`RESULT: NOT-READY` — **17 engineering PASS · 0 UNKNOWN · 0 incorrect FAIL ·
+11 operator prerequisites FAIL** (owner wallet, account index, api-key slot,
+signer api key, api-key registration, gas, collateral balance,
+signer-readiness/venue-facts, submission, owner USDG, allowance).
+
+Engineering PASS highlights: `worker_health: fresh heartbeat`,
+`no_paper_scan: attested 0 violations; artifact tree verified`,
+`build_provenance: sha a4958567 verified across api/worker/signer`,
+`native_signer: loaded; sha256 verified`, `sdk_version: signer
+lighter-sdk==1.1.2`, signer private-only (0 domains, 0 TCP proxies).
+
+### Deployed signer black-box denials (no venue interaction)
+unauth 401 · wrong token 401 · expired 400 · replay 409 · withdraw/transfer/
+sign_bytes/generic_sdk_call/arbitrary_transaction/change_api_key/
+create_api_key all 403 · /sign_bytes,/v1/sign,/v1/withdraw,/v1/transfer,
+/v1/export-key,/v1/sdk all 404 · unarmed create 503 · no key material in any
+response. Worker start command remains the service-level
+`python start_worker.py` on the shared `Dockerfile.api` image (venue SDK
+deliberately absent from api/worker; signer-only custody preserved).
+
+### Verification suites (all 0 failed)
+Backend 2841 passed / 11 skipped · scripts 74 · purp-lighter-signer 47 ·
+services/signer 30 · PG16 matrices green · OpenAPI/client drift clean ·
+log secret scans clean (api/worker/signer).
+
+Remaining operator prerequisites unchanged (§7). Next increment (named, not
+begun): **Operator-authorized Lighter testnet onboarding**.
