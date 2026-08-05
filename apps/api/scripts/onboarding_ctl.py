@@ -1,0 +1,251 @@
+"""Private operator CLI for the Plan 6A onboarding control plane (staging-only).
+
+A thin, fail-closed wrapper over :mod:`app.onboarding.service`. It does NO
+business logic of its own: it parses arguments, enforces two global gates —
+the deployment must be ``staging`` and the caller must present the operator
+token — refuses any private-key-shaped input, requires an explicit
+``--confirm`` (and ``--approve`` for a submission) before any mutation, then
+calls the service and prints a single sanitized JSON object.
+
+It never echoes the operator token, never accepts key/seed material, never
+enables order submission, and never prints a secret. Exit codes:
+
+* ``0`` success
+* ``2`` argparse usage error
+* ``3`` not the staging environment
+* ``4`` operator authentication failed
+* ``5`` refused input (private-key-shaped, or a service validation error)
+* ``6`` a required confirmation/approval flag was missing
+
+Run inside the staging deployment, e.g.::
+
+    python scripts/onboarding_ctl.py status --operator-token "$TOKEN" --agent-id 1
+"""
+from __future__ import annotations
+
+import argparse
+import hmac
+import json
+import os
+import sys
+
+# Make the app root (parent of scripts/) importable when run as a plain script,
+# as a module, or via inline exec (no __file__) — mirrors seed_staging.py.
+try:
+    _APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+except NameError:  # pragma: no cover - only when exec'd without __file__
+    _APP_ROOT = os.getcwd()
+if _APP_ROOT not in sys.path:
+    sys.path.insert(0, _APP_ROOT)
+
+from sqlmodel import Session  # noqa: E402
+
+from app.config import settings  # noqa: E402
+from app.database import engine  # noqa: E402
+from app.onboarding import service  # noqa: E402
+from app.onboarding.service import OnboardingError  # noqa: E402
+
+# Subcommands that mutate state and therefore require an explicit --confirm.
+_MUTATING = frozenset(
+    {"associate-owner-wallet", "provision-live-agent", "submit-registration"}
+)
+
+# Arg names that are control/credential fields, never scanned as key material.
+_CONTROL_ARGS = frozenset({"command", "operator_token", "confirm", "approve", "func"})
+
+
+def _print(obj: object) -> None:
+    print(json.dumps(obj, default=str, sort_keys=True))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="onboarding_ctl",
+        description="Operator onboarding control plane (staging/testnet-only).",
+    )
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--operator-token",
+        required=True,
+        help="Operator token (verified against the deployment admin token).",
+    )
+
+    env = argparse.ArgumentParser(add_help=False)
+    env.add_argument("--environment", default="testnet", help="Venue environment.")
+
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("status", parents=[common, env], help="Read-only status.")
+    p.add_argument("--agent-id", type=int, required=True)
+
+    p = sub.add_parser(
+        "associate-owner-wallet", parents=[common, env], help="Associate owner wallet."
+    )
+    p.add_argument("--agent-id", type=int, required=True)
+    p.add_argument("--user-id", type=int, required=True)
+    p.add_argument("--wallet-address", required=True)
+    p.add_argument("--privy-wallet-id", required=True)
+    p.add_argument("--privy-user-id", required=True)
+    p.add_argument("--confirm", action="store_true")
+
+    p = sub.add_parser(
+        "provision-live-agent", parents=[common, env], help="Provision authz chain."
+    )
+    p.add_argument("--agent-id", type=int, required=True)
+    p.add_argument("--owner-user-id", type=int, required=True)
+    p.add_argument("--account-index", type=int, required=True)
+    p.add_argument("--subaccount-index", type=int, default=None)
+    p.add_argument("--api-key-index", type=int, required=True)
+    p.add_argument("--market", default=service.DEFAULT_MARKET)
+    p.add_argument("--confirm", action="store_true")
+
+    p = sub.add_parser(
+        "prepare-registration", parents=[common, env], help="Dry-run preview."
+    )
+    p.add_argument("--agent-id", type=int, required=True)
+    p.add_argument("--account-index", type=int, required=True)
+    p.add_argument("--api-key-index", type=int, required=True)
+
+    p = sub.add_parser(
+        "submit-registration", parents=[common, env], help="Submit registration."
+    )
+    p.add_argument("--agent-id", type=int, required=True)
+    p.add_argument("--owner-l1-address", required=True)
+    p.add_argument("--api-key-index", type=int, required=True)
+    p.add_argument("--idempotency-key", required=True)
+    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--approve", action="store_true")
+
+    p = sub.add_parser(
+        "reconcile-registration", parents=[common, env], help="Reconcile a slot."
+    )
+    p.add_argument("--account-index", type=int, required=True)
+    p.add_argument("--api-key-index", type=int, required=True)
+
+    return parser
+
+
+def _authenticate(operator_token: str) -> bool:
+    """Constant-time operator-token check; never echoes the token."""
+    admin_token = settings.admin_token or ""
+    if not admin_token or not operator_token:
+        return False
+    return hmac.compare_digest(str(operator_token), str(admin_token))
+
+
+def _scan_inputs(args: argparse.Namespace) -> None:
+    """Refuse any private-key/seed-shaped input before it reaches the service."""
+    fields = {
+        key: value
+        for key, value in vars(args).items()
+        if key not in _CONTROL_ARGS and isinstance(value, str)
+    }
+    service.reject_private_key_material(fields)
+
+
+def _dispatch(session: Session, args: argparse.Namespace) -> dict:
+    command = args.command
+    if command == "status":
+        return service.status(
+            session, agent_id=args.agent_id, environment=args.environment
+        )
+    if command == "associate-owner-wallet":
+        return service.associate_owner_wallet(
+            session,
+            agent_id=args.agent_id,
+            user_id=args.user_id,
+            wallet_address=args.wallet_address,
+            privy_wallet_id=args.privy_wallet_id,
+            privy_user_id=args.privy_user_id,
+            environment=args.environment,
+        )
+    if command == "provision-live-agent":
+        subaccount = (
+            args.subaccount_index
+            if args.subaccount_index is not None
+            else args.account_index
+        )
+        return service.provision_live_agent(
+            session,
+            agent_id=args.agent_id,
+            owner_user_id=args.owner_user_id,
+            account_index=args.account_index,
+            subaccount_index=subaccount,
+            api_key_index=args.api_key_index,
+            environment=args.environment,
+            market=args.market,
+        )
+    if command == "prepare-registration":
+        return service.prepare_registration(
+            session,
+            agent_id=args.agent_id,
+            environment=args.environment,
+            account_index=args.account_index,
+            api_key_index=args.api_key_index,
+        )
+    if command == "submit-registration":
+        return service.submit_registration(
+            session,
+            agent_id=args.agent_id,
+            environment=args.environment,
+            owner_l1_address=args.owner_l1_address,
+            api_key_index=args.api_key_index,
+            idempotency_key=args.idempotency_key,
+            approved=args.approve,
+        )
+    if command == "reconcile-registration":
+        return service.reconcile_registration(
+            session,
+            environment=args.environment,
+            account_index=args.account_index,
+            api_key_index=args.api_key_index,
+        )
+    raise OnboardingError(f"unknown command {command!r}")  # pragma: no cover
+
+
+def main(argv: list[str]) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)  # SystemExit(2) on a usage error
+
+    # Gate A: staging-only deployment.
+    if settings.environment != "staging":
+        _print({"error": "onboarding CLI is staging-only", "code": 3})
+        return 3
+
+    # Gate B: operator authentication (constant-time; token never echoed).
+    if not _authenticate(args.operator_token):
+        _print({"error": "operator authentication failed", "code": 4})
+        return 4
+
+    # Refuse key/seed-shaped input.
+    try:
+        _scan_inputs(args)
+    except OnboardingError as exc:
+        _print({"error": str(exc), "code": 5})
+        return 5
+
+    # Confirmation / approval gates for mutating operations.
+    if args.command in _MUTATING and not getattr(args, "confirm", False):
+        _print(
+            {"error": f"{args.command} requires --confirm", "code": 6}
+        )
+        return 6
+    if args.command == "submit-registration" and not getattr(args, "approve", False):
+        _print(
+            {"error": "submit-registration requires --approve", "code": 6}
+        )
+        return 6
+
+    try:
+        with Session(engine) as session:
+            result = _dispatch(session, args)
+    except OnboardingError as exc:
+        _print({"error": str(exc), "code": 5})
+        return 5
+
+    _print(result)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main(sys.argv[1:]))

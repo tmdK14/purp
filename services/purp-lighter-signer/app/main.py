@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import logging
 import os
 import platform
 import sys
@@ -609,6 +610,161 @@ async def sign_order(
     _auth(x_internal_token)
     resolved = sign_order_logic(req, now_ms=int(time.time() * 1000))
     return await _submit_via_sdk(resolved)
+
+
+# --------------------------------------------------------------------------- #
+# API-key GENERATION — PRIVATE, fail-closed keypair provisioning.
+#
+# Generates a Lighter API keypair INSIDE this isolated signer and returns ONLY
+# the public key + a short fingerprint. The freshly generated PRIVATE key is
+# retained in a SEPARATE opaque per-process store and is NEVER serialized,
+# returned, logged, or embedded in an error — the SAME "no private key ever
+# leaves / is logged" invariant that governs ``/v1/order``.
+#
+# NOTE: the per-process stores below are acceptable for THIS increment. No real
+# registration or order submission consumes a generated key yet, so there is no
+# durability or cross-process requirement; a persistent, access-controlled key
+# vault is a later, explicitly-authorized increment. A restart simply discards
+# the (unused) private key and the next call regenerates a fresh keypair.
+# --------------------------------------------------------------------------- #
+
+_keygen_log = logging.getLogger("purp_lighter_signer.keygen")
+
+# Forbidden field-name tokens for the OUTGOING keygen response. Mirrors the
+# API-side backend's refusal contract so the signer can never emit a response the
+# caller would (rightly) reject — and, defensively, can never leak a private key
+# through a mis-named field.
+_FORBIDDEN_RESPONSE_TOKENS: tuple[str, ...] = (
+    "private",
+    "secret",
+    "seed",
+    "mnemonic",
+    "privkey",
+    "priv_key",
+    "privatekey",
+    "export",
+)
+
+# Public response material only (public_key + fingerprint), keyed by slot. Safe to
+# surface; this is what a repeat call replays for idempotency.
+_GENERATED_KEYS: dict[tuple[int, int], dict[str, Any]] = {}
+# OPAQUE private-key store, kept deliberately SEPARATE from _GENERATED_KEYS so no
+# response-shaping code path can ever reach it. Never serialized, returned, or
+# logged.
+_GENERATED_PRIVATE_KEYS: dict[tuple[int, int], str] = {}
+
+
+class GenerateApiKeyRequest(BaseModel):
+    account_index: int
+    api_key_index: int
+
+
+def _sdk_generate_keypair() -> tuple[str, str]:
+    """Generate a fresh Lighter API keypair via the OFFICIAL SDK.
+
+    Returns ``(private_key_hex, public_key_hex)``.
+
+    SDK symbol: ``lighter.signer_client.create_api_key`` — the module-level helper
+    that invokes the native signer's ``GenerateAPIKey()`` and returns
+    ``(private_key_str, public_key_str, error)``. Imported LAZILY inside this seam
+    so no fail-closed path ever depends on the native SDK being importable, exactly
+    like ``_submit_via_sdk``. Tests monkeypatch this seam.
+    """
+    from lighter.signer_client import create_api_key
+
+    private_key, public_key, err = create_api_key()
+    if err:
+        # A sanitized reason only — never the underlying key/native error detail.
+        raise HTTPException(status_code=502, detail="api key generation failed")
+    if not isinstance(private_key, str) or not private_key or not isinstance(
+        public_key, str
+    ) or not public_key:
+        raise HTTPException(status_code=502, detail="api key generation returned no key")
+    return private_key, public_key
+
+
+def _assert_response_public_only(body: dict[str, Any]) -> None:
+    """Fail-closed if any OUTGOING field name suggests private-key material.
+
+    Raises 500 (never leaks the offending value) so a coding mistake that placed a
+    secret-looking field in the response can never reach the caller.
+    """
+    for key in body:
+        lowered = str(key).lower()
+        for token in _FORBIDDEN_RESPONSE_TOKENS:
+            if token in lowered:
+                raise HTTPException(
+                    status_code=500, detail="response failed secret-hygiene check"
+                )
+
+
+@app.post("/v1/generate-api-key")
+def generate_api_key(
+    req: GenerateApiKeyRequest, x_internal_token: str | None = Header(default=None)
+) -> dict[str, Any]:
+    """Generate (or idempotently replay) a Lighter API keypair for one slot.
+
+    Fail-closed gate ordering (auth FIRST, fence before any key is materialized):
+
+      1. auth               -> 401 (same internal-token posture as /v1/order)
+      2. request validity    -> 400 (api_key_index must be non-negative)
+      3. index fencing        -> 403 (account/api-key must match this signer's OWN
+                                 configured fence; a misrouted request can never
+                                 provision for a different slot)
+
+    On first call for a slot the keypair is generated via the official SDK; the
+    public key + fingerprint are retained for idempotent replay and the private key
+    is placed in the opaque store. A repeat call replays the SAME public material
+    with ``created=false`` and NEVER regenerates or re-touches the private key.
+    """
+    # (1) auth FIRST — identical posture to /v1/order (missing/wrong token -> 401).
+    _auth(x_internal_token)
+    # (2) basic request validity.
+    if req.api_key_index < 0:
+        raise HTTPException(status_code=400, detail="api_key_index must be non-negative")
+    # (3) index fencing: a misrouted request can never provision for another slot.
+    fence = _fence()
+    if fence.account_index is not None and req.account_index != fence.account_index:
+        raise HTTPException(status_code=403, detail="account_index outside signer fence")
+    if fence.api_key_index is not None and req.api_key_index != fence.api_key_index:
+        raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
+
+    slot = (req.account_index, req.api_key_index)
+    existing = _GENERATED_KEYS.get(slot)
+    if existing is not None:
+        # Idempotent replay: identical public material, no regeneration.
+        created = False
+        public_key = existing["public_key"]
+        fingerprint = existing["fingerprint"]
+    else:
+        # (4) generate via the official SDK (lazy import inside the seam).
+        private_key, public_key = _sdk_generate_keypair()
+        fingerprint = hashlib.sha256(public_key.encode()).hexdigest()[:16]
+        # Retain the private key in the OPAQUE store ONLY, then drop the local
+        # reference promptly. It is never read back on any response path.
+        _GENERATED_PRIVATE_KEYS[slot] = private_key
+        private_key = ""
+        _GENERATED_KEYS[slot] = {"public_key": public_key, "fingerprint": fingerprint}
+        created = True
+
+    body = {
+        "account_index": req.account_index,
+        "api_key_index": req.api_key_index,
+        "public_key": public_key,
+        "fingerprint": fingerprint,
+        "created": created,
+        "service": SERVICE_ID,
+    }
+    # (5) fail-closed secret-hygiene scan on the OUTGOING body before it leaves.
+    _assert_response_public_only(body)
+    # Log ONLY non-secret coordinates + the created flag — never the private key.
+    _keygen_log.info(
+        "generate_api_key account_index=%s api_key_index=%s created=%s",
+        req.account_index,
+        req.api_key_index,
+        created,
+    )
+    return body
 
 
 # There is deliberately NO /sign_bytes and NO generic SDK endpoint.
