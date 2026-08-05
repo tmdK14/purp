@@ -1102,10 +1102,12 @@ def _registration_submit_recorded(
     agent/environment. A missing/blocked submit yields ``False``, never a
     fabricated ``True``.
     """
+    # ``audit_events.resource_id`` is VARCHAR; PostgreSQL has no ``varchar = int``
+    # operator (SQLite tolerates it). Compare as a string so the read works on PG.
     events = session.exec(
         select(AuditEvent).where(
             AuditEvent.action == "onboarding.registration.submit",
-            AuditEvent.resource_id == agent_id,
+            AuditEvent.resource_id == str(agent_id),
         )
     ).all()
     for event in events:
