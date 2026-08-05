@@ -545,3 +545,86 @@ fail-closed.
    entrypoint; approve/deposit signing) — that is a code increment, not an
    operator action.
 
+
+---
+
+## 12. ONBOARDING CONTROL PLANE — BUILT & DEPLOYED (2026-08-05)
+
+Deployed SHA `305fb3337b2ca5a93734d05323f1ed0e45e6a4b3` (CI green: plan6a-verify
++ both PG16 matrices). No migration (all tables pre-exist). Stops before faucet,
+approval, deposit, submission and order.
+
+### §0 Signer-token rotation (verified before any build)
+Operator rotated `PURP_SIGNER_INTERNAL_TOKEN`. Verified WITHOUT printing the
+value (one-way fingerprints + live auth): fingerprint changed
+`69c84fff… → 50529e657360`; signer==API (authenticated API→signer → 503
+fail-closed); old fragment + wrong token → 401; worker is NOT a signer consumer
+(only `routes_live_execution` dispatches) so its stale token was removed; signer
+0 domains / 0 TCP proxies; submission disabled; logs 0 token fragments; API
+artifact intact (`tree_match=true`).
+
+### Redeployed (rollback = previous)
+| Service | New deployment | Rollback |
+|---|---|---|
+| purp-lighter-signer | `3131f18c-3509-4d73-b585-032bf2bcede0` | `91300ec9-…` |
+| purp-api-plan6a | `b6f2ef0f-7a62-4675-b43b-0409a94e701e` | `39b0d90a-…` |
+| purp-worker-plan6a | `611dd359-463b-4347-bfaf-d0ef71847e3e` | `21465c9d-…` |
+(All three redeployed to the same SHA so `build_provenance` stays consistent.)
+
+### What was built
+- **Signer** `POST /v1/generate-api-key` (auth + fence, idempotent per slot):
+  generates the Lighter keypair inside the isolated signer via the official SDK
+  (`lighter.signer_client.create_api_key`), returns PUBLIC material only; the
+  private key is held in an opaque per-process store, never returned/logged.
+- **apps/api signer HTTP backends** bridging the registration adapters to the
+  keygen endpoint; registration submission stays DISABLED (fail-closed) — this
+  increment never submits a real registration transaction.
+- **Operator CLI** `apps/api/scripts/onboarding_ctl.py` (ships in the API image;
+  run via `railway ssh`). Gates: staging-only (exit 3); operator-token
+  `hmac.compare_digest` vs `admin_token` (exit 4, token never echoed);
+  private-key-shaped input refused (exit 5); `--confirm`/`--approve` required for
+  mutations (exit 6). Writes sanitized `AuditEvent` rows; prints sanitized JSON.
+  Commands: `status`, `associate-owner-wallet`, `provision-live-agent`,
+  `prepare-registration`, `submit-registration`, `reconcile-registration`.
+  * owner-wallet association (Privy, testnet-only, idempotent, masked)
+  * provisions the smallest complete live-order authorization chain (LiveAgent +
+    ACTIVE ownership/subaccount bindings + immutable single-market capped
+    `RiskMandateVersion` + ACTIVE `EffectiveRiskAuthorization`) — kept
+    NON-executable; withdrawal/transfer not grantable
+  * registration wired to `LighterRegistrationService` (dry-run preview, approval
+    gate, idempotency, UNKNOWN-blocks-retry). Staging owner signer is
+    fail-closed → `OWNER_SIGNING_UNAVAILABLE`; nothing transmitted.
+  * read-only `status` → `onboarding_ready: false` (honest)
+
+### Deployed verification
+- Readiness (28 checks): `RESULT: NOT-READY` — **17 engineering PASS, 0 UNKNOWN**;
+  `build_provenance: sha 305fb333 verified across api/worker/signer`,
+  `worker_health: fresh heartbeat`, `no_paper_scan: attested`, `native_signer`
+  verified, `sdk 1.1.2`. Only the 11 operator-credential checks FAIL.
+- Signer keygen endpoint present + auth-gated (401 without/with wrong token);
+  signer 0 public domains / 0 TCP proxies; `submission_enabled=false`.
+- Onboarding `status` returns honest NOT-READY (no owner wallet, no binding, no
+  key, registration UNREGISTERED, `submission_enabled=false`,
+  `unknown_commands=0`). CLI auth gate live-verified (wrong token → exit 4;
+  associate without `--confirm` → exit 6).
+- `/health/execution`: active_halt=0, unknown_venue_order=0,
+  pending_registration=0, submitted_unreconciled=0.
+- Secret/log scan across api/worker/signer: 0 private keys, 0 long-hex, 0
+  credentialed DSNs, 0 token fragments.
+
+### Disclosed incident (self-corrected)
+During live CLI gate-testing I ran an `associate-owner-wallet --confirm` with a
+placeholder value (`"seed phrase here"`, which is not an actual BIP39 mnemonic,
+so the private-key guard correctly did not flag it) — this created ONE garbage
+`agent_privy_wallets` row (agent 1, `0x1111…1111`). It was surgically deleted
+(matched on the exact garbage signature; 1 row removed; 0 remaining); the
+append-only `audit_events` trail retains both the association and is followed by
+this record. Lesson: live verification must exercise ONLY rejection paths, never
+`--confirm` mutations. No other state changed.
+
+### Remaining operator actions (next increment, NOT begun)
+Create the Privy staging owner wallet + `associate-owner-wallet`; faucet ETH +
+USDG; `provision-live-agent`; `generate-signer-key`; provision the signer's
+`LIGHTER_API_PRIVATE_KEY` + fenced indices; owner-signed API-key registration;
+USDG approve + deposit; verify venue facts; enable submission; one known-answer
+order. Named: **Fund, register and collateralize Lighter testnet account**.
