@@ -16,6 +16,7 @@ enables order submission, and never prints a secret. Exit codes:
 * ``4`` operator authentication failed
 * ``5`` refused input (private-key-shaped, or a service validation error)
 * ``6`` a required confirmation/approval flag was missing
+* ``7`` a mutating subcommand was refused because smoke mode is enabled
 
 Run inside the staging deployment, e.g.::
 
@@ -42,7 +43,7 @@ from sqlmodel import Session  # noqa: E402
 
 from app.config import settings  # noqa: E402
 from app.database import engine  # noqa: E402
-from app.onboarding import service  # noqa: E402
+from app.onboarding import plans, service  # noqa: E402
 from app.onboarding.service import OnboardingError  # noqa: E402
 
 # Subcommands that mutate state and therefore require an explicit --confirm.
@@ -51,7 +52,26 @@ _MUTATING = frozenset(
 )
 
 # Arg names that are control/credential fields, never scanned as key material.
-_CONTROL_ARGS = frozenset({"command", "operator_token", "confirm", "approve", "func"})
+# ``prepared_command_hash`` is a sha256 hex digest (64 hex) that would otherwise
+# trip the private-key-shaped detector, so it is excluded here.
+_CONTROL_ARGS = frozenset(
+    {
+        "command",
+        "operator_token",
+        "confirm",
+        "confirm_phrase",
+        "approve",
+        "prepared_command_hash",
+        "func",
+    }
+)
+
+#: Truthy values for the deployed-smoke guard env var.
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def _smoke_mode_enabled() -> bool:
+    return str(os.environ.get("PURP_ONBOARDING_SMOKE", "")).strip().lower() in _TRUTHY
 
 
 def _print(obj: object) -> None:
@@ -87,6 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--privy-wallet-id", required=True)
     p.add_argument("--privy-user-id", required=True)
     p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm-phrase", default=None)
 
     p = sub.add_parser(
         "provision-live-agent", parents=[common, env], help="Provision authz chain."
@@ -98,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--api-key-index", type=int, required=True)
     p.add_argument("--market", default=service.DEFAULT_MARKET)
     p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm-phrase", default=None)
 
     p = sub.add_parser(
         "prepare-registration", parents=[common, env], help="Dry-run preview."
@@ -111,16 +133,36 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--agent-id", type=int, required=True)
     p.add_argument("--owner-l1-address", required=True)
+    p.add_argument("--account-index", type=int, required=True)
     p.add_argument("--api-key-index", type=int, required=True)
     p.add_argument("--idempotency-key", required=True)
     p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm-phrase", default=None)
     p.add_argument("--approve", action="store_true")
+    p.add_argument("--prepared-command-hash", default=None)
 
     p = sub.add_parser(
         "reconcile-registration", parents=[common, env], help="Reconcile a slot."
     )
     p.add_argument("--account-index", type=int, required=True)
     p.add_argument("--api-key-index", type=int, required=True)
+
+    # Read-only funding planning subcommands (never mutate; still require a token).
+    p = sub.add_parser(
+        "faucet-status", parents=[common, env], help="Read-only faucet posture."
+    )
+    p.add_argument("--owner-address", default=None)
+
+    p = sub.add_parser(
+        "approval-plan", parents=[common, env], help="Read-only approval plan."
+    )
+    p.add_argument("--amount-usdg", required=True)
+    p.add_argument("--unlimited", action="store_true")
+
+    p = sub.add_parser(
+        "deposit-plan", parents=[common, env], help="Read-only deposit plan."
+    )
+    p.add_argument("--amount-usdg", required=True)
 
     return parser
 
@@ -158,6 +200,7 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
             privy_wallet_id=args.privy_wallet_id,
             privy_user_id=args.privy_user_id,
             environment=args.environment,
+            confirm_phrase=args.confirm_phrase,
         )
     if command == "provision-live-agent":
         subaccount = (
@@ -173,6 +216,7 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
             subaccount_index=subaccount,
             api_key_index=args.api_key_index,
             environment=args.environment,
+            confirm_phrase=args.confirm_phrase,
             market=args.market,
         )
     if command == "prepare-registration":
@@ -190,8 +234,11 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
             environment=args.environment,
             owner_l1_address=args.owner_l1_address,
             api_key_index=args.api_key_index,
+            account_index=args.account_index,
             idempotency_key=args.idempotency_key,
             approved=args.approve,
+            confirm_phrase=args.confirm_phrase,
+            prepared_command_hash=args.prepared_command_hash,
         )
     if command == "reconcile-registration":
         return service.reconcile_registration(
@@ -199,6 +246,22 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
             environment=args.environment,
             account_index=args.account_index,
             api_key_index=args.api_key_index,
+        )
+    if command == "faucet-status":
+        return plans.faucet_status(
+            environment=args.environment,
+            owner_address=args.owner_address,
+        )
+    if command == "approval-plan":
+        return plans.approval_plan(
+            environment=args.environment,
+            amount_usdg=args.amount_usdg,
+            unlimited=args.unlimited,
+        )
+    if command == "deposit-plan":
+        return plans.deposit_plan(
+            environment=args.environment,
+            amount_usdg=args.amount_usdg,
         )
     raise OnboardingError(f"unknown command {command!r}")  # pragma: no cover
 
@@ -224,17 +287,54 @@ def main(argv: list[str]) -> int:
         _print({"error": str(exc), "code": 5})
         return 5
 
-    # Confirmation / approval gates for mutating operations.
-    if args.command in _MUTATING and not getattr(args, "confirm", False):
+    # Deployed-smoke guard: mutation is disabled entirely in smoke mode. Refused
+    # BEFORE any DB access; read-only subcommands are unaffected.
+    if args.command in _MUTATING and _smoke_mode_enabled():
         _print(
-            {"error": f"{args.command} requires --confirm", "code": 6}
+            {
+                "error": "mutation disabled in smoke mode",
+                "command": args.command,
+                "code": 7,
+            }
         )
-        return 6
-    if args.command == "submit-registration" and not getattr(args, "approve", False):
-        _print(
-            {"error": "submit-registration requires --approve", "code": 6}
-        )
-        return 6
+        return 7
+
+    # Confirmation / approval gates for mutating operations (DRY-RUN by default).
+    if args.command in _MUTATING:
+        if not getattr(args, "confirm", False):
+            _print(
+                {
+                    "error": f"{args.command} requires --confirm",
+                    "planned": args.command,
+                    "mutation": False,
+                    "code": 6,
+                }
+            )
+            return 6
+        if not getattr(args, "confirm_phrase", None):
+            _print(
+                {
+                    "error": f"{args.command} requires --confirm-phrase",
+                    "planned": args.command,
+                    "mutation": False,
+                    "code": 6,
+                }
+            )
+            return 6
+    if args.command == "submit-registration":
+        if not getattr(args, "approve", False):
+            _print(
+                {"error": "submit-registration requires --approve", "code": 6}
+            )
+            return 6
+        if not getattr(args, "prepared_command_hash", None):
+            _print(
+                {
+                    "error": "submit-registration requires --prepared-command-hash",
+                    "code": 6,
+                }
+            )
+            return 6
 
     try:
         with Session(engine) as session:

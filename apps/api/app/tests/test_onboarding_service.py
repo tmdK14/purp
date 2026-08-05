@@ -44,6 +44,14 @@ from app.v1.live.authz import authorize_agent
 from app.v1.models import AgentPrivyWallet
 
 _WALLET = "0xAbC0000000000000000000000000000000000123"
+# Realistic long opaque Privy identifiers (short/placeholder tokens are refused).
+_PRIVY_WALLET = "clwallet0a1b2c3d4e5f6g7h8"
+_PRIVY_USER = "cluser0a1b2c3d4e5f6g7h8i9"
+
+
+def _confirm(environment: str = "testnet") -> str:
+    """The exact environment confirmation phrase a mutating call must present."""
+    return service.expected_confirm_phrase(environment)
 
 
 @pytest.fixture()
@@ -103,7 +111,49 @@ def _provision(session: Session, **overrides) -> dict:
         environment="testnet",
     )
     params.update(overrides)
+    params.setdefault("confirm_phrase", _confirm(params["environment"]))
     return service.provision_live_agent(session, **params)
+
+
+def _submit(
+    session: Session,
+    *,
+    agent_id: int,
+    idempotency_key: str,
+    account_index: int = 5,
+    api_key_index: int = 3,
+    environment: str = "testnet",
+    approved: bool = True,
+    owner_l1_address: str = _WALLET,
+    confirm_phrase: Optional[str] = None,
+    prepared_command_hash: Optional[str] = None,
+    **kwargs,
+) -> dict:
+    """Submit with the prepared-command hash derived from a matching prepare."""
+    if prepared_command_hash is None:
+        prep = service.prepare_registration(
+            session,
+            agent_id=agent_id,
+            environment=environment,
+            account_index=account_index,
+            api_key_index=api_key_index,
+        )
+        prepared_command_hash = prep["prepared_command_hash"]
+    if confirm_phrase is None:
+        confirm_phrase = _confirm(environment)
+    return service.submit_registration(
+        session,
+        agent_id=agent_id,
+        environment=environment,
+        owner_l1_address=owner_l1_address,
+        api_key_index=api_key_index,
+        account_index=account_index,
+        idempotency_key=idempotency_key,
+        approved=approved,
+        confirm_phrase=confirm_phrase,
+        prepared_command_hash=prepared_command_hash,
+        **kwargs,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -115,9 +165,10 @@ def test_associate_owner_wallet_succeeds_and_is_idempotent(session):
         agent_id=1,
         user_id=7,
         wallet_address=_WALLET,
-        privy_wallet_id="pw-1",
-        privy_user_id="pu-1",
+        privy_wallet_id=_PRIVY_WALLET,
+        privy_user_id=_PRIVY_USER,
         environment="testnet",
+        confirm_phrase=_confirm(),
     )
     assert first["status"] == "ACTIVE"
     assert first["deduped"] is False
@@ -130,9 +181,10 @@ def test_associate_owner_wallet_succeeds_and_is_idempotent(session):
         agent_id=1,
         user_id=7,
         wallet_address=_WALLET.lower(),
-        privy_wallet_id="pw-1",
-        privy_user_id="pu-1",
+        privy_wallet_id=_PRIVY_WALLET,
+        privy_user_id=_PRIVY_USER,
         environment="testnet",
+        confirm_phrase=_confirm(),
     )
     assert again["deduped"] is True
 
@@ -146,13 +198,16 @@ def test_associate_owner_wallet_succeeds_and_is_idempotent(session):
 def test_conflicting_owner_wallet_rejected(session):
     service.associate_owner_wallet(
         session, agent_id=1, user_id=7, wallet_address=_WALLET,
-        privy_wallet_id="pw-1", privy_user_id="pu-1", environment="testnet",
+        privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+        environment="testnet", confirm_phrase=_confirm(),
     )
     with pytest.raises(OnboardingError):
         service.associate_owner_wallet(
             session, agent_id=1, user_id=7,
-            wallet_address="0x1111111111111111111111111111111111111111",
-            privy_wallet_id="pw-2", privy_user_id="pu-2", environment="testnet",
+            # A different, valid, non-placeholder wallet → conflicting ownership.
+            wallet_address="0xAbC0000000000000000000000000000000000999",
+            privy_wallet_id=_PRIVY_WALLET + "b", privy_user_id=_PRIVY_USER + "b",
+            environment="testnet", confirm_phrase=_confirm(),
         )
 
 
@@ -160,7 +215,8 @@ def test_mainnet_association_rejected(session):
     with pytest.raises(OnboardingError):
         service.associate_owner_wallet(
             session, agent_id=1, user_id=7, wallet_address=_WALLET,
-            privy_wallet_id="pw-1", privy_user_id="pu-1", environment="mainnet",
+            privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+            environment="mainnet", confirm_phrase=_confirm("mainnet"),
         )
 
 
@@ -169,13 +225,15 @@ def test_private_key_input_rejected(session):
     with pytest.raises(OnboardingError):
         service.associate_owner_wallet(
             session, agent_id=1, user_id=7, wallet_address=_WALLET,
-            privy_wallet_id=seed, privy_user_id="pu-1", environment="testnet",
+            privy_wallet_id=seed, privy_user_id=_PRIVY_USER,
+            environment="testnet", confirm_phrase=_confirm(),
         )
     mnemonic = " ".join(["abandon"] * 12)
     with pytest.raises(OnboardingError):
         service.associate_owner_wallet(
             session, agent_id=1, user_id=7, wallet_address=_WALLET,
-            privy_wallet_id="pw-1", privy_user_id=mnemonic, environment="testnet",
+            privy_wallet_id=_PRIVY_WALLET, privy_user_id=mnemonic,
+            environment="testnet", confirm_phrase=_confirm(),
         )
 
 
@@ -287,24 +345,44 @@ def test_prepare_registration_is_sanitized_and_non_mutating(session):
     assert preview["action"] == "change_pub_key"
     assert preview["mutation"] is False
     assert preview["submission_enabled"] is False
+    # A stable, deterministic prepared-command hash is returned.
+    assert isinstance(preview["prepared_command_hash"], str)
+    assert len(preview["prepared_command_hash"]) == 64
+    again = service.prepare_registration(
+        session, agent_id=1, environment="testnet", account_index=5, api_key_index=3,
+    )
+    assert again["prepared_command_hash"] == preview["prepared_command_hash"]
     # No mutation: no audit row, no binding.
     assert len(session.exec(select(AuditEvent)).all()) == before
 
 
 def test_submit_registration_requires_approval(session):
     with pytest.raises(OnboardingError):
-        service.submit_registration(
-            session, agent_id=1, environment="testnet", owner_l1_address=_WALLET,
-            api_key_index=3, idempotency_key="idem-1", approved=False,
+        _submit(session, agent_id=1, idempotency_key="idem-1", approved=False)
+
+
+def test_submit_with_wrong_prepared_hash_refused(session):
+    svc = _fail_closed_service(pubkey=None)
+    with pytest.raises(OnboardingError):
+        _submit(
+            session, agent_id=1, idempotency_key="idem-badhash",
+            prepared_command_hash="0" * 64, registration_service=svc,
+        )
+
+
+def test_submit_with_wrong_confirm_phrase_refused(session):
+    svc = _fail_closed_service(pubkey=None)
+    with pytest.raises(OnboardingError):
+        _submit(
+            session, agent_id=1, idempotency_key="idem-badphrase",
+            confirm_phrase="CONFIRM-WRONG-WRONG", registration_service=svc,
         )
 
 
 def test_submit_in_staging_yields_owner_signing_unavailable(session):
     svc = _fail_closed_service(pubkey=None)
-    result = service.submit_registration(
-        session, agent_id=1, environment="testnet", owner_l1_address=_WALLET,
-        api_key_index=3, idempotency_key="idem-1", approved=True,
-        registration_service=svc,
+    result = _submit(
+        session, agent_id=1, idempotency_key="idem-1", registration_service=svc,
     )
     assert result["state"] == RegistrationState.OWNER_SIGNING_UNAVAILABLE.value
     assert result["submission_enabled"] is False
@@ -312,16 +390,12 @@ def test_submit_in_staging_yields_owner_signing_unavailable(session):
 
 def test_submit_is_idempotent_on_repeat_key(session):
     svc = _fail_closed_service(pubkey=None)
-    first = service.submit_registration(
-        session, agent_id=1, environment="testnet", owner_l1_address=_WALLET,
-        api_key_index=3, idempotency_key="idem-42", approved=True,
-        registration_service=svc,
+    first = _submit(
+        session, agent_id=1, idempotency_key="idem-42", registration_service=svc,
     )
     assert first["deduped"] is False
-    second = service.submit_registration(
-        session, agent_id=1, environment="testnet", owner_l1_address=_WALLET,
-        api_key_index=3, idempotency_key="idem-42", approved=True,
-        registration_service=svc,
+    second = _submit(
+        session, agent_id=1, idempotency_key="idem-42", registration_service=svc,
     )
     assert second["deduped"] is True
 
@@ -330,9 +404,8 @@ def test_unknown_reconcile_blocks_submit_retry(session):
     _provision(session)  # gives the live agent a venue_account_index to reconcile
     svc = _fail_closed_service(raise_on_verify=True)
     with pytest.raises(OnboardingError):
-        service.submit_registration(
-            session, agent_id=101, environment="testnet", owner_l1_address=_WALLET,
-            api_key_index=3, idempotency_key="idem-unknown", approved=True,
+        _submit(
+            session, agent_id=101, idempotency_key="idem-unknown",
             registration_service=svc,
         )
 
@@ -367,7 +440,8 @@ def test_status_reports_onboarding_not_ready(session):
     _provision(session)
     service.associate_owner_wallet(
         session, agent_id=101, user_id=7, wallet_address=_WALLET,
-        privy_wallet_id="pw-1", privy_user_id="pu-1", environment="testnet",
+        privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+        environment="testnet", confirm_phrase=_confirm(),
     )
     snapshot = service.status(session, agent_id=101, environment="testnet")
     assert snapshot["onboarding_ready"] is False
@@ -382,18 +456,29 @@ def test_status_reports_onboarding_not_ready(session):
     # Honest "unverified" for facts not read on-chain here.
     assert snapshot["allowance"] == "unverified"
     assert snapshot["owner_wallet_address_masked"] == "0xabc0…0123"
+    # New honest §9 fields.
+    assert snapshot["signer_key_storage_durability"] == (
+        "EPHEMERAL_IN_PROCESS (durable custody deferred to Plan 6B)"
+    )
+    assert snapshot["registration_prepared"] is False
+    assert snapshot["registration_confirmed"] is False
+    assert snapshot["usdg_allowance"] == "unverified"
+    assert snapshot["approval_tx"] == "NONE"
+    assert snapshot["deposit_tx"] == "BLOCKED_SELECTOR_UNVERIFIED"
+    assert snapshot["lighter_collateral"] == "unverified"
+    assert snapshot["faucet"] == "FAUCET_ACTION_REQUIRED"
 
 
 def test_no_key_material_in_outputs_or_audit(session):
     _provision(session)
     service.associate_owner_wallet(
         session, agent_id=101, user_id=7, wallet_address=_WALLET,
-        privy_wallet_id="pw-1", privy_user_id="pu-1", environment="testnet",
+        privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+        environment="testnet", confirm_phrase=_confirm(),
     )
     svc = _fail_closed_service(pubkey=None)
-    service.submit_registration(
-        session, agent_id=101, environment="testnet", owner_l1_address=_WALLET,
-        api_key_index=3, idempotency_key="idem-1", approved=True,
+    _submit(
+        session, agent_id=101, idempotency_key="idem-1",
         registration_service=svc, reads=None,
     )
     # The full owner address never appears in any audit row.
@@ -408,3 +493,98 @@ def test_no_key_material_in_outputs_or_audit(session):
     lowered = dumped.lower()
     for token in ("private", "mnemonic", "privkey", "seed_phrase"):
         assert token not in lowered
+
+
+# --------------------------------------------------------------------------- #
+# 8) Mutation-safety hardening: placeholder + confirm-phrase + prepared hash
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "bad_wallet",
+    [
+        "0x0000000000000000000000000000000000000000",  # zero address
+        "0x1111111111111111111111111111111111111111",  # all-same-nibble
+        "0xffffffffffffffffffffffffffffffffffffffff",  # all-same-nibble (f)
+        "0x000000000000000000000000000000000000dEaD",  # burn suffix
+        "0xdeAD000000000000000000000000000000000000",  # burn prefix
+        "0x123",  # wrong shape
+        "not-an-address",  # wrong shape
+    ],
+)
+def test_placeholder_wallet_rejected_creates_no_row(session, bad_wallet):
+    with pytest.raises(OnboardingError):
+        service.associate_owner_wallet(
+            session, agent_id=1, user_id=7, wallet_address=bad_wallet,
+            privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+            environment="testnet", confirm_phrase=_confirm(),
+        )
+    # Regression: placeholder data can never create a staging row.
+    assert session.exec(select(AgentPrivyWallet)).all() == []
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    ["", "test", "placeholder", "dummy", "pw1", "changeme", "null", "short", "a b c d"],
+)
+def test_placeholder_privy_id_rejected_creates_no_row(session, bad_id):
+    with pytest.raises(OnboardingError):
+        service.associate_owner_wallet(
+            session, agent_id=1, user_id=7, wallet_address=_WALLET,
+            privy_wallet_id=bad_id, privy_user_id=_PRIVY_USER,
+            environment="testnet", confirm_phrase=_confirm(),
+        )
+    assert session.exec(select(AgentPrivyWallet)).all() == []
+
+
+def test_seed_shaped_input_rejected_in_every_field(session):
+    seed = "0x" + "a" * 64
+    for field in ("wallet_address", "privy_wallet_id", "privy_user_id"):
+        kwargs = dict(
+            agent_id=1, user_id=7, wallet_address=_WALLET,
+            privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+            environment="testnet", confirm_phrase=_confirm(),
+        )
+        kwargs[field] = seed
+        with pytest.raises(OnboardingError):
+            service.associate_owner_wallet(session, **kwargs)
+    assert session.exec(select(AgentPrivyWallet)).all() == []
+
+
+def test_missing_or_wrong_confirm_phrase_creates_no_row(session):
+    for phrase in ("", "CONFIRM-WRONG-WRONG", _confirm() + "x"):
+        with pytest.raises(OnboardingError):
+            service.associate_owner_wallet(
+                session, agent_id=1, user_id=7, wallet_address=_WALLET,
+                privy_wallet_id=_PRIVY_WALLET, privy_user_id=_PRIVY_USER,
+                environment="testnet", confirm_phrase=phrase,
+            )
+    assert session.exec(select(AgentPrivyWallet)).all() == []
+
+
+def test_expected_confirm_phrase_format():
+    # Exact format: CONFIRM-{ENVIRONMENT}-{DEPLOYMENT}, both upper-cased.
+    from app.config import settings
+
+    assert service.expected_confirm_phrase("testnet") == (
+        f"CONFIRM-TESTNET-{settings.environment.upper()}"
+    )
+
+
+def test_provision_requires_confirm_phrase(session):
+    with pytest.raises(OnboardingError):
+        _provision(session, confirm_phrase="CONFIRM-WRONG-WRONG")
+
+
+def test_correct_hash_and_phrase_yields_owner_signing_unavailable(session):
+    svc = _fail_closed_service(pubkey=None)
+    result = _submit(
+        session, agent_id=7, idempotency_key="idem-ok", registration_service=svc,
+    )
+    assert result["state"] == RegistrationState.OWNER_SIGNING_UNAVAILABLE.value
+
+
+def test_status_registration_submitted_true_after_submit(session):
+    svc = _fail_closed_service(pubkey=None)
+    _submit(session, agent_id=55, idempotency_key="idem-sub", registration_service=svc)
+    snapshot = service.status(session, agent_id=55, environment="testnet")
+    assert snapshot["registration_submitted"] is True
+    assert snapshot["registration_confirmed"] is False

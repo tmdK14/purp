@@ -100,6 +100,30 @@ _PRIVATE_KEY_HEX = re.compile(r"^(?:0x)?[0-9a-fA-F]{64}$")
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _WORD_RE = re.compile(r"^[a-z]+$")
 
+# Placeholder-address detectors (applied to the lowercased 0x-address form).
+#: An all-same-nibble address (0x0000…, 0x1111…, 0xffff…, etc.).
+_SAME_NIBBLE_ADDR_RE = re.compile(r"^0x([0-9a-f])\1{39}$")
+#: The zero address (a subset of same-nibble, kept explicit for a clear message).
+_ZERO_ADDRESS = "0x" + "0" * 40
+#: Placeholder / denylisted opaque-identifier tokens (compared case-insensitively).
+_PLACEHOLDER_ID_DENYLIST = frozenset(
+    {
+        "test",
+        "placeholder",
+        "dummy",
+        "example",
+        "pw1",
+        "pu1",
+        "changeme",
+        "xxx",
+        "none",
+        "null",
+        "todo",
+    }
+)
+#: Real Privy identifiers are long opaque tokens; anything shorter is a placeholder.
+_MIN_OPAQUE_ID_LEN = 8
+
 
 class OnboardingError(ValueError):
     """A fail-closed onboarding refusal (bad environment, conflict, approval)."""
@@ -160,6 +184,84 @@ def normalize_wallet_address(value: str) -> str:
     if not isinstance(value, str) or not _ADDRESS_RE.match(value.strip()):
         raise OnboardingError("wallet_address must be 0x followed by 40 hex chars")
     return value.strip().lower()
+
+
+def looks_like_placeholder(value: object) -> bool:
+    """True if an opaque identifier is obviously placeholder/test material.
+
+    Real Privy ids/user ids are long opaque tokens. Empty values, denylisted
+    words (case-insensitive), values containing whitespace, and values shorter
+    than :data:`_MIN_OPAQUE_ID_LEN` are treated as placeholders and refused.
+    """
+    if not isinstance(value, str):
+        return True
+    stripped = value.strip()
+    if not stripped:
+        return True
+    if any(ch.isspace() for ch in value):
+        return True
+    if stripped.lower() in _PLACEHOLDER_ID_DENYLIST:
+        return True
+    if len(stripped) < _MIN_OPAQUE_ID_LEN:
+        return True
+    return False
+
+
+def _looks_like_placeholder_address(value: object) -> bool:
+    """True if an address is the zero/burn/all-same-nibble/mis-shaped placeholder."""
+    if not isinstance(value, str) or not _ADDRESS_RE.match(value.strip()):
+        return True
+    lowered = value.strip().lower()
+    if lowered == _ZERO_ADDRESS:
+        return True
+    if _SAME_NIBBLE_ADDR_RE.match(lowered):
+        return True
+    # Burn markers: a 0x…dead suffix or a 0xdead… prefix (any case).
+    if lowered.endswith("dead") or lowered.startswith("0xdead"):
+        return True
+    return False
+
+
+def reject_placeholder_identifiers(fields: dict[str, Any]) -> None:
+    """Fail closed if any wallet address or opaque id is placeholder/test material.
+
+    ``*address*`` fields must be a real, non-placeholder ``0x`` + 40-hex address
+    (never the zero address, an all-same-nibble address, or a burn ``dead``
+    marker). All other opaque-id fields must be long opaque tokens, never a
+    denylisted or too-short placeholder. This runs BEFORE any DB write so
+    placeholder data can never create a row.
+    """
+    for key, value in fields.items():
+        lowered_key = str(key).lower()
+        if "address" in lowered_key:
+            if _looks_like_placeholder_address(value):
+                raise OnboardingError(
+                    f"placeholder/invalid address rejected for {key!r}"
+                )
+        else:
+            if looks_like_placeholder(value):
+                raise OnboardingError(
+                    f"placeholder/invalid identifier rejected for {key!r}"
+                )
+
+
+def expected_confirm_phrase(environment: str) -> str:
+    """The exact environment confirmation phrase a mutating call must present.
+
+    Format: ``CONFIRM-{ENVIRONMENT}-{SETTINGS_ENVIRONMENT}`` (both upper-cased),
+    e.g. ``CONFIRM-TESTNET-STAGING``. Binding both the venue environment and the
+    deployment environment makes a copy-pasted confirmation from another context
+    fail closed.
+    """
+    return f"CONFIRM-{str(environment).upper()}-{str(settings.environment).upper()}"
+
+
+def _require_confirm_phrase(environment: str, confirm_phrase: object) -> None:
+    if confirm_phrase != expected_confirm_phrase(environment):
+        raise OnboardingError(
+            "missing or incorrect confirm_phrase; expected "
+            f"{expected_confirm_phrase(environment)!r}"
+        )
 
 
 def _assert_testnet(environment: str) -> None:
@@ -257,15 +359,28 @@ def associate_owner_wallet(
     privy_wallet_id: str,
     privy_user_id: str,
     environment: str,
+    confirm_phrase: str,
 ) -> dict[str, Any]:
     """Record the ACTIVE agent↔Privy owner-wallet binding (testnet-only, idempotent).
 
-    Refuses mainnet and any key/seed-shaped input. Idempotent: an existing ACTIVE
-    binding for the same (agent, environment) with the same wallet is returned
-    unchanged; a *different* active wallet is a conflicting-ownership error.
+    Refuses mainnet, a missing/incorrect ``confirm_phrase``, any key/seed-shaped
+    input, and any placeholder/test address or opaque id — all BEFORE any DB
+    write. Idempotent: an existing ACTIVE binding for the same (agent,
+    environment) with the same wallet is returned unchanged; a *different* active
+    wallet is a conflicting-ownership error.
     """
     _assert_testnet(environment)
-    reject_private_key_material(
+    _require_confirm_phrase(environment, confirm_phrase)
+    string_fields = {
+        "wallet_address": wallet_address,
+        "privy_wallet_id": privy_wallet_id,
+        "privy_user_id": privy_user_id,
+        "environment": environment,
+    }
+    # Scan EVERY string input field for key/seed material, then reject placeholders
+    # — both run before any row is created.
+    reject_private_key_material(string_fields)
+    reject_placeholder_identifiers(
         {
             "wallet_address": wallet_address,
             "privy_wallet_id": privy_wallet_id,
@@ -340,6 +455,7 @@ def provision_live_agent(
     subaccount_index: int,
     api_key_index: int,
     environment: str,
+    confirm_phrase: str,
     market: str = DEFAULT_MARKET,
 ) -> dict[str, Any]:
     """Create the smallest complete, NON-executable live-agent authorization chain.
@@ -356,6 +472,7 @@ def provision_live_agent(
     mandate rather than pretending to grant or deny it.
     """
     _assert_testnet(environment)
+    _require_confirm_phrase(environment, confirm_phrase)
     if subaccount_index != account_index:
         # The dedicated-subaccount custody model binds the agent's subaccount at
         # the same index as its venue account; a mismatch is a provisioning bug.
@@ -639,6 +756,34 @@ def _build_keygen(*, account_index: int, api_key_index: int) -> Any:
 # --------------------------------------------------------------------------- #
 # 4) Registration dry-run preview (no mutation, no keygen)
 # --------------------------------------------------------------------------- #
+_REGISTRATION_ACTION = "change_pub_key"
+_REGISTRATION_DESTINATION = "purp-lighter-signer"
+
+
+def _registration_command_hash(
+    *, environment: str, account_index: int, api_key_index: int
+) -> str:
+    """Deterministic sha256 binding the exact prepared registration command.
+
+    Hashed over the canonical JSON (sorted keys) of the sanitized command fields
+    ``{action, environment, account_index, api_key_index, chain_id, destination,
+    l1_chain_id}``. It contains no secret/address, only the intent, so a
+    submission can prove it matches the prepared command.
+    """
+    payload = {
+        "action": _REGISTRATION_ACTION,
+        "environment": environment,
+        "account_index": account_index,
+        "api_key_index": api_key_index,
+        "chain_id": TESTNET_SIGNING_CHAIN_ID,
+        "destination": _REGISTRATION_DESTINATION,
+        "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
 def prepare_registration(
     session: Session,
     *,
@@ -651,19 +796,25 @@ def prepare_registration(
 
     No keypair is generated, nothing is signed or submitted, and no row is
     written. It only describes what a subsequent, explicitly-approved submission
-    would do.
+    would do, and returns a deterministic ``prepared_command_hash`` that
+    ``submit_registration`` re-derives and enforces.
     """
     _assert_testnet(environment)
     return {
         "network": "lighter-robinhood-testnet",
         "chain_id": TESTNET_SIGNING_CHAIN_ID,
         "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
-        "action": "change_pub_key",
-        "destination": "purp-lighter-signer",
+        "action": _REGISTRATION_ACTION,
+        "destination": _REGISTRATION_DESTINATION,
         "account_index": account_index,
         "api_key_index": api_key_index,
         "estimated_gas": "operator-signed (Privy) — n/a here",
         "expected_state_change": "register api_key_index for account",
+        "prepared_command_hash": _registration_command_hash(
+            environment=environment,
+            account_index=account_index,
+            api_key_index=api_key_index,
+        ),
         "mutation": False,
         "submission_enabled": False,
     }
@@ -679,23 +830,38 @@ def submit_registration(
     environment: str,
     owner_l1_address: str,
     api_key_index: int,
+    account_index: int,
     idempotency_key: str,
     approved: bool,
+    confirm_phrase: str,
+    prepared_command_hash: str,
     user_id: Optional[int] = None,
     registration_service: Optional[LighterRegistrationService] = None,
     reads: Any = None,
 ) -> dict[str, Any]:
     """Submit the owner-signed API-key registration — only with explicit approval.
 
-    Enforces (in order): explicit operator approval, testnet-only, no key-shaped
-    input, idempotency (a repeat with the same key does not double-run), an
-    already-REGISTERED slot is refused, and an UNKNOWN venue reconciliation
-    blocks a resubmission (never retry into an unknown state). In staging the
-    owner signer is fail-closed, so ``register`` returns
-    ``OWNER_SIGNING_UNAVAILABLE`` and nothing is transmitted.
+    Enforces (in order): explicit operator approval, a matching
+    ``prepared_command_hash`` (re-derived from the args), the environment
+    ``confirm_phrase``, testnet-only, no key-shaped input, idempotency (a repeat
+    with the same key does not double-run), an already-REGISTERED slot is
+    refused, and an UNKNOWN venue reconciliation blocks a resubmission (never
+    retry into an unknown state). In staging the owner signer is fail-closed, so
+    ``register`` returns ``OWNER_SIGNING_UNAVAILABLE`` and nothing is transmitted.
     """
     if not approved:
         raise OnboardingError("explicit operator approval required")
+    # Prepared-command binding: re-derive the expected hash before anything else.
+    expected_hash = _registration_command_hash(
+        environment=environment,
+        account_index=account_index,
+        api_key_index=api_key_index,
+    )
+    if prepared_command_hash != expected_hash:
+        raise OnboardingError(
+            "prepared_command_hash mismatch; re-run prepare-registration"
+        )
+    _require_confirm_phrase(environment, confirm_phrase)
     _assert_testnet(environment)
     reject_private_key_material(
         {"owner_l1_address": owner_l1_address, "idempotency_key": idempotency_key}
@@ -722,16 +888,16 @@ def submit_registration(
 
     # Resolve the venue account index (dedicated subaccount == venue account).
     live = _get_live_agent(session, agent_id, environment)
-    account_index = live.venue_account_index if live is not None else None
+    venue_account_index = live.venue_account_index if live is not None else None
 
     precheck_reads = reads if reads is not None else getattr(
         registration_service, "_reads", None
     )
-    if account_index is not None and precheck_reads is not None:
+    if venue_account_index is not None and precheck_reads is not None:
         recon = reconcile_registration(
             session,
             environment=environment,
-            account_index=account_index,
+            account_index=venue_account_index,
             api_key_index=api_key_index,
             reads=precheck_reads,
         )
@@ -745,7 +911,7 @@ def submit_registration(
 
     service = registration_service or build_registration_service(
         session,
-        account_index=account_index or 0,
+        account_index=venue_account_index or 0,
         api_key_index=api_key_index,
         environment=environment,
     )
@@ -878,6 +1044,15 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
         _count_unknown_commands(session, live.id) if live is not None else 0
     )
 
+    registration_status = (
+        binding.registration_status if binding is not None else "UNREGISTERED"
+    )
+    # Best-effort honest signals — never invent a ready/submitted state.
+    registration_submitted = _registration_submit_recorded(
+        session, agent_id=agent_id, environment=environment
+    )
+    registration_confirmed = registration_status == "REGISTERED"
+
     return {
         "agent_id": agent_id,
         "environment": environment,
@@ -889,11 +1064,20 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
         "owner_usdg_funded": "unverified",
         "account_index": live.venue_account_index if live is not None else None,
         "signer_key_generated": binding is not None,
+        "signer_key_storage_durability": (
+            "EPHEMERAL_IN_PROCESS (durable custody deferred to Plan 6B)"
+        ),
         "api_key_index": binding.api_key_index if binding is not None else None,
-        "registration_status": binding.registration_status
-        if binding is not None
-        else "UNREGISTERED",
+        "registration_status": registration_status,
+        "registration_prepared": False,
+        "registration_submitted": registration_submitted,
+        "registration_confirmed": registration_confirmed,
         "allowance": "unverified",
+        "usdg_allowance": "unverified",
+        "approval_tx": "NONE",
+        "deposit_tx": "BLOCKED_SELECTOR_UNVERIFIED",
+        "lighter_collateral": "unverified",
+        "faucet": "FAUCET_ACTION_REQUIRED",
         "collateral": "unverified",
         "live_agent_bound": live is not None,
         "ownership_binding": ownership is not None,
@@ -909,10 +1093,35 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
     }
 
 
+def _registration_submit_recorded(
+    session: Session, *, agent_id: int, environment: str
+) -> bool:
+    """Best-effort: was an ``onboarding.registration.submit`` audit event recorded?
+
+    Read-only; scans the append-only audit trail for a submit event bound to this
+    agent/environment. A missing/blocked submit yields ``False``, never a
+    fabricated ``True``.
+    """
+    events = session.exec(
+        select(AuditEvent).where(
+            AuditEvent.action == "onboarding.registration.submit",
+            AuditEvent.resource_id == agent_id,
+        )
+    ).all()
+    for event in events:
+        after = event.after or {}
+        if after.get("environment") == environment:
+            return True
+    return False
+
+
 __all__ = [
     "OnboardingError",
     "mask_address",
     "reject_private_key_material",
+    "reject_placeholder_identifiers",
+    "looks_like_placeholder",
+    "expected_confirm_phrase",
     "normalize_wallet_address",
     "associate_owner_wallet",
     "provision_live_agent",

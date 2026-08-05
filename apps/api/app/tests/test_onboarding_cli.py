@@ -117,3 +117,96 @@ def test_mutating_subcommand_without_confirm_refused(cli, capsys):
     )
     assert rc == 6
     assert "--confirm" in capsys.readouterr().out
+
+
+def test_mutating_without_confirm_phrase_refused_exit_6(cli, capsys):
+    rc = cli.main(
+        [
+            "provision-live-agent",
+            "--operator-token", _TOKEN,
+            "--agent-id", "1",
+            "--owner-user-id", "7",
+            "--account-index", "5",
+            "--api-key-index", "3",
+            "--confirm",
+        ]
+    )
+    assert rc == 6
+    out = capsys.readouterr().out
+    assert "--confirm-phrase" in out
+
+
+def test_smoke_mode_blocks_mutating_subcommand_exit_7(cli, capsys, monkeypatch):
+    monkeypatch.setenv("PURP_ONBOARDING_SMOKE", "1")
+    rc = cli.main(
+        [
+            "provision-live-agent",
+            "--operator-token", _TOKEN,
+            "--agent-id", "1",
+            "--owner-user-id", "7",
+            "--account-index", "5",
+            "--api-key-index", "3",
+            "--confirm",
+            "--confirm-phrase", "CONFIRM-TESTNET-STAGING",
+        ]
+    )
+    assert rc == 7
+    assert "smoke mode" in capsys.readouterr().out
+
+
+def test_smoke_mode_allows_read_only_status(cli, capsys, monkeypatch):
+    monkeypatch.setenv("PURP_ONBOARDING_SMOKE", "1")
+    rc = cli.main(["status", "--operator-token", _TOKEN, "--agent-id", "1"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["onboarding_ready"] is False
+
+
+def test_smoke_mode_allows_read_only_faucet_status(cli, capsys, monkeypatch):
+    monkeypatch.setenv("PURP_ONBOARDING_SMOKE", "1")
+    rc = cli.main(["faucet-status", "--operator-token", _TOKEN])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["faucet"] == "FAUCET_ACTION_REQUIRED"
+
+
+def test_faucet_status_requires_operator_token(cli, capsys):
+    rc = cli.main(["faucet-status", "--operator-token", "wrong-token"])
+    assert rc == 4
+
+
+def test_approval_plan_read_only(cli, capsys):
+    rc = cli.main(
+        ["approval-plan", "--operator-token", _TOKEN, "--amount-usdg", "10"]
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["executable"] is False
+    assert payload["selector"] == "0x095ea7b3"
+
+
+def test_deposit_plan_over_cap_refused_exit_5(cli, capsys):
+    rc = cli.main(
+        ["deposit-plan", "--operator-token", _TOKEN, "--amount-usdg", "51"]
+    )
+    assert rc == 5
+
+
+def test_associate_owner_wallet_happy_path_with_phrase(cli, capsys):
+    rc = cli.main(
+        [
+            "associate-owner-wallet",
+            "--operator-token", _TOKEN,
+            "--agent-id", "1",
+            "--user-id", "7",
+            "--wallet-address", "0xAbC0000000000000000000000000000000000123",
+            "--privy-wallet-id", "clwallet0a1b2c3d4e5f6g7h8",
+            "--privy-user-id", "cluser0a1b2c3d4e5f6g7h8i9",
+            "--confirm",
+            "--confirm-phrase", "CONFIRM-TESTNET-STAGING",
+        ]
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "ACTIVE"
+    assert payload["wallet_address_masked"] == "0xabc0…0123"

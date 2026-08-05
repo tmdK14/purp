@@ -628,3 +628,86 @@ USDG; `provision-live-agent`; `generate-signer-key`; provision the signer's
 `LIGHTER_API_PRIVATE_KEY` + fenced indices; owner-signed API-key registration;
 USDG approve + deposit; verify venue facts; enable submission; one known-answer
 order. Named: **Fund, register and collateralize Lighter testnet account**.
+
+---
+
+## 13. TRANSACTION-PATH / CUSTODY INCREMENT — PARTIALLY HALTED + SAFETY HARDENING (2026-08-05)
+
+Goal was "make the onboarding transaction path REAL and restart-safe." Two parts
+hit this increment's OWN stop-clauses and are HALTED with evidence (no invention,
+no override of a documented deferral); a safe hardening slice was delivered.
+
+### §1 baseline (unchanged, all green)
+Signer/API/worker healthy; readiness 17 engineering PASS; submission + venue facts
+disabled; UNKNOWN commands 0; pending registration 0; pending/unreconciled orders
+0; signer 0 domains / 0 TCP proxies; active paper violations 0; **no owner wallet
+(agent_privy_wallets=0), no api-key binding (0), no live_agents (0)**; rotated
+signer token authenticates (503), former token rejected (401). Rollback IDs:
+signer `3131f18c` · API `b6f2ef0f` · worker `611dd359` (SHA 305fb333).
+
+### HALTED — §2 durable signer-key custody (report, don't build)
+Per §2's instruction to STOP if no safe durable mechanism exists. Findings:
+- `purp-lighter-signer` has NO `cryptography` dep, NO persistent volume, NO
+  master-encryption-key env; generated keys are in-process only (EPHEMERAL).
+- The reusable AES-GCM envelope block (`services/signer/app/envelope.py`) is
+  GCP-KMS-bound in a DIFFERENT service.
+- The repo's own `plan6-signer-custody-threat-model.md` **defers durable custody
+  to "Plan 6B"**; a software-KEK-on-volume is only tentatively allowed for
+  testnet. Building it (Railway volume + new signer master-key secret + crypto on
+  the fail-closed signer) is a security-sensitive change that overrides a
+  documented deferral — requires explicit authorization, not an autonomous build.
+
+### HALTED — §3/§4/§5/§6 real Privy L1 signing, registration submit, approve, deposit
+Blocked by LIVE-VERIFIED external facts + missing layer (no invention allowed):
+- On chain 46630 (verified `eth_chainId=46630`), BOTH the USDG token
+  (`0x581f62…`) and the ZkLighter deposit contract (`0x8413Cd…`) return
+  **empty bytecode (`eth_getCode → 0x`)** — the contracts are not deployed on
+  this testnet. Corroborates `plan4-unresolved-testnet-deposit-decision.md`
+  (BLOCKED_REQUIRED).
+- The **deposit function selector/ABI is UNVERIFIED in-repo** (only placeholder
+  `0x00000000`); the DB `deposit_selector` registry has no VERIFIED row.
+- There is **no eth-L1 transaction assembler/broadcaster** — only a Privy
+  `sign_hash` (secp256k1) primitive; RLP/EIP-1559 encoding + nonce/gas/broadcast
+  do not exist. `PrivyLighterSigner` is deprecated (Lighter orders use a
+  Lighter-native key, not a Privy wallet).
+The registration submit backend therefore stays **DISABLED (fail-closed)** and the
+owner signer stays **FailClosed** → `submit-registration` yields
+`OWNER_SIGNING_UNAVAILABLE`, nothing transmitted.
+
+### DELIVERED — safety hardening (unblocked, no real tx, no custody, no secrets)
+- **§8 mutation safety** (directly fixes the prior increment's incident):
+  `associate-owner-wallet`/`provision-live-agent`/`submit-registration` now
+  require an exact confirmation phrase `CONFIRM-TESTNET-STAGING`; reject
+  placeholder/dummy addresses (zero, all-same-nibble `0x1111…`, burn `…dead`,
+  mis-shaped), placeholder Privy ids (denylist/whitespace/<8 chars), and
+  seed/private-key-shaped input in EVERY field — BEFORE any DB write. Regression
+  test proves placeholder data creates **0 rows**.
+- **Registration prepared-command-hash gate:** `prepare-registration` returns a
+  deterministic `prepared_command_hash`; `submit-registration` requires a matching
+  hash (+ `--approve` + `--confirm-phrase`) or refuses.
+- **CLI dry-run default** + **deployed-smoke lock:** `PURP_ONBOARDING_SMOKE=1`
+  refuses ANY mutating subcommand (exit 7) before DB access; read-only commands
+  still run. (Deployed smoke verification uses rejection paths only.)
+- **§7 faucet (honest):** new read-only `faucet-status` → `FAUCET_ACTION_REQUIRED`
+  with a documented note that the Robinhood testnet faucet is a manual
+  operator/web action (no in-repo claim endpoint). Never claims assets.
+- **§5/§6 planning (honest, read-only):** `approval-plan` (bounded allowance,
+  cap 50 USDG, rejects unlimited) and `deposit-plan` return `executable:false`
+  with `blocked_reason` (USDG/deposit contracts have no bytecode on 46630; deposit
+  selector unverified). No submission.
+- **§9 status** expanded: `signer_key_storage_durability=EPHEMERAL_IN_PROCESS
+  (deferred to Plan 6B)`, `deposit_tx=BLOCKED_SELECTOR_UNVERIFIED`,
+  `faucet=FAUCET_ACTION_REQUIRED`, registration prepared/submitted/confirmed,
+  allowance/collateral `unverified`. `onboarding_ready=false`.
+
+### Authorizations required to unblock the next increment
+1. **Plan 6B custody decision** — authorize a signer-only durable custody
+   mechanism (Railway volume + software/HSM KEK + `cryptography`) or provide KMS.
+2. **Verified deposit facts** — the real ZkLighter deposit contract address +
+   function selector/ABI on a chain where USDG actually has bytecode (the
+   testnet USDG/deposit addresses are not deployed on 46630).
+3. **An eth-L1 tx assembler** around Privy `sign_hash` (EIP-1559 encode +
+   nonce/gas + broadcast) before any owner-signed L1 transaction.
+
+Next increment (named, NOT begun): **Fund, register and collateralize Lighter
+testnet account** — blocked on (1)–(3) above.
