@@ -45,6 +45,19 @@ _V2_TYPES = {
     "signing_domain_chain_id": (int, type(None)),
     "build": (dict, type(None)),
     "build_tree_match": (bool,),
+    "custody": (dict,),
+}
+
+# Sanitized custody sub-schema: booleans, a backend label, a pinned version, and a
+# NON-secret KEK fingerprint only (never the KEK or any key material).
+_CUSTODY_TYPES = {
+    "storage_backend": (str,),
+    "format_version": (int,),
+    "volume_present": (bool,),
+    "kek_present": (bool,),
+    "kek_id": (str, type(None)),
+    "encrypted_key_present": (bool,),
+    "durable_enabled": (bool,),
 }
 
 
@@ -75,6 +88,9 @@ def test_readiness_v2_bare_environment_schema(monkeypatch):
         "PURP_LIGHTER_FENCED_API_KEY_INDEX",
         "PURP_LIGHTER_FENCED_MARKET_INDEX",
         "PURP_BUILD_INFO_PATH",
+        "PURP_SIGNER_DURABLE_CUSTODY",
+        "PURP_SIGNER_CUSTODY_DIR",
+        "PURP_SIGNER_MASTER_KEK",
     ):
         monkeypatch.delenv(env, raising=False)
 
@@ -84,6 +100,16 @@ def test_readiness_v2_bare_environment_schema(monkeypatch):
     assert set(j.keys()) == set(_V2_TYPES.keys())
     for field, types in _V2_TYPES.items():
         assert isinstance(j[field], types), f"{field}={j[field]!r} not {types}"
+
+    # Custody sub-object: exact sanitized key set with the right types.
+    custody = j["custody"]
+    assert set(custody.keys()) == set(_CUSTODY_TYPES.keys())
+    for field, types in _CUSTODY_TYPES.items():
+        assert isinstance(custody[field], types), f"custody.{field}={custody[field]!r} not {types}"
+    # Bare env: durable custody is off and no volume/KEK are configured.
+    assert custody["durable_enabled"] is False
+    assert custody["storage_backend"] == "railway-volume-aesgcm-envelope/v1"
+    assert custody["format_version"] == 1
 
     assert j["schema_version"] == 2
     assert j["service"] == "purp-lighter-signer"

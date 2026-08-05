@@ -1,6 +1,8 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
+# Envelope custody dep: AES-256-GCM DEK/KEK wrap for durable, signer-only API-key storage.
+cryptography>=44,<50
 # Order signing runs ONLY inside this isolated private service. Locked to the
 # verified official SDK; wheel sha256
 # 3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0, native

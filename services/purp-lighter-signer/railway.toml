@@ -13,3 +13,16 @@ restartPolicyMaxRetries = 5
 #   PURP_LIGHTER_VENUE_FACTS_VERIFIED=false
 #   PURP_SIGNER_INTERNAL_TOKEN=<service-specific secret>
 #   LIGHTER_API_PRIVATE_KEY=<service-specific secret; NEVER in purp-api/worker/frontends>
+#
+# Durable API-key custody (optional; testnet-only, fail-closed). To persist a
+# generated Lighter API key across restarts/redeploys, attach a SIGNER-ONLY
+# persistent volume to THIS service and set:
+#   PURP_SIGNER_DURABLE_CUSTODY=true
+#   PURP_SIGNER_CUSTODY_DIR=/data/custody   # the volume mount path (OUTSIDE /app)
+#   PURP_SIGNER_MASTER_KEK=<32-byte hex/base64 secret; NEVER in api/worker/frontends>
+# Provision the volume mount at /data/custody in the Railway service settings (a
+# single-service volume; no other service may mount it). The private key is stored
+# ONLY AES-256-GCM envelope-encrypted (DEK wrapped by the KEK) — never plaintext,
+# never exported over HTTP. Every custody failure (missing volume/KEK, wrong KEK,
+# corruption, slot conflict) fails closed with a 503. Backup/recovery + the
+# fail-closed matrix: docs/live-trading/signer-custody-runbook.md.

@@ -28,6 +28,7 @@ from app.venues.lighter.endpoint_profile import endpoint_profile
 from app.venues.lighter.errors import LighterError
 
 from .lighter_boundary import DENIED_OPERATIONS, PrivyOwnerWalletPort, SignerBoundaryError
+from .lighter_changepubkey import external_sign_change_pub_key
 from .lighter_registration import (
     API_KEY_NOT_REGISTERED_CODE,
     ApiKeyGenPort,
@@ -36,6 +37,7 @@ from .lighter_registration import (
     RegistrationReadPort,
     RegistrationSubmitPort,
 )
+from .privy.client import PrivyClientPort
 
 # Robinhood-Chain L1 chain id the owner-wallet transaction MUST be pinned to (testnet).
 _RH_L1_TESTNET_CHAIN_ID = 46630
@@ -377,6 +379,125 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
 
 
 # --------------------------------------------------------------------------- #
+# 2b) Concrete Privy owner-wallet backend: REAL external ChangePubKey signing
+# --------------------------------------------------------------------------- #
+def _privy_sig_to_bytes(signature: str) -> bytes:
+    """Decode a Privy ``secp256k1_sign`` 0x-hex signature into 65 raw bytes."""
+    if not isinstance(signature, str) or not signature:
+        raise SignerBoundaryError("owner signer returned no signature (fail closed)")
+    hex_body = signature[2:] if signature.lower().startswith("0x") else signature
+    try:
+        raw = bytes.fromhex(hex_body)
+    except ValueError as exc:
+        raise SignerBoundaryError("owner signature is not valid hex") from exc
+    if len(raw) != 65:
+        raise SignerBoundaryError(
+            "owner signature must be 65 bytes (r||s||v); refusing malformed signature"
+        )
+    return raw
+
+
+class PrivyChangePubKeyOwnerWallet(PrivyOwnerWalletPort):
+    """REAL :class:`PrivyOwnerWalletPort` that owner-signs ChangePubKey externally.
+
+    The L1 owner signature is delegated to :class:`PrivyClientPort.sign_hash` — a RAW
+    secp256k1 signature over the EIP-191 digest we compute ourselves via
+    :func:`~app.signer.lighter_changepubkey.external_sign_change_pub_key`. The wallet
+    private key is NEVER exported: only the public key crosses in, and only the
+    serialized owner-signed tx (with ``L1Sig``) crosses out. Submission stays disabled;
+    ``register_api_key`` returns the serialized tx for the (disabled) submit port.
+
+    Fail-closed: ``is_available()`` is true only when a REAL, available Privy client is
+    present AND a wallet id + owner address are configured. The ``(account_index,
+    api_key_index, nonce)`` are bound at construction because the shared port method
+    ``register_api_key`` carries only the public key.
+    """
+
+    def __init__(
+        self,
+        *,
+        privy_client: PrivyClientPort,
+        wallet_id: str,
+        owner_address: str,
+        account_index: int,
+        api_key_index: int,
+        nonce: int = 0,
+    ) -> None:
+        self._privy = privy_client
+        self._wallet_id = wallet_id or ""
+        self._owner_address = owner_address or ""
+        self._account_index = int(account_index)
+        self._api_key_index = int(api_key_index)
+        self._nonce = int(nonce)
+
+    def is_available(self) -> bool:
+        if not self._wallet_id or not self._owner_address:
+            return False
+        try:
+            return bool(self._privy is not None and self._privy.is_available())
+        except Exception:  # noqa: BLE001 - a broken client is treated as unavailable
+            return False
+
+    def owner_address(self, *, agent_id: int, environment: str) -> str:
+        if not self._owner_address:
+            raise SignerBoundaryError("owner address not configured (fail closed)")
+        return self._owner_address
+
+    def _sign_serialized_change_pub_key(
+        self, *, environment: str, public_key: str
+    ) -> str:
+        if not self.is_available():
+            raise SignerBoundaryError(
+                "Privy owner-wallet signing unavailable (fail closed)"
+            )
+
+        def sign_digest(digest: bytes) -> bytes:
+            signature = self._privy.sign_hash(
+                wallet_id=self._wallet_id,
+                hash_hex="0x" + digest.hex(),
+                environment=environment,
+            )
+            return _privy_sig_to_bytes(signature)
+
+        serialized = external_sign_change_pub_key(
+            new_public_key=public_key,
+            api_key_index=self._api_key_index,
+            account_index=self._account_index,
+            nonce=self._nonce,
+            sign_digest=sign_digest,
+        )
+        # Self-audit: the serialized owner-signed tx must carry no private material.
+        _assert_no_private_material(
+            {"serialized_change_pub_key_tx": serialized},
+            label="serialized-change-pub-key-tx",
+        )
+        return serialized
+
+    def register_api_key(
+        self, *, agent_id: int, environment: str, public_key: str
+    ) -> str:
+        return self._sign_serialized_change_pub_key(
+            environment=environment, public_key=public_key
+        )
+
+    def rotate_api_key(
+        self, *, agent_id: int, environment: str, new_public_key: str
+    ) -> str:
+        return self._sign_serialized_change_pub_key(
+            environment=environment, public_key=new_public_key
+        )
+
+    def revoke_api_key(
+        self, *, agent_id: int, environment: str, api_key_index: int
+    ) -> str:
+        # Revocation is not a ChangePubKey message and submission remains disabled;
+        # this backend does not owner-sign revocations. Fail closed.
+        raise SignerBoundaryError(
+            "revoke is not owner-signable via the ChangePubKey backend (fail closed)"
+        )
+
+
+# --------------------------------------------------------------------------- #
 # 3) Keygen adapter over the isolated signer
 # --------------------------------------------------------------------------- #
 @runtime_checkable
@@ -471,6 +592,7 @@ class SignerSubmitAdapter(RegistrationSubmitPort):
 __all__ = [
     "HttpRegistrationReadAdapter",
     "PrivyOwnerSigningAdapter",
+    "PrivyChangePubKeyOwnerWallet",
     "SignerKeygenAdapter",
     "SignerSubmitAdapter",
     "KeygenBackend",

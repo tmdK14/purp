@@ -41,6 +41,19 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+try:
+    from app import custody  # normal: the signer's OWN `app` package
+except Exception:  # loaded by file path (e.g. api integration tests) — `app` is another package
+    import importlib.util as _ilu
+
+    _custody_spec = _ilu.spec_from_file_location(
+        "purp_lighter_signer_custody", Path(__file__).resolve().parent / "custody.py"
+    )
+    custody = _ilu.module_from_spec(_custody_spec)  # type: ignore[assignment]
+    # Register BEFORE exec so dataclass(slots=True) can resolve its own module.
+    sys.modules[_custody_spec.name] = custody
+    _custody_spec.loader.exec_module(custody)  # type: ignore[union-attr]
+
 # Reuse the shared boundary allowlist so the service and app agree on the op set.
 try:
     from app.signer.lighter_boundary import (  # type: ignore
@@ -358,6 +371,20 @@ def readiness() -> dict[str, Any]:
     # With the fail-closed placeholder (tree_sha256=null) this is False by design.
     build_tree_match = bool(build) and build.get("tree_sha256") == computed_tree
 
+    # Durable custody status — SANITIZED only (booleans, a backend label, a pinned
+    # version, and a NON-secret 12-hex KEK fingerprint). custody_status() never
+    # raises and NEVER exposes the KEK, ciphertext, or any key material.
+    custody_state = custody.custody_status()
+    custody_view = {
+        "storage_backend": custody_state.storage_backend,
+        "format_version": custody_state.format_version,
+        "volume_present": custody_state.volume_present,
+        "kek_present": custody_state.kek_present,
+        "kek_id": custody_state.kek_id,
+        "encrypted_key_present": custody_state.encrypted_key_present,
+        "durable_enabled": custody.durable_custody_enabled(),
+    }
+
     return {
         "schema_version": 2,
         "service": SERVICE_ID,
@@ -377,6 +404,8 @@ def readiness() -> dict[str, Any]:
         "signing_domain_chain_id": signing_domain_chain_id,
         "build": build,
         "build_tree_match": build_tree_match,
+        # Durable custody posture (sanitized; no secrets, KEK, or key material).
+        "custody": custody_view,
         # NOTE: unresolved-UNKNOWN reconciliation counts are intentionally NOT
         # reported here — they live in the API's database, not this stateless
         # signer, so surfacing them would be neither authoritative nor its role.
@@ -729,23 +758,77 @@ def generate_api_key(
     if fence.api_key_index is not None and req.api_key_index != fence.api_key_index:
         raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
 
-    slot = (req.account_index, req.api_key_index)
-    existing = _GENERATED_KEYS.get(slot)
-    if existing is not None:
-        # Idempotent replay: identical public material, no regeneration.
-        created = False
-        public_key = existing["public_key"]
-        fingerprint = existing["fingerprint"]
+    if custody.durable_custody_enabled():
+        # (4a) DURABLE custody path: envelope-encrypt the private key onto the
+        # signer-only volume so a restart / redeploy recovers the SAME key. Every
+        # failure mode fails CLOSED (503) — never a plaintext fallback.
+        try:
+            store = custody.build_key_store()
+        except custody.CustodyError as exc:
+            raise HTTPException(status_code=503, detail="durable custody unavailable") from exc
+        custody_slot = custody.Slot(
+            account_index=req.account_index, api_key_index=req.api_key_index
+        )
+        try:
+            existing_material = store.load_public(custody_slot)
+        except custody.CustodyError as exc:
+            raise HTTPException(status_code=503, detail="custody unreadable") from exc
+        if existing_material is not None:
+            # Idempotent replay from durable storage: identical public material, no
+            # regeneration, and the private key is never touched.
+            created = False
+            public_key = existing_material.public_key
+            fingerprint = existing_material.fingerprint
+        else:
+            # (4b) generate via the official SDK, then persist the envelope. The
+            # plaintext private key lives only transiently in this local and is
+            # dropped promptly; the store writes only ciphertext.
+            private_key, public_key = _sdk_generate_keypair()
+            try:
+                material = store.create(
+                    custody_slot, private_key=private_key, public_key=public_key
+                )
+            except custody.CustodyError as exc:
+                # A concurrent first-time create for this slot lost the atomic
+                # os.link race (the winner's key is already durable). Re-read and
+                # replay the winner's PUBLIC material — idempotent, no second key,
+                # no blind retry. Only a genuine write failure surfaces 503.
+                try:
+                    raced = store.load_public(custody_slot)
+                except custody.CustodyError:
+                    raced = None
+                if raced is None:
+                    raise HTTPException(
+                        status_code=503, detail="custody write refused"
+                    ) from exc
+                created = False
+                public_key = raced.public_key
+                fingerprint = raced.fingerprint
+            else:
+                created = True
+                public_key = material.public_key
+                fingerprint = material.fingerprint
+            finally:
+                private_key = ""
     else:
-        # (4) generate via the official SDK (lazy import inside the seam).
-        private_key, public_key = _sdk_generate_keypair()
-        fingerprint = hashlib.sha256(public_key.encode()).hexdigest()[:16]
-        # Retain the private key in the OPAQUE store ONLY, then drop the local
-        # reference promptly. It is never read back on any response path.
-        _GENERATED_PRIVATE_KEYS[slot] = private_key
-        private_key = ""
-        _GENERATED_KEYS[slot] = {"public_key": public_key, "fingerprint": fingerprint}
-        created = True
+        # In-memory (per-process) custody — unchanged legacy behavior.
+        slot = (req.account_index, req.api_key_index)
+        existing = _GENERATED_KEYS.get(slot)
+        if existing is not None:
+            # Idempotent replay: identical public material, no regeneration.
+            created = False
+            public_key = existing["public_key"]
+            fingerprint = existing["fingerprint"]
+        else:
+            # (4) generate via the official SDK (lazy import inside the seam).
+            private_key, public_key = _sdk_generate_keypair()
+            fingerprint = hashlib.sha256(public_key.encode()).hexdigest()[:16]
+            # Retain the private key in the OPAQUE store ONLY, then drop the local
+            # reference promptly. It is never read back on any response path.
+            _GENERATED_PRIVATE_KEYS[slot] = private_key
+            private_key = ""
+            _GENERATED_KEYS[slot] = {"public_key": public_key, "fingerprint": fingerprint}
+            created = True
 
     body = {
         "account_index": req.account_index,
