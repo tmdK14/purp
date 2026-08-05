@@ -675,3 +675,109 @@ def test_status_registration_submitted_true_after_submit(session):
     snapshot = service.status(session, agent_id=55, environment="testnet")
     assert snapshot["registration_submitted"] is True
     assert snapshot["registration_confirmed"] is False
+
+
+# --------------------------------------------------------------------------- #
+# Owner-wallet creation (operator-only, gated, no export)
+# --------------------------------------------------------------------------- #
+class _FakeWallet:
+    def __init__(self, wid, addr):
+        self.id = wid
+        self.address = addr
+        self.chain_type = "ethereum"
+
+
+class _FakePrivyClient:
+    def __init__(self, available=True):
+        self._available = available
+        self.create_calls = 0
+
+    def is_available(self):
+        return self._available
+
+    def create_wallet(self, *, chain_type="ethereum"):
+        self.create_calls += 1
+        return _FakeWallet("wal_test_123", "0xAbC0000000000000000000000000000000000123")
+
+
+def test_owner_wallet_preview_is_sanitized_and_non_mutating():
+    preview = service.owner_wallet_creation_preview(environment="testnet")
+    assert preview["chain_type"] == "ethereum"
+    assert preview["executable"] is False
+    assert preview["mutation"] is False
+    assert preview["returns_only_public_material"] is True
+    assert preview["generic_signing"] is False
+    dumped = json.dumps(preview)
+    for forbidden in ("private", "secret", "seed", "mnemonic"):
+        assert forbidden not in dumped.lower()
+
+
+def test_owner_wallet_preview_testnet_only():
+    with pytest.raises(OnboardingError):
+        service.owner_wallet_creation_preview(environment="mainnet")
+
+
+def test_create_owner_wallet_requires_approval(session):
+    with pytest.raises(OnboardingError):
+        service.create_owner_wallet(
+            session, environment="testnet", idempotency_key="k1",
+            confirm_phrase=_confirm(), approved=False,
+            client_factory=lambda: _FakePrivyClient(),
+        )
+
+
+def test_create_owner_wallet_requires_confirm_phrase(session):
+    with pytest.raises(OnboardingError):
+        service.create_owner_wallet(
+            session, environment="testnet", idempotency_key="k1",
+            confirm_phrase="WRONG-PHRASE", approved=True,
+            client_factory=lambda: _FakePrivyClient(),
+        )
+
+
+def test_create_owner_wallet_rejects_mainnet(session):
+    with pytest.raises(OnboardingError):
+        service.create_owner_wallet(
+            session, environment="mainnet", idempotency_key="k1",
+            confirm_phrase=_confirm(), approved=True,
+            client_factory=lambda: _FakePrivyClient(),
+        )
+
+
+def test_create_owner_wallet_fails_closed_when_client_unavailable(session):
+    with pytest.raises(OnboardingError):
+        service.create_owner_wallet(
+            session, environment="testnet", idempotency_key="k1",
+            confirm_phrase=_confirm(), approved=True,
+            client_factory=lambda: _FakePrivyClient(available=False),
+        )
+
+
+def test_create_owner_wallet_creates_and_is_idempotent(session):
+    client = _FakePrivyClient()
+    res = service.create_owner_wallet(
+        session, environment="testnet", idempotency_key="idem-w1",
+        confirm_phrase=_confirm(), approved=True, client_factory=lambda: client,
+    )
+    assert res["mutation"] is True
+    assert res["privy_wallet_id"] == "wal_test_123"
+    assert res["wallet_address"] == "0xAbC0000000000000000000000000000000000123"
+    assert res["returns_only_public_material"] is True
+    # No private material of any kind in the output.
+    dumped = json.dumps(res)
+    for forbidden in ("private", "secret", "seed", "mnemonic"):
+        assert forbidden not in dumped.lower()
+    assert client.create_calls == 1
+    # Idempotent: same key -> deduped replay, NO second wallet created.
+    again = service.create_owner_wallet(
+        session, environment="testnet", idempotency_key="idem-w1",
+        confirm_phrase=_confirm(), approved=True, client_factory=lambda: client,
+    )
+    assert again["deduped"] is True
+    assert again["mutation"] is False
+    assert client.create_calls == 1
+    # Exactly one sanitized audit event, address masked (no raw address in audit).
+    events = session.exec(
+        select(AuditEvent).where(AuditEvent.action == "onboarding.owner_wallet.create")
+    ).all()
+    assert len(events) == 1

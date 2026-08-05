@@ -446,6 +446,164 @@ def _wallet_result(wallet: AgentPrivyWallet, *, deduped: bool) -> dict[str, Any]
 
 
 # --------------------------------------------------------------------------- #
+# 1b) Create the server-controlled Privy owner wallet (operator-only, gated)
+#
+# Provisions a NEW ethereum Privy server wallet owned by the configured
+# authorization key via the official Privy server API (POST /v1/wallets). The
+# private key is held by Privy and is NEVER exported here; only the wallet id and
+# the PUBLIC address are returned so the operator can set PRIVY_WALLET_ID /
+# PRIVY_WALLET_ADDRESS. Testnet + staging only, explicit approval + confirm phrase
+# required, idempotent per idempotency_key, sanitized audit — no generic signing.
+# --------------------------------------------------------------------------- #
+_OWNER_WALLET_CREATE_ACTION = "onboarding.owner_wallet.create"
+
+
+def _owner_authorization_fingerprint() -> tuple[Optional[str], bool]:
+    """Return a NON-secret fingerprint of the configured Privy authorization key id
+    (and whether the app/authorization is configured). Never the key value."""
+    from app.signer.privy.config import load_privy_config
+
+    cfg = load_privy_config()
+    if cfg is None:
+        return None, False
+    fp = hashlib.sha256(
+        ("privy-auth-key-id/v1|" + cfg.authorization_key_id).encode("utf-8")
+    ).hexdigest()[:12]
+    return fp, True
+
+
+def owner_wallet_creation_preview(
+    *, environment: str, idempotency_key: Optional[str] = None
+) -> dict[str, Any]:
+    """Read-only sanitized preview of the owner-wallet creation. No mutation, no
+    private key, no wallet created."""
+    _assert_testnet(environment)
+    fingerprint, app_configured = _owner_authorization_fingerprint()
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
+    return {
+        "action": _OWNER_WALLET_CREATE_ACTION,
+        "environment": environment,
+        "chain_type": "ethereum",
+        "owner_authorization_key_fingerprint": fingerprint,
+        "privy_app_configured": app_configured,
+        "server_authorization_configured": app_configured,
+        "idempotency_key": idempotency_key or "REQUIRED_AT_EXECUTION",
+        "expected_returned_fields": ["privy_wallet_id", "wallet_address (public)", "chain_type"],
+        "returns_only_public_material": True,
+        "generic_signing": False,
+        "expiry_utc": expiry.isoformat(),
+        "executable": False,
+        "requires_to_execute": (
+            "create-owner-wallet --confirm --confirm-phrase CONFIRM-TESTNET-STAGING "
+            "--approve --idempotency-key <key>"
+        ),
+        "mutation": False,
+        "submission_enabled": False,
+    }
+
+
+def _find_prior_owner_wallet_creation(
+    session: Session, idempotency_key: str
+) -> Optional[dict[str, Any]]:
+    """Return the sanitized ``after`` of a prior creation under ``idempotency_key``."""
+    events = session.exec(
+        select(AuditEvent).where(AuditEvent.action == _OWNER_WALLET_CREATE_ACTION)
+    ).all()
+    for event in events:
+        after = event.after or {}
+        if after.get("idempotency_key") == idempotency_key:
+            return after
+    return None
+
+
+def create_owner_wallet(
+    session: Session,
+    *,
+    environment: str,
+    idempotency_key: str,
+    confirm_phrase: object = None,
+    approved: bool = False,
+    client_factory: Any = None,
+) -> dict[str, Any]:
+    """Create ONE server-controlled ethereum Privy owner wallet (operator-only).
+
+    Fail-closed gate order: testnet-only, staging-only, key/seed-input refusal,
+    explicit ``approved`` (--approve), exact ``confirm_phrase``. Idempotent per
+    ``idempotency_key`` (a prior creation is replayed, never a second wallet). The
+    private key is NEVER exported — only the wallet id + PUBLIC address are
+    returned. No generic signing is performed."""
+    # Testnet-only here; the STAGING-deployment gate is enforced by the CLI
+    # (onboarding_ctl Gate A, exit 3) exactly like the other mutating commands.
+    _assert_testnet(environment)
+    if not idempotency_key or not str(idempotency_key).strip():
+        raise OnboardingError("idempotency_key is required")
+    reject_private_key_material(
+        {"idempotency_key": idempotency_key, "environment": environment}
+    )
+    if not approved:
+        raise OnboardingError("owner-wallet creation requires explicit --approve")
+    _require_confirm_phrase(environment, confirm_phrase)
+
+    prior = _find_prior_owner_wallet_creation(session, idempotency_key)
+    if prior is not None:
+        return {
+            "action": _OWNER_WALLET_CREATE_ACTION,
+            "environment": environment,
+            "chain_type": "ethereum",
+            "deduped": True,
+            "mutation": False,
+            "privy_wallet_id": prior.get("privy_wallet_id"),
+            "wallet_address": prior.get("wallet_address_public"),
+            "wallet_address_masked": prior.get("wallet_address_masked"),
+        }
+
+    from app.signer.privy.client import client_from_env
+
+    client = (client_factory or client_from_env)()
+    if not client.is_available():
+        raise OnboardingError(
+            "Privy client unavailable — configure PRIVY app/authorization variables"
+        )
+    wallet = client.create_wallet(chain_type="ethereum")  # POST /v1/wallets
+    fingerprint, _ = _owner_authorization_fingerprint()
+    record_audit_event(
+        session,
+        actor_id=_ACTOR_ID,
+        actor_type="operator",
+        action=_OWNER_WALLET_CREATE_ACTION,
+        resource_type="privy_wallet",
+        resource_id=str(wallet.id),
+        after={
+            "environment": environment,
+            "chain_type": "ethereum",
+            "privy_wallet_id": wallet.id,
+            "wallet_address_masked": mask_address(wallet.address),
+            "wallet_address_public": wallet.address,
+            "idempotency_key": idempotency_key,
+            "owner_authorization_key_fingerprint": fingerprint,
+        },
+        outcome="success",
+    )
+    session.commit()
+    return {
+        "action": _OWNER_WALLET_CREATE_ACTION,
+        "environment": environment,
+        "chain_type": "ethereum",
+        "privy_wallet_id": wallet.id,
+        # PUBLIC address (safe) — the operator needs it to set PRIVY_WALLET_ADDRESS.
+        "wallet_address": wallet.address,
+        "wallet_address_masked": mask_address(wallet.address),
+        "returns_only_public_material": True,
+        "next_step": (
+            "set PRIVY_WALLET_ID + PRIVY_WALLET_ADDRESS on purp-api-plan6a, then "
+            "re-run privy-diagnostic (signing_adapter_available must become true)"
+        ),
+        "mutation": True,
+        "submission_enabled": False,
+    }
+
+
+# --------------------------------------------------------------------------- #
 # 2) Provision the live-agent authorization chain
 # --------------------------------------------------------------------------- #
 def provision_live_agent(

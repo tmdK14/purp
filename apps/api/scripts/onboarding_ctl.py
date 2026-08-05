@@ -48,7 +48,12 @@ from app.onboarding.service import OnboardingError  # noqa: E402
 
 # Subcommands that mutate state and therefore require an explicit --confirm.
 _MUTATING = frozenset(
-    {"associate-owner-wallet", "provision-live-agent", "submit-registration"}
+    {
+        "associate-owner-wallet",
+        "provision-live-agent",
+        "submit-registration",
+        "create-owner-wallet",
+    }
 )
 
 # Arg names that are control/credential fields, never scanned as key material.
@@ -172,6 +177,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Read-only Privy owner-signing config diagnostic (values-free).",
     )
 
+    p = sub.add_parser(
+        "owner-wallet-plan",
+        parents=[common, env],
+        help="Read-only sanitized owner-wallet creation preview.",
+    )
+    p.add_argument("--idempotency-key", default=None)
+
+    p = sub.add_parser(
+        "create-owner-wallet",
+        parents=[common, env],
+        help="Create the server-controlled Privy owner wallet (gated, operator-only).",
+    )
+    p.add_argument("--idempotency-key", required=True)
+    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm-phrase", default=None)
+    p.add_argument("--approve", action="store_true")
+
     return parser
 
 
@@ -283,6 +305,18 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
         return privy_owner_diagnostic(
             privy_config=load_privy_config(),
             wallet_config=load_privy_owner_wallet_config(),
+        )
+    if command == "owner-wallet-plan":
+        return service.owner_wallet_creation_preview(
+            environment=args.environment, idempotency_key=args.idempotency_key
+        )
+    if command == "create-owner-wallet":
+        return service.create_owner_wallet(
+            session,
+            environment=args.environment,
+            idempotency_key=args.idempotency_key,
+            confirm_phrase=args.confirm_phrase,
+            approved=args.approve,
         )
     raise OnboardingError(f"unknown command {command!r}")  # pragma: no cover
 

@@ -209,6 +209,40 @@ def test_privy_diagnostic_read_only_values_free(cli, capsys):
     assert all(isinstance(v, bool) for v in payload.values())
 
 
+def test_owner_wallet_plan_read_only(cli, capsys):
+    rc = cli.main(
+        ["owner-wallet-plan", "--operator-token", _TOKEN, "--environment", "testnet"]
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["chain_type"] == "ethereum"
+    assert payload["executable"] is False
+    assert payload["mutation"] is False
+
+
+def test_create_owner_wallet_requires_confirm_exit_6(cli, capsys):
+    # Mutating command: dry-run (no --confirm) is refused with exit 6, no wallet created.
+    rc = cli.main(
+        [
+            "create-owner-wallet", "--operator-token", _TOKEN,
+            "--environment", "testnet", "--idempotency-key", "idem-cli-1",
+        ]
+    )
+    assert rc == 6
+
+
+def test_create_owner_wallet_blocked_in_smoke_mode_exit_7(cli, capsys, monkeypatch):
+    monkeypatch.setenv("PURP_ONBOARDING_SMOKE", "true")
+    rc = cli.main(
+        [
+            "create-owner-wallet", "--operator-token", _TOKEN,
+            "--environment", "testnet", "--idempotency-key", "idem-cli-2",
+            "--confirm", "--confirm-phrase", "CONFIRM-TESTNET-STAGING", "--approve",
+        ]
+    )
+    assert rc == 7
+
+
 def test_associate_owner_wallet_happy_path_with_phrase(cli, capsys):
     rc = cli.main(
         [
