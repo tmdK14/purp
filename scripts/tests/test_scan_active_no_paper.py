@@ -24,6 +24,36 @@ def test_real_tree_is_clean():
     assert mod.main() == 0
 
 
+def test_scan_report_counts_files_on_real_tree():
+    violations, files_scanned = mod.scan_report()
+    assert violations == []
+    assert files_scanned > 0
+
+
+def test_scan_delegates_to_scan_report():
+    assert mod.scan() == mod.scan_report()[0]
+
+
+def test_main_reports_files_scanned(capsys):
+    assert mod.main() == 0
+    out = capsys.readouterr().out
+    assert "files scanned:" in out
+
+
+def test_main_fails_closed_on_empty_scan(monkeypatch, capsys):
+    # A scan that inspected zero files (wrong root) must fail closed.
+    monkeypatch.setattr(mod, "scan_report", lambda *a, **k: ([], 0))
+    monkeypatch.setattr(mod, "_reference_counts", lambda *a, **k: (0, 0))
+    assert mod.main() == 1
+    assert "no files scanned" in capsys.readouterr().err
+
+
+def test_scan_report_empty_root_returns_zero(tmp_path):
+    violations, files_scanned = mod.scan_report(tmp_path)
+    assert violations == []
+    assert files_scanned == 0
+
+
 def test_detects_paper_feature_reintroduction():
     feats = [
         'deployment.mode = "paper"',

@@ -32,7 +32,7 @@ from .config import (
     validate_metrics_config,
     validate_privy_config,
 )
-from .database import init_db
+from .database import get_session, init_db
 from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_discovery import discover_wallets_once
 from .jobs.wallet_intelligence import collect_wallet_intelligence_once
@@ -952,6 +952,108 @@ def venue_health():
             "last_run_at": _janitor_state.get("finished_at"),
             "last": _janitor_state.get("last"),
         },
+    }
+
+
+@app.get("/health/worker", tags=["meta"])
+def worker_health():
+    """Fresh-heartbeat liveness for the worker process (fail-closed).
+
+    Backs the live-trading readiness gate: API liveness alone does not prove the
+    worker's agent loop is cycling, so this reads the Redis heartbeat the worker
+    writes each cycle and refuses (``503``) unless it is present, well-formed,
+    and fresh. Missing key, Redis outage, wrong schema, or an aged timestamp all
+    deny readiness. Unauthenticated and sanitized — it never surfaces the Redis
+    URL or any error text (see ``app.ops.worker_heartbeat``).
+    """
+    from .ops.worker_heartbeat import HEARTBEAT_SCHEMA, max_age_seconds, read_heartbeat
+
+    beat = read_heartbeat()
+    # A Redis failure resolves to ``None`` inside ``read_heartbeat`` and is
+    # treated as "missing": fail closed rather than assume the worker is fine.
+    if beat is None:
+        return JSONResponse(status_code=503, content={"status": "missing_heartbeat"})
+    if beat.get("schema") != HEARTBEAT_SCHEMA:
+        return JSONResponse(status_code=503, content={"status": "invalid_heartbeat"})
+
+    now = time.time()
+    ts = beat.get("ts")
+    if not isinstance(ts, (int, float)):
+        return JSONResponse(status_code=503, content={"status": "invalid_heartbeat"})
+
+    age = now - ts
+    if age > max_age_seconds():
+        return JSONResponse(
+            status_code=503,
+            content={"status": "stale_heartbeat", "heartbeat_age_seconds": round(age, 1)},
+        )
+
+    last_success_ts = beat.get("last_success_ts")
+    last_error_ts = beat.get("last_error_ts")
+    return {
+        "status": "ok",
+        "heartbeat_age_seconds": round(age, 1),
+        "started_at": beat.get("started_at"),
+        "loops": beat.get("loops"),
+        "last_success_age_seconds": (
+            round(now - last_success_ts, 1)
+            if isinstance(last_success_ts, (int, float))
+            else None
+        ),
+        "last_error_age_seconds": (
+            round(now - last_error_ts, 1)
+            if isinstance(last_error_ts, (int, float))
+            else None
+        ),
+        "degraded_reason": beat.get("degraded_reason"),
+        "submission_enabled": beat.get("submission_enabled"),
+        "source_git_sha": beat.get("source_git_sha"),
+    }
+
+
+@app.get("/health/execution", tags=["meta"])
+def execution_health(session=Depends(get_session)):
+    """Read-only live-execution safety counts (fail-closed).
+
+    Surfaces only non-negative counts — active halts, unknown-state orders,
+    pending key registrations, submitted-but-unreconciled orders — so a
+    readiness gate can block trading on any of them without exposing order
+    details or error text. Any database error fails closed to ``503``: a query
+    that cannot run must never be read as "all clear" (see
+    ``app.ops.execution_health``).
+    """
+    from .ops.execution_health import execution_health_counts
+
+    try:
+        return execution_health_counts(session)
+    except Exception:  # noqa: BLE001 - fail closed, and never leak the error text
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+
+
+@app.get("/health/build", tags=["meta"])
+def build_health_endpoint():
+    """Build provenance + runtime artifact self-verification.
+
+    Returns the sanitized ``build_info.json`` fields alongside the hash of the
+    *running* ``app/`` tree, and whether they match. Always ``200``: this is
+    evidence for the readiness gate to judge, not a gate itself. ``tree_match``
+    is ``False`` for the committed null placeholder and for any real drift (see
+    ``app.ops.build_health``).
+    """
+    from .ops.build_health import load_build_info, runtime_tree
+
+    build = load_build_info()
+    runtime_hash, file_count = runtime_tree()
+    tree_match = (
+        build is not None
+        and build.get("tree_sha256") == runtime_hash
+        and file_count > 0
+    )
+    return {
+        "build": build,
+        "runtime_tree_sha256": runtime_hash,
+        "runtime_tree_file_count": file_count,
+        "tree_match": tree_match,
     }
 
 

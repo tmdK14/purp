@@ -101,6 +101,24 @@ async def _run() -> None:
         )
         return
 
+    # Startup heartbeat so `/health/worker` sees a fresh signal immediately,
+    # rather than reporting the worker missing for the ~60s until the first agent
+    # cycle writes one. `loops` reflects which loops this process actually wired.
+    from app.ops.worker_heartbeat import write_heartbeat
+
+    write_heartbeat(
+        loops={
+            "agent_loop": bool(
+                settings.launchpad_enabled and settings.agent_worker_interval_seconds > 0
+            ),
+            "source_refresh": bool(
+                settings.launchpad_enabled
+                and settings.agent_source_refresh_enabled
+                and settings.agent_source_refresh_interval_seconds > 0
+            ),
+        }
+    )
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for name in ("SIGTERM", "SIGINT"):

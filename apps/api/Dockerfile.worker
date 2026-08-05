@@ -29,6 +29,9 @@ COPY app ./app
 # container against the same schema.
 COPY alembic.ini .
 COPY alembic ./alembic
+# Build provenance + no-paper attestation (fail-closed placeholder when absent;
+# real values injected into the deployment archive by make_build_attestation.py).
+COPY build_info.json .
 COPY start_worker.py .
 
 CMD ["python", "start_worker.py"]

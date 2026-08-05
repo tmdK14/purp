@@ -22,13 +22,19 @@ imported nor a key materialized on any fail-closed path.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
+import importlib.util
+import json
 import os
+import platform
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -163,19 +169,216 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "service": SERVICE_ID}
 
 
+# --------------------------------------------------------------------------- #
+# Build provenance + native-signer attestation (readiness self-verification).
+#
+# All of this is SANITIZED metadata (booleans + content hashes only). It never
+# reads, materializes, or exposes the private key, the internal token, wallet
+# material, or any signature — the readiness probe stays unauthenticated by
+# design, so nothing secret may ever appear here.
+# --------------------------------------------------------------------------- #
+
+# The exact build_info.json value fields the readiness probe passes through.
+# migration_head and the private _note are deliberately excluded — the probe
+# reports only these deployment-provenance facts.
+_BUILD_INFO_KEYS: tuple[str, ...] = (
+    "schema",
+    "service_root",
+    "source_git_sha",
+    "build_timestamp_utc",
+    "tree_sha256",
+    "no_paper_active_violations",
+    "no_paper_files_scanned",
+    "scanner_sha256",
+)
+
+
+def _service_root() -> Path:
+    """The directory that owns this service (contains ``app/`` and build_info.json).
+
+    ``__file__`` == ``<root>/app/main.py`` in BOTH the container image layout
+    (``/app/app/main.py`` -> ``/app``) and the repo checkout
+    (``services/purp-lighter-signer/app/main.py`` -> ``services/purp-lighter-signer``),
+    so ``parents[1]`` resolves the service root uniformly.
+    """
+    return Path(__file__).resolve().parents[1]
+
+
+def _build_info_path() -> Path:
+    """Resolve build_info.json robustly (env override wins, for tests/ops)."""
+    override = os.environ.get("PURP_BUILD_INFO_PATH")
+    if override:
+        return Path(override)
+    return _service_root() / "build_info.json"
+
+
+@functools.lru_cache(maxsize=8)
+def _load_build_info(path_str: str) -> dict[str, Any] | None:
+    """Load build_info.json ONCE per path and pass through only the value fields.
+
+    A missing or corrupt file yields ``None`` (fail-closed: ``build_tree_match``
+    is then False and the probe advertises an unverified artifact).
+    """
+    try:
+        with open(path_str, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return {key: raw.get(key) for key in _BUILD_INFO_KEYS}
+
+
+def _tree_sha256(root: Path) -> tuple[str, int]:
+    """Canonical content hash of this service's ``app/`` Python tree.
+
+    MUST match the attestation generator byte-for-byte:
+      * every ``app/**/*.py`` file under ``root``, sorted by POSIX relpath;
+      * per-file line ``f"{sha256(bytes.replace(b'\\r', b'')).hexdigest()}  {relpath}\\n"``
+        (CR-stripped so the hash is line-ending agnostic across OSes);
+      * tree hash == sha256 of the UTF-8 concatenation of all lines.
+
+    Returns ``(hex_digest, file_count)``.
+    """
+    app_dir = root / "app"
+    files = sorted(
+        (p for p in app_dir.rglob("*.py") if p.is_file()),
+        key=lambda p: p.relative_to(root).as_posix(),
+    )
+    lines: list[str] = []
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        data = path.read_bytes().replace(b"\r", b"")
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {rel}\n")
+    tree = hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+    return tree, len(files)
+
+
+@functools.lru_cache(maxsize=1)
+def _computed_tree_sha256() -> tuple[str, int]:
+    """Hash the DEPLOYED app tree once (the artifact does not change at runtime)."""
+    return _tree_sha256(_service_root())
+
+
+def _native_signer_filename() -> str | None:
+    """The native Lighter signer artifact expected for THIS platform, or None."""
+    machine = platform.machine().lower()
+    if sys.platform.startswith("linux"):
+        if machine in ("x86_64", "amd64"):
+            return "lighter-signer-linux-amd64.so"
+        if machine in ("aarch64", "arm64"):
+            return "lighter-signer-linux-arm64.so"
+    elif sys.platform == "win32":
+        return "lighter-signer-windows-amd64.dll"
+    elif sys.platform == "darwin":
+        if machine in ("arm64", "aarch64"):
+            return "lighter-signer-darwin-arm64.dylib"
+        return "lighter-signer-darwin-amd64.dylib"
+    return None
+
+
+@functools.lru_cache(maxsize=1)
+def _native_signer() -> tuple[bool, str | None]:
+    """Locate + hash the native signer WITHOUT executing the ``lighter`` package.
+
+    Uses ``find_spec`` (no import side effects) to find the package location and
+    hashes the platform-matched ``signers/*`` artifact. Returns ``(loaded, sha256)``;
+    any failure -> ``(False, None)`` (fail-closed).
+    """
+    try:
+        filename = _native_signer_filename()
+        if not filename:
+            return (False, None)
+        spec = importlib.util.find_spec("lighter")
+        if spec is None or not spec.submodule_search_locations:
+            return (False, None)
+        for location in spec.submodule_search_locations:
+            artifact = Path(location) / "signers" / filename
+            if artifact.is_file():
+                return (True, hashlib.sha256(artifact.read_bytes()).hexdigest())
+        return (False, None)
+    except Exception:
+        return (False, None)
+
+
+def _sdk_distribution() -> tuple[str | None, str | None]:
+    """Installed lighter-sdk distribution + version via metadata ONLY.
+
+    Never imports the ``lighter`` package modules. Returns ``(None, None)`` when
+    the distribution is not installed.
+    """
+    try:
+        from importlib.metadata import version
+
+        return ("lighter-sdk", version("lighter-sdk"))
+    except Exception:
+        return (None, None)
+
+
+@functools.lru_cache(maxsize=1)
+def _environment_profile() -> tuple[str | None, int | None]:
+    """The pinned endpoint profile + signing-domain chain id, or ``(None, None)``.
+
+    Reports ``robinhood_testnet`` / ``300`` only when the official profile imports
+    and carries a truthy ``api_url`` — the SAME signing constant used in
+    ``_submit_via_sdk``. Any import/attribute failure fails closed to nulls.
+    """
+    try:
+        from lighter.endpoint_profiles import ROBINHOOD_TESTNET
+
+        if getattr(ROBINHOOD_TESTNET, "api_url", None):
+            return ("robinhood_testnet", 300)
+        return (None, None)
+    except Exception:
+        return (None, None)
+
+
 @app.get("/readiness")
 def readiness() -> dict[str, Any]:
+    """Canonical v2 readiness contract (UNAUTHENTICATED; sanitized fields only).
+
+    Every field is a boolean, a content hash, a pinned constant, or passthrough
+    build provenance — NEVER the private key (or any part/length/prefix of it),
+    the internal token, a signature, or wallet material.
+    """
     submission_enabled = _submission_enabled()
     venue_facts_verified = _venue_facts_verified()
     ready = venue_facts_verified and submission_enabled
+
+    fence = _fence()
+    sdk_distribution, sdk_version = _sdk_distribution()
+    native_loaded, native_sha = _native_signer()
+    environment_profile, signing_domain_chain_id = _environment_profile()
+
+    build = _load_build_info(str(_build_info_path()))
+    computed_tree, _tree_files = _computed_tree_sha256()
+    # Self-verification: the deployed artifact matches its own attestation ONLY
+    # when a build record is present AND its tree hash equals what we recompute.
+    # With the fail-closed placeholder (tree_sha256=null) this is False by design.
+    build_tree_match = bool(build) and build.get("tree_sha256") == computed_tree
+
     return {
+        "schema_version": 2,
+        "service": SERVICE_ID,
         "ready": ready,
         "reason": None if ready else VENUE_FACTS_UNVERIFIED,
         "submission_enabled": submission_enabled,
         "venue_facts_verified": venue_facts_verified,
-        # A boolean only — the key itself is NEVER exposed.
+        # Booleans only — the key/token themselves are NEVER exposed.
         "api_key_configured": bool(_api_private_key()),
-        "service": SERVICE_ID,
+        "account_index_configured": fence.account_index is not None,
+        "api_key_index_configured": fence.api_key_index is not None,
+        "sdk_distribution": sdk_distribution,
+        "sdk_version": sdk_version,
+        "native_signer_loaded": native_loaded,
+        "native_signer_sha256": native_sha,
+        "environment_profile": environment_profile,
+        "signing_domain_chain_id": signing_domain_chain_id,
+        "build": build,
+        "build_tree_match": build_tree_match,
+        # NOTE: unresolved-UNKNOWN reconciliation counts are intentionally NOT
+        # reported here — they live in the API's database, not this stateless
+        # signer, so surfacing them would be neither authoritative nor its role.
     }
 
 

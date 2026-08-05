@@ -414,6 +414,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Build Health Endpoint
+         * @description Build provenance + runtime artifact self-verification.
+         *
+         *     Returns the sanitized ``build_info.json`` fields alongside the hash of the
+         *     *running* ``app/`` tree, and whether they match. Always ``200``: this is
+         *     evidence for the readiness gate to judge, not a gate itself. ``tree_match``
+         *     is ``False`` for the committed null placeholder and for any real drift (see
+         *     ``app.ops.build_health``).
+         */
+        get: operations["build_health_endpoint_health_build_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health/execution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Execution Health
+         * @description Read-only live-execution safety counts (fail-closed).
+         *
+         *     Surfaces only non-negative counts — active halts, unknown-state orders,
+         *     pending key registrations, submitted-but-unreconciled orders — so a
+         *     readiness gate can block trading on any of them without exposing order
+         *     details or error text. Any database error fails closed to ``503``: a query
+         *     that cannot run must never be read as "all clear" (see
+         *     ``app.ops.execution_health``).
+         */
+        get: operations["execution_health_health_execution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/venues": {
         parameters: {
             query?: never;
@@ -427,6 +480,33 @@ export interface paths {
          *     sources are live vs degraded (a skipped venue reports ok=False).
          */
         get: operations["venue_health_health_venues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health/worker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Worker Health
+         * @description Fresh-heartbeat liveness for the worker process (fail-closed).
+         *
+         *     Backs the live-trading readiness gate: API liveness alone does not prove the
+         *     worker's agent loop is cycling, so this reads the Redis heartbeat the worker
+         *     writes each cycle and refuses (``503``) unless it is present, well-formed,
+         *     and fresh. Missing key, Redis outage, wrong schema, or an aged timestamp all
+         *     deny readiness. Unauthenticated and sanitized — it never surfaces the Redis
+         *     URL or any error text (see ``app.ops.worker_heartbeat``).
+         */
+        get: operations["worker_health_health_worker_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10372,7 +10452,67 @@ export interface operations {
             };
         };
     };
+    build_health_endpoint_health_build_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    execution_health_health_execution_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     venue_health_health_venues_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    worker_health_health_worker_get: {
         parameters: {
             query?: never;
             header?: never;

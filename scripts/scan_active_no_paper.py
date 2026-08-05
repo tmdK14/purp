@@ -245,9 +245,18 @@ def iter_source_files(repo_root: Path = REPO_ROOT):
             yield path
 
 
-def scan(repo_root: Path = REPO_ROOT) -> list[str]:
+def scan_report(repo_root: Path = REPO_ROOT) -> tuple[list[str], int]:
+    """Return ``(violations, files_scanned)``.
+
+    ``files_scanned`` counts every in-scope, non-allowlisted file inspected. A
+    run that inspected ZERO files is not evidence the tree is clean -- it almost
+    always means the scanner was pointed at the wrong root -- so callers (and
+    :func:`main`) must fail closed on ``files_scanned == 0``.
+    """
     violations: list[str] = []
+    files_scanned = 0
     for path in iter_source_files(repo_root):
+        files_scanned += 1
         try:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
@@ -255,6 +264,11 @@ def scan(repo_root: Path = REPO_ROOT) -> list[str]:
         for lineno, snippet in find_violations(text, path):
             rel = path.relative_to(repo_root).as_posix()
             violations.append(f"{rel}:{lineno}: {snippet}")
+    return violations, files_scanned
+
+
+def scan(repo_root: Path = REPO_ROOT) -> list[str]:
+    violations, _ = scan_report(repo_root)
     return violations
 
 
@@ -299,8 +313,14 @@ def _reference_counts(repo_root: Path = REPO_ROOT) -> tuple[int, int]:
 
 
 def main() -> int:
-    violations = scan()
+    violations, files_scanned = scan_report()
     historical, rejection = _reference_counts()
+    if files_scanned == 0:
+        # A scan that inspected nothing must never pass CI: it is almost always
+        # a wrong-root invocation, not proof the runtime is paper-free.
+        sys.stderr.write("FAIL: no files scanned (wrong root?)\n")
+        sys.stderr.write("files scanned: 0\n")
+        return 1
     if violations:
         sys.stderr.write(
             "FAIL: active-code paper/simulation scan found "
@@ -310,6 +330,7 @@ def main() -> int:
         sys.stderr.write(f"active violations: {len(violations)}\n")
         sys.stderr.write(f"historical allowed references: {historical}\n")
         sys.stderr.write(f"rejection-test references: {rejection}\n")
+        sys.stderr.write(f"files scanned: {files_scanned}\n")
         return 1
     sys.stdout.write(
         "OK: no prohibited paper/simulation references in the active "
@@ -318,6 +339,7 @@ def main() -> int:
     sys.stdout.write("active violations: 0\n")
     sys.stdout.write(f"historical allowed references: {historical}\n")
     sys.stdout.write(f"rejection-test references: {rejection}\n")
+    sys.stdout.write(f"files scanned: {files_scanned}\n")
     return 0
 
 

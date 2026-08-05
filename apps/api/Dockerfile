@@ -15,6 +15,11 @@ COPY alembic.ini .
 COPY alembic ./alembic
 # Standalone in-Railway migration verification tool (also usable via railway ssh):
 COPY scripts ./scripts
+# Build provenance + no-paper attestation. The committed file is a fail-closed
+# placeholder (all nulls); scripts/make_build_attestation.py writes the real one
+# into the deployment archive so the deployed readiness gate can verify the
+# artifact. A placeholder build fails build_provenance/no_paper by design.
+COPY build_info.json .
 COPY start.py .
 # start_worker.py also ships here so a worker service can run the exact committed
 # worker command (`python start_worker.py`) from this image. Railway's builder in

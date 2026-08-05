@@ -34,8 +34,8 @@ jobs:
           python -m pytest scripts/tests/test_guard_no_deploy_commands.py -q
       - name: Global active no-paper scan (backend + services + scripts + frontend)
         run: python scripts/scan_active_no_paper.py
-      - name: Live-testnet readiness command tests
-        run: python -m pytest scripts/tests/test_check_live_testnet_readiness.py -q
+      - name: Guard-script suites (readiness command, no-paper scanner, build attestation)
+        run: python -m pytest scripts/tests -q
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -122,4 +122,21 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
       - name: Private signer service suite
+        run: python -m pytest tests -q
+
+  # The DEPLOYED Railway signer (services/purp-lighter-signer) — previously its
+  # tests ran in no workflow. Runs the canonical readiness-v2 contract + the
+  # black-box denial suite on every push.
+  lighter-signer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/purp-lighter-signer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - name: Deployed lighter signer suite (readiness v2 + denials)
         run: python -m pytest tests -q

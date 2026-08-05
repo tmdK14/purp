@@ -14988,6 +14988,46 @@
         ]
       }
     },
+    "/health/build": {
+      "get": {
+        "description": "Build provenance + runtime artifact self-verification.\n\nReturns the sanitized ``build_info.json`` fields alongside the hash of the\n*running* ``app/`` tree, and whether they match. Always ``200``: this is\nevidence for the readiness gate to judge, not a gate itself. ``tree_match``\nis ``False`` for the committed null placeholder and for any real drift (see\n``app.ops.build_health``).",
+        "operationId": "build_health_endpoint_health_build_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Build Health Endpoint",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/health/execution": {
+      "get": {
+        "description": "Read-only live-execution safety counts (fail-closed).\n\nSurfaces only non-negative counts — active halts, unknown-state orders,\npending key registrations, submitted-but-unreconciled orders — so a\nreadiness gate can block trading on any of them without exposing order\ndetails or error text. Any database error fails closed to ``503``: a query\nthat cannot run must never be read as \"all clear\" (see\n``app.ops.execution_health``).",
+        "operationId": "execution_health_health_execution_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Execution Health",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
     "/health/venues": {
       "get": {
         "description": "Per-venue status from the last collection, so the UI/ops can tell which\nsources are live vs degraded (a skipped venue reports ok=False).",
@@ -15003,6 +15043,26 @@
           }
         },
         "summary": "Venue Health",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/health/worker": {
+      "get": {
+        "description": "Fresh-heartbeat liveness for the worker process (fail-closed).\n\nBacks the live-trading readiness gate: API liveness alone does not prove the\nworker's agent loop is cycling, so this reads the Redis heartbeat the worker\nwrites each cycle and refuses (``503``) unless it is present, well-formed,\nand fresh. Missing key, Redis outage, wrong schema, or an aged timestamp all\ndeny readiness. Unauthenticated and sanitized — it never surfaces the Redis\nURL or any error text (see ``app.ops.worker_heartbeat``).",
+        "operationId": "worker_health_health_worker_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Worker Health",
         "tags": [
           "meta"
         ]
