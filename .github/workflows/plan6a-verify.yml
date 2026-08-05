@@ -137,6 +137,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt pytest
+      # httpx is a TEST-ONLY dependency (starlette TestClient); it is deliberately
+      # not in the service's runtime requirements.
+      - run: pip install -r requirements.txt pytest httpx
       - name: Deployed lighter signer suite (readiness v2 + denials)
         run: python -m pytest tests -q
