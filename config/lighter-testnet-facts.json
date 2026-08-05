@@ -1,0 +1,125 @@
+{
+  "schema": "purp-lighter-testnet-facts/v1",
+  "generated_utc": "2026-08-05",
+  "disclaimer": "Verified public protocol facts only. No secrets. Not yet wired into runtime readiness. A fact is 'verified' ONLY when independently confirmed from a primary source in this environment; unverifiable claims live under 'unresolved' and are never marked verified.",
+  "primary_sources": [
+    {"id": "lighter_api", "kind": "official_api", "url": "https://api.rh-testnet.lighter.xyz/api/v1", "retrieval_utc": "2026-08-05"},
+    {"id": "lighter_sdk_1_1_2", "kind": "official_released_package", "detail": "lighter (dist lighter-sdk 1.1.2) installed in deployed purp-lighter-signer container", "retrieval_utc": "2026-08-05"},
+    {"id": "rh_rpc_46630", "kind": "official_rpc", "url": "https://rpc.testnet.chain.robinhood.com", "retrieval_utc": "2026-08-05"}
+  ],
+  "networks": {
+    "robinhood_l1": {
+      "chain_id": 46630,
+      "rpc_url": "https://rpc.testnet.chain.robinhood.com",
+      "verified": true,
+      "evidence": {"method": "eth_chainId", "result": 46630, "block_number": 97334395, "source": "rh_rpc_46630", "retrieval_utc": "2026-08-05"},
+      "note": "Robinhood Chain testnet L1. Live. The repo previously assumed collateral contracts live here; eth_getCode proves they do NOT (see collateral)."
+    },
+    "lighter_l1_settlement": {
+      "chain_id": 123456,
+      "rpc_url": null,
+      "verified": false,
+      "evidence": {"endpoint": "/layer1BasicInfo", "l1_providers": [{"chainId": 123456, "networkId": 123456, "latestBlockNumber": 0}], "l1_providers_health": true, "source": "lighter_api", "retrieval_utc": "2026-08-05"},
+      "note": "The official Lighter API reports the L1 settlement provider as chainId 123456 (NOT 46630), latestBlockNumber 0, and exposes NO RPC URL. Without an RPC for 123456 the collateral/deposit/faucet contract bytecode CANNOT be verified. UNRESOLVED."
+    },
+    "lighter_signing_domain": {
+      "chain_id": 300,
+      "verified": true,
+      "evidence": {"sdk_symbol": "lighter.endpoint_profiles.ROBINHOOD_TESTNET.chain_id", "value": 300, "source": "lighter_sdk_1_1_2", "retrieval_utc": "2026-08-05"},
+      "note": "Lighter L2 signing-domain chain id for testnet order/apikey signing. Distinct from both L1 chains above."
+    }
+  },
+  "lighter_api": {
+    "testnet_base_url": "https://api.rh-testnet.lighter.xyz",
+    "testnet_ws_url": "wss://api.rh-testnet.lighter.xyz/stream",
+    "verified": true,
+    "evidence": {"sdk_symbol": "ROBINHOOD_TESTNET", "live_probe": "GET /layer1BasicInfo -> 200; GET /systemConfig -> 200; GET /apikeys -> 200", "source": "lighter_sdk_1_1_2+lighter_api", "retrieval_utc": "2026-08-05"}
+  },
+  "sdk": {
+    "distribution": "lighter-sdk",
+    "version_expected": "1.1.2",
+    "version_deployed_signer": "1.1.2",
+    "version_local_dev_machine": "1.1.1",
+    "wheel_sha256": "3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0",
+    "native_signer_sha256_linux_amd64": "e18ff6bad3b49c4fc17c2a9bbf0fba8430f6be84bcc4abbe35a2e2f4641963f9",
+    "verified": true,
+    "note": "Deployed signer runs 1.1.2 (endpoint_profiles present, SignerClient(chain_id=) present). Local dev machine has 1.1.1 (no endpoint_profiles, SignerClient mis-derives chain 304). lighter.__version__ attribute reports '1.0.0' in-container (stale attribute; distribution metadata is 1.1.2)."
+  },
+  "collateral_token": {
+    "address": "0x581f62c0901d4dce2553cb6140dBb4CeE533d834",
+    "l1_contract_name": "USDCContract",
+    "l2_asset_symbol": "USDG",
+    "decimals_repo": 6,
+    "erc20_compatible": "unverified",
+    "verified": false,
+    "bytecode_evidence": [
+      {"chain_id": 46630, "method": "eth_getCode", "result": "absent", "raw": "0x", "source": "rh_rpc_46630", "retrieval_utc": "2026-08-05"},
+      {"chain_id": 123456, "method": "eth_getCode", "result": "unverifiable", "reason": "no RPC exposed for chain 123456", "retrieval_utc": "2026-08-05"}
+    ],
+    "note": "Same address is named USDCContract at L1 (layer1BasicInfo) but trades as asset symbol USDG at L2 (live assetDetails + orderBookDetails, 2026-08-05: 'USDG', 'SPY/USDG'). The repo's USDG label matches the L2 asset symbol and is NOT wrong. No bytecode on 46630; unverifiable on 123456. Decimals/ERC-20 compatibility UNRESOLVED until the L1 chain + RPC are confirmed."
+  },
+  "deposit_contract": {
+    "address": "0x8413Cd5B9856B6D156A8A1066D778885FeaE38F8",
+    "api_label": "ZkLighterContract",
+    "deposit_function": null,
+    "deposit_selector": null,
+    "abi_provenance": "none (not in SDK or repo; DB VerifiedContractRegistry has no verified testnet entry; only a 0x00000000 placeholder exists)",
+    "allowance_required": "likely (ERC-20 approve to the rollup) but UNVERIFIED against the actual ABI",
+    "verified": false,
+    "bytecode_evidence": [
+      {"chain_id": 46630, "method": "eth_getCode", "result": "absent", "raw": "0x", "source": "rh_rpc_46630", "retrieval_utc": "2026-08-05"},
+      {"chain_id": 123456, "method": "eth_getCode", "result": "unverifiable", "reason": "no RPC exposed for chain 123456", "retrieval_utc": "2026-08-05"}
+    ],
+    "note": "EVM rollup deposit contract per the official API. Deposit is an L1 EVM action (SDK provides only read models via bridge_api, no deposit-tx builder). Selector/ABI/min-deposit UNRESOLVED."
+  },
+  "faucet_contract": {
+    "address": "0xE831a22E1b09D2F25dae664BAe2EA45F8e257dd0",
+    "api_label": "FaucetContract",
+    "procedure": "unresolved",
+    "verified": false,
+    "bytecode_evidence": [
+      {"chain_id": 46630, "method": "eth_getCode", "result": "absent", "raw": "0x", "source": "rh_rpc_46630", "retrieval_utc": "2026-08-05"},
+      {"chain_id": 123456, "method": "eth_getCode", "result": "unverifiable", "reason": "no RPC exposed for chain 123456", "retrieval_utc": "2026-08-05"}
+    ],
+    "note": "Whether the faucet is contract-callable, API-callable, or a manual web action is UNRESOLVED (no official faucet docs reachable in this environment; contract absent on 46630)."
+  },
+  "erc20_selectors": [
+    {"name": "approve", "signature": "approve(address,uint256)", "selector": "0x095ea7b3", "verified": true, "source": "keccak256(signature)[:4]"},
+    {"name": "balanceOf", "signature": "balanceOf(address)", "selector": "0x70a08231", "verified": true, "source": "keccak256(signature)[:4]"},
+    {"name": "allowance", "signature": "allowance(address,address)", "selector": "0xdd62ed3e", "verified": true, "source": "keccak256(signature)[:4]"}
+  ],
+  "api_key_registration": {
+    "mechanism": "lighter_native_change_pub_key",
+    "is_evm_transaction": false,
+    "is_lighter_native_signed_request": true,
+    "owner_wallet_involved": true,
+    "owner_signature_scheme": "EIP-191 personal_sign over the native signer's messageToSign; injected as tx_info['L1Sig']",
+    "submission": "Lighter L2 send_tx (TransactionApi); no L1 broadcast",
+    "requires_gas": false,
+    "requires_collateral": false,
+    "keygen": "lighter.signer_client.create_api_key() -> (private, public, err); public key is 40 bytes (80 hex)",
+    "account_index_semantics": "Lighter account discovered via GET /accountsByL1Address",
+    "api_key_index_semantics": "slot 0..255; indices 0-3 reserved per Lighter docs; DEFAULT_API_KEY_INDEX in SDK",
+    "public_key_encoding": "40-byte opaque public key (hex)",
+    "idempotency": "re-registering a slot replaces the pubkey (change_pub_key); readback confirms",
+    "confirmation_readback": "GET /apikeys?account_index=&api_key_index= (code 21109 == not yet registered)",
+    "verified": true,
+    "source": "lighter_sdk_1_1_2 (sign_change_api_key/SignChangePubKey) + live /apikeys",
+    "note": "The SDK signs ChangePubKey with the raw eth_private_key internally. A Privy-custodied owner wallet (no key export) requires an unimplemented seam: extract messageToSign -> Privy personal_sign -> reinsert L1Sig -> send_tx. Feasibility depends on the SDK exposing messageToSign for external signing (UNRESOLVED)."
+  },
+  "obsolete_or_incorrect_repo_constants": [
+    {"what": "RH_TESTNET_L1_CHAIN_ID = 46630 used as the collateral/deposit L1", "files": ["apps/api/app/venues/lighter/collateral_read.py:39", "apps/api/app/onboarding/service.py:78", "apps/api/app/signer/lighter_registration_adapters.py:41"], "issue": "Official API reports the L1 settlement provider as chainId 123456; the deposit/USDC/faucet contracts have ABSENT bytecode on 46630. Balance/allowance readiness checks on 46630 target the wrong chain."},
+    {"what": "Stale deposit/token addresses", "files": ["apps/api/app/tests/trading/funding/test_funding_service.py:28-29", "docs/live-trading/lighter-robinhood-verification.md:105"], "issue": "0x94bAB9693Ba2f6358507eFfcbd372b0660AFfF9d (deposit) and 0x5fc5360d0400a0fd4f2af552add042d716f1d168 (token) contradict the current API values; superseded, should be retired."},
+    {"what": "Deposit selector placeholder 0x00000000", "files": ["apps/api/app/v1/live/routes_commands.py:123"], "issue": "No verified deposit selector exists."}
+  ],
+  "unresolved_external_facts": [
+    "RPC URL for the L1 settlement chain 123456 (required to eth_getCode-verify the collateral/deposit/faucet contracts on their actual chain).",
+    "Whether the deposit/USDC/faucet contracts have bytecode on chain 123456 (unverifiable without its RPC).",
+    "The exact deposit function name, selector, and ABI on the ZkLighter contract.",
+    "Whether an ERC-20 approve/allowance to the deposit contract is required, and the spender.",
+    "Minimum deposit amount and USDC decimals/symbol as deployed.",
+    "Faucet procedure (contract-callable vs API vs manual web), and whether assets arrive directly or via a bridge.",
+    "Whether chain 123456 (block 0) is operational as a deposit L1 at all.",
+    "Whether the 1.1.2 SDK exposes the ChangePubKey messageToSign for external (Privy) signing without the raw key."
+  ]
+}
