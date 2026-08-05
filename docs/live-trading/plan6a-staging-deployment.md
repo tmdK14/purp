@@ -502,3 +502,46 @@ log secret scans clean (api/worker/signer).
 
 Remaining operator prerequisites unchanged (§7). Next increment (named, not
 begun): **Operator-authorized Lighter testnet onboarding**.
+
+---
+
+## 11. OPERATOR ONBOARDING — BASELINE RECONFIRMED, HALTED AT OWNER-WALLET GATE (2026-08-05)
+
+### Baseline (§1) — PASS, nothing mutated
+Deployed readiness rerun in-network: `RESULT: NOT-READY` with **17 engineering
+PASS · 0 UNKNOWN**; only the 11 operator-credential checks FAIL. Verified:
+active paper violations 0 · unresolved UNKNOWN commands 0 ·
+pending/unreconciled orders 0 · emergency halt clear · submission disabled ·
+signer 0 public domains / 0 TCP proxies · API-key bindings 0 · venue orders 0.
+
+Rollback IDs at halt: signer `42454927-4de6-471f-b8fb-9f03fcc5919a` · API
+`58d6a5ea-afa2-4907-a8a2-28b5b4d949c2` · worker
+`21465c9d-df73-4d15-a42d-5d9bc37f35e7`. Backup `2026-08-05 03:34` (locked).
+
+### Halt reason (§2) — owner wallet is an operator Privy action, and three
+### required flows have NO implementation in this repository
+
+| Step | Repository state | Blocker |
+|---|---|---|
+| Owner wallet | Privy-custodied L1 owner wallet is the intended model (`docs/live-trading/plan6-privy-architecture.md`; `agent_privy_wallets`, `apps/api/app/v1/models.py:185`). No owner wallet exists in staging; no typed settings field holds the owner ADDRESS (the readiness probe only reads env fallbacks / the beta allowlist). | **Operator must create the wallet in the Privy dashboard.** |
+| Faucet ETH + USDG | Documented as an operator action (`plan6a-live-order-blockers.md:22-33`). Faucet address is a readiness constant only. | **No claim code exists** — no script, selector or faucet URL in-repo. |
+| USDG approve + ZkLighter deposit | Only read-only balance/allowance `eth_call` exists (`app/venues/lighter/collateral_read.py`, readiness #21/#22). Deposit selector explicitly "to be locked from the ABI" (`plan6a-phase3-verified-facts.md:102`). | **No signing path exists** for `approve` or `deposit`. |
+| API-key generation + registration | `LighterRegistrationService` + Privy owner-signing / signer-keygen adapters exist and are unit-tested (`app/signer/lighter_registration*.py`). | **No entrypoint wires it** — no route, job or CLI constructs the service, so registration cannot be triggered. |
+| Known-answer order | `POST /v1/live/execution/orders` requires a wallet-signature session principal, an authoritative `LiveAgent` binding, an active `EffectiveRiskAuthorization` and an active mandate (`app/api/routes_live_execution.py`). | None of these records exist in staging. |
+
+Nothing in §§3-14 was attempted: no faucet claim, no key generation, no
+registration, no approval, no deposit, no venue-facts flag change, no
+submission enablement, no order. Staging is byte-identical to §10 and remains
+fail-closed.
+
+### Exact operator steps to unblock (no private-key material is ever required)
+1. Privy dashboard → the Purp staging app → **Wallets → Create wallet**
+   (server/application-controlled). Do **not** export or paste the private key.
+2. Record only the **public address**; give it to the engineer to set as the
+   owner address env value on the API service (never in Git).
+3. Fund that address from the official Robinhood testnet faucet
+   (chain 46630) with testnet ETH + USDG. Valueless testnet assets only.
+4. Decide the wiring for the three unimplemented flows (registration
+   entrypoint; approve/deposit signing) — that is a code increment, not an
+   operator action.
+
