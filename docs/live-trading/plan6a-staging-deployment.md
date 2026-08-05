@@ -711,3 +711,21 @@ owner signer stays **FailClosed** → `submit-registration` yields
 
 Next increment (named, NOT begun): **Fund, register and collateralize Lighter
 testnet account** — blocked on (1)–(3) above.
+
+### Deployed (SHA `7057d78`, all engineering readiness PASS, RESULT NOT-READY)
+| Service | New deployment | Rollback |
+|---|---|---|
+| purp-lighter-signer | `49c62cba-85b5-4dcb-9f15-c3415c469def` | `3131f18c-…` |
+| purp-api-plan6a | `c392ac67-4925-41ac-9f3c-e68c9dd43312` | `b6f2ef0f-…` |
+| purp-worker-plan6a | `5a6b1b57-04f7-4dd9-9002-8f81b79a40e6` | `611dd359-…` |
+
+Post-deploy: build_provenance `7057d78b` verified across api/worker/signer;
+worker fresh heartbeat; no-paper attested. Onboarding `status` returns the honest
+snapshot (`onboarding_ready=false`, durability `EPHEMERAL_IN_PROCESS (Plan 6B)`,
+`deposit_tx=BLOCKED_SELECTOR_UNVERIFIED`, `faucet=FAUCET_ACTION_REQUIRED`,
+registration_submitted=false). Rejection-only gate checks: mutating w/o
+`--confirm-phrase` → exit 6; `PURP_ONBOARDING_SMOKE=1` mutating → exit 7 (no
+mutation). Execution safety counts all 0; agent_privy_wallets/bindings/live_agents
+all 0; secret/log scan clean across all three. (A one-line PG fix — compare the
+VARCHAR `audit_events.resource_id` as a string — was required after the first
+deploy of this increment crashed `status` on PostgreSQL; SQLite masked it.)
