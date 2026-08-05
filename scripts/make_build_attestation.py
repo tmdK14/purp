@@ -49,10 +49,15 @@ _SERVICE_ROOTS = (_API_SERVICE, _SIGNER_SERVICE)
 _SHA40_RE = re.compile(r"[0-9a-fA-F]{40}")
 
 # Alembic revision markers. Anchoring ``revision`` at line start avoids matching
-# ``down_revision`` (which begins with ``down_``).
-_REVISION_RE = re.compile(r'^revision\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
+# ``down_revision`` (which begins with ``down_``). Both PEP 526-annotated forms
+# (``revision: str = "x"``, ``down_revision: Union[str, None] = "y"``) and the
+# bare classic form must parse — the annotation (which may contain commas, e.g.
+# ``Union[str, None]``) is skipped with ``(?::[^=\n]*)?`` up to the ``=``.
+_REVISION_RE = re.compile(
+    r'^revision\s*(?::[^=\n]*)?=\s*["\']([^"\']+)["\']', re.MULTILINE
+)
 _DOWN_REVISION_RE = re.compile(
-    r'^down_revision\s*[:\w\[\]\s]*=\s*(?:["\']([^"\']+)["\']|None)', re.MULTILINE
+    r'^down_revision\s*(?::[^=\n]*)?=\s*(?:["\']([^"\']+)["\']|None)', re.MULTILINE
 )
 
 
@@ -128,7 +133,12 @@ def _find_migration_head(apps_api_dir: Path) -> str:
         text = path.read_text(encoding="utf-8")
         rev_match = _REVISION_RE.search(text)
         if not rev_match:
-            continue
+            # Fail closed: a version file whose ``revision`` cannot be parsed
+            # would silently fall out of the graph and can yield a WRONG head
+            # (the ancestor of the unparsed revisions) rather than an error.
+            raise AttestationError(
+                f"cannot parse revision marker in alembic version file: {path.name}"
+            )
         revisions.add(rev_match.group(1))
         for down_match in _DOWN_REVISION_RE.finditer(text):
             value = down_match.group(1)

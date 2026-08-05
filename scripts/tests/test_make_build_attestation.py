@@ -9,6 +9,7 @@ a post-attestation edit is caught (fail closed).
 from __future__ import annotations
 
 import json
+import pytest
 import shutil
 import sys
 from pathlib import Path
@@ -121,3 +122,22 @@ def test_migration_head_follows_chain(tmp_path):
     assert mod.main(["--source-sha", SOURCE_SHA, "--export-dir", str(export)]) == 0
     api_info = json.loads((export / "apps" / "api" / "build_info.json").read_text())
     assert api_info["migration_head"] == "0002_next"
+
+
+def test_migration_head_parses_annotated_revisions_real_repo():
+    """Regression: PEP 526-annotated markers (``revision: str = ...``,
+    ``down_revision: Union[str, None] = ...``) must parse. With the old
+    regexes the two newest migrations silently fell out of the graph and the
+    computed head was the WRONG ancestor ``live14privyauth01``."""
+    head = mod._find_migration_head(_REPO_ROOT / "apps" / "api")
+    assert head == "agentdeploylive01"
+
+
+def test_unparseable_revision_file_fails_closed(tmp_path):
+    api = tmp_path / "apps" / "api"
+    versions = api / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "a.py").write_text('revision = "r1"\ndown_revision = None\n')
+    (versions / "b.py").write_text('# a version file with no parseable marker\n')
+    with pytest.raises(mod.AttestationError, match="cannot parse revision"):
+        mod._find_migration_head(api)
