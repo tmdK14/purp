@@ -57,6 +57,7 @@ _CUSTODY_TYPES = {
     "kek_present": (bool,),
     "kek_id": (str, type(None)),
     "encrypted_key_present": (bool,),
+    "key_fingerprints": (list,),
     "durable_enabled": (bool,),
 }
 

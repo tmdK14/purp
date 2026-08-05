@@ -26,7 +26,7 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -76,6 +76,8 @@ TESTNET = "testnet"
 TESTNET_SIGNING_CHAIN_ID = 300
 #: Robinhood-Chain L1 chain id the owner-wallet tx is pinned to (testnet).
 ROBINHOOD_L1_TESTNET_CHAIN_ID = 46630
+#: Official Lighter Robinhood-testnet API base (verified reachable; profile-pinned).
+LIGHTER_TESTNET_API_BASE = "https://api.rh-testnet.lighter.xyz"
 #: Read-api-key index used by ``read_api_key`` reads (2 == account-scoped reads).
 _READ_API_KEY_INDEX = 2
 #: The single liquid testnet market the default mandate allowlists.
@@ -800,21 +802,51 @@ def prepare_registration(
     ``submit_registration`` re-derives and enforces.
     """
     _assert_testnet(environment)
+
+    from app.onboarding.signer_custody import fetch_signer_custody_status
+    from app.signer.privy.config import (
+        load_privy_config,
+        load_privy_owner_wallet_config,
+        privy_owner_diagnostic,
+    )
+
+    wallet = _active_privy_wallet(session, agent_id, environment)
+    signer_custody = fetch_signer_custody_status(signer_base_url=settings.signer_base_url)
+    privy_diag = privy_owner_diagnostic(
+        privy_config=load_privy_config(),
+        wallet_config=load_privy_owner_wallet_config(),
+    )
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
     return {
         "network": "lighter-robinhood-testnet",
+        "environment": environment,
+        "api_endpoint": LIGHTER_TESTNET_API_BASE,
         "chain_id": TESTNET_SIGNING_CHAIN_ID,
+        "signing_domain": TESTNET_SIGNING_CHAIN_ID,
         "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
         "action": _REGISTRATION_ACTION,
         "destination": _REGISTRATION_DESTINATION,
+        "owner_address_masked": mask_address(wallet.wallet_address)
+        if wallet is not None
+        else None,
         "account_index": account_index,
         "api_key_index": api_key_index,
+        # Public fingerprints only; the public API key itself is not exposed by the
+        # signer readiness probe. Empty until the durable key is generated (§7).
+        "api_key_fingerprints": signer_custody.get("key_fingerprints", []),
+        # The EIP-191 message hash can only be computed AFTER the real key is
+        # generated and the native ChangePubKey message is built; unresolved here.
+        "message_hash": "UNRESOLVED_REQUIRES_GENERATED_PUBLIC_KEY",
         "estimated_gas": "operator-signed (Privy) — n/a here",
         "expected_state_change": "register api_key_index for account",
+        "reconciliation_endpoint": "/apikeys",
         "prepared_command_hash": _registration_command_hash(
             environment=environment,
             account_index=account_index,
             api_key_index=api_key_index,
         ),
+        "expiry_utc": expiry.isoformat(),
+        "signing_adapter_available": privy_diag["signing_adapter_available"],
         "mutation": False,
         "submission_enabled": False,
     }
@@ -1035,6 +1067,18 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
     live = _get_live_agent(session, agent_id, environment)
     binding = _apikey_binding(session, agent_id, environment)
 
+    # Live, read-only, fail-closed query of the private signer's durable custody
+    # posture (replaces the stale hardcoded "deferred to Plan 6B" string).
+    from app.onboarding.signer_custody import fetch_signer_custody_status
+
+    signer_custody = fetch_signer_custody_status(signer_base_url=settings.signer_base_url)
+    if not signer_custody.get("reachable"):
+        custody_durability = "UNREACHABLE (signer custody status unavailable — fail closed)"
+    elif signer_custody.get("durable_enabled"):
+        custody_durability = "DURABLE_ENVELOPE_AES256GCM (signer volume + signer-only KEK)"
+    else:
+        custody_durability = "EPHEMERAL_IN_PROCESS (durable custody not enabled on signer)"
+
     ownership = active_ownership(session, live.id) if live is not None else None
     subaccount = (
         active_subaccount(session, live.id, environment) if live is not None else None
@@ -1064,9 +1108,10 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
         "owner_usdg_funded": "unverified",
         "account_index": live.venue_account_index if live is not None else None,
         "signer_key_generated": binding is not None,
-        "signer_key_storage_durability": (
-            "EPHEMERAL_IN_PROCESS (durable custody deferred to Plan 6B)"
-        ),
+        "signer_key_storage_durability": custody_durability,
+        # Sanitized, live signer custody posture (booleans/labels/public
+        # fingerprints only — never a KEK, ciphertext, wrapped DEK, or key).
+        "signer_custody": signer_custody,
         "api_key_index": binding.api_key_index if binding is not None else None,
         "registration_status": registration_status,
         "registration_prepared": False,
@@ -1075,7 +1120,7 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
         "allowance": "unverified",
         "usdg_allowance": "unverified",
         "approval_tx": "NONE",
-        "deposit_tx": "BLOCKED_SELECTOR_UNVERIFIED",
+        "deposit_tx": "BLOCKED_BRIDGE_REQUIRES_MAINNET_USDC (CCTP; testnet-only mandate forbids real funds)",
         "lighter_collateral": "unverified",
         "faucet": "FAUCET_ACTION_REQUIRED",
         "collateral": "unverified",

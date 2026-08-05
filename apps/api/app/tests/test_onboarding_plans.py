@@ -23,30 +23,28 @@ from app.onboarding.service import OnboardingError
 def test_faucet_status_reports_action_required_and_never_claims():
     result = plans.faucet_status(environment="testnet")
     assert result["faucet"] == "FAUCET_ACTION_REQUIRED"
-    assert result["chain_id"] == 46630
     assert result["mutation"] is False
-    assert "manual" in result["note"].lower()
-    # No unmasked contract address leaks into the payload.
+    # CCTP reality: NO testnet USDC faucet; source chains are mainnet.
+    assert result["testnet_usdc_faucet"] is None
+    assert result["supported_source_chains_are_mainnet"] is True
+    assert result["owner_usdc_balance"] == "unverified"
+    # No obsolete direct-contract artifacts leak into the payload.
     dumped = json.dumps(result)
-    assert plans.USDG_TOKEN_ADDRESS not in dumped
     assert plans.ZKLIGHTER_DEPOSIT_ADDRESS not in dumped
-    # Without a probe, balances are honestly unverified.
-    assert result["owner_eth_balance"] == "unverified"
-    assert result["owner_usdg_balance"] == "unverified"
+    assert "0x00000000" not in dumped
 
 
-def test_faucet_status_with_injected_probe_reports_coarse_balances():
+def test_faucet_status_with_injected_probe_reports_coarse_balance():
     def probe(address: str) -> dict:
-        return {"eth": Decimal("0.5"), "usdg": Decimal("0")}
+        return {"usdc": Decimal("0")}
 
     result = plans.faucet_status(
         environment="testnet",
         owner_address="0xAbC0000000000000000000000000000000000123",
         rpc_probe=probe,
     )
-    # Coarse buckets only — never a precise holding, and never a claim.
-    assert result["owner_eth_balance"] == "nonzero"
-    assert result["owner_usdg_balance"] == "zero"
+    # Coarse bucket only — never a precise holding, and never a claim.
+    assert result["owner_usdc_balance"] == "zero"
     assert result["faucet"] == "FAUCET_ACTION_REQUIRED"
 
 
@@ -58,16 +56,20 @@ def test_faucet_status_testnet_only():
 # --------------------------------------------------------------------------- #
 # Approval plan (bounded; not executable)
 # --------------------------------------------------------------------------- #
-def test_approval_plan_defaults_to_bounded_allowance():
+def test_approval_plan_reports_no_cctp_allowance():
     plan = plans.approval_plan(environment="testnet", amount_usdg=Decimal("10"))
-    assert plan["amount_usdg"] == "10"
+    assert plan["classification"] == "NO_APPROVAL_REQUIRED_CCTP"
+    assert plan["amount_usdc"] == "10"
     assert plan["unlimited"] is False
-    assert plan["selector"] == "0x095ea7b3"
-    assert plan["decimals"] == 6
+    # Under CCTP there is no ZkLighter approve: no spender, no selector.
+    assert plan["spender"] is None
+    assert plan["selector"] is None
     assert plan["executable"] is False
-    assert "no bytecode" in plan["blocked_reason"]
-    # Masked spender/token, never the full address.
-    assert plans.USDG_TOKEN_ADDRESS not in json.dumps(plan)
+    # No obsolete direct-contract artifacts (ERC-20 approve selector, ZkLighter).
+    dumped = json.dumps(plan)
+    assert "0x095ea7b3" not in dumped
+    assert plans.ZKLIGHTER_DEPOSIT_ADDRESS not in dumped
+    assert "0x00000000" not in dumped
 
 
 def test_approval_plan_unlimited_rejected():
@@ -100,25 +102,40 @@ def test_approval_plan_testnet_only():
 # --------------------------------------------------------------------------- #
 # Deposit plan (selector unverified; not executable)
 # --------------------------------------------------------------------------- #
-def test_deposit_plan_reports_blocked_and_null_selector():
-    plan = plans.deposit_plan(environment="testnet", amount_usdg=Decimal("10"))
-    assert plan["selector"] is None
-    assert plan["decimals"] == 6
-    assert plan["amount_usdg"] == "10"
+_FAKE_NETWORKS = [
+    {"name": "Base", "chain_id": "8453"},
+    {"name": "Arbitrum One", "chain_id": "42161"},
+    {"name": "Avalanche C-Chain", "chain_id": "43114"},
+]
+
+
+def test_deposit_plan_uses_cctp_bridge_not_direct_contract():
+    plan = plans.deposit_plan(
+        environment="testnet",
+        amount_usdc=Decimal("10"),
+        networks_port=lambda: _FAKE_NETWORKS,
+    )
+    # CCTP bridge: NO direct-contract selector at all.
+    assert "selector" not in plan
+    assert plan["classification"] == "BRIDGE_PATH_VERIFIED"
+    assert plan["amount_usdc"] == "10"
     assert plan["executable"] is False
-    reason = plan["blocked_reason"].lower()
-    assert "unverified" in reason and "bytecode" in reason
-    assert plans.ZKLIGHTER_DEPOSIT_ADDRESS not in json.dumps(plan)
+    assert plan["minimum_amount"] == "UNRESOLVED"
+    dumped = json.dumps(plan)
+    # No obsolete direct-contract artifacts.
+    assert plans.ZKLIGHTER_DEPOSIT_ADDRESS not in dumped
+    assert "0x00000000" not in dumped
+    assert str(plans.RH_TESTNET_L1_CHAIN_ID) not in dumped
 
 
 def test_deposit_plan_over_cap_rejected():
     with pytest.raises(OnboardingError):
-        plans.deposit_plan(environment="testnet", amount_usdg=Decimal("51"))
+        plans.deposit_plan(environment="testnet", amount_usdc=Decimal("51"))
 
 
 def test_deposit_plan_testnet_only():
     with pytest.raises(OnboardingError):
-        plans.deposit_plan(environment="mainnet", amount_usdg=Decimal("10"))
+        plans.deposit_plan(environment="mainnet", amount_usdc=Decimal("10"))
 
 
 # --------------------------------------------------------------------------- #

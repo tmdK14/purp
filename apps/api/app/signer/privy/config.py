@@ -11,7 +11,9 @@ falls back to the unavailable client.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
+from typing import Optional
 
 from .authsig import _load_auth_private_key
 
@@ -77,4 +79,88 @@ def load_privy_config() -> PrivyConfig | None:
     )
 
 
-__all__ = ["PrivyConfig", "load_privy_config"]
+# --------------------------------------------------------------------------- #
+# Owner server-wallet PUBLIC identity + sanitized diagnostic (Plan 6A §5).
+#
+# The owner wallet's PRIVATE key never enters this process: only a wallet id and
+# a public EVM address are configured. Private-key / seed / mnemonic material is
+# hard-rejected by the loader and never stored or echoed.
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class PrivyOwnerWalletConfig:
+    """The owner server-wallet's PUBLIC identity (wallet id + public address)."""
+
+    wallet_id: str
+    public_address: str
+
+
+# 0x-prefixed 40-hex EVM address.
+_EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+# 64-hex private-key / raw-seed shape, with or without a 0x prefix.
+_HEX64_RE = re.compile(r"^(?:0x)?[0-9a-fA-F]{64}$")
+# Substrings that unambiguously indicate secret material.
+_SECRET_SUBSTRINGS = ("private", "seed", "mnemonic")
+
+
+def _looks_like_secret_material(value: str) -> bool:
+    """True when ``value`` resembles a private key, seed, or mnemonic.
+
+    Hard-reject signal for the owner-address loader, checked BEFORE any shape is
+    accepted so such a value is never stored or echoed: the words
+    PRIVATE/SEED/MNEMONIC (case-insensitive), a 64-hex private-key/seed shape, or
+    a multi-word (BIP-39-style) phrase.
+    """
+    lowered = value.lower()
+    if any(token in lowered for token in _SECRET_SUBSTRINGS):
+        return True
+    if _HEX64_RE.match(value):
+        return True
+    if len(value.split()) > 1:
+        return True
+    return False
+
+
+def load_privy_owner_wallet_config() -> Optional[PrivyOwnerWalletConfig]:
+    """Load the owner server-wallet's PUBLIC identity from the environment.
+
+    Reads ``PRIVY_WALLET_ID`` and ``PRIVY_WALLET_ADDRESS``. Fails closed
+    (``None``) when either is blank. ``PRIVY_WALLET_ADDRESS`` must be an EVM
+    address (``0x`` + 40 hex); anything resembling private-key/seed/mnemonic
+    material is HARD-REJECTED (``None``) and never stored.
+    """
+    wallet_id = (os.environ.get("PRIVY_WALLET_ID") or "").strip()
+    public_address = (os.environ.get("PRIVY_WALLET_ADDRESS") or "").strip()
+    if not wallet_id or not public_address:
+        return None
+    if _looks_like_secret_material(public_address):
+        return None
+    if not _EVM_ADDRESS_RE.match(public_address):
+        return None
+    return PrivyOwnerWalletConfig(wallet_id=wallet_id, public_address=public_address)
+
+
+def privy_owner_diagnostic(
+    *,
+    privy_config: Optional[PrivyConfig],
+    wallet_config: Optional[PrivyOwnerWalletConfig],
+) -> dict:
+    """Sanitized, VALUES-FREE diagnostic of owner-signing readiness (booleans only)."""
+    privy_present = privy_config is not None
+    wallet_present = wallet_config is not None
+    return {
+        "privy_app_configured": privy_present and bool(getattr(privy_config, "app_id", "")),
+        "server_authorization_configured": privy_present,
+        "wallet_id_configured": wallet_present and bool(getattr(wallet_config, "wallet_id", "")),
+        "public_address_configured": wallet_present
+        and bool(getattr(wallet_config, "public_address", "")),
+        "signing_adapter_available": privy_present and wallet_present,
+    }
+
+
+__all__ = [
+    "PrivyConfig",
+    "load_privy_config",
+    "PrivyOwnerWalletConfig",
+    "load_privy_owner_wallet_config",
+    "privy_owner_diagnostic",
+]

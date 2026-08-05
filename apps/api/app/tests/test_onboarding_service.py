@@ -66,6 +66,22 @@ def session():
         yield value
 
 
+@pytest.fixture(autouse=True)
+def _stub_signer_custody(monkeypatch):
+    """Default: no network in unit tests — the live signer-custody query is stubbed
+    to a fail-closed ``unreachable``. Tests that need a specific posture override
+    this via their own ``monkeypatch.setattr`` (applied after this fixture)."""
+    monkeypatch.setattr(
+        "app.onboarding.signer_custody.fetch_signer_custody_status",
+        lambda *, signer_base_url, **_: {
+            "reachable": False, "custody_health": "unreachable", "durable_enabled": None,
+            "volume_present": None, "kek_present": None, "encrypted_key_present": None,
+            "format_version": None, "storage_backend": None, "kek_id": None,
+            "key_fingerprints": [],
+        },
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Injected registration-service test doubles
 # --------------------------------------------------------------------------- #
@@ -334,20 +350,36 @@ def test_withdrawal_transfer_not_grantable(session):
 # --------------------------------------------------------------------------- #
 # 4/5/6) Registration preview / submission / reconciliation
 # --------------------------------------------------------------------------- #
-def test_prepare_registration_is_sanitized_and_non_mutating(session):
+def test_prepare_registration_is_sanitized_and_non_mutating(session, monkeypatch):
+    monkeypatch.setattr(
+        "app.onboarding.signer_custody.fetch_signer_custody_status",
+        lambda *, signer_base_url, **_: {"reachable": True, "key_fingerprints": []},
+    )
     before = len(session.exec(select(AuditEvent)).all())
     preview = service.prepare_registration(
         session, agent_id=1, environment="testnet", account_index=5, api_key_index=3,
     )
     assert preview["network"] == "lighter-robinhood-testnet"
     assert preview["chain_id"] == 300
+    assert preview["signing_domain"] == 300
     assert preview["l1_chain_id"] == 46630
     assert preview["action"] == "change_pub_key"
     assert preview["mutation"] is False
     assert preview["submission_enabled"] is False
+    # §8 preview fields.
+    assert preview["environment"] == "testnet"
+    assert preview["api_endpoint"] == "https://api.rh-testnet.lighter.xyz"
+    assert preview["reconciliation_endpoint"] == "/apikeys"
+    assert preview["message_hash"] == "UNRESOLVED_REQUIRES_GENERATED_PUBLIC_KEY"
+    assert "expiry_utc" in preview
+    assert preview["signing_adapter_available"] is False  # no Privy server wallet configured
     # A stable, deterministic prepared-command hash is returned.
     assert isinstance(preview["prepared_command_hash"], str)
     assert len(preview["prepared_command_hash"]) == 64
+    # Sanitized: no owner private key / seed / secret ever appears.
+    dumped = json.dumps(preview)
+    for forbidden in ("private", "seed", "mnemonic", "secret"):
+        assert forbidden not in dumped.lower()
     again = service.prepare_registration(
         session, agent_id=1, environment="testnet", account_index=5, api_key_index=3,
     )
@@ -436,7 +468,30 @@ def test_reconcile_reports_states(session):
 # --------------------------------------------------------------------------- #
 # 7) Read-only status + no-secret guarantees
 # --------------------------------------------------------------------------- #
-def test_status_reports_onboarding_not_ready(session):
+def _patch_signer_custody(monkeypatch, view):
+    """Deterministically stub the live signer custody query (no network)."""
+    monkeypatch.setattr(
+        "app.onboarding.signer_custody.fetch_signer_custody_status",
+        lambda *, signer_base_url, **_: dict(view),
+    )
+
+
+_DURABLE_CUSTODY = {
+    "reachable": True,
+    "custody_health": "healthy",
+    "durable_enabled": True,
+    "volume_present": True,
+    "kek_present": True,
+    "encrypted_key_present": False,
+    "format_version": 1,
+    "storage_backend": "railway-volume-aesgcm-envelope/v1",
+    "kek_id": "deadbeef0000",
+    "key_fingerprints": [],
+}
+
+
+def test_status_reports_onboarding_not_ready(session, monkeypatch):
+    _patch_signer_custody(monkeypatch, _DURABLE_CUSTODY)
     _provision(session)
     service.associate_owner_wallet(
         session, agent_id=101, user_id=7, wallet_address=_WALLET,
@@ -456,17 +511,49 @@ def test_status_reports_onboarding_not_ready(session):
     # Honest "unverified" for facts not read on-chain here.
     assert snapshot["allowance"] == "unverified"
     assert snapshot["owner_wallet_address_masked"] == "0xabc0…0123"
-    # New honest §9 fields.
-    assert snapshot["signer_key_storage_durability"] == (
-        "EPHEMERAL_IN_PROCESS (durable custody deferred to Plan 6B)"
-    )
+    # §2: status now reflects the LIVE signer custody posture (durable).
+    assert snapshot["signer_key_storage_durability"].startswith("DURABLE_ENVELOPE")
+    assert snapshot["signer_custody"]["durable_enabled"] is True
+    assert snapshot["signer_custody"]["reachable"] is True
     assert snapshot["registration_prepared"] is False
     assert snapshot["registration_confirmed"] is False
     assert snapshot["usdg_allowance"] == "unverified"
     assert snapshot["approval_tx"] == "NONE"
-    assert snapshot["deposit_tx"] == "BLOCKED_SELECTOR_UNVERIFIED"
+    # §3: bridge-aware deposit posture — never the obsolete direct-contract selector.
+    assert "SELECTOR" not in snapshot["deposit_tx"]
+    assert "MAINNET_USDC" in snapshot["deposit_tx"]
     assert snapshot["lighter_collateral"] == "unverified"
     assert snapshot["faucet"] == "FAUCET_ACTION_REQUIRED"
+
+
+def test_status_reads_real_signer_custody(session, monkeypatch):
+    """§9(3): onboarding status passes through the live signer custody block."""
+    _patch_signer_custody(monkeypatch, _DURABLE_CUSTODY)
+    _provision(session)
+    snapshot = service.status(session, agent_id=101, environment="testnet")
+    sc = snapshot["signer_custody"]
+    assert sc["volume_present"] is True and sc["kek_present"] is True
+    assert sc["storage_backend"] == "railway-volume-aesgcm-envelope/v1"
+    # No secret material is ever surfaced.
+    dumped = json.dumps(snapshot)
+    for forbidden in ("wrapped_dek", "secret", "private", "ciphertext"):
+        assert forbidden not in dumped
+
+
+def test_status_fails_closed_when_signer_custody_unreachable(session, monkeypatch):
+    """§9(4): an unreachable signer custody makes status report a fail-closed posture."""
+    unreachable = {
+        "reachable": False, "custody_health": "unreachable", "durable_enabled": None,
+        "volume_present": None, "kek_present": None, "encrypted_key_present": None,
+        "format_version": None, "storage_backend": None, "kek_id": None,
+        "key_fingerprints": [],
+    }
+    _patch_signer_custody(monkeypatch, unreachable)
+    _provision(session)
+    snapshot = service.status(session, agent_id=101, environment="testnet")
+    assert snapshot["signer_custody"]["reachable"] is False
+    assert snapshot["signer_key_storage_durability"].startswith("UNREACHABLE")
+    assert snapshot["onboarding_ready"] is False
 
 
 def test_no_key_material_in_outputs_or_audit(session):

@@ -382,6 +382,8 @@ def readiness() -> dict[str, Any]:
         "kek_present": custody_state.kek_present,
         "kek_id": custody_state.kek_id,
         "encrypted_key_present": custody_state.encrypted_key_present,
+        # Public fingerprints only (sha256(public)[:16]); empty when no key exists.
+        "key_fingerprints": list(custody_state.key_fingerprints),
         "durable_enabled": custody.durable_custody_enabled(),
     }
 

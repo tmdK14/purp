@@ -160,9 +160,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unlimited", action="store_true")
 
     p = sub.add_parser(
-        "deposit-plan", parents=[common, env], help="Read-only deposit plan."
+        "deposit-plan", parents=[common, env], help="Read-only CCTP bridge deposit plan."
     )
-    p.add_argument("--amount-usdg", required=True)
+    p.add_argument("--amount-usdc", required=True)
+    p.add_argument("--source-chain", type=int, default=None)
+    p.add_argument("--owner-address", default=None)
+
+    p = sub.add_parser(
+        "privy-diagnostic",
+        parents=[common, env],
+        help="Read-only Privy owner-signing config diagnostic (values-free).",
+    )
 
     return parser
 
@@ -261,7 +269,20 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
     if command == "deposit-plan":
         return plans.deposit_plan(
             environment=args.environment,
-            amount_usdg=args.amount_usdg,
+            amount_usdc=args.amount_usdc,
+            source_chain_id=args.source_chain,
+            owner_source_address=args.owner_address,
+        )
+    if command == "privy-diagnostic":
+        from app.signer.privy.config import (
+            load_privy_config,
+            load_privy_owner_wallet_config,
+            privy_owner_diagnostic,
+        )
+
+        return privy_owner_diagnostic(
+            privy_config=load_privy_config(),
+            wallet_config=load_privy_owner_wallet_config(),
         )
     raise OnboardingError(f"unknown command {command!r}")  # pragma: no cover
 

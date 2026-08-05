@@ -181,15 +181,32 @@ def test_approval_plan_read_only(cli, capsys):
     )
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
+    # CCTP: no ZkLighter approve — no spender, no selector.
     assert payload["executable"] is False
-    assert payload["selector"] == "0x095ea7b3"
+    assert payload["classification"] == "NO_APPROVAL_REQUIRED_CCTP"
+    assert payload["selector"] is None
+    assert payload["spender"] is None
 
 
 def test_deposit_plan_over_cap_refused_exit_5(cli, capsys):
+    # Over-cap is rejected before any network call (amount validated first).
     rc = cli.main(
-        ["deposit-plan", "--operator-token", _TOKEN, "--amount-usdg", "51"]
+        ["deposit-plan", "--operator-token", _TOKEN, "--amount-usdc", "51"]
     )
     assert rc == 5
+
+
+def test_privy_diagnostic_read_only_values_free(cli, capsys):
+    rc = cli.main(["privy-diagnostic", "--operator-token", _TOKEN])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    # Only the five sanitized booleans; no Privy server wallet configured in tests.
+    assert set(payload.keys()) == {
+        "privy_app_configured", "server_authorization_configured",
+        "wallet_id_configured", "public_address_configured", "signing_adapter_available",
+    }
+    assert payload["signing_adapter_available"] is False
+    assert all(isinstance(v, bool) for v in payload.values())
 
 
 def test_associate_owner_wallet_happy_path_with_phrase(cli, capsys):

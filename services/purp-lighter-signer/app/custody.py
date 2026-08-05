@@ -183,6 +183,9 @@ class CustodyStatus:
     kek_present: bool
     kek_id: str | None
     encrypted_key_present: bool
+    # Public, non-secret fingerprints of any stored keys (sha256(public_key)[:16]).
+    # Empty when no key exists. NEVER a private key, ciphertext, DEK, or KEK.
+    key_fingerprints: tuple[str, ...] = ()
 
 
 class KeyStore(Protocol):
@@ -212,13 +215,15 @@ class EnvelopeKeyStore:
 
     # -- introspection ------------------------------------------------------ #
     def status(self) -> CustodyStatus:
+        fingerprints = _read_fingerprints(self._dir)
         return CustodyStatus(
             storage_backend=STORAGE_BACKEND,
             format_version=FORMAT_VERSION,
             volume_present=self._dir.is_dir(),
             kek_present=True,  # constructor already validated the KEK
             kek_id=self._kek.id,
-            encrypted_key_present=any(self._dir.glob("apikey-*.json")),
+            encrypted_key_present=bool(fingerprints),
+            key_fingerprints=fingerprints,
         )
 
     # -- read --------------------------------------------------------------- #
@@ -414,17 +419,36 @@ def custody_status() -> CustodyStatus:
         kek_id = _kek_id(kek_present_bytes)
     except CustodyError:
         kek_present = False
-    encrypted_key_present = False
+    fingerprints: tuple[str, ...] = ()
     if volume_present:
-        try:
-            encrypted_key_present = any(Path(custody_dir).glob("apikey-*.json"))
-        except OSError:
-            encrypted_key_present = False
+        fingerprints = _read_fingerprints(Path(custody_dir))
     return CustodyStatus(
         storage_backend=STORAGE_BACKEND,
         format_version=FORMAT_VERSION,
         volume_present=volume_present,
         kek_present=kek_present,
         kek_id=kek_id,
-        encrypted_key_present=encrypted_key_present,
+        encrypted_key_present=bool(fingerprints),
+        key_fingerprints=fingerprints,
     )
+
+
+def _read_fingerprints(directory: Path) -> tuple[str, ...]:
+    """Sorted, sanitized public fingerprints of any stored keys (never raises).
+
+    Reads ONLY the cleartext ``fingerprint`` field (``sha256(public_key)[:16]``)
+    from each record — never the ciphertext, wrapped DEK, KEK, or private key.
+    """
+    out: list[str] = []
+    try:
+        for path in sorted(directory.glob("apikey-*.json")):
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            fp = rec.get("fingerprint") if isinstance(rec, dict) else None
+            if isinstance(fp, str) and fp:
+                out.append(fp)
+    except OSError:
+        return ()
+    return tuple(out)
