@@ -31,6 +31,7 @@ from .config import (
     validate_database_config,
     validate_metrics_config,
     validate_privy_config,
+    validate_production_config,
 )
 from .database import get_session, init_db
 from .jobs.collect_snapshots import collect_once
@@ -127,6 +128,11 @@ async def lifespan(app: FastAPI):
     # Plan 6A: fail closed if Privy hybrid login is enabled without app id +
     # verification key (never accept unverifiable Privy tokens).
     validate_privy_config(settings)
+    # Plan 7 (mainnet pivot): fail closed on the production/mainnet boundary —
+    # production must select mainnet, use mainnet-only endpoints, carry no
+    # testnet confirmation phrase, not reuse the staging Privy wallet, and keep
+    # order submission disabled. No-op for development/staging/testnet.
+    validate_production_config(settings)
     assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless

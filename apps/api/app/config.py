@@ -217,6 +217,51 @@ class Settings(BaseSettings):
     # rejects an expired request (400).
     signer_request_ttl_ms: int = 15000
 
+    # ------------------------------------------------------------------
+    # Live-trading Plan 7 (mainnet pivot) — PRODUCTION configuration contract.
+    #
+    # These are NAMES-ONLY additions: every field defaults to an empty/inert
+    # value so existing development/staging/testnet flows and the 3000+ tests are
+    # completely unaffected. They only become required (and are cross-validated)
+    # when `environment == "production"`, which is enforced fail-closed by
+    # `validate_production_config` (called from app.main, NOT here, so `Settings()`
+    # construction stays lenient for tests — mirroring validate_database_config).
+    #
+    # No field here ever holds a real secret in the repo; secrets are supplied by
+    # the operator at deploy time via the env vars named below. The two Privy
+    # secret-bearing values are wrapped in SecretStr so they never appear in
+    # repr/logs/health output.
+    #   PURP_MAINNET_API_URL / PURP_MAINNET_WS_URL — the verified RH-Lighter
+    #     mainnet REST + WS endpoints (https://api.rh.lighter.xyz /
+    #     wss://api.rh.lighter.xyz/stream). Blank in non-production.
+    #   PURP_MAINNET_ACCOUNT_INDEX / PURP_MAINNET_API_KEY_INDEX — resolved after
+    #     mainnet account discovery + api-key slot discovery (Phase 5). -1 == the
+    #     honest "unresolved" sentinel; readiness reports UNKNOWN, never guesses.
+    mainnet_api_url: str = ""
+    mainnet_ws_url: str = ""
+    mainnet_account_index: int = -1
+    mainnet_api_key_index: int = -1
+
+    # Production Privy application (separate from the staging app). Public app id
+    # is safe; the app secret is a SecretStr. The authorization private key and
+    # its key id, plus the server-wallet id/address, live in the signer/privy
+    # boundary — named here for the config contract + production validation only.
+    #   PURP_PROD_PRIVY_APP_ID / PURP_PROD_PRIVY_APP_SECRET /
+    #   PURP_PROD_PRIVY_WALLET_ID / PURP_PROD_PRIVY_WALLET_ADDRESS
+    prod_privy_app_id: str = ""
+    prod_privy_app_secret: SecretStr = SecretStr("")
+    prod_privy_wallet_id: str = ""
+    prod_privy_wallet_address: str = ""
+
+    # Global submission + emergency-stop switches. Submission is DISABLED BY
+    # DEFAULT (fail closed); Phase 1 keeps it false and the production-readiness
+    # command asserts it. The emergency stop, when true, blocks new order
+    # submission and stops autonomous evaluation from emitting executable
+    # commands while preserving reconciliation + read-only data.
+    #   PURP_LIVE_SUBMISSION_ENABLED / PURP_EMERGENCY_STOP_ENABLED
+    live_submission_enabled: bool = False
+    emergency_stop_enabled: bool = False
+
     # Wallet-signature sessions. Nonces and opaque session-token hashes live in
     # the database; raw tokens are only returned once. The public mutation rate
     # limit is deliberately conservative and can be raised behind an API gateway.
@@ -830,6 +875,128 @@ def validate_privy_config(settings: "Settings") -> None:
             raise RuntimeError(
                 "privy_auth_enabled=true requires " + " and ".join(missing) + "."
             )
+
+
+# Public (non-secret) staging identifiers that must NEVER appear in a production
+# deployment. These are IDs/addresses, not credentials — safe to pin so the
+# production validator can fail closed if a staging Privy wallet is reused. The
+# staging server wallet was created in Plan 6A (see the session log).
+_STAGING_PRIVY_WALLET_ID = "vbiny9l26yv62moct73vsxe6"
+_STAGING_WALLET_ADDRESS = "0xd32b2aef6c3e61e28f91cc4d75140542607d7b35"  # lowercased
+# Substrings that mark a NON-mainnet (testnet/staging) endpoint or confirmation
+# phrase. Any of these in a production URL/phrase is a fail-closed misconfig.
+_TESTNET_URL_MARKERS = ("rh-testnet", "testnet", "staging")
+_TESTNET_PHRASE_MARKERS = ("TESTNET", "STAGING")
+# The verified RH-Lighter mainnet signing-domain chain id (Plan 7 facts).
+_MAINNET_SIGNING_CHAIN_ID = 466324
+
+
+def validate_production_config(settings: "Settings") -> None:
+    """Fail startup (Plan 7) if a PRODUCTION deployment is misconfigured.
+
+    Fail closed on the production/mainnet boundary. This runs only when the
+    deployment is production OR the venue is mainnet; development/staging/testnet
+    are completely unaffected (returns immediately). It lives here (called from
+    app.main) rather than in a model-validator so ``Settings()`` stays lenient
+    for tests — mirroring ``validate_database_config`` / ``validate_privy_config``.
+
+    Enforced when ``environment == 'production'`` and/or
+    ``lighter_environment == 'mainnet'``:
+
+    * **Binding** — production ⇔ mainnet. A production deployment must select the
+      mainnet venue, and the mainnet venue must only run in production. This
+      prevents production silently pointing at testnet, or mainnet leaking into
+      staging.
+    * **No testnet fallback** — the mainnet REST/WS URLs, the signer URL, and the
+      lighter base URL must not contain a testnet/staging marker.
+    * **No testnet confirmation phrase** — no ``PURP_*CONFIRM*`` env var may carry
+      a TESTNET/STAGING phrase in production.
+    * **No reused staging identity** — the production Privy wallet id/address must
+      not equal the known staging server wallet.
+    * **Required production variables present** — the mainnet REST + WS URLs and
+      the production Privy app id must be set (submission stays disabled; account
+      / api-key indices may still be the ``-1`` unresolved sentinel and are
+      reported UNKNOWN by production-readiness rather than blocking startup).
+    * **Submission disabled by default** — Phase 1 asserts submission is off; a
+      production deployment must not enable order submission implicitly.
+    """
+    is_production = settings.environment == "production"
+    is_mainnet = settings.lighter_environment == "mainnet"
+    if not (is_production or is_mainnet):
+        return
+
+    errors: list[str] = []
+
+    # Binding: production ⇔ mainnet.
+    if is_production and not is_mainnet:
+        errors.append(
+            "environment='production' requires lighter_environment='mainnet' "
+            "(set PURP_LIGHTER_ENVIRONMENT=mainnet)."
+        )
+    if is_mainnet and not is_production:
+        errors.append(
+            "lighter_environment='mainnet' is only permitted when "
+            "environment='production' (set PURP_ENVIRONMENT=production)."
+        )
+
+    # No testnet/staging markers in any live URL.
+    def _has_testnet_marker(value: str) -> bool:
+        low = (value or "").lower()
+        return any(m in low for m in _TESTNET_URL_MARKERS)
+
+    for field_name, url in (
+        ("PURP_MAINNET_API_URL", settings.mainnet_api_url),
+        ("PURP_MAINNET_WS_URL", settings.mainnet_ws_url),
+        ("PURP_SIGNER_BASE_URL", settings.signer_base_url),
+    ):
+        if url and _has_testnet_marker(url):
+            errors.append(
+                f"{field_name} contains a testnet/staging marker ({url!r}); a "
+                "production deployment must use mainnet endpoints only."
+            )
+
+    # No testnet confirmation phrase anywhere in the environment.
+    for env_name, env_val in os.environ.items():
+        if "CONFIRM" in env_name.upper() and any(
+            marker in (env_val or "").upper() for marker in _TESTNET_PHRASE_MARKERS
+        ):
+            errors.append(
+                f"{env_name} carries a TESTNET/STAGING confirmation phrase; "
+                "production must not reuse testnet confirmation phrases."
+            )
+
+    # No reused staging Privy identity.
+    if settings.prod_privy_wallet_id == _STAGING_PRIVY_WALLET_ID:
+        errors.append(
+            "prod_privy_wallet_id reuses the known STAGING server wallet id; "
+            "a distinct production Privy wallet is required."
+        )
+    if (settings.prod_privy_wallet_address or "").lower() == _STAGING_WALLET_ADDRESS:
+        errors.append(
+            "prod_privy_wallet_address reuses the known STAGING wallet address; "
+            "a distinct production Privy wallet is required."
+        )
+
+    # Required production variables (structure, not secret values).
+    if not settings.mainnet_api_url:
+        errors.append("PURP_MAINNET_API_URL is required in production.")
+    if not settings.mainnet_ws_url:
+        errors.append("PURP_MAINNET_WS_URL is required in production.")
+    if not settings.prod_privy_app_id:
+        errors.append("PURP_PROD_PRIVY_APP_ID is required in production.")
+
+    # Submission disabled by default (Phase 1 invariant).
+    if settings.live_submission_enabled:
+        errors.append(
+            "live_submission_enabled must be false in Phase 1; order submission "
+            "is enabled only behind a separate, explicit production approval."
+        )
+
+    if errors:
+        raise RuntimeError(
+            "production configuration is invalid (fail closed):\n  - "
+            + "\n  - ".join(errors)
+        )
 
 
 settings = Settings()
