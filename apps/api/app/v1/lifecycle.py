@@ -183,6 +183,15 @@ def create_agent_aggregate(
         if vault_capacity < 0:
             raise LifecycleValidationError("vault capacity must be nonnegative")
         user = get_or_create_user(session, principal.address)
+        # Plan 7 Phase 2: a service principal must not create a public marketplace
+        # agent through the human endpoint (defense in depth atop auth, which
+        # already refuses service principals a session).
+        if request.identity.visibility == "public" and getattr(
+            user, "is_service_principal", False
+        ):
+            raise LifecycleValidationError(
+                "service principals cannot create public marketplace agents"
+            )
         published_at = _now() if request.identity.visibility == "public" else None
         agent = StrategyAgent(
             owner_address=principal.address,
@@ -289,6 +298,12 @@ def edit_agent(
             ).first()
             if duplicate is not None:
                 raise LifecycleValidationError("agent slug already exists")
+        # Plan 7 Phase 2: an archived agent cannot be made public without first
+        # being restored (fail closed — never silently republish a dead agent).
+        if payload.get("visibility") == "public" and agent.status == "archived":
+            raise LifecycleValidationError(
+                "archived agent cannot be made public; restore it first"
+            )
         before = _dump(agent)
         for field, value in payload.items():
             setattr(agent, field, value.upper() if field == "ticker" else value)
