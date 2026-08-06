@@ -13,7 +13,7 @@ Pinned in code: [`apps/api/app/venues/lighter/mainnet_facts.py`](../../apps/api/
 | Fact | Value | Source | Conf |
 |---|---|---|---|
 | API base URL | `https://api.rh.lighter.xyz` | SDK 1.1.2 `endpoint_profiles.py` ROBINHOOD; live 200 | HIGH |
-| WebSocket URL | `wss://api.rh.lighter.xyz/stream` | SDK 1.1.2 `endpoint_profiles.py` | HIGH (WS not live-tested — HTTP-only research) |
+| WebSocket URL | `wss://api.rh.lighter.xyz/stream` | SDK 1.1.2 `endpoint_profiles.py`; **live probe 2026-08-06** | HIGH (**VERIFIED**) |
 | Signing-domain chain id | **466324** | `endpoint_profiles.py`; `signer_client.py` (`466324 if "api.rh.lighter" in url`) | HIGH |
 | L1 deposit network | "Robinhood Mainnet" **chain_id 4663** | `/api/v1/deposit/networks` | HIGH |
 | zk/L2 contract (`/info`) | `0x94bAB9693Ba2f6358507eFfcbd372b0660AFfF9d` | live `/info` | MED (deployment chain + ABI not asserted) |
@@ -36,14 +36,23 @@ Pinned in code: [`apps/api/app/venues/lighter/mainnet_facts.py`](../../apps/api/
 | Fee schedule | all markets currently `taker_fee`/`maker_fee` `0.0000` (`is_*_fee_enabled: true` → toggleable); perps `liquidation_fee 1.0000` | live | HIGH |
 | Rate limits | no `X-RateLimit-*`/`Retry-After` headers surfaced (CloudFront-fronted) | live header dump | MED |
 
+## WebSocket verification (VERIFIED — read-only, no auth)
+
+Bounded read-only probe of `wss://api.rh.lighter.xyz/stream` on 2026-08-06:
+- On connect → `{"type":"connected","session_id":…}`.
+- Subscribe format → `{"type":"subscribe","channel":"<name>/<id|all>"}`:
+  - `order_book/1` → channel `order_book:1` (asks/bids parsed OK)
+  - `market_stats/all` → channel `market_stats:all` (index/mark/funding parsed OK)
+- No authentication or signing required for public market-data channels; reconnect
+  kept bounded in the adapter. Pinned in `mainnet_facts.WS_*`.
+
 ## Unresolved facts (honest gaps — never guessed)
 
-1. Numeric L2 `tx_type` codes (CreateOrder/ChangePubKey/Withdraw) — compiled Go signer binary only.
-2. L1 deposit contract `deposit()` ABI / method signature — needs docs.lighter.xyz or on-chain ABI.
-3. Deployment chain of the `/info` contract vs the 4663 (L1 deposit) / 466324 (L2 signing) ids.
-4. Numeric API rate limits — undocumented in response headers.
-5. WebSocket `/stream` — not live-verified (read-only HTTP research only).
-6. Owner mainnet `account_index` / `api_key_index` — resolved only in Phase 5 discovery.
+1. Numeric L2 `tx_type` codes (CreateOrder/ChangePubKey/Withdraw) — compiled Go signer binary only. **UNRESOLVED.**
+2. L1 deposit contract `deposit()` ABI / method signature — needs docs.lighter.xyz or on-chain ABI. **UNRESOLVED.**
+3. Deployment chain of the `/info` contract vs the 4663 (L1 deposit) / 466324 (L2 signing) ids. **UNRESOLVED.**
+4. Numeric API rate limits — undocumented in response headers. **UNRESOLVED.**
+5. Owner mainnet `account_index` / `api_key_index` — resolved only in Phase 5 discovery. **UNRESOLVED.**
 
 **Correctness trap:** any code reusing the SDK `ASSET_ID_USDC` name for mainnet
 collateral is wrong — asset 3 is **USDG**.

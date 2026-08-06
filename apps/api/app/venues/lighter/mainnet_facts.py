@@ -75,6 +75,18 @@ ENDPOINT_PATHS: dict[str, str] = {
 }
 
 # --- Order semantics (verbatim from SDK 1.1.2 signer_client.py) --------------
+# --- WebSocket (VERIFIED live 2026-08-06, read-only, no auth) ----------------
+# Bounded read-only probe of wss://api.rh.lighter.xyz/stream succeeded:
+#   on connect -> {"type":"connected","session_id":...}
+#   subscribe  -> {"type":"subscribe","channel":"<name>/<id|all>"}
+#     e.g. "order_book/1"      -> channel "order_book:1"  (asks/bids)
+#          "market_stats/all"  -> channel "market_stats:all" (index/mark/funding)
+# No authentication or signing is required for public market-data channels.
+WS_VERIFIED = True
+WS_CONNECT_EVENT_TYPE = "connected"
+WS_SUBSCRIBE_FORMAT = '{"type":"subscribe","channel":"<name>/<id|all>"}'
+WS_PUBLIC_CHANNELS = ("order_book/<market_id>", "market_stats/all")
+
 ORDER_TYPES: dict[str, int] = {
     "LIMIT": 0, "MARKET": 1, "STOP_LOSS": 2, "STOP_LOSS_LIMIT": 3,
     "TAKE_PROFIT": 4, "TAKE_PROFIT_LIMIT": 5, "TWAP": 6,
@@ -90,7 +102,6 @@ UNRESOLVED_FACTS: tuple[str, ...] = (
     "L1 deposit contract deposit() ABI / method signature (docs/on-chain needed)",
     "relationship of INFO_CONTRACT_ADDRESS deployment chain vs 4663/466324",
     "numeric API rate limits (no X-RateLimit-* headers surfaced)",
-    "WebSocket /stream not live-verified (read-only HTTP research only)",
     "mainnet account_index / api_key_index for the owner (Phase 5 discovery)",
 )
 

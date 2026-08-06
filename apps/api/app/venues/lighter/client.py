@@ -35,8 +35,14 @@ class LighterReadClient:
         *,
         params: dict[str, Any] | None = None,
         auth_token: str | None = None,
+        api_prefix: bool = True,
     ) -> dict:
-        url = f"{self._base_url}/api/v1/{path.lstrip('/')}"
+        # Most reads live under /api/v1/; a few (e.g. /info) do not. api_prefix
+        # is opt-out so callers stay explicit and no endpoint is ever guessed.
+        if api_prefix:
+            url = f"{self._base_url}/api/v1/{path.lstrip('/')}"
+        else:
+            url = f"{self._base_url}/{path.lstrip('/')}"
         headers = {"Authorization": auth_token} if auth_token else None
         try:
             response = await self._http.get(url, params=params, headers=headers)

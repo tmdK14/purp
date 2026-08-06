@@ -44,11 +44,12 @@ build provenance.
 | Environment model + production validation | **done, tested** |
 | Mainnet facts verification + pinned module | **done, tested** |
 | Production configuration contract + docs | **done** |
-| Mainnet read-only adapter (trades/funding/markets extensions, env-labelled, no fallback) | **planned** — extends existing `read_gateway.py` / `LighterReadClient` |
-| `production-readiness` command | **planned** — template + check list defined above |
-| Production emergency stop | **planned** — extends the existing 4-layer disabled-by-default gate + halt triggers |
-| Frontend Phase 1 (env badge, mainnet read-only config, honest disabled state) | **planned** — exact insertion points captured (`mode-badge.tsx`, `explore-filters.tsx:38`, `accounting-state.ts`) |
-| Full Phase 1 completion suite | **not yet run end-to-end** |
+| Mainnet read-only adapter (`mainnet_adapter.py`; markets/orderbook/trades/funding/account/balances/positions/orders/fills/apikeys; env-labelled `PRODUCTION`; bounded retries+jitter; no testnet fallback; no mutation) | **done, tested** |
+| WebSocket read path | **VERIFIED** (live probe; subscribe format pinned in `mainnet_facts.WS_*`) |
+| `production-readiness` command (`ops/production_readiness.py` + `scripts/production_ctl.py`; 25 checks; UNKNOWN never→PASS) | **done, tested** |
+| Production emergency stop (`halt/production_emergency_stop.py` + dispatch guard + `production_ctl` status/activate/clear-plan) | **done, tested** |
+| Frontend Phase 1 (env/network badge, mainnet read-only config, honest disabled state) | see report — `purp-app` branch |
+| Full Phase 1 completion suite | run once at end of the continuation |
 
 ## Invariants held
 
