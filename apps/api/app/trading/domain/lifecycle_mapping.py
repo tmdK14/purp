@@ -17,6 +17,10 @@ from .states import AgentState
 # Normalized, frontend-facing lifecycle vocabulary (Phase 2 §3 onboarding status).
 DRAFT = "DRAFT"
 AWAITING_ACCOUNT = "AWAITING_ACCOUNT"
+# Derived onboarding step between account and registration: an account index
+# exists but no api-key slot has been generated/registered yet. Not a persisted
+# AgentState — computed here from discovery input.
+AWAITING_API_KEY = "AWAITING_API_KEY"
 AWAITING_REGISTRATION = "AWAITING_REGISTRATION"
 AWAITING_FUNDING = "AWAITING_FUNDING"
 READY = "READY"
@@ -27,8 +31,8 @@ ARCHIVED = "ARCHIVED"
 BLOCKED = "BLOCKED"
 
 NORMALIZED_LIFECYCLES = frozenset({
-    DRAFT, AWAITING_ACCOUNT, AWAITING_REGISTRATION, AWAITING_FUNDING,
-    READY, ACTIVE, PAUSED, HALTED, ARCHIVED, BLOCKED,
+    DRAFT, AWAITING_ACCOUNT, AWAITING_API_KEY, AWAITING_REGISTRATION,
+    AWAITING_FUNDING, READY, ACTIVE, PAUSED, HALTED, ARCHIVED, BLOCKED,
 })
 
 # Execution AgentState -> normalized lifecycle (when a LiveAgent exists).
@@ -77,6 +81,7 @@ def normalize_lifecycle(
     agent_status: str,
     live_state: str | None,
     submission_enabled: bool = False,
+    has_api_key: bool | None = None,
 ) -> NormalizedLifecycle:
     """Deterministically map (marketplace status, execution state) -> normalized.
 
@@ -110,10 +115,15 @@ def normalize_lifecycle(
 
     mapped = _STATE_MAP[state]
 
+    # Refinement: in the registration-waiting state, if discovery shows no api-key
+    # slot yet, surface the finer AWAITING_API_KEY step.
+    if mapped == AWAITING_REGISTRATION and has_api_key is False:
+        mapped = AWAITING_API_KEY
+
     # Coherence: an archived marketplace record must not present as running.
     if status == "archived" and mapped in {ACTIVE, PAUSED, READY,
-                                           AWAITING_ACCOUNT, AWAITING_REGISTRATION,
-                                           AWAITING_FUNDING}:
+                                           AWAITING_ACCOUNT, AWAITING_API_KEY,
+                                           AWAITING_REGISTRATION, AWAITING_FUNDING}:
         return NormalizedLifecycle(
             lifecycle=BLOCKED, blocker="archived_record_with_live_state",
             execution_enabled=False, source_status=status, source_state=live_state,
@@ -128,6 +138,6 @@ def normalize_lifecycle(
 
 __all__ = [
     "NormalizedLifecycle", "normalize_lifecycle", "NORMALIZED_LIFECYCLES",
-    "DRAFT", "AWAITING_ACCOUNT", "AWAITING_REGISTRATION", "AWAITING_FUNDING",
-    "READY", "ACTIVE", "PAUSED", "HALTED", "ARCHIVED", "BLOCKED",
+    "DRAFT", "AWAITING_ACCOUNT", "AWAITING_API_KEY", "AWAITING_REGISTRATION",
+    "AWAITING_FUNDING", "READY", "ACTIVE", "PAUSED", "HALTED", "ARCHIVED", "BLOCKED",
 ]

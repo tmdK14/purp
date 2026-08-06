@@ -1,0 +1,275 @@
+"""Admin-only, read-only, paginated inspection endpoints (Plan 7 Phase 2).
+
+Every endpoint requires an admin principal (machine or human) via
+``require_admin_principal`` — a non-admin never reaches the handler. Responses
+are typed and sanitized: no secret material, no private keys, no signatures, no
+signer token, no KEK; wallet addresses are masked by default. Subsystems that do
+not yet exist in this phase return an explicit "Not available in the current
+phase" marker rather than fabricated data.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+from sqlmodel import Session, func, select
+
+from ..database import get_session
+from ..models import AuditEvent, StrategyAgent
+from ..onboarding.service import mask_address
+from ..trading.domain.lifecycle_mapping import normalize_lifecycle
+from ..trading.models.live_agent import LiveAgent
+from .admin_auth import AdminPrincipal, require_admin_principal
+from .models import AgentPrivyWallet, User
+
+admin_read_router = APIRouter(prefix="/v1/admin", tags=["admin-read"])
+
+_MAX_LIMIT = 200
+_NOT_AVAILABLE = "Not available in the current phase"
+
+
+class Page(BaseModel):
+    items: list[Any]
+    total: int
+    limit: int
+    offset: int
+
+
+def _bounds(limit: int, offset: int) -> tuple[int, int]:
+    return max(1, min(limit, _MAX_LIMIT)), max(0, offset)
+
+
+def _count(session: Session, model) -> int:
+    return int(session.exec(select(func.count()).select_from(model)).one())
+
+
+# --------------------------------------------------------------------------- #
+# Principals / users / service principals
+# --------------------------------------------------------------------------- #
+class PrincipalOut(BaseModel):
+    id: int
+    principal_type: str
+    is_service_principal: bool
+    service_label: str
+    service_environment: str
+    wallet_masked: str
+
+
+@admin_read_router.get("/principals", response_model=Page)
+def list_principals(
+    principal_type: Optional[str] = Query(default=None, pattern="^(HUMAN|SERVICE)$"),
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    limit, offset = _bounds(limit, offset)
+    stmt = select(User)
+    if principal_type:
+        stmt = stmt.where(User.principal_type == principal_type)
+    total = int(session.exec(
+        select(func.count()).select_from(stmt.subquery())
+    ).one())
+    rows = session.exec(stmt.order_by(User.id).offset(offset).limit(limit)).all()
+    items = [
+        PrincipalOut(
+            id=u.id,
+            principal_type=getattr(u, "principal_type", "HUMAN"),
+            is_service_principal=bool(getattr(u, "is_service_principal", False)),
+            service_label=getattr(u, "service_label", "") or "",
+            service_environment=getattr(u, "service_environment", "") or "",
+            wallet_masked=mask_address(u.wallet_address),
+        ).model_dump()
+        for u in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+# --------------------------------------------------------------------------- #
+# Wallet bindings / ownership type
+# --------------------------------------------------------------------------- #
+class WalletOut(BaseModel):
+    id: int
+    ownership_type: str
+    wallet_masked: str
+    environment: str
+    status: str
+    has_privy_user: bool
+    agent_id: Optional[int]
+    authorization_key_fingerprint: Optional[str]
+
+
+@admin_read_router.get("/wallets", response_model=Page)
+def list_wallets(
+    ownership_type: Optional[str] = Query(
+        default=None, pattern="^(USER_CONTROLLED|APPLICATION_CONTROLLED)$"
+    ),
+    environment: Optional[str] = Query(default=None, pattern="^(testnet|mainnet)$"),
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    limit, offset = _bounds(limit, offset)
+    stmt = select(AgentPrivyWallet)
+    if ownership_type:
+        stmt = stmt.where(AgentPrivyWallet.ownership_type == ownership_type)
+    if environment:
+        stmt = stmt.where(AgentPrivyWallet.environment == environment)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
+    rows = session.exec(
+        stmt.order_by(AgentPrivyWallet.id).offset(offset).limit(limit)
+    ).all()
+    items = [
+        WalletOut(
+            id=w.id,
+            ownership_type=getattr(w, "ownership_type", "USER_CONTROLLED"),
+            wallet_masked=mask_address(w.wallet_address),
+            environment=w.environment,
+            status=w.status,
+            has_privy_user=getattr(w, "privy_user_id", None) is not None,
+            agent_id=getattr(w, "agent_id", None),
+            # A fingerprint is a non-reversible hash, never the key itself.
+            authorization_key_fingerprint=getattr(
+                w, "authorization_key_fingerprint", None
+            ),
+        ).model_dump()
+        for w in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+# --------------------------------------------------------------------------- #
+# Agents + normalized lifecycle + visibility
+# --------------------------------------------------------------------------- #
+class AdminAgentOut(BaseModel):
+    id: int
+    name: str
+    ticker: str
+    visibility: str
+    marketplace_status: str
+    lifecycle: str
+    lifecycle_blocker: Optional[str]
+    environment: Optional[str]
+    account_index: Optional[int]
+    api_key_index: Optional[int]
+    registration_state: str
+    collateral_readiness: str
+    execution_enabled: bool
+
+
+@admin_read_router.get("/agents", response_model=Page)
+def list_agents(
+    visibility: Optional[str] = Query(
+        default=None, pattern="^(public|private|unlisted)$"
+    ),
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    limit, offset = _bounds(limit, offset)
+    stmt = select(StrategyAgent)
+    if visibility:
+        stmt = stmt.where(StrategyAgent.visibility == visibility)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
+    rows = session.exec(
+        stmt.order_by(StrategyAgent.id).offset(offset).limit(limit)
+    ).all()
+    items: list[dict] = []
+    for a in rows:
+        live = session.exec(
+            select(LiveAgent).where(LiveAgent.agent_id == a.id)
+        ).first()
+        live_state = live.state if live is not None else None
+        norm = normalize_lifecycle(agent_status=a.status, live_state=live_state)
+        items.append(
+            AdminAgentOut(
+                id=a.id,
+                name=a.name,
+                ticker=a.ticker,
+                visibility=a.visibility,
+                marketplace_status=a.status,
+                lifecycle=norm.lifecycle,
+                lifecycle_blocker=norm.blocker,
+                environment=(live.environment if live else None),
+                account_index=(live.venue_account_index if live else None),
+                api_key_index=(live.venue_api_key_index if live else None),
+                # Registration + collateral readiness come from Phase 5 onboarding;
+                # not yet wired -> honest unavailable rather than a fabricated value.
+                registration_state=_NOT_AVAILABLE,
+                collateral_readiness=_NOT_AVAILABLE,
+                execution_enabled=norm.execution_enabled,
+            ).model_dump()
+        )
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+# --------------------------------------------------------------------------- #
+# Sanitized audit events
+# --------------------------------------------------------------------------- #
+class AuditOut(BaseModel):
+    id: int
+    action: str
+    resource_type: str
+    resource_id: str
+    actor_masked: str
+    created_at: Optional[str]
+
+
+@admin_read_router.get("/audit-events", response_model=Page)
+def list_audit_events(
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    limit, offset = _bounds(limit, offset)
+    total = _count(session, AuditEvent)
+    rows = session.exec(
+        select(AuditEvent).order_by(AuditEvent.id.desc()).offset(offset).limit(limit)
+    ).all()
+    items = [
+        AuditOut(
+            id=e.id,
+            action=e.action,
+            resource_type=e.resource_type,
+            resource_id=str(getattr(e, "resource_id", "") or ""),
+            # Actor is a wallet address / label — mask it; never expose before/after
+            # payloads here (they may contain user data).
+            actor_masked=mask_address(getattr(e, "actor_id", "")),
+            created_at=str(getattr(e, "created_at", "") or ""),
+        ).model_dump()
+        for e in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+# --------------------------------------------------------------------------- #
+# Subsystem availability (honest, no fabricated data)
+# --------------------------------------------------------------------------- #
+class SubsystemStatus(BaseModel):
+    subsystem: str
+    available: bool
+    detail: str
+
+
+@admin_read_router.get("/subsystems", response_model=list[SubsystemStatus])
+def subsystem_availability(
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> list[SubsystemStatus]:
+    live_agents = _count(session, LiveAgent)
+    return [
+        SubsystemStatus(subsystem="live_agents", available=True,
+                        detail=f"{live_agents} row(s)"),
+        SubsystemStatus(subsystem="vault_summary", available=False, detail=_NOT_AVAILABLE),
+        SubsystemStatus(subsystem="recent_orders", available=False, detail=_NOT_AVAILABLE),
+        SubsystemStatus(subsystem="reconciliation", available=False, detail=_NOT_AVAILABLE),
+        SubsystemStatus(subsystem="risk_halts", available=False, detail=_NOT_AVAILABLE),
+        SubsystemStatus(subsystem="fee_summary", available=False, detail=_NOT_AVAILABLE),
+    ]
+
+
+__all__ = ["admin_read_router"]

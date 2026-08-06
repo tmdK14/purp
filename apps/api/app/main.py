@@ -831,6 +831,8 @@ app.include_router(routes_marketplace.router)
 app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)
 app.include_router(v1_admin_routes.admin_controls_router)
+from .v1.admin_read_routes import admin_read_router as _admin_read_router  # noqa: E402
+app.include_router(_admin_read_router)
 app.include_router(v1_admin_login.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)

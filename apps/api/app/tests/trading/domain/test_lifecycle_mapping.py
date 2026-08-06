@@ -94,3 +94,20 @@ def test_active_execution_disabled_unless_submission_enabled():
         agent_status="live", live_state=AgentState.ACTIVE.value, submission_enabled=True
     )
     assert on.execution_enabled is True
+
+
+def test_awaiting_api_key_derived_from_discovery():
+    from app.trading.domain.lifecycle_mapping import AWAITING_API_KEY, AWAITING_REGISTRATION
+    from app.trading.domain.states import AgentState
+    # account exists, registration-waiting, but no api-key slot -> AWAITING_API_KEY
+    out = normalize_lifecycle(
+        agent_status="draft", live_state=AgentState.AWAITING_REGISTRATION.value,
+        has_api_key=False,
+    )
+    assert out.lifecycle == AWAITING_API_KEY
+    # with an api-key present -> stays AWAITING_REGISTRATION
+    out2 = normalize_lifecycle(
+        agent_status="draft", live_state=AgentState.AWAITING_REGISTRATION.value,
+        has_api_key=True,
+    )
+    assert out2.lifecycle == AWAITING_REGISTRATION
