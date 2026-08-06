@@ -176,7 +176,10 @@ def _check_clause(engine, name: str) -> str:
 
 def _single_head(db_url: str) -> None:
     heads = _alembic(db_url, "heads")
-    assert NEW_REVISION in heads.stdout and heads.stdout.count("(head)") == 1, heads.stdout
+    # Exactly one head — a linear migration chain. NEW_REVISION need not BE the
+    # head: additive revisions stacked on top of it (e.g. svcprincipalown1) are
+    # expected and keep the chain single-headed.
+    assert heads.stdout.count("(head)") == 1, heads.stdout
     check = _alembic(db_url, "check", expect_ok=False)
     assert check.returncode == 0, check.stdout + check.stderr
 
