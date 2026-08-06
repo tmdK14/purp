@@ -288,3 +288,26 @@ def test_associate_server_wallet_requires_confirm_exit_6(cli, capsys):
         "--service-principal-id", "1", "--idempotency-key", "assoc-cli-1",
     ])
     assert rc == 6
+
+
+def test_create_service_owner_requires_prepared_hash_exit_6(cli, capsys):
+    rc = cli.main([
+        "create-service-owner", "--operator-token", _TOKEN, "--environment", "testnet",
+        "--idempotency-key", "svc-cli-h", "--confirm", "--confirm-phrase",
+        "CONFIRM-TESTNET-STAGING", "--approve",
+    ])
+    assert rc == 6
+    assert "prepared-command-hash" in capsys.readouterr().out
+
+
+def test_associate_server_wallet_requires_expires_at_exit_6(cli, capsys):
+    rc = cli.main([
+        "associate-server-wallet", "--operator-token", _TOKEN, "--environment", "testnet",
+        "--privy-wallet-id", "vbiny9l26yv62moct73vsxe6",
+        "--wallet-address", "0xD32b2AEF6c3e61e28f91CC4D75140542607D7b35",
+        "--service-principal-id", "1", "--idempotency-key", "assoc-cli-h",
+        "--confirm", "--confirm-phrase", "CONFIRM-TESTNET-STAGING", "--approve",
+        "--prepared-command-hash", "abc",
+    ])
+    assert rc == 6
+    assert "expires-at" in capsys.readouterr().out

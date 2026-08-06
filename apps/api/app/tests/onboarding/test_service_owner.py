@@ -49,19 +49,26 @@ def _account_present(url, timeout):
     return {"status_code": 200, "json": {"code": 200, "accounts": [{"account_index": 7}]}}
 
 
-def _service_owner(session) -> int:
+def _service_owner(session, *, idem="svc-1") -> int:
+    pv = so.service_owner_creation_preview(environment="testnet", idempotency_key=idem)
     r = so.create_service_owner(
-        session, environment="testnet", idempotency_key="svc-1",
+        session, environment="testnet", idempotency_key=idem,
         confirm_phrase=_phrase(), approved=True,
+        prepared_command_hash=pv["prepared_command_hash"], expires_at=pv["expires_at"],
     )
     return r["service_principal_id"]
 
 
 def _associate(session, spid, *, idem="a-1"):
+    pv = so.server_wallet_association_preview(
+        environment="testnet", privy_wallet_id=_PRIVY_WALLET, wallet_address=_WALLET,
+        service_principal_id=spid, idempotency_key=idem,
+    )
     return so.associate_server_wallet(
         session, environment="testnet", privy_wallet_id=_PRIVY_WALLET,
         wallet_address=_WALLET, service_principal_id=spid, idempotency_key=idem,
         confirm_phrase=_phrase(), approved=True,
+        prepared_command_hash=pv["prepared_command_hash"], expires_at=pv["expires_at"],
     )
 
 

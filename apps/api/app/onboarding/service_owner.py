@@ -17,6 +17,8 @@ audited. No private key / seed / mnemonic is ever accepted, stored, or returned.
 from __future__ import annotations
 
 import hashlib
+import hmac
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
@@ -61,6 +63,94 @@ def _assert_testnet(environment: str) -> None:
 
 def _expiry() -> str:
     return (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+
+
+# --------------------------------------------------------------------------- #
+# Prepared-command-hash binding (canonical, deterministic, no secrets)
+# --------------------------------------------------------------------------- #
+def _canonical_hash(payload: dict[str, Any]) -> str:
+    """Deterministic sha256 over canonical JSON (sorted keys, tight separators).
+
+    The payload carries ONLY the fields that can affect the mutation + the expiry
+    — never a secret, private key, KEK, or credential value."""
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+
+
+def _service_owner_intent(
+    *, environment: str, label: str, idempotency_key: Optional[str]
+) -> dict[str, Any]:
+    """The canonical mutation intent for create-service-owner (no secrets)."""
+    return {
+        "action": SERVICE_OWNER_CREATE_ACTION,
+        "environment": environment,
+        "principal_type": "SERVICE",
+        "service_label": label,
+        "service_environment": environment,
+        "can_login": False,
+        "expected_rows": ["users (principal_type=SERVICE, is_service_principal=true)"],
+        "idempotency_key": idempotency_key,
+    }
+
+
+def _association_intent(
+    *,
+    environment: str,
+    service_principal_id: Optional[int],
+    privy_wallet_id: str,
+    wallet_address: str,
+    idempotency_key: Optional[str],
+) -> dict[str, Any]:
+    """The canonical mutation intent for associate-server-wallet.
+
+    The COMPLETE public wallet address, the Privy wallet id, and the NON-secret
+    authorization-key fingerprint are bound — never a private key/credential."""
+    return {
+        "action": SERVER_WALLET_ASSOCIATE_ACTION,
+        "environment": environment,
+        "service_principal_id": service_principal_id,
+        "ownership_type": "APPLICATION_CONTROLLED",
+        "wallet_address": normalize_wallet_address(wallet_address),
+        "privy_wallet_id": privy_wallet_id,
+        "authorization_key_fingerprint": _auth_key_fingerprint(),
+        "expected_rows": [
+            "agent_privy_wallets (ownership_type=APPLICATION_CONTROLLED, "
+            "privy_user_id=NULL, agent_id=NULL, status=ACTIVE)"
+        ],
+        "idempotency_key": idempotency_key,
+    }
+
+
+def _verify_prepared_hash(
+    *, intent: dict[str, Any], prepared_command_hash: object, expires_at: object
+) -> None:
+    """Rebuild the canonical hash from CURRENT intent + expiry, timing-safe compare.
+
+    Rejects a missing hash/expiry, an expired preview, and any mismatch (changed
+    params, a hash for another action/environment, or a replay with changed
+    parameters). The client-supplied hash is NEVER trusted — the payload is
+    reconstructed here from current inputs + database state."""
+    if not prepared_command_hash or not expires_at:
+        raise OnboardingError(
+            "prepared_command_hash and expires_at are required for this mutation"
+        )
+    try:
+        exp = datetime.fromisoformat(str(expires_at))
+    except ValueError:
+        raise OnboardingError("expires_at is not a valid ISO-8601 timestamp") from None
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) > exp:
+        raise OnboardingError("prepared preview expired (re-run the *-plan command)")
+    recomputed = _canonical_hash({**intent, "expires_at": str(expires_at)})
+    if not hmac.compare_digest(recomputed, str(prepared_command_hash)):
+        raise OnboardingError(
+            "prepared_command_hash mismatch (changed params, wrong action/environment, "
+            "or replay); re-run the *-plan command"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -179,20 +269,29 @@ def service_owner_creation_preview(
     *, environment: str, label: str = "Purp Staging Operator", idempotency_key: Optional[str] = None
 ) -> dict[str, Any]:
     _assert_testnet(environment)
+    expires_at = _expiry()
+    intent = _service_owner_intent(
+        environment=environment, label=label, idempotency_key=idempotency_key
+    )
+    prepared_command_hash = _canonical_hash({**intent, "expires_at": expires_at})
     return {
         "action": SERVICE_OWNER_CREATE_ACTION,
         "environment": environment,
         "principal_type": "SERVICE",
         "service_label": label,
+        "service_environment": environment,
         "can_login": False,
         "receives_frontend_sessions": False,
-        "expected_rows": ["users (principal_type=SERVICE, is_service_principal=true)"],
+        "expected_rows": intent["expected_rows"],
         "idempotency_key": idempotency_key or "REQUIRED_AT_EXECUTION",
-        "expiry_utc": _expiry(),
+        "prepared_command_hash": prepared_command_hash,
+        "expires_at": expires_at,
+        "expiry_utc": expires_at,
         "executable": False,
         "requires_to_execute": (
             "create-service-owner --confirm --confirm-phrase CONFIRM-TESTNET-STAGING "
-            "--approve --idempotency-key <key>"
+            "--approve --idempotency-key <key> --prepared-command-hash <hash> "
+            "--expires-at <expires_at>"
         ),
         "mutation": False,
         "submission_enabled": False,
@@ -216,13 +315,16 @@ def create_service_owner(
     label: str = "Purp Staging Operator",
     confirm_phrase: object = None,
     approved: bool = False,
+    prepared_command_hash: object = None,
+    expires_at: object = None,
 ) -> dict[str, Any]:
     """Create ONE non-human ``SERVICE`` staging operator principal (gated).
 
     Fail-closed order: testnet-only, key/seed refusal, explicit ``approved``,
-    exact ``confirm_phrase``. Idempotent per key AND per label (a prior service
-    principal is replayed, never duplicated). The principal cannot authenticate
-    (``is_service_principal`` + non-signable synthetic address + the auth guard).
+    exact ``confirm_phrase``, non-expired matching ``prepared_command_hash``.
+    Idempotent per key AND per label (a prior service principal is replayed,
+    never duplicated). The principal cannot authenticate (``is_service_principal``
+    + non-signable synthetic address + the auth guard).
     """
     _assert_testnet(environment)
     if not idempotency_key or not str(idempotency_key).strip():
@@ -233,6 +335,15 @@ def create_service_owner(
     if not approved:
         raise OnboardingError("service-owner creation requires explicit --approve")
     _require_confirm_phrase(environment, confirm_phrase)
+    # Rebuild the canonical intent from CURRENT inputs and verify the operator's
+    # prepared-command hash (timing-safe) + expiry before any write.
+    _verify_prepared_hash(
+        intent=_service_owner_intent(
+            environment=environment, label=label, idempotency_key=idempotency_key
+        ),
+        prepared_command_hash=prepared_command_hash,
+        expires_at=expires_at,
+    )
 
     prior = _find_prior_audit(session, SERVICE_OWNER_CREATE_ACTION, idempotency_key)
     if prior is not None:
@@ -324,6 +435,15 @@ def server_wallet_association_preview(
 ) -> dict[str, Any]:
     _assert_testnet(environment)
     address = normalize_wallet_address(wallet_address)
+    expires_at = _expiry()
+    intent = _association_intent(
+        environment=environment,
+        service_principal_id=service_principal_id,
+        privy_wallet_id=privy_wallet_id,
+        wallet_address=wallet_address,
+        idempotency_key=idempotency_key,
+    )
+    prepared_command_hash = _canonical_hash({**intent, "expires_at": expires_at})
     return {
         "action": SERVER_WALLET_ASSOCIATE_ACTION,
         "environment": environment,
@@ -332,16 +452,16 @@ def server_wallet_association_preview(
         "wallet_address_masked": mask_address(address),
         "privy_wallet_id_fingerprint": _wallet_id_fingerprint(privy_wallet_id),
         "authorization_key_fingerprint": _auth_key_fingerprint(),
-        "expected_rows": [
-            "agent_privy_wallets (ownership_type=APPLICATION_CONTROLLED, "
-            "privy_user_id=NULL, agent_id=NULL, status=ACTIVE)"
-        ],
+        "expected_rows": intent["expected_rows"],
         "idempotency_key": idempotency_key or "REQUIRED_AT_EXECUTION",
-        "expiry_utc": _expiry(),
+        "prepared_command_hash": prepared_command_hash,
+        "expires_at": expires_at,
+        "expiry_utc": expires_at,
         "executable": False,
         "requires_to_execute": (
             "associate-server-wallet --confirm --confirm-phrase CONFIRM-TESTNET-STAGING "
-            "--approve --idempotency-key <key>"
+            "--approve --idempotency-key <key> --prepared-command-hash <hash> "
+            "--expires-at <expires_at>"
         ),
         "mutation": False,
         "submission_enabled": False,
@@ -358,14 +478,16 @@ def associate_server_wallet(
     idempotency_key: str,
     confirm_phrase: object = None,
     approved: bool = False,
+    prepared_command_hash: object = None,
+    expires_at: object = None,
 ) -> dict[str, Any]:
     """Associate an APPLICATION_CONTROLLED server wallet to a service principal.
 
     Fail-closed: testnet-only, key/seed refusal, explicit ``approved`` + exact
-    ``confirm_phrase``. The service principal must exist and BE a service
-    principal. Idempotent per key; a wallet already ACTIVE for a principal is
-    replayed (never a duplicate/second active principal). No Privy user id is
-    stored (APPLICATION_CONTROLLED coherence). Mainnet is refused.
+    ``confirm_phrase`` + non-expired matching ``prepared_command_hash``. The
+    service principal must exist and BE a service principal. Idempotent per key; a
+    wallet already ACTIVE is replayed (never a duplicate/second active principal).
+    No Privy user id is stored (APPLICATION_CONTROLLED coherence). Mainnet refused.
     """
     _assert_testnet(environment)
     if not idempotency_key or not str(idempotency_key).strip():
@@ -381,6 +503,19 @@ def associate_server_wallet(
     if not approved:
         raise OnboardingError("server-wallet association requires explicit --approve")
     _require_confirm_phrase(environment, confirm_phrase)
+    # Rebuild the canonical intent from CURRENT inputs (+ configured auth-key
+    # fingerprint) and verify the prepared-command hash + expiry before any write.
+    _verify_prepared_hash(
+        intent=_association_intent(
+            environment=environment,
+            service_principal_id=service_principal_id,
+            privy_wallet_id=privy_wallet_id,
+            wallet_address=wallet_address,
+            idempotency_key=idempotency_key,
+        ),
+        prepared_command_hash=prepared_command_hash,
+        expires_at=expires_at,
+    )
     address = normalize_wallet_address(wallet_address)
 
     principal = session.get(User, service_principal_id)

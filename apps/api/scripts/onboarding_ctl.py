@@ -214,6 +214,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--confirm-phrase", default=None)
     p.add_argument("--approve", action="store_true")
+    p.add_argument("--prepared-command-hash", default=None)
+    p.add_argument("--expires-at", default=None)
 
     p = sub.add_parser(
         "server-wallet-association-plan",
@@ -237,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--confirm-phrase", default=None)
     p.add_argument("--approve", action="store_true")
+    p.add_argument("--prepared-command-hash", default=None)
+    p.add_argument("--expires-at", default=None)
 
     p = sub.add_parser(
         "lighter-account-status",
@@ -392,6 +396,8 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
                 label=args.label,
                 confirm_phrase=args.confirm_phrase,
                 approved=args.approve,
+                prepared_command_hash=args.prepared_command_hash,
+                expires_at=args.expires_at,
             )
         if command == "server-wallet-association-plan":
             return service_owner.server_wallet_association_preview(
@@ -411,6 +417,8 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
                 idempotency_key=args.idempotency_key,
                 confirm_phrase=args.confirm_phrase,
                 approved=args.approve,
+                prepared_command_hash=args.prepared_command_hash,
+                expires_at=args.expires_at,
             )
         if command == "lighter-account-status":
             return service_owner.lighter_account_status(
@@ -474,18 +482,28 @@ def main(argv: list[str]) -> int:
                 }
             )
             return 6
-    if args.command == "submit-registration":
+    # Commands that also require an explicit --approve + a non-expired
+    # --prepared-command-hash (the exact-binding gate).
+    if args.command in (
+        "submit-registration",
+        "create-service-owner",
+        "associate-server-wallet",
+    ):
         if not getattr(args, "approve", False):
-            _print(
-                {"error": "submit-registration requires --approve", "code": 6}
-            )
+            _print({"error": f"{args.command} requires --approve", "code": 6})
             return 6
         if not getattr(args, "prepared_command_hash", None):
             _print(
                 {
-                    "error": "submit-registration requires --prepared-command-hash",
+                    "error": f"{args.command} requires --prepared-command-hash",
                     "code": 6,
                 }
+            )
+            return 6
+    if args.command in ("create-service-owner", "associate-server-wallet"):
+        if not getattr(args, "expires_at", None):
+            _print(
+                {"error": f"{args.command} requires --expires-at", "code": 6}
             )
             return 6
 
