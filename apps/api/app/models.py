@@ -627,9 +627,17 @@ class StrategyAgent(SQLModel, table=True):
     __table_args__ = (
         Index("ix_agent_owner_created", "owner_address", "created_at"),
         Index("ix_agent_status_published", "status", "published_at"),
+        # Public marketplace listing lookups filter on visibility='public'.
+        Index("ix_agent_visibility", "visibility"),
         CheckConstraint(
             "status IN ('draft','profiling','routing','testing','ready','live','restricted_live','paused','failed','archived')",
             name="ck_strategy_agent_status",
+        ),
+        # Plan 7 Phase 2: visibility is a closed set (marketplace public/private/
+        # unlisted), not a free string, so a typo can never hide or leak an agent.
+        CheckConstraint(
+            "visibility IN ('public','private','unlisted')",
+            name="ck_strategy_agent_visibility",
         ),
     )
 
