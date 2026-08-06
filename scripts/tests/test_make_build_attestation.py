@@ -130,7 +130,7 @@ def test_migration_head_parses_annotated_revisions_real_repo():
     regexes the two newest migrations silently fell out of the graph and the
     computed head was the WRONG ancestor ``live14privyauth01``."""
     head = mod._find_migration_head(_REPO_ROOT / "apps" / "api")
-    assert head == "svcprincipalown1"
+    assert head == "phase2vislife01"
 
 
 def test_unparseable_revision_file_fails_closed(tmp_path):
