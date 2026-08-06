@@ -53,6 +53,8 @@ _MUTATING = frozenset(
         "provision-live-agent",
         "submit-registration",
         "create-owner-wallet",
+        "create-service-owner",
+        "associate-server-wallet",
     }
 )
 
@@ -194,6 +196,55 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--confirm-phrase", default=None)
     p.add_argument("--approve", action="store_true")
 
+    p = sub.add_parser(
+        "service-owner-plan",
+        parents=[common, env],
+        help="Read-only service-principal (staging operator) creation preview.",
+    )
+    p.add_argument("--idempotency-key", default=None)
+    p.add_argument("--label", default="Purp Staging Operator")
+
+    p = sub.add_parser(
+        "create-service-owner",
+        parents=[common, env],
+        help="Create the non-human staging operator service principal (gated).",
+    )
+    p.add_argument("--idempotency-key", required=True)
+    p.add_argument("--label", default="Purp Staging Operator")
+    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm-phrase", default=None)
+    p.add_argument("--approve", action="store_true")
+
+    p = sub.add_parser(
+        "server-wallet-association-plan",
+        parents=[common, env],
+        help="Read-only APPLICATION_CONTROLLED server-wallet association preview.",
+    )
+    p.add_argument("--privy-wallet-id", required=True)
+    p.add_argument("--wallet-address", required=True)
+    p.add_argument("--service-principal-id", type=int, default=None)
+    p.add_argument("--idempotency-key", default=None)
+
+    p = sub.add_parser(
+        "associate-server-wallet",
+        parents=[common, env],
+        help="Associate an APPLICATION_CONTROLLED server wallet to a service principal (gated).",
+    )
+    p.add_argument("--privy-wallet-id", required=True)
+    p.add_argument("--wallet-address", required=True)
+    p.add_argument("--service-principal-id", type=int, required=True)
+    p.add_argument("--idempotency-key", required=True)
+    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm-phrase", default=None)
+    p.add_argument("--approve", action="store_true")
+
+    p = sub.add_parser(
+        "lighter-account-status",
+        parents=[common, env],
+        help="Read-only Lighter account discovery for the owner public address.",
+    )
+    p.add_argument("--public-address", required=True)
+
     return parser
 
 
@@ -318,6 +369,53 @@ def _dispatch(session: Session, args: argparse.Namespace) -> dict:
             confirm_phrase=args.confirm_phrase,
             approved=args.approve,
         )
+    if command in (
+        "service-owner-plan",
+        "create-service-owner",
+        "server-wallet-association-plan",
+        "associate-server-wallet",
+        "lighter-account-status",
+    ):
+        from app.onboarding import service_owner
+
+        if command == "service-owner-plan":
+            return service_owner.service_owner_creation_preview(
+                environment=args.environment,
+                label=args.label,
+                idempotency_key=args.idempotency_key,
+            )
+        if command == "create-service-owner":
+            return service_owner.create_service_owner(
+                session,
+                environment=args.environment,
+                idempotency_key=args.idempotency_key,
+                label=args.label,
+                confirm_phrase=args.confirm_phrase,
+                approved=args.approve,
+            )
+        if command == "server-wallet-association-plan":
+            return service_owner.server_wallet_association_preview(
+                environment=args.environment,
+                privy_wallet_id=args.privy_wallet_id,
+                wallet_address=args.wallet_address,
+                service_principal_id=args.service_principal_id,
+                idempotency_key=args.idempotency_key,
+            )
+        if command == "associate-server-wallet":
+            return service_owner.associate_server_wallet(
+                session,
+                environment=args.environment,
+                privy_wallet_id=args.privy_wallet_id,
+                wallet_address=args.wallet_address,
+                service_principal_id=args.service_principal_id,
+                idempotency_key=args.idempotency_key,
+                confirm_phrase=args.confirm_phrase,
+                approved=args.approve,
+            )
+        if command == "lighter-account-status":
+            return service_owner.lighter_account_status(
+                public_address=args.public_address
+            )
     raise OnboardingError(f"unknown command {command!r}")  # pragma: no cover
 
 

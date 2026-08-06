@@ -176,7 +176,17 @@ def verify_signature(
     # reassigned.
     from .wallet_binding import ensure_primary_identity
 
-    ensure_primary_identity(session, address, _now())
+    resolved_user_id = ensure_primary_identity(session, address, _now())
+
+    # A SERVICE principal (a non-human staging operator / server-wallet owner) can
+    # NEVER authenticate or receive a frontend session — refuse before minting one,
+    # in addition to its non-signable synthetic address. Defense in depth so a
+    # service identity can never inherit an authenticated end user's permissions.
+    from app.v1.models import User as _User
+
+    _resolved = session.get(_User, resolved_user_id) if resolved_user_id else None
+    if _resolved is not None and getattr(_resolved, "is_service_principal", False):
+        _fail("service principals cannot authenticate")
 
     # Session rotation: invalidate any pre-authentication session reference, then
     # mint a fresh authenticated session.

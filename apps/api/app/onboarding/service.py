@@ -302,6 +302,48 @@ def _active_privy_wallet(
     ).first()
 
 
+def _active_application_controlled_wallet(
+    session: Session, environment: str
+) -> Optional[AgentPrivyWallet]:
+    """The ACTIVE APPLICATION_CONTROLLED (authorization-key-owned server) wallet
+    for ``environment``, if any."""
+    return session.exec(
+        select(AgentPrivyWallet).where(
+            AgentPrivyWallet.ownership_type == "APPLICATION_CONTROLLED",
+            AgentPrivyWallet.environment == environment,
+            AgentPrivyWallet.status == "ACTIVE",
+        )
+    ).first()
+
+
+def _resolve_owner_lighter_address(
+    session: Session, agent_id: Optional[int], environment: str
+) -> Optional[str]:
+    """Owner L1 address for account discovery: the agent's ACTIVE wallet first,
+    else the ACTIVE APPLICATION_CONTROLLED server wallet."""
+    if agent_id is not None:
+        wallet = _active_privy_wallet(session, agent_id, environment)
+        if wallet is not None:
+            return wallet.wallet_address
+    app = _active_application_controlled_wallet(session, environment)
+    return app.wallet_address if app is not None else None
+
+
+def _assert_account_present_app_controlled(session: Session, environment: str) -> None:
+    """Fail closed with an explicit AWAITING_LIGHTER_ACCOUNT refusal when an ACTIVE
+    APPLICATION_CONTROLLED server wallet exists but has no Lighter account yet.
+
+    Scoped to the server wallet ONLY (not agent-scoped user wallets) so it gates
+    the server-wallet onboarding path without perturbing unrelated agent flows.
+    Imported lazily + monkeypatch-friendly (no network in unit tests)."""
+    app = _active_application_controlled_wallet(session, environment)
+    if app is None:
+        return
+    from app.onboarding import service_owner
+
+    service_owner.assert_lighter_account_present(public_address=app.wallet_address)
+
+
 def _get_live_agent(
     session: Session, agent_id: int, environment: str
 ) -> Optional[LiveAgent]:
@@ -633,6 +675,9 @@ def provision_live_agent(
     """
     _assert_testnet(environment)
     _require_confirm_phrase(environment, confirm_phrase)
+    # Fail closed (AWAITING_LIGHTER_ACCOUNT) — no executable live-agent binding
+    # until the server wallet has a Lighter account.
+    _assert_account_present_app_controlled(session, environment)
     if subaccount_index != account_index:
         # The dedicated-subaccount custody model binds the agent's subaccount at
         # the same index as its venue account; a mismatch is a provisioning bug.
@@ -882,6 +927,9 @@ def build_registration_service(
     live signer.
     """
     _assert_testnet(environment)
+    # Fail closed (AWAITING_LIGHTER_ACCOUNT) — durable API-key generation must not
+    # run for a server wallet with no Lighter account.
+    _assert_account_present_app_controlled(session, environment)
     if reads is None:
         reads = _build_reads(environment)
     if keygen is None:
@@ -960,6 +1008,10 @@ def prepare_registration(
     ``submit_registration`` re-derives and enforces.
     """
     _assert_testnet(environment)
+    # Fail closed with AWAITING_LIGHTER_ACCOUNT when the server wallet has no
+    # Lighter account yet — registration cannot be prepared for a nonexistent
+    # account index.
+    _assert_account_present_app_controlled(session, environment)
 
     from app.onboarding.signer_custody import fetch_signer_custody_status
     from app.signer.privy.config import (
@@ -1053,6 +1105,9 @@ def submit_registration(
         )
     _require_confirm_phrase(environment, confirm_phrase)
     _assert_testnet(environment)
+    # Fail closed (AWAITING_LIGHTER_ACCOUNT) — never submit a registration for a
+    # server wallet that has no Lighter account.
+    _assert_account_present_app_controlled(session, environment)
     reject_private_key_material(
         {"owner_l1_address": owner_l1_address, "idempotency_key": idempotency_key}
     )
@@ -1237,6 +1292,23 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
     else:
         custody_durability = "EPHEMERAL_IN_PROCESS (durable custody not enabled on signer)"
 
+    # Lighter account discovery — the honest AWAITING_LIGHTER_ACCOUNT posture.
+    # Resolve the owner address (agent wallet first, then the server wallet).
+    # service_owner is imported lazily so tests can monkeypatch its lookup.
+    owner_lighter_address = _resolve_owner_lighter_address(session, agent_id, environment)
+    if owner_lighter_address is None:
+        lighter_account_state = "NO_OWNER_WALLET"
+        awaiting_lighter_account = True
+    else:
+        from app.onboarding import service_owner as _service_owner
+
+        awaiting_lighter_account = _service_owner.is_awaiting_lighter_account(
+            public_address=owner_lighter_address
+        )
+        lighter_account_state = (
+            "AWAITING_LIGHTER_ACCOUNT" if awaiting_lighter_account else "ACCOUNT_PRESENT"
+        )
+
     ownership = active_ownership(session, live.id) if live is not None else None
     subaccount = (
         active_subaccount(session, live.id, environment) if live is not None else None
@@ -1270,6 +1342,8 @@ def status(session: Session, *, agent_id: int, environment: str) -> dict[str, An
         # Sanitized, live signer custody posture (booleans/labels/public
         # fingerprints only — never a KEK, ciphertext, wrapped DEK, or key).
         "signer_custody": signer_custody,
+        "awaiting_lighter_account": awaiting_lighter_account,
+        "lighter_account_state": lighter_account_state,
         "api_key_index": binding.api_key_index if binding is not None else None,
         "registration_status": registration_status,
         "registration_prepared": False,

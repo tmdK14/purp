@@ -80,6 +80,11 @@ def _stub_signer_custody(monkeypatch):
             "key_fingerprints": [],
         },
     )
+    # No network for the Lighter account lookup in unit tests (default: awaiting).
+    monkeypatch.setattr(
+        "app.onboarding.service_owner.is_awaiting_lighter_account",
+        lambda *, public_address, **_: True,
+    )
 
 
 # --------------------------------------------------------------------------- #

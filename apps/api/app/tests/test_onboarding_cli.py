@@ -261,3 +261,30 @@ def test_associate_owner_wallet_happy_path_with_phrase(cli, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "ACTIVE"
     assert payload["wallet_address_masked"] == "0xabc0…0123"
+
+
+def test_service_owner_plan_read_only(cli, capsys):
+    rc = cli.main(["service-owner-plan", "--operator-token", _TOKEN, "--environment", "testnet"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["principal_type"] == "SERVICE"
+    assert payload["can_login"] is False
+    assert payload["mutation"] is False
+
+
+def test_create_service_owner_requires_confirm_exit_6(cli, capsys):
+    rc = cli.main([
+        "create-service-owner", "--operator-token", _TOKEN, "--environment", "testnet",
+        "--idempotency-key", "svc-cli-1",
+    ])
+    assert rc == 6
+
+
+def test_associate_server_wallet_requires_confirm_exit_6(cli, capsys):
+    rc = cli.main([
+        "associate-server-wallet", "--operator-token", _TOKEN, "--environment", "testnet",
+        "--privy-wallet-id", "vbiny9l26yv62moct73vsxe6",
+        "--wallet-address", "0xD32b2AEF6c3e61e28f91CC4D75140542607D7b35",
+        "--service-principal-id", "1", "--idempotency-key", "assoc-cli-1",
+    ])
+    assert rc == 6

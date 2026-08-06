@@ -122,10 +122,32 @@ def optional_rank_field():
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "principal_type IN ('HUMAN','SERVICE')", name="ck_users_principal_type"
+        ),
+        # A SERVICE principal is a non-human operator/service identity that can
+        # NEVER authenticate; a HUMAN must never carry the service flag. The two
+        # markers are kept coherent so a service principal can never be mistaken
+        # for (or inherit the permissions of) an authenticated end user.
+        CheckConstraint(
+            "(principal_type='HUMAN' AND is_service_principal = false)"
+            " OR (principal_type='SERVICE' AND is_service_principal = true)",
+            name="ck_users_service_principal_coherent",
+        ),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     wallet_address: str = Field(index=True, unique=True)
     display_name: str = ""
+    # Principal typing (Plan 6A). HUMAN users authenticate via EIP-191 wallet
+    # signatures; a SERVICE principal is a non-human staging operator identity
+    # that cannot log in and cannot receive frontend sessions.
+    principal_type: str = Field(default="HUMAN")
+    is_service_principal: bool = Field(default=False)
+    # Non-secret service metadata (only populated for SERVICE principals).
+    service_label: str = ""
+    service_environment: str = ""
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -184,9 +206,22 @@ class AgentPrivyWallet(SQLModel, table=True):
 
     __tablename__ = "agent_privy_wallets"
     __table_args__ = (
+        # One ACTIVE agent-scoped (USER_CONTROLLED) wallet per (agent, env). The
+        # ``agent_id IS NOT NULL`` predicate lets APPLICATION_CONTROLLED server
+        # wallets (agent_id NULL) coexist without colliding here.
         Index(
             "uq_agent_privy_wallet_active",
             "agent_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status='ACTIVE' AND agent_id IS NOT NULL"),
+            postgresql_where=text("status='ACTIVE' AND agent_id IS NOT NULL"),
+        ),
+        # A given Privy wallet may be the ACTIVE owner for at most one principal
+        # per environment (a wallet cannot be attached to multiple active owners).
+        Index(
+            "uq_agent_privy_wallet_by_wallet_active",
+            "privy_wallet_id",
             "environment",
             unique=True,
             sqlite_where=text("status='ACTIVE'"),
@@ -200,18 +235,40 @@ class AgentPrivyWallet(SQLModel, table=True):
             "authorization_model IN ('application-controlled','user-delegated')",
             name="ck_agent_privy_wallet_authmodel",
         ),
+        CheckConstraint(
+            "ownership_type IN ('USER_CONTROLLED','APPLICATION_CONTROLLED')",
+            name="ck_agent_privy_wallet_ownership_type",
+        ),
+        # First-class ownership invariants:
+        #  * USER_CONTROLLED  requires a real Privy user id (a delegated end-user
+        #    wallet) and is agent-scoped;
+        #  * APPLICATION_CONTROLLED (authorization-key-owned server wallet) must
+        #    NOT carry a Privy user id (there is no end user) — proving the server
+        #    wallet can never impersonate an authenticated human.
+        CheckConstraint(
+            "(ownership_type='USER_CONTROLLED' AND privy_user_id IS NOT NULL)"
+            " OR (ownership_type='APPLICATION_CONTROLLED' AND privy_user_id IS NULL)",
+            name="ck_agent_privy_wallet_ownership_coherent",
+        ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
-    agent_id: int = Field(index=True)
-    privy_user_id: str = Field(index=True)
+    # NULL for an APPLICATION_CONTROLLED server wallet not yet bound to an agent.
+    agent_id: Optional[int] = Field(default=None, index=True)
+    # NULL for an APPLICATION_CONTROLLED server wallet (no delegated end user).
+    privy_user_id: Optional[str] = Field(default=None, index=True)
     privy_wallet_id: str = Field(index=True)
     wallet_address: str = Field(index=True)
     chain_type: str = Field(default="ethereum")
     environment: str = Field(index=True)  # 'testnet' | 'mainnet'
     policy_id: str
     authorization_model: str = Field(default="application-controlled")
+    # First-class ownership dimension.
+    ownership_type: str = Field(default="USER_CONTROLLED")
+    # Non-secret fingerprint of the controlling Privy authorization key (only set
+    # for APPLICATION_CONTROLLED). Never a private key or credential value.
+    authorization_key_fingerprint: Optional[str] = Field(default=None)
     status: str = Field(default="ACTIVE", index=True)
     created_at: datetime = Field(default_factory=utcnow)
     disabled_at: Optional[datetime] = Field(default=None)
