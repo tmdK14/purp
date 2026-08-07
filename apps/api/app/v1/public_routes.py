@@ -823,6 +823,18 @@ def public_agent_detail_endpoint(agent_id: int, session: Session = Depends(get_s
     else:
         risk_state_label = "normal"
 
+    # Plan 7 Phase 2: backend-normalized lifecycle (never inferred client-side).
+    from app.trading.domain.lifecycle_mapping import normalize_lifecycle
+    from app.trading.models.live_agent import LiveAgent
+
+    _live = session.exec(
+        select(LiveAgent).where(LiveAgent.agent_id == agent.id)
+    ).first()
+    _norm = normalize_lifecycle(
+        agent_status=agent.status,
+        live_state=(_live.state if _live is not None else None),
+    )
+
     return PublicAgentDetailOut(
         agent=PublicAgentRefOut(
             id=agent.id,
@@ -834,6 +846,8 @@ def public_agent_detail_endpoint(agent_id: int, session: Session = Depends(get_s
             strategy_category=strategy_category,
             created_at=agent.created_at,
         ),
+        lifecycle=_norm.lifecycle,
+        execution_enabled=_norm.execution_enabled,
         developer=_public_developer_out(agent, users_by_id),
         mode=_MODE_INTERNAL_TO_PUBLIC.get(vault.mode, "live"),
         runtime_status=runtime_status,

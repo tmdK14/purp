@@ -1316,6 +1316,17 @@ class PublicAgentDetailOut(BaseModel):
         description="Timestamp the agent was marked under review; null when "
         "`performance_under_review` is false."
     )
+    lifecycle: str = Field(
+        default="DRAFT",
+        description="Backend-normalized lifecycle (DRAFT/AWAITING_ACCOUNT/"
+        "AWAITING_API_KEY/AWAITING_REGISTRATION/AWAITING_FUNDING/READY/ACTIVE/"
+        "PAUSED/HALTED/ARCHIVED/BLOCKED). Authoritative; never inferred client-side.",
+    )
+    execution_enabled: bool = Field(
+        default=False,
+        description="True only when the agent is ACTIVE and submission is enabled "
+        "(always false while mainnet submission is disabled).",
+    )
 
 
 # --- Phase 5A: public agent sub-resources + downsampled performance series ---

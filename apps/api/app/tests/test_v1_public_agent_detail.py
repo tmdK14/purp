@@ -459,3 +459,16 @@ def test_detail_render_query_count_is_bounded(client, published_world, engine):
             response = client.get(f"/v1/public/agents/{agent_id}")
     assert response.status_code == 200
     assert counter.total <= 15, counter.statements
+
+
+def test_detail_exposes_backend_normalized_lifecycle(client, published_world):
+    """Plan 7 Phase 2: the public detail carries the backend-normalized lifecycle
+    (never inferred client-side) and execution stays disabled."""
+    agent_id, _vault_id = published_world
+    body = client.get(f"/v1/public/agents/{agent_id}").json()
+    assert "lifecycle" in body
+    assert body["lifecycle"] in {
+        "DRAFT", "AWAITING_ACCOUNT", "AWAITING_API_KEY", "AWAITING_REGISTRATION",
+        "AWAITING_FUNDING", "READY", "ACTIVE", "PAUSED", "HALTED", "ARCHIVED", "BLOCKED",
+    }
+    assert body["execution_enabled"] is False

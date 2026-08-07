@@ -9443,9 +9443,21 @@
           "developer": {
             "$ref": "#/components/schemas/PublicDeveloperRefOut"
           },
+          "execution_enabled": {
+            "default": false,
+            "description": "True only when the agent is ACTIVE and submission is enabled (always false while mainnet submission is disabled).",
+            "title": "Execution Enabled",
+            "type": "boolean"
+          },
           "investor_count": {
             "title": "Investor Count",
             "type": "integer"
+          },
+          "lifecycle": {
+            "default": "DRAFT",
+            "description": "Backend-normalized lifecycle (DRAFT/AWAITING_ACCOUNT/AWAITING_API_KEY/AWAITING_REGISTRATION/AWAITING_FUNDING/READY/ACTIVE/PAUSED/HALTED/ARCHIVED/BLOCKED). Authoritative; never inferred client-side.",
+            "title": "Lifecycle",
+            "type": "string"
           },
           "mode": {
             "const": "live",
