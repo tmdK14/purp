@@ -247,6 +247,74 @@ def list_audit_events(
 
 
 # --------------------------------------------------------------------------- #
+# Trade proposals (Plan 7 Phase 3A) — admin visibility, masked, paginated
+# --------------------------------------------------------------------------- #
+class AdminProposalOut(BaseModel):
+    id: int
+    proposal_id: str
+    live_agent_id: int
+    agent_id: int
+    environment: str
+    market: str
+    side: str
+    order_type: str
+    state: str
+    approval_mode: str
+    submission_disabled: bool
+    client_order_id: str
+    created_at: str
+    expires_at: str
+
+
+@admin_read_router.get("/proposals", response_model=Page)
+def list_proposals_admin(
+    agent_id: Optional[int] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    environment: Optional[str] = Query(default=None, pattern="^(testnet|mainnet)$"),
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    from ..trading.models.proposals import TradeProposal
+
+    limit, offset = _bounds(limit, offset)
+    stmt = select(TradeProposal)
+    if agent_id is not None:
+        stmt = stmt.where(TradeProposal.live_agent_id == agent_id)
+    if state:
+        stmt = stmt.where(TradeProposal.state == state)
+    if environment:
+        stmt = stmt.where(TradeProposal.environment == environment)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
+    rows = session.exec(
+        stmt.order_by(TradeProposal.id.desc()).offset(offset).limit(limit)
+    ).all()
+    # Sanitized: no idempotency_key, canonical_payload_hash, rationale, or
+    # prepared-preview payload is exposed here.
+    items = [
+        AdminProposalOut(
+            id=p.id,
+            proposal_id=p.proposal_id,
+            live_agent_id=p.live_agent_id,
+            agent_id=p.agent_id,
+            environment=p.environment,
+            market=p.market,
+            side=p.side,
+            order_type=p.order_type,
+            state=p.state,
+            approval_mode=p.approval_mode,
+            submission_disabled=True,
+            client_order_id=p.client_order_id,
+            created_at=str(p.created_at or ""),
+            expires_at=str(p.expires_at or ""),
+        ).model_dump()
+        for p in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+# --------------------------------------------------------------------------- #
 # Subsystem availability (honest, no fabricated data)
 # --------------------------------------------------------------------------- #
 class SubsystemStatus(BaseModel):
