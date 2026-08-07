@@ -79,6 +79,10 @@ from .fees import (
 from .compliance import EligibilityDecision, WalletScreeningDecision
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
+from .proposals import ProposalTransition, TradeProposal
+from .strategy_runs import StrategyRun, StrategySignal
+from .risk import RiskDecision
+from .reconciliation import ReconciliationRun
 from .notifications import (
     EmailVerification,
     NotificationDeliveryAttempt,
@@ -222,6 +226,38 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     LiveAgentOwnershipBinding: frozenset({"transfer_state", "updated_at"}),
     LiveAgentSubaccountBinding: frozenset({"status", "provisioning_evidence", "updated_at"}),
     LiveBacktest: frozenset({"status", "result_json", "updated_at"}),
+    # Plan 7 Phase 3A — trade proposals. Content is frozen at creation; only the
+    # lifecycle markers move. The transition log is fully append-only.
+    TradeProposal: frozenset(
+        {
+            "state",
+            "approval_mode",
+            "approved_by",
+            "risk_decision_id",
+            "last_reason_code",
+            "venue_order_id",
+            "cumulative_filled_qty",
+            "remaining_qty",
+            "approved_at",
+            "rejected_at",
+            "cancelled_at",
+            "expired_at",
+            "submitted_at",
+            "reconciled_at",
+            "resolved_at",
+            "updated_at",
+        }
+    ),
+    ProposalTransition: frozenset(),
+    # Plan 7 Phase 3B — strategy evaluation. A run and its signals are historical
+    # facts; only the run's proposal linkage/count is filled in during the same
+    # evaluation transaction, so the run stays effectively append-only.
+    StrategyRun: frozenset(),
+    StrategySignal: frozenset(),
+    # Plan 7 Phase 3C/3E — risk decisions and reconciliation runs are immutable
+    # facts. (WorkerHeartbeat is intentionally mutable and NOT registered.)
+    RiskDecision: frozenset(),
+    ReconciliationRun: frozenset(),
 }
 
 

@@ -53,6 +53,15 @@ class AgentState(StrEnum):
     DRAFT = "DRAFT"
     BACKTEST_READY = "BACKTEST_READY"
     PROVISIONING = "PROVISIONING"
+    # Plan 7 Phase 2: onboarding waypoints between provisioning and readiness.
+    # AWAITING_ACCOUNT      -> no Lighter account index yet (deposit side-effect).
+    # AWAITING_REGISTRATION -> account exists, api-key ChangePubKey not registered.
+    # AWAITING_FUNDING      -> registered, collateral not yet funded.
+    # READY                 -> onboarding complete, not yet activated.
+    AWAITING_ACCOUNT = "AWAITING_ACCOUNT"
+    AWAITING_REGISTRATION = "AWAITING_REGISTRATION"
+    AWAITING_FUNDING = "AWAITING_FUNDING"
+    READY = "READY"
     TESTNET_READY = "TESTNET_READY"
     MAINNET_READY = "MAINNET_READY"
     ACTIVE = "ACTIVE"
@@ -122,7 +131,26 @@ AGENT_TRANSITIONS: dict[AgentState, frozenset[AgentState]] = {
         {AgentState.DRAFT, AgentState.PROVISIONING, AgentState.ARCHIVED}
     ),
     AgentState.PROVISIONING: frozenset(
-        {AgentState.TESTNET_READY, AgentState.MAINNET_READY, AgentState.ERROR}
+        {
+            AgentState.AWAITING_ACCOUNT,
+            AgentState.TESTNET_READY,
+            AgentState.MAINNET_READY,
+            AgentState.ERROR,
+        }
+    ),
+    # Onboarding waypoints (Plan 7 Phase 2): a strictly forward chain to READY,
+    # each escapable to ARCHIVED/ERROR. None auto-flatten or submit anything.
+    AgentState.AWAITING_ACCOUNT: frozenset(
+        {AgentState.AWAITING_REGISTRATION, AgentState.ARCHIVED, AgentState.ERROR}
+    ),
+    AgentState.AWAITING_REGISTRATION: frozenset(
+        {AgentState.AWAITING_FUNDING, AgentState.ARCHIVED, AgentState.ERROR}
+    ),
+    AgentState.AWAITING_FUNDING: frozenset(
+        {AgentState.READY, AgentState.ARCHIVED, AgentState.ERROR}
+    ),
+    AgentState.READY: frozenset(
+        {AgentState.ACTIVE, AgentState.REVOKED, AgentState.ARCHIVED}
     ),
     AgentState.TESTNET_READY: frozenset(
         {AgentState.ACTIVE, AgentState.REVOKED, AgentState.ARCHIVED}

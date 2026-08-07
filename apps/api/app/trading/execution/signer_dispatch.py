@@ -346,6 +346,21 @@ class SignerDispatchClient:
         2. testnet-only guard    -> raises :class:`SignerTestnetGuardError`;
         3. configured (url+token) -> returns ``DISABLED`` (fail closed).
         """
+        # (0) Production emergency stop (Plan 7). When PURP_EMERGENCY_STOP_ENABLED
+        #     is true, block ALL new executable commands regardless of environment,
+        #     before any other guard. Additive: never enables anything.
+        from app.trading.halt.production_emergency_stop import (
+            assert_commands_allowed,
+            evaluate_emergency_stop,
+        )
+
+        assert_commands_allowed(
+            evaluate_emergency_stop(
+                enabled=bool(getattr(self._settings, "emergency_stop_enabled", False)),
+                environment=self._settings.lighter_environment,
+            )
+        )
+
         # (1) Local allowlist -- reject withdrawal/transfer/generic-sign/etc. BEFORE
         #     touching the transport. Defense in depth.
         assert_operation_allowed(operation)

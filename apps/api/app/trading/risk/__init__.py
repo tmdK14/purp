@@ -1,10 +1,15 @@
-"""Live-domain risk assembly (Plan 3 Task 2).
+"""Live-domain risk assembly + authoritative risk-decision engine.
 
-The shared, dependency-light order-risk evaluator lives in
-``purp_trading_core.evaluator``; it is pure and knows nothing about the database.
-This package is the API-side seam that turns authoritative live-domain rows
-(:class:`~app.trading.models.live_agent.LiveAgent`, the execution ledger, and
-reconciliation incidents) into the evaluator's :class:`~purp_trading_core.evaluator.RiskInput`.
+Two layers coexist here:
+
+* The Plan 3 seam (:mod:`app.trading.risk.context_adapter`) that turns
+  authoritative live-domain rows into the dependency-light
+  ``purp_trading_core.evaluator`` :class:`RiskInput`. Re-exported below for
+  backwards compatibility.
+* The Plan 7 Phase 3C authoritative risk-decision engine
+  (:mod:`app.trading.risk.engine`, :mod:`app.trading.risk.codes`,
+  :mod:`app.trading.risk.service`) producing ALLOW / DENY / HALT decisions with
+  machine-readable reason codes, imported directly as submodules by callers.
 """
 from __future__ import annotations
 

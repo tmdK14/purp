@@ -31,6 +31,7 @@ from .config import (
     validate_database_config,
     validate_metrics_config,
     validate_privy_config,
+    validate_production_config,
 )
 from .database import get_session, init_db
 from .jobs.collect_snapshots import collect_once
@@ -50,7 +51,13 @@ from .v1.live import routes_comms as v1_live_comms
 from .v1.live import routes_emergency as v1_live_emergency
 from .v1.live import routes_funding as v1_live_funding
 from .v1.live import routes_governance as v1_live_governance
+from .v1.live import routes_account as v1_live_account
+from .v1.live import routes_overview as v1_live_overview
+from .v1.live import routes_proposals as v1_live_proposals
 from .v1.live import routes_read as v1_live_read
+from .v1.live import routes_reconciliation as v1_live_reconciliation
+from .v1.live import routes_risk as v1_live_risk
+from .v1.live import routes_strategy as v1_live_strategy
 from .v1.live.errors import LiveApiError
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
@@ -127,12 +134,34 @@ async def lifespan(app: FastAPI):
     # Plan 6A: fail closed if Privy hybrid login is enabled without app id +
     # verification key (never accept unverifiable Privy tokens).
     validate_privy_config(settings)
+    # Plan 7 (mainnet pivot): fail closed on the production/mainnet boundary —
+    # production must select mainnet, use mainnet-only endpoints, carry no
+    # testnet confirmation phrase, not reuse the staging Privy wallet, and keep
+    # order submission disabled. No-op for development/staging/testnet.
+    validate_production_config(settings)
     assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless
     # distributed limiting is explicitly required.
     await asyncio.to_thread(runtime_rate_limiter.startup)
     init_db()
+    # Plan 7 Phase 3A: bring any non-terminal trade proposals to a safe state on
+    # startup (never auto-submit while submission is disabled; SUBMITTING -> UNKNOWN
+    # for later read-only reconciliation). Fail-open: a recovery error must never
+    # block serving traffic.
+    try:
+        from app.database import get_session
+        from app.trading.recovery.proposal_recovery import recover_proposals
+
+        _rec_session = next(get_session())
+        try:
+            recover_proposals(
+                _rec_session, submission_enabled=settings.live_submission_enabled
+            )
+        finally:
+            _rec_session.close()
+    except Exception:  # pragma: no cover - recovery must never crash startup
+        _log.exception("proposal startup recovery failed (continuing)")
     janitor_task = (
         asyncio.create_task(_janitor_loop())
         if settings.retention_interval_seconds > 0
@@ -825,12 +854,20 @@ app.include_router(routes_marketplace.router)
 app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)
 app.include_router(v1_admin_routes.admin_controls_router)
+from .v1.admin_read_routes import admin_read_router as _admin_read_router  # noqa: E402
+app.include_router(_admin_read_router)
 app.include_router(v1_admin_login.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)
 # Live-trading Plan 5: versioned live-agent HTTP surface exposing the Plan 3/4
 # domain services (read projections + explicit commands with HTTP idempotency).
 app.include_router(v1_live_read.router)
+app.include_router(v1_live_proposals.router)
+app.include_router(v1_live_strategy.router)
+app.include_router(v1_live_risk.router)
+app.include_router(v1_live_reconciliation.router)
+app.include_router(v1_live_overview.router)
+app.include_router(v1_live_account.router)
 app.include_router(v1_live_commands.router)
 app.include_router(v1_live_governance.router)
 app.include_router(v1_live_funding.router)

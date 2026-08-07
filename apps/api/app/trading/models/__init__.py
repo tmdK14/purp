@@ -68,8 +68,22 @@ from .notifications import (
 )
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
+from .proposals import ProposalTransition, TradeProposal
+from .strategy_runs import StrategyRun, StrategySignal
+from .risk import RiskDecision
+from .reconciliation import ReconciliationRun, WorkerHeartbeat
+from .allocation import AllocationPreference, NotificationPreference
 
 __all__ = [
+    "AllocationPreference",
+    "NotificationPreference",
+    "RiskDecision",
+    "ReconciliationRun",
+    "WorkerHeartbeat",
+    "StrategyRun",
+    "StrategySignal",
+    "TradeProposal",
+    "ProposalTransition",
     "LiveBacktest",
     "LiveAgentOwnershipBinding",
     "LiveAgentSubaccountBinding",
