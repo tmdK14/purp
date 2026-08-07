@@ -53,6 +53,7 @@ from .v1.live import routes_funding as v1_live_funding
 from .v1.live import routes_governance as v1_live_governance
 from .v1.live import routes_account as v1_live_account
 from .v1.live import routes_overview as v1_live_overview
+from .v1.live import routes_portfolio as v1_live_portfolio
 from .v1.live import routes_proposals as v1_live_proposals
 from .v1.live import routes_read as v1_live_read
 from .v1.live import routes_reconciliation as v1_live_reconciliation
@@ -867,6 +868,7 @@ app.include_router(v1_live_strategy.router)
 app.include_router(v1_live_risk.router)
 app.include_router(v1_live_reconciliation.router)
 app.include_router(v1_live_overview.router)
+app.include_router(v1_live_portfolio.router)
 app.include_router(v1_live_account.router)
 app.include_router(v1_live_commands.router)
 app.include_router(v1_live_governance.router)
