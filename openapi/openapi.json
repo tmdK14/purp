@@ -10028,6 +10028,499 @@
         "title": "PlatformRiskOut",
         "type": "object"
       },
+      "PortfolioActivityItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "subject_agent_id": {
+            "title": "Subject Agent Id",
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "timestamp",
+          "subject_agent_id",
+          "reference_id",
+          "status",
+          "amount",
+          "note"
+        ],
+        "title": "PortfolioActivityItemOut",
+        "type": "object"
+      },
+      "PortfolioActivityOut": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioActivityItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "environment",
+          "generated_at",
+          "items"
+        ],
+        "title": "PortfolioActivityOut",
+        "type": "object"
+      },
+      "PortfolioOverviewOut": {
+        "additionalProperties": false,
+        "properties": {
+          "accrued_fees": {
+            "title": "Accrued Fees",
+            "type": "string"
+          },
+          "active_allocation_count": {
+            "title": "Active Allocation Count",
+            "type": "integer"
+          },
+          "agent_count": {
+            "title": "Agent Count",
+            "type": "integer"
+          },
+          "allocation_count": {
+            "title": "Allocation Count",
+            "type": "integer"
+          },
+          "balance_available": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Available"
+          },
+          "balance_collateral": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Collateral"
+          },
+          "balance_observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Observed At"
+          },
+          "balance_status": {
+            "title": "Balance Status",
+            "type": "string"
+          },
+          "balance_total_asset_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Total Asset Value"
+          },
+          "configured_allocation_pct": {
+            "title": "Configured Allocation Pct",
+            "type": "string"
+          },
+          "data_status": {
+            "title": "Data Status",
+            "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "execution_available": {
+            "title": "Execution Available",
+            "type": "boolean"
+          },
+          "funding_ready": {
+            "title": "Funding Ready",
+            "type": "boolean"
+          },
+          "funding_status": {
+            "title": "Funding Status",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "reconciliation_health": {
+            "title": "Reconciliation Health",
+            "type": "string"
+          },
+          "risk_state": {
+            "title": "Risk State",
+            "type": "string"
+          },
+          "submission_disabled": {
+            "title": "Submission Disabled",
+            "type": "boolean"
+          },
+          "vault_count": {
+            "title": "Vault Count",
+            "type": "integer"
+          },
+          "withdrawal_ready": {
+            "title": "Withdrawal Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "environment",
+          "generated_at",
+          "agent_count",
+          "vault_count",
+          "allocation_count",
+          "active_allocation_count",
+          "configured_allocation_pct",
+          "balance_available",
+          "balance_collateral",
+          "balance_total_asset_value",
+          "balance_status",
+          "accrued_fees",
+          "reconciliation_health",
+          "risk_state",
+          "funding_ready",
+          "withdrawal_ready",
+          "funding_status",
+          "execution_available",
+          "submission_disabled",
+          "data_status",
+          "balance_observed_at"
+        ],
+        "title": "PortfolioOverviewOut",
+        "type": "object"
+      },
+      "PortfolioSummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "accrued_fees": {
+            "title": "Accrued Fees",
+            "type": "string"
+          },
+          "active_vaults": {
+            "title": "Active Vaults",
+            "type": "integer"
+          },
+          "configured_allocation_pct": {
+            "title": "Configured Allocation Pct",
+            "type": "string"
+          },
+          "current_exposure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Exposure"
+          },
+          "data_status": {
+            "title": "Data Status",
+            "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "halted_vaults": {
+            "title": "Halted Vaults",
+            "type": "integer"
+          },
+          "pnl_status": {
+            "title": "Pnl Status",
+            "type": "string"
+          },
+          "realized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Pnl"
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl"
+          }
+        },
+        "required": [
+          "environment",
+          "generated_at",
+          "configured_allocation_pct",
+          "active_vaults",
+          "halted_vaults",
+          "accrued_fees",
+          "realized_pnl",
+          "unrealized_pnl",
+          "current_exposure",
+          "pnl_status",
+          "data_status"
+        ],
+        "title": "PortfolioSummaryOut",
+        "type": "object"
+      },
+      "PortfolioVaultPositionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "integer"
+          },
+          "allocation_active": {
+            "title": "Allocation Active",
+            "type": "boolean"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "configured_allocation_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Allocation Pct"
+          },
+          "configured_max_notional_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Max Notional Usd"
+          },
+          "current_exposure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Exposure"
+          },
+          "data_label": {
+            "title": "Data Label",
+            "type": "string"
+          },
+          "execution_enabled": {
+            "title": "Execution Enabled",
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "reconciliation_health": {
+            "title": "Reconciliation Health",
+            "type": "string"
+          },
+          "risk_state": {
+            "title": "Risk State",
+            "type": "string"
+          },
+          "simulated_net_asset_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulated Net Asset Value"
+          },
+          "simulated_share_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulated Share Price"
+          },
+          "vault_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Id"
+          },
+          "vault_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Name"
+          }
+        },
+        "required": [
+          "agent_id",
+          "vault_id",
+          "vault_name",
+          "lifecycle",
+          "risk_state",
+          "reconciliation_health",
+          "execution_enabled",
+          "data_label",
+          "configured_allocation_pct",
+          "configured_max_notional_usd",
+          "allocation_active",
+          "simulated_net_asset_value",
+          "simulated_share_price",
+          "current_exposure",
+          "blockers"
+        ],
+        "title": "PortfolioVaultPositionOut",
+        "type": "object"
+      },
       "PositionOut": {
         "properties": {
           "entry_price": {
@@ -35794,6 +36287,350 @@
         "summary": "Mark Notification Read",
         "tags": [
           "live-commands"
+        ]
+      }
+    },
+    "/v1/live/portfolio": {
+      "get": {
+        "operationId": "portfolio_overview_v1_live_portfolio_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioOverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Portfolio Overview",
+        "tags": [
+          "live-portfolio"
+        ]
+      }
+    },
+    "/v1/live/portfolio/activity": {
+      "get": {
+        "operationId": "portfolio_activity_v1_live_portfolio_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Portfolio Activity",
+        "tags": [
+          "live-portfolio"
+        ]
+      }
+    },
+    "/v1/live/portfolio/summary": {
+      "get": {
+        "operationId": "portfolio_summary_v1_live_portfolio_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Portfolio Summary",
+        "tags": [
+          "live-portfolio"
+        ]
+      }
+    },
+    "/v1/live/portfolio/vaults": {
+      "get": {
+        "operationId": "portfolio_vaults_v1_live_portfolio_vaults_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PortfolioVaultPositionOut"
+                  },
+                  "title": "Response Portfolio Vaults V1 Live Portfolio Vaults Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "Portfolio Vaults",
+        "tags": [
+          "live-portfolio"
         ]
       }
     },
