@@ -1,0 +1,197 @@
+# Plan 7 — mainnet pivot session log (investigation → Phase 1 → Phase 2 → Phase 3 start)
+
+Branch (both repos): `live-trading/plan7-mainnet-phase1`
+Repos: backend `github.com/tmdK14/purp`, frontend `github.com/tmdK14/purp-app`
+Backend PR: `tmdK14/purp#14` (draft, unmerged; base `live-trading/plan-6a`)
+
+Global constraints held end-to-end: **testnet/read-only until explicitly gated · no
+production secrets · no production Privy wallet · no production Lighter key · no
+ChangePubKey submission · no API-key registration · no deposit/withdraw/transfer ·
+mainnet order submission disabled · no order placed · signer private-only · no public
+signer domain/TCP proxy · no bare `railway domain` · no secret printed · PR #14 never
+merged · no production deploy.** Nothing was fabricated: only real SHAs, deployment
+IDs, and terminal CI results are recorded.
+
+---
+
+## 0. rh-testnet investigation (read-only) — decision: SUPPORT_REQUIRED
+
+Investigated the manual Robinhood Chain testnet → Lighter rh-testnet onboarding for
+owner `0xD32b2AEF6c3e61e28f91CC4D75140542607D7b35`.
+
+- **Chain 46630 (live RPC `rpc.testnet.chain.robinhood.com`):** chainId `0xb626`=46630;
+  owner ETH = 0; the repo/docs USDG `0x5fc5360D…` has **no bytecode** on 46630 (it is the
+  mainnet-4663 address). A real USDG **is** deployed at
+  `0x7E955252E15c84f5768B83c41a71F9eba181802F` (name "Global Dollar", symbol USDG, 6 dec,
+  EIP-1967 proxy, 1566 holders) — owner balance 0.
+- **Lighter account creation = deposit side-effect** (official apidocs: "deposit some
+  assets… after which a master account index gets generated"). No signature-only / REST
+  account-creation path. Lighter perps collateral is **USDC only**; rh-testnet
+  `deposit/networks` = mainnet CCTP chains only (no testnet faucet path).
+- **Decision C — SUPPORT_REQUIRED:** a valueless account index requires vendor action
+  (no faucet, no signature-only creation). Owner still `21100 account not found`.
+
+## 0b. UI polish PR merge (separate repo)
+
+Located the UI polish PR in `tmdK14/purp-app#7` (not `purp`). Reviewed (frontend-only, no
+forbidden paths/secrets/auth-behaviour), CI `verify` green; **squash-merged into `main`**
+→ `62ae8ed9…`; branch retained.
+
+---
+
+## Phase 1 — production foundation + verified Lighter mainnet read-only integration
+
+**Venue resolved:** Robinhood-Lighter **mainnet** `api.rh.lighter.xyz` (WS
+`wss://api.rh.lighter.xyz/stream`), signing chain **466324** (verbatim SDK 1.1.2), L1
+deposit network **4663**, collateral **USDG** (asset_id 3 — the SDK `ASSET_ID_USDC=3` label
+is wrong for this venue). 65 markets; per-market min-size/precision/fees. **WebSocket
+VERIFIED** by a bounded read-only probe (`{"type":"subscribe","channel":"<name>/<id|all>"}`).
+
+Delivered (backend): environment model + fail-closed `validate_production_config` (binds
+`production ⇔ mainnet`, rejects testnet URLs/phrases, reused staging Privy wallet, missing
+prod vars, implicit submission-enable); production config contract (names-only);
+`mainnet_facts.py`; env-labelled read-only **mainnet adapter** (bounded retries+jitter,
+finite timeouts, no testnet fallback, no mutation); `production-readiness` command (25
+checks, UNKNOWN never→PASS); production global **emergency stop** + dispatch guard + operator
+CLI; 4 `docs/mainnet/*.md`. Frontend: `NEXT_PUBLIC_ENVIRONMENT/NETWORK/FEATURE_EXECUTION`,
+network badge, env-aware "Live testnet"→"Live" label, honest "Execution setup in progress".
+
+Result: backend suite green; frontend **735 passed** + build OK; no-paper + secret scans
+clean; submission disabled. Readiness: 25 checks → PASS 10 / FAIL 0 / UNKNOWN 15 = NOT-READY.
+
+---
+
+## Phase 2 — identity, wallets, agent creation
+
+Research showed most primitives already existed (service principals, ownership_type,
+multi-wallet, versioning, `AgentState`, gated-mutation/idempotency/audit). **Architectural
+decision:** keep `StrategyAgent` (marketplace/profile) and `LiveAgent`+`AgentState`
+(execution lifecycle) separate; do not force-unify.
+
+Increments:
+1. **Mainnet non-submitting discovery** (`mainnet_discovery.py`) — account + api-key-slot
+   reads composing the Phase 1 adapter; `AWAITING_LIGHTER_ACCOUNT` on venue 21100.
+2. **Migration `phase2vislife01`** (down=`svcprincipalown1`): `strategy_agents` visibility
+   CHECK (`public|private|unlisted`) + public index; `live_agents` state CHECK extended with
+   `AWAITING_ACCOUNT/AWAITING_REGISTRATION/AWAITING_FUNDING/READY`. Round-trip + `alembic
+   check` clean.
+3. **Admin read APIs** (`/v1/admin/{principals,wallets,agents,audit-events,subsystems}`) —
+   admin-only, paginated, filtered, masked, honest "Not available in the current phase".
+   Lifecycle normalization (+derived `AWAITING_API_KEY`).
+4. **Frontend admin console** (`/admin`) — in-memory `purp_adm_` bearer (never
+   localStorage/query/bundle), tabbed read-only views, pagination/filters/loading/empty/
+   error/denied, masked addresses; backend authoritative (401/403).
+5. **Wizard visibility selector** (public/unlisted/private, was hardcoded private).
+6. **Agent-detail lifecycle band** — backend-normalized lifecycle (11 states + Blocked
+   fallback) on `PublicAgentDetailOut.lifecycle`/`execution_enabled`; honest "Submission
+   disabled — Execution setup in progress" + allocation copy. Public detail stays public-only
+   (private/unlisted → 404). Marketplace public-only already enforced + tested.
+
+Verification: full frontend **740 passed** + build OK (lint 1 pre-existing warning);
+consolidated backend passes (385 + others); no-paper 0; secret scan clean.
+
+**CI — all terminal SUCCESS:** `agent-deployment-mode-pg16-matrix`,
+`v1-vault-mode-pg16-matrix`, `plan6a-verify` (@`c343b38`), and `Backend contracts`
+(@`9674e19`, full backend suite on PG16). Two real CI defects fixed honestly: a stale
+migration-head assertion (`svcprincipalown1`→`phase2vislife01`), an OpenAPI drift (snapshot
+regenerated for the admin endpoints), and a **pre-existing** stale live-gate seed
+(`verify_live_sdk.py` `status="paper"` → `draft`; "paper" had been removed from
+`ck_strategy_agent_status` by earlier paper-removal work).
+
+Phase 2 **CLOSED**. Backend `9674e19…`, frontend `e43e592…`.
+
+---
+
+## Phase 3 — trading engine, autonomy, risk controls (STARTED, not complete)
+
+**Delivered anchor (3D):** `venues/lighter/mainnet_order_intent.py` — a **non-submitting**
+order-intent adapter serializing the exact Lighter mainnet intent and validating market
+precision, min size, quantity, price, order type, TIF, reduce-only (Decimal-only via the
+shared precision core), returning a sanitized `PreparedOrderPreview(submission_disabled=
+True)`. **Structurally non-submitting** — no sign/submit/network method exists (asserted by
+test). 11 tests pass, pushed.
+
+**Not yet built (honest):** 3B strategy evaluation; 3C per-agent + global risk engine
+(ALLOW/DENY/HALT); 3E reconciliation loops (contract defined in 3A). 3F frontend trading
+views partially delivered by 3A (proposal views).
+
+---
+
+## Phase 3A — non-submitting order/proposal state machine (COMPLETE)
+
+Built the full non-submitting proposal lifecycle **above** the existing Plan 2 execution
+ledger (kept `OrderState`/`OrderIntent`/`VenueOrder` untouched — proposals are a distinct
+pre-submission/approval layer, not a duplicate order system).
+
+**Backend core** (`8f803e9`): `ProposalState` machine (11 states, explicit transitions,
+reconciliation-gated edges, fail-closed); deterministic `proposal_id`/`client_order_id` +
+idempotency fingerprints (no secrets, bounded, collision-resistant — verified 500-input
+uniqueness); `TradeProposal` + append-only `ProposalTransition` models (immutability guard);
+proposal service (deterministic idempotent creation, same-key/different-payload rejection,
+multi-level duplicate detection with machine-readable reasons, MANUAL + AUTONOMOUS approval
+gating, expiry, and the **`SUBMISSION_DISABLED` hard block** — APPROVED can never reach
+SUBMITTING at runtime while submission disabled); read-only reconciliation contract (3E
+interface); startup recovery (SUBMITTING→UNKNOWN, UNKNOWN preserved, no dup creation).
+Migration `live15proposals01` (single head; snapshot-literal CHECKs; `sa.false()` boolean
+defaults for PG — fixed in `897083c`).
+
+**Backend API** (`58c4e63`): `/v1/live/agents/{id}/proposals` list/get/create/approve/reject/
+cancel/preview/history (owner-scoped, idempotent mutations, structured `LiveErrorCode`s, no
+direct state-set, no submit path); `/v1/admin/proposals` (paginated, filtered, sanitized).
+Startup recovery wired into the lifespan (fail-open). OpenAPI: **additive splice** of 8 paths
++ 10 schemas into the committed snapshot (existing contract byte-identical — the whole-file
+regen trap avoided; drift check green in CI under its pinned libs).
+
+**Frontend** (`3031d5b`, purp-app): read-only `/proposals` list + detail (query-param route,
+static-export safe) — 11-state badges, expiry, rationale (stated-reason/unverified), risk
+placeholder, prepared-order preview with "Submission disabled", "Prepared — not submitted"
+APPROVED banner, real non-submitting approve/reject/cancel (idempotency keys), lifecycle
+history. No fabricated venue ids/fills/positions.
+
+**Verification (0 failed):** backend Phase 3A suite **108 passed** (93 domain/service/
+recovery/reconciliation/identity + 11 routes + 4 admin); regression subset 278 passed;
+redaction 23 passed; no-paper scan 0 violations; alembic upgrade/downgrade/check clean.
+Frontend **760 passed** (16 new) + lint clean + static build OK. **CI @`897083c` all
+terminal SUCCESS:** `Backend contracts` (full backend suite on PG16 + OpenAPI drift),
+`agent-deployment-mode-pg16-matrix`, `v1-vault-mode-pg16-matrix`. One real CI defect fixed
+honestly: PG rejects an integer default on a BOOLEAN column (`sa.text("0")` → `sa.false()`).
+PR #14 stays draft/unmerged; submission disabled at every layer; no secret/key/deposit/
+registration/production infra.
+
+Phase 3A **COMPLETE**. Backend `897083c`, frontend `3031d5b`.
+
+---
+
+## SHA timeline (final)
+
+| Area | SHA | What |
+|---|---|---|
+| frontend (UI polish) | `62ae8ed9` | squash-merge of PR #7 into purp-app `main` |
+| backend Phase 1 | `2040d51d` → `84a0ba5f` | env model + validation + facts + docs; adapter/WS/readiness/emergency-stop |
+| backend Phase 2 | `f112068` → `cfdcafc` → `2067c8d` → `644f9be` | discovery + migration; admin APIs + AWAITING_API_KEY; head-assertion + OpenAPI fixes |
+| backend Phase 2 close | `c343b38` | public detail exposes normalized lifecycle |
+| backend Phase 3D | `7f8e699` | non-submitting order-intent adapter |
+| backend CI fix | `9674e19` | live-gate seed status=paper→draft (pre-existing) |
+| frontend Phase 1 | `1aca1cd2` | env/network badge + execution-disabled state |
+| frontend Phase 2 | `3dff964` → `d901d5e` → `e43e592` | wizard visibility; admin console; agent-detail lifecycle band |
+
+## Cross-cutting lessons
+
+- **The Write tool's `/tmp` ≠ Bash `/tmp`** in this environment; write cross-repo frontend
+  files via the full Windows path (`C:\Users\…\Temp\purp-app-fe\…`) or Bash heredocs — a
+  `git stash -u`/`pop` also silently dropped untracked new files once.
+- **`scripts/tests` + `Backend contracts` are outside the `apps/api` suite** — stale
+  constants there (migration head, `status="paper"` seed) only surface in CI.
+- **`batch_alter_table` on SQLite recreates the table** and re-applies all current model
+  CHECKs — keep migrations self-contained (snapshot literals, not app enums).
+- **GitHub hosted-runner acquisition** intermittently fails ("job was not acquired") — an
+  infra issue, resolved by re-dispatch, not a code defect.
+- **Regenerating the whole frontend OpenAPI schema drifts** (cross-repo contract skew);
+  patch only the changed type into the committed `api-schema.d.ts`.
+
+## Standing safety state
+
+Submission disabled in every layer; signer private-only; no mainnet order/deposit/
+registration/key-generation; no production infra/secret; PR #14 draft/unmerged; readiness
+NOT-READY (25 checks: PASS 10 / FAIL 0 / UNKNOWN 15). Remaining external blocker unchanged:
+a valueless Lighter account index for the owner wallet (vendor action).
