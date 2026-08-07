@@ -144,12 +144,29 @@ def _cmd_launch_readiness(args) -> int:
     return 0
 
 
+def _cmd_release_gate(args) -> int:
+    from app.ops.release_gate import (
+        build_release_checks,
+        format_release_report,
+        release_overall_ready,
+    )
+
+    # Consolidated, deterministic release gate (submission-disabled, env
+    # separation, secret-clean, no-paper, single migration head, launch-gate
+    # structure). Unlike the readiness reports, this GATE exits non-zero on any
+    # FAIL so CI can block a release; all checks are read-only.
+    checks = build_release_checks(_settings())
+    print(format_release_report(checks))
+    return 0 if release_overall_ready(checks) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="production-ctl")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("production-readiness").set_defaults(func=_cmd_readiness)
     sub.add_parser("production-launch-readiness").set_defaults(func=_cmd_launch_readiness)
+    sub.add_parser("production-release-gate").set_defaults(func=_cmd_release_gate)
     sub.add_parser("production-emergency-stop-status").set_defaults(func=_cmd_stop_status)
 
     act = sub.add_parser("activate-production-emergency-stop")
