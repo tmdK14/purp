@@ -452,6 +452,7 @@ def approve_proposal(
     autonomy: Optional[AutonomyContext] = None,
     risk_decision: Optional[str] = None,
     risk_decision_id: Optional[str] = None,
+    risk_reason_codes: Optional[list[str]] = None,
 ) -> TradeProposal:
     """Approve a PROPOSED proposal (MANUAL or AUTONOMOUS). Idempotent if already
     APPROVED. Refuses expired proposals (transitioning them to EXPIRED).
@@ -486,11 +487,14 @@ def approve_proposal(
         )
     # Risk gate (fail closed): a missing or non-ALLOW decision blocks approval.
     if risk_decision != "ALLOW":
+        codes = ",".join(risk_reason_codes) if risk_reason_codes else "none"
         if risk_decision == "HALT":
-            raise LiveApiError(LiveErrorCode.RISK_HALTED, "risk engine halted trading")
+            raise LiveApiError(
+                LiveErrorCode.RISK_HALTED, f"risk engine halted trading: {codes}"
+            )
         raise LiveApiError(
             LiveErrorCode.RISK_BLOCKED,
-            "approval requires a risk decision of ALLOW",
+            f"approval requires a risk decision of ALLOW (risk={risk_decision}: {codes})",
         )
     if risk_decision_id is not None:
         proposal.risk_decision_id = risk_decision_id

@@ -136,6 +136,7 @@ def build_agent_risk_inputs(
     settings,
     proposal: Optional[TradeProposal] = None,
     now: Optional[datetime] = None,
+    include_expiry: bool = True,
 ) -> RiskInputs:
     now = now or _now()
     mandate = _active_mandate(session, live_agent)
@@ -165,7 +166,12 @@ def build_agent_risk_inputs(
         market_snapshot_id = proposal.market_snapshot_id
         if proposal.price is not None and proposal.quantity is not None:
             order_notional = (proposal.quantity * proposal.price)
-        proposal_expired = _aware(proposal.expires_at) <= now
+        # Expiry is authoritatively enforced by approve_proposal (which
+        # transitions the proposal to EXPIRED and raises PROPOSAL_EXPIRED), so
+        # the approve-time risk decision does not double-gate on it.
+        proposal_expired = (
+            (_aware(proposal.expires_at) <= now) if include_expiry else False
+        )
 
     return RiskInputs(
         agent_limits=agent_limits,
@@ -194,9 +200,11 @@ def evaluate_agent_risk(
     settings,
     proposal: Optional[TradeProposal] = None,
     now: Optional[datetime] = None,
+    include_expiry: bool = True,
 ) -> RiskDecisionResult:
     inputs = build_agent_risk_inputs(
-        session, live_agent, settings=settings, proposal=proposal, now=now
+        session, live_agent, settings=settings, proposal=proposal, now=now,
+        include_expiry=include_expiry,
     )
     return evaluate_risk(inputs)
 
