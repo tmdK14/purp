@@ -40,8 +40,16 @@ target_metadata = SQLModel.metadata
 
 
 # CHECK constraints created for the postgres dialect only (DB backstops) that are
-# intentionally absent from the SQLModel metadata.
-_POSTGRES_ONLY_BACKSTOP_CHECKS = frozenset({"ck_privy_auth_identity_wallet_format"})
+# intentionally absent from the SQLModel metadata. Includes BOTH the Plan 7
+# privy_auth_identities backstop and main's privy_identities backstop (Privy
+# reconciliation): both migrations add a postgres-only wallet-format CHECK that
+# is deliberately not declared on the dialect-agnostic SQLModel.
+_POSTGRES_ONLY_BACKSTOP_CHECKS = frozenset(
+    {
+        "ck_privy_auth_identity_wallet_format",
+        "ck_privy_identities_primary_wallet_format",
+    }
+)
 
 
 def _include_object(obj, name, type_, reflected, compare_to) -> bool:  # noqa: ANN001
