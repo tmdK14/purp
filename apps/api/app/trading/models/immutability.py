@@ -79,6 +79,7 @@ from .fees import (
 from .compliance import EligibilityDecision, WalletScreeningDecision
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
+from .proposals import ProposalTransition, TradeProposal
 from .notifications import (
     EmailVerification,
     NotificationDeliveryAttempt,
@@ -222,6 +223,28 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     LiveAgentOwnershipBinding: frozenset({"transfer_state", "updated_at"}),
     LiveAgentSubaccountBinding: frozenset({"status", "provisioning_evidence", "updated_at"}),
     LiveBacktest: frozenset({"status", "result_json", "updated_at"}),
+    # Plan 7 Phase 3A — trade proposals. Content is frozen at creation; only the
+    # lifecycle markers move. The transition log is fully append-only.
+    TradeProposal: frozenset(
+        {
+            "state",
+            "approval_mode",
+            "approved_by",
+            "last_reason_code",
+            "venue_order_id",
+            "cumulative_filled_qty",
+            "remaining_qty",
+            "approved_at",
+            "rejected_at",
+            "cancelled_at",
+            "expired_at",
+            "submitted_at",
+            "reconciled_at",
+            "resolved_at",
+            "updated_at",
+        }
+    ),
+    ProposalTransition: frozenset(),
 }
 
 

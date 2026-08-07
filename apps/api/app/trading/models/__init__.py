@@ -68,8 +68,11 @@ from .notifications import (
 )
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
+from .proposals import ProposalTransition, TradeProposal
 
 __all__ = [
+    "TradeProposal",
+    "ProposalTransition",
     "LiveBacktest",
     "LiveAgentOwnershipBinding",
     "LiveAgentSubaccountBinding",
