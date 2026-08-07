@@ -87,7 +87,7 @@ def upgrade() -> None:
         sa.Column("side", sa.String(), nullable=False),
         sa.Column("order_type", sa.String(), nullable=False),
         sa.Column("time_in_force", sa.String(), nullable=False),
-        sa.Column("reduce_only", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("reduce_only", sa.Boolean(), nullable=False, server_default=sa.false()),
         _money("quantity"),
         _money("price", nullable=True),
         _money("stop_price", nullable=True),
@@ -157,7 +157,7 @@ def upgrade() -> None:
         sa.Column("reason_code", sa.String(), nullable=False),
         sa.Column("idempotency_key_fingerprint", sa.String(), nullable=True),
         sa.Column("correlation_id", sa.String(), nullable=False, server_default=""),
-        sa.Column("via_reconciliation", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("via_reconciliation", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.CheckConstraint(
             f"new_state IN ({_in_list(_PROPOSAL_STATES)})",
