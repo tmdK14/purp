@@ -56,8 +56,11 @@ _SHA40_RE = re.compile(r"[0-9a-fA-F]{40}")
 _REVISION_RE = re.compile(
     r'^revision\s*(?::[^=\n]*)?=\s*["\']([^"\']+)["\']', re.MULTILINE
 )
+# Captures the whole RHS of ``down_revision =`` so BOTH a single quoted parent
+# and a tuple of parents (merge revisions, e.g. ``= ('a', 'b')``) are handled;
+# the individual parent ids are extracted from the RHS below.
 _DOWN_REVISION_RE = re.compile(
-    r'^down_revision\s*(?::[^=\n]*)?=\s*(?:["\']([^"\']+)["\']|None)', re.MULTILINE
+    r"^down_revision\s*(?::[^=\n]*)?=\s*(.+)$", re.MULTILINE
 )
 
 
@@ -141,13 +144,12 @@ def _find_migration_head(apps_api_dir: Path) -> str:
             )
         revisions.add(rev_match.group(1))
         for down_match in _DOWN_REVISION_RE.finditer(text):
-            value = down_match.group(1)
-            if value:
-                # ``down_revision`` may be a tuple of parents (merge points).
-                for part in re.split(r"[,\s]+", value):
-                    part = part.strip("\"'")
-                    if part:
-                        referenced.add(part)
+            rhs = down_match.group(1)
+            # ``down_revision`` may be None, a single quoted parent, or a tuple
+            # of parents (merge points, e.g. ``('privy0001', 'live18…')``).
+            # Extract every quoted revision id from the RHS.
+            for part in re.findall(r"['\"]([^'\"]+)['\"]", rhs):
+                referenced.add(part)
     heads = sorted(revisions - referenced)
     if len(heads) != 1:
         raise AttestationError(

@@ -1,0 +1,11 @@
+# Privy verification-key spike (Task 0) — local-only, NEVER commit these.
+# Real non-production Privy artifacts (key, tokens, app id) and the scratch script
+# stay out of git entirely.
+privy_verification_key*
+.env.spike
+scripts/_privy_spike.py
+# local token/key material used only during the spike run
+*privy*token*
+*access_token*
+*identity_token*
+spike_*.txt

@@ -454,6 +454,12 @@ class AuthVerifyRequest(BaseModel):
     action: str = "sign-in"
 
 
+class PrivyExchangeRequest(BaseModel):
+    address: str
+    nonce: str
+    signature: str
+
+
 class AuthSessionOut(BaseModel):
     token: str
     address: str

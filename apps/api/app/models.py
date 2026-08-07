@@ -507,6 +507,24 @@ class UserSession(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class PrivyIdentity(SQLModel, table=True):
+    """Binds one Privy DID (``privy_user_id``) to one primary EVM wallet.
+
+    Additive V1 hybrid-login table: it does not touch ``owner_address``,
+    ``user_sessions``, or ``auth_nonces``. ``primary_wallet_address`` is stored
+    normalized lowercase (``0x`` + 40 hex); the migration adds a PostgreSQL CHECK
+    backstop while SQLite relies on application-level ``normalize_address``.
+    """
+
+    __tablename__ = "privy_identities"
+
+    privy_user_id: str = Field(primary_key=True)
+    primary_wallet_address: str = Field(unique=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    last_verified_at: datetime = Field(default_factory=utcnow)
+
+
 class AuditEvent(SQLModel, table=True):
     __tablename__ = "audit_events"
 

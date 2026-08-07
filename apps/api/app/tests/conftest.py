@@ -94,10 +94,8 @@ def assert_vault_invariants(session: Session, *, vault_id: int | None = None) ->
     assert not findings, [f"{f.check}: {f.message} {f.details}" for f in findings]
 
 
-# --------------------------------------------------------------------------- #
-# Plan 6A hybrid login: Privy ES256 token fixtures (used by test_privy_verify
-# and test_privy_exchange). Mint fresh keys per test; no real Privy keys.
-# --------------------------------------------------------------------------- #
+# --- Privy token fixtures (opt-in; NON-autouse, so the rest of the suite is
+# --- unaffected). Shared by the verifier (Task 3) and exchange (Task 4) tests.
 @pytest.fixture()
 def privy_keys():
     """A fresh ES256 (P-256) keypair as PEM strings: (private_pem, public_pem)."""
@@ -122,8 +120,9 @@ def make_token(privy_keys):
     """Factory for signed Privy-shaped JWTs.
 
     Defaults model a valid ACCESS token (non-empty ``sid``, no ``linked_accounts``).
-    Pass ``sid=None`` and ``extra={"linked_accounts": ...}`` for an IDENTITY token.
-    ``alg``/``key`` allow negative (wrong-alg / wrong-signature) cases.
+    Pass ``sid=None`` and ``extra={"linked_accounts": ...}`` for an IDENTITY token
+    (the real identity token carries no ``sid``). ``alg``/``key`` allow negative
+    (wrong-alg / wrong-signature) cases.
     """
     import time as _time
 
@@ -131,11 +130,25 @@ def make_token(privy_keys):
 
     default_priv_pem, _ = privy_keys
 
-    def _make(*, sub="did:privy:abc", aud="app-123", iss="privy.io", iat=None,
-              exp=None, sid="sid-abc", extra=None, alg="ES256", key=None):
+    def _make(
+        *,
+        sub="did:privy:abc",
+        aud="app-123",
+        iss="privy.io",
+        iat=None,
+        exp=None,
+        sid="sid-abc",
+        extra=None,
+        alg="ES256",
+        key=None,
+    ):
         now = int(_time.time())
-        payload = {"aud": aud, "iss": iss, "iat": iat if iat is not None else now,
-                   "exp": exp if exp is not None else now + 600}
+        payload = {
+            "aud": aud,
+            "iss": iss,
+            "iat": iat if iat is not None else now,
+            "exp": exp if exp is not None else now + 600,
+        }
         if sub is not None:
             payload["sub"] = sub
         if sid is not None:

@@ -128,9 +128,26 @@ def test_migration_head_parses_annotated_revisions_real_repo():
     """Regression: PEP 526-annotated markers (``revision: str = ...``,
     ``down_revision: Union[str, None] = ...``) must parse. With the old
     regexes the two newest migrations silently fell out of the graph and the
-    computed head was the WRONG ancestor ``live14privyauth01``."""
+    computed head was the WRONG ancestor ``live14privyauth01``. Also covers
+    merge revisions (tuple ``down_revision``): the attestation parser must agree
+    with alembic's own authoritative single head rather than a hardcoded id."""
     head = mod._find_migration_head(_REPO_ROOT / "apps" / "api")
-    assert head == "phase2vislife01"
+    # Derive the authoritative head from alembic itself (no hardcoded revision).
+    import sys
+
+    apps_api = _REPO_ROOT / "apps" / "api"
+    sys.path.insert(0, str(apps_api))
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        cfg = Config()
+        cfg.set_main_option("script_location", str(apps_api / "alembic"))
+        expected_heads = ScriptDirectory.from_config(cfg).get_heads()
+    finally:
+        sys.path.remove(str(apps_api))
+    assert len(expected_heads) == 1, expected_heads
+    assert head == expected_heads[0]
 
 
 def test_unparseable_revision_file_fails_closed(tmp_path):

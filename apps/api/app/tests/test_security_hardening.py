@@ -395,3 +395,79 @@ def test_security_headers_on_truly_unhandled_exception(client):
             for route in app.router.routes
             if getattr(route, "path", None) != "/__test_truly_unhandled_error__"
         ]
+
+
+# --- CORS: explicit audited allow_headers (real OPTIONS preflight) -------------
+
+_ALLOWED_ORIGIN = "http://localhost:3000"  # present in the default cors_origin_list
+_DISALLOWED_ORIGIN = "http://evil.example.com"
+_AUDITED_HEADERS = ["authorization", "content-type", "idempotency-key", "privy-id-token"]
+
+
+def _preflight(client: TestClient, origin: str, request_headers: str):
+    return client.options(
+        "/auth/privy/exchange",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": request_headers,
+        },
+    )
+
+
+@pytest.fixture()
+def cors_client():
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("header", _AUDITED_HEADERS)
+def test_preflight_allows_each_audited_header(cors_client, header):
+    r = _preflight(cors_client, _ALLOWED_ORIGIN, header)
+    assert r.status_code in (200, 204)
+    assert r.headers.get("access-control-allow-origin") == _ALLOWED_ORIGIN
+    allow = r.headers.get("access-control-allow-headers", "").lower()
+    assert header in allow
+    assert "*" not in allow  # no wildcard header allow-list
+    # credentials are NOT enabled
+    assert r.headers.get("access-control-allow-credentials") != "true"
+
+
+def test_preflight_allows_all_four_headers_together(cors_client):
+    r = _preflight(cors_client, _ALLOWED_ORIGIN, ", ".join(_AUDITED_HEADERS))
+    assert r.status_code in (200, 204)
+    assert r.headers.get("access-control-allow-origin") == _ALLOWED_ORIGIN
+    allow = r.headers.get("access-control-allow-headers", "").lower()
+    for h in _AUDITED_HEADERS:
+        assert h in allow
+    assert "*" not in allow
+    assert r.headers.get("access-control-allow-credentials") != "true"
+
+
+def test_preflight_header_matching_is_case_insensitive(cors_client):
+    # request with mixed / upper case must still be accepted
+    r = _preflight(cors_client, _ALLOWED_ORIGIN, "Authorization, PRIVY-ID-TOKEN, Idempotency-Key")
+    assert r.status_code in (200, 204)
+    assert r.headers.get("access-control-allow-origin") == _ALLOWED_ORIGIN
+    allow = r.headers.get("access-control-allow-headers", "").lower()
+    assert {"authorization", "privy-id-token", "idempotency-key"} <= set(
+        h.strip() for h in allow.split(",")
+    )
+
+
+def test_preflight_disallowed_origin_not_granted(cors_client):
+    r = _preflight(cors_client, _DISALLOWED_ORIGIN, "authorization")
+    # a disallowed origin must never be echoed back as allowed
+    assert r.headers.get("access-control-allow-origin") != _DISALLOWED_ORIGIN
+
+
+def test_cors_config_unchanged_origins_credentials_methods():
+    # the audited header change must not have touched origins/regex/credentials/methods
+    mw = [m for m in app.user_middleware if m.cls.__name__ == "CORSMiddleware"][0]
+    kwargs = mw.kwargs
+    assert kwargs["allow_credentials"] is False
+    assert kwargs["allow_methods"] == ["*"]
+    assert kwargs["allow_origins"] == settings.cors_origin_list
+    assert kwargs["allow_origin_regex"] == settings.cors_origin_regex
+    allowed = {h.lower() for h in kwargs["allow_headers"]}
+    assert allowed == set(_AUDITED_HEADERS)  # exactly the audited inventory, no wildcard
+    assert "*" not in allowed

@@ -1,8 +1,8 @@
 """Stateless verification of Privy access & identity tokens (ES256 only).
 
-Local and network-free. Ported (verbatim behavior) from the main-branch Privy
-hybrid-login implementation for the Plan 6A staging auth surface. The claim/role
-rules are:
+Local and network-free. The Task 0 verification-key spike proved the Privy key is
+ES256 / P-256 and established the exact claim/role rules enforced here
+(apps/api/docs/privy-spike-report.md):
 
     Access token   -> require a non-empty `sid`; reject `linked_accounts`.
     Identity token -> require `linked_accounts`; do NOT require `sid`; tolerate

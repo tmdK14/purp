@@ -1,6 +1,7 @@
-"""Wallet-signature authentication endpoints (hardened EIP-191)."""
+"""Wallet-signature authentication endpoints."""
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ValidationError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -14,8 +15,6 @@ from ..schemas import (
     AuthVerifyRequest,
     PrivyExchangeRequest,
 )
-from pydantic import BaseModel, ValidationError
-
 from ..services.auth import (
     Principal,
     audit,
@@ -56,14 +55,14 @@ def _run_privy_exchange(
     signature: str,
     access_token: str,
     identity_token: str,
-    origin: str | None,
 ) -> AuthSessionOut:
     """Runs ENTIRELY in a worker thread (via ``run_in_threadpool``): the blocking
-    exchange -- DB round-trips, EIP-191 recovery, atomic nonce consume, and commit
-    -- AND all ORM attribute access. Returns a plain ``AuthSessionOut`` so no live
-    ORM object crosses back to the event-loop thread. ``PrivyExchangeError``
-    propagates out to the async route for translation, so every public contract
-    (400/401/409/503) stays identical."""
+    exchange -- DB round-trips, ``SELECT ... FOR UPDATE`` lock waits, EIP-191
+    recovery, and commit -- AND all ORM attribute access. Returns a plain
+    ``AuthSessionOut`` so no live ORM object crosses back to the event-loop thread.
+    ``PrivyExchangeError`` propagates out to the async route for translation, so
+    every public contract (401/400/409/503) stays identical.
+    """
     raw_token, record = exchange_privy_session(
         session,
         address=address,
@@ -71,7 +70,6 @@ def _run_privy_exchange(
         signature=signature,
         access_token=access_token,
         identity_token=identity_token,
-        origin=origin,
     )
     return AuthSessionOut(
         token=raw_token,
@@ -81,56 +79,15 @@ def _run_privy_exchange(
     )
 
 
-class AddWalletNonceRequest(BaseModel):
-    address: str
-
-
-class AddWalletVerifyRequest(BaseModel):
-    address: str
-    nonce: str
-    signature: str
-
-
-class RemoveWalletRequest(BaseModel):
-    address: str
-
-
-class WalletBindingOut(BaseModel):
-    wallet_address: str
-    is_primary: bool
-    verified_at: object
-
-
-class WalletListOut(BaseModel):
-    wallets: list[WalletBindingOut]
-
-
-def _current_user_id(principal: Principal, session: Session) -> int:
-    uid = resolve_user_id_for_wallet(session, principal.address)
-    if uid is None:
-        raise HTTPException(status_code=401, detail="no user identity for session")
-    return uid
-
-
 @router.post("/nonce", response_model=AuthNonceOut)
-def nonce(
-    req: AuthNonceRequest,
-    session: Session = Depends(get_session),
-    origin: str | None = Header(default=None),
-):
-    raw, record = issue_nonce(session, req.address, origin=origin, action=req.action)
+def nonce(req: AuthNonceRequest, session: Session = Depends(get_session)):
+    raw, record = issue_nonce(session, req.address)
     return AuthNonceOut(nonce=raw, message=record.message, expires_at=record.expires_at)
 
 
 @router.post("/verify", response_model=AuthSessionOut)
-def verify(
-    req: AuthVerifyRequest,
-    session: Session = Depends(get_session),
-    origin: str | None = Header(default=None),
-):
-    raw, record = verify_signature(
-        session, req.address, req.nonce, req.signature, origin=origin, action=req.action
-    )
+def verify(req: AuthVerifyRequest, session: Session = Depends(get_session)):
+    raw, record = verify_signature(session, req.address, req.nonce, req.signature)
     return AuthSessionOut(
         token=raw, address=record.address, scopes=record.scopes.split(","), expires_at=record.expires_at,
     )
@@ -147,10 +104,10 @@ def verify(
         429: {"description": "rate limited (mutation limiter)"},
         503: {"description": "AUTH_SERVICE_UNAVAILABLE"},
     },
-    # No body param (manual parsing below) AND tokens read from headers rather than
-    # declared as FastAPI params -> the framework never auto-adds a 422, so the
-    # documented contract stays 400-only. Request schema + both required headers are
-    # documented explicitly via openapi_extra.
+    # No body param (manual parsing below) AND headers read from the request rather
+    # than declared as FastAPI params -> the framework never auto-adds a 422, so the
+    # documented contract stays 400-only. The request schema + both required headers
+    # are documented explicitly via openapi_extra.
     openapi_extra={
         "parameters": [
             {"name": "authorization", "in": "header", "required": True,
@@ -179,8 +136,6 @@ async def privy_exchange(request: Request, session: Session = Depends(get_sessio
     if not access_token or not privy_id_token or not privy_id_token.strip():
         return _auth_failed_response()
 
-    origin = request.headers.get("origin")
-
     # Manual body validation so malformed JSON / fields / types -> 400 (never 422).
     try:
         body = await request.json()
@@ -193,9 +148,9 @@ async def privy_exchange(request: Request, session: Session = Depends(get_sessio
     except ValidationError:
         return _invalid_request_response()  # do NOT expose Pydantic details
 
-    # Offload the fully-synchronous, potentially blocking exchange (and all ORM
-    # access) to a worker thread so the event loop stays responsive under
-    # nonce/lock contention. Only a plain AuthSessionOut crosses back to the loop.
+    # Offload the fully-synchronous, potentially lock-blocking exchange (and all ORM
+    # access) to a worker thread so the event loop stays responsive under nonce/lock
+    # contention. Only a plain AuthSessionOut crosses back to the loop.
     try:
         return await run_in_threadpool(
             _run_privy_exchange,
@@ -205,7 +160,6 @@ async def privy_exchange(request: Request, session: Session = Depends(get_sessio
             signature=req.signature,
             access_token=access_token,
             identity_token=privy_id_token,
-            origin=origin,
         )
     except PrivyExchangeError as exc:
         # Every authentication failure returns the byte-identical canonical 401,
@@ -241,6 +195,38 @@ def logout_all(principal: Principal = Depends(require_wallet_principal), session
     audit(session, principal, "auth.logout_all", "session", str(principal.session_id), revoked_count=count)
     session.commit()
     return Response(status_code=204)
+
+
+
+class AddWalletNonceRequest(BaseModel):
+    address: str
+
+
+class AddWalletVerifyRequest(BaseModel):
+    address: str
+    nonce: str
+    signature: str
+
+
+class RemoveWalletRequest(BaseModel):
+    address: str
+
+
+class WalletBindingOut(BaseModel):
+    wallet_address: str
+    is_primary: bool
+    verified_at: object
+
+
+class WalletListOut(BaseModel):
+    wallets: list[WalletBindingOut]
+
+
+def _current_user_id(principal: Principal, session: Session) -> int:
+    uid = resolve_user_id_for_wallet(session, principal.address)
+    if uid is None:
+        raise HTTPException(status_code=401, detail="no user identity for session")
+    return uid
 
 
 # --------------------------------------------------------------------------- #
