@@ -28,7 +28,10 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - name: Install backend dependencies
-        run: pip install -r apps/api/requirements.txt
+        # The editable local package path in requirements.txt is relative to
+        # apps/api, so the install must run from there (mirrors contracts.yml).
+        working-directory: apps/api
+        run: pip install -r requirements.txt
 
       - name: Secret scan (deterministic, offline)
         run: python scripts/secret_scan.py
@@ -42,4 +45,4 @@ jobs:
       - name: Dependency vulnerability audit (advisory)
         run: |
           pip install "pip-audit==2.7.3"
-          pip-audit -r apps/api/requirements.txt || true
+          pip-audit || true
