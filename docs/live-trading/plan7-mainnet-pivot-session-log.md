@@ -252,6 +252,61 @@ Phase 3 **COMPLETE**. Backend `9fc0007`, frontend `3ab5b69`. Migration head `liv
 
 ---
 
+## Phase 4 — user-facing live product around existing domains (COMPLETE)
+
+Completed the live product WITHOUT duplicating the already-complete Plan-4 backends
+(funding/fees/eligibility/notifications) or the vault engine. Submission stays disabled; no
+funds/keys/registration/deploy.
+
+**Track C (backend, `760d620`):** authoritative launch-gate aggregate
+(`app/ops/launch_readiness.py`) composing the Phase-1 production checks +
+Phase-3 platform-risk/reconciliation/risk signals + observation-driven operational gates
+(migration head, OpenAPI drift, audit logging, secret/dep scan, eligibility/fee/notification
+readiness) — **UNKNOWN never→PASS**, READY only when every gate PASSes. Platform-risk
+aggregate (`app/ops/platform_risk.py`) — modeled exposure + agent/order/stale counts, with
+**UNCONFIGURED** thresholds (no invented production values). Read-only
+`production-launch-readiness` CLI + admin `GET /v1/admin/launch-readiness` +
+`/v1/admin/platform-risk`.
+
+**Track A/B backend gaps (reuse existing):** fees/HWM summary read API; per-category
+notification preferences (config); copy-allocation preferences + preview — **configuration
+only, always `active=False`, moves no funds / submits nothing** ("Allocation is configured but
+not active"). Migration `live18allocprefs01`. Every mutating `/v1/live` route declares
+`Idempotency-Key` (route-inventory invariant).
+
+**Track D (backend, `760d620`):** deterministic offline secret scanner + environment-separation
+qualification scripts; new `live-trading-security` CI workflow (secret + no-paper +
+env-separation + advisory dep-audit); incident runbooks + threat model (no secrets, no
+real-money recovery).
+
+**Frontend (`805aa2e`, purp-app):** `/account?agent=<id>` tabbed area — funding (no deposit
+execution/addresses; "Funding setup is not enabled in this environment"), eligibility (backend
+reason codes; "Verification provider not configured"), notifications (readiness + per-category
+preference toggles; "Provider not configured"), fees ("Fee collection is not enabled"), vault
+marketplace (labels simulated vs live vs unavailable; never simulation-as-live), copy
+allocation (config-only preview + blockers), per-agent readiness. One "Account" nav link;
+prominent "Submission disabled"; no fabricated financial/venue data.
+
+**Verification (0 failed):** full backend trading+ops suite **1111 passed / 12 skipped** plus
+the Phase-4 suite **46 passed** (launch readiness, platform risk, fees, allocation,
+notification prefs, admin launch/platform authz+sanitation, env separation, submission-disabled
+invariant, secret scan); no-paper 0; secret scan clean; env-separation enforced; alembic
+upgrade/downgrade/check clean. Frontend **793 passed** (17 new; the only 2 full-run failures
+are a pre-existing load-flaky chart test that passes in isolation) + lint + static build.
+
+Two real defects fixed honestly: a non-portable `allocation_pct` numeric range CHECK
+(unsatisfiable under SQLite TEXT affinity → dropped; 0..100 enforced server-side); and the two
+config PUTs missing `Idempotency-Key` (added, per the live-route invariant) — plus a CI fix
+(install backend deps from `apps/api` for the editable local package path).
+
+**CI @`57f882c` all terminal SUCCESS:** `Backend contracts` (full suite on PG16 + OpenAPI
+drift + route inventory), both PG16 matrices, and the new `live-trading-security`. PR #14
+draft/unmerged; submission disabled at every layer.
+
+Phase 4 **COMPLETE**. Backend `57f882c`, frontend `805aa2e`. Migration head `live18allocprefs01`.
+
+---
+
 ## SHA timeline (final)
 
 | Area | SHA | What |
