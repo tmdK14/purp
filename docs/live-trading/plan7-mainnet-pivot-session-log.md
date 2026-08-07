@@ -162,6 +162,45 @@ Phase 3A **COMPLETE**. Backend `897083c`, frontend `3031d5b`.
 
 ---
 
+## Phase 3B — strategy evaluation + signal generation (COMPLETE)
+
+Built a deterministic, **non-submitting** strategy engine that turns a live agent's
+active strategy version + latest market bars into Phase 3A proposals. **Reuses the existing
+compiler** (`services/strategy_compiler.compile_spec`/`evaluate`) — 3B is an *adapter*, not a
+new evaluator (no duplicate indicator/condition logic).
+
+**Orchestrator decision (version-model mismatch):** the compiler consumes a `StrategySpec`
+while proposals bind to `AgentVersion.id` (free-form `strategy_config`). Rather than a risky
+unification of the two versioning systems, 3B treats `AgentVersion.strategy_config` as the
+**spec-of-record**: the loader validates it against `StrategySpec` at evaluation time and
+fails closed (`STRATEGY_SPEC_INVALID`) if invalid; determinism is bound to the compiler's
+`spec_hash`.
+
+**Backend core** (`d55162e`): `spec_loader` (validated active spec + spec_hash); deterministic
+`run_id`/`market_snapshot_id`; Decimal-only `sizing` (reference-equity *preview* basis — no
+funded balance assumed; quantized to venue precision, lifted to min-size); `signal_mapping`
+(DSL→venue keys: side by portfolio direction, `market`/`limit`→ORDER_TYPES+TIF, stop/take-
+profit, confidence from passed-condition ratio) → `ProposalDraft` → `create_proposal`
+(idempotent, non-submitting; `risk_decision_id=None`, `approval_mode=MANUAL`); pure
+`evaluate_agent` engine (bars injected → testable, no network) recording append-only
+`StrategyRun` + `StrategySignal`, idempotent per bar slot (stable `run_id`; re-run creates no
+duplicate run/proposal). Migration `live16strategyruns01` (single head; `sa.false()` booleans;
+snapshot CHECKs). API `/v1/live/agents/{id}/strategy/evaluate` + `/runs` + `/runs/{run_id}`
+(owner-scoped, idempotent, injectable market-data builder that fails closed on venue metadata
+this phase). OpenAPI additive splice (3 paths + 4 schemas; existing contract unchanged).
+
+**Verification (0 failed):** 3B suite **49 passed** (run identity, sizing, signal mapping,
+spec-loader fail-closed, evaluation engine incl. non-submitting proposal creation + idempotent
+run_id + NO_DATA + append-only facts, routes); regression 160 passed (3A proposals + models +
+audit unaffected by new immutable models); no-paper scan 0 violations; alembic upgrade/
+downgrade/check clean. **CI @`2b1a99a` all terminal SUCCESS:** `Backend contracts` (full
+backend suite on PG16 + OpenAPI drift), both PG16 matrices. Submission disabled; PR #14 draft/
+unmerged; no secret/key/deposit/registration/production infra. Tests `2b1a99a`; core `d55162e`.
+
+Phase 3B **COMPLETE**. Backend `2b1a99a`.
+
+---
+
 ## SHA timeline (final)
 
 | Area | SHA | What |
