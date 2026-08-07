@@ -201,6 +201,57 @@ Phase 3B **COMPLETE**. Backend `2b1a99a`.
 
 ---
 
+## Phase 3C + 3E + 3F — risk engine, reconciliation, trading frontend (COMPLETE)
+
+**3C risk engine** (`app/trading/risk/`): one authoritative **Decimal** engine producing
+**ALLOW / DENY / HALT** with machine-readable reason codes + human summary, fail-closed
+priority ordering (emergency-stop > stale/unhealthy reconciliation > account/signer invariant
+> hard global limit > agent mandate > malformed > expired). Per-agent limits are read from
+the active `RiskMandateVersion` (reused, not duplicated); global limits + reconciliation
+health + heartbeat + emergency-stop + submission come from settings/state. Reduce-only waives
+exposure-increasing checks. Decisions are persisted append-only (`RiskDecision`) and the
+`risk_decision_id` is wired into proposal approval — approval in BOTH manual and autonomous
+modes requires `risk_decision == ALLOW` (no bypass; `RISK_BLOCKED`/`RISK_HALTED`). Expiry is
+authoritatively enforced by `approve_proposal`; the approve-time risk decision does not
+double-gate on it (`include_expiry=False`).
+
+**3E reconciliation** (`app/trading/reconciliation/`): read-only, built on the 3A contract.
+Per-agent cycle reconciles SUBMITTING/OPEN/PARTIALLY_FILLED/UNKNOWN/RECONCILING against an
+injected reconciler, applies reconciled state via the gated edges (UNKNOWN preserved unless
+proven), records mismatches + health (**HEALTHY/DEGRADED/STALE/HALTED**) as append-only
+`ReconciliationRun`, and updates a mutable `WorkerHeartbeat`. Bounded, jittered, restart-safe
+worker loop (finite `max_cycles`, no blind submit retry, emergency-stop-compatible). The risk
+engine consumes reconciliation health + heartbeat freshness. Startup recovery (3A) remains the
+SUBMITTING→UNKNOWN startup step.
+
+**3F frontend** (purp-app `3ab5b69`): `/trading?agent=<id>` tabbed views (strategy runs +
+signals, risk ALLOW/DENY/HALT panel with reason codes + checks, reconciliation health + worker
+heartbeat + runs, per-agent trading overview). Prominent "Submission disabled"; open venue
+orders/positions gated behind `execution_data_available` (never fabricated). 18 tests.
+
+**APIs added:** `/v1/live` risk status+decisions, reconciliation runs+health+trigger, trading
+overview; `/v1/admin` risk decisions+status and reconciliation runs. Migration
+`live17riskrecon01` (single head; `sa.false()` booleans; snapshot CHECKs). OpenAPI additive
+splices (existing contract byte-identical each time).
+
+**Verification (0 failed):** full backend trading suite **1068 passed / 12 skipped**; 3C+3E
+suites **136 passed** (114 new); no-paper 0; redaction 23; alembic upgrade/downgrade/check
+clean. Frontend **778 passed** (18 new) + lint + static build. **CI @`9fc0007` all terminal
+SUCCESS:** `Backend contracts` (full suite on PG16 + OpenAPI drift), both PG16 matrices.
+
+Two real CI-only defects fixed honestly: PG rejects an integer default on a BOOLEAN column
+(`sa.text("0")`→`sa.false()`), and the approve-time risk decision double-gated on proposal
+expiry (decoupled via `include_expiry=False`; expiry stays the sole responsibility of
+`approve_proposal`). Also corrected a clobbered `app/trading/risk/__init__.py` (restored the
+pre-existing `context_adapter` re-exports; the new engine lives in sibling submodules).
+
+Submission remains disabled at every layer; PR #14 draft/unmerged; no secret/key/deposit/
+registration/production infra.
+
+Phase 3 **COMPLETE**. Backend `9fc0007`, frontend `3ab5b69`. Migration head `live17riskrecon01`.
+
+---
+
 ## SHA timeline (final)
 
 | Area | SHA | What |
