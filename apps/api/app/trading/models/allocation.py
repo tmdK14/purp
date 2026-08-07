@@ -51,10 +51,11 @@ class AllocationPreference(SQLModel, table=True):
         CheckConstraint(
             "target_type IN ('VAULT','AGENT')", name="ck_allocation_pref_target_type"
         ),
-        CheckConstraint(
-            "allocation_pct >= 0 AND allocation_pct <= 100",
-            name="ck_allocation_pref_pct_range",
-        ),
+        # NOTE: the 0..100 range is enforced server-side in the API
+        # (routes_account._parse_pct). A DB range CHECK on this NUMERIC column is
+        # deliberately omitted: PreciseNumeric has TEXT affinity on SQLite, where
+        # TEXT sorts above INTEGER, so a numeric range CHECK is not portable
+        # across SQLite (dev/tests) and PostgreSQL.
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)

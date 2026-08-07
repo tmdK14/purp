@@ -56,9 +56,8 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("environment IN ('testnet','mainnet')", name="ck_allocation_pref_environment"),
         sa.CheckConstraint("target_type IN ('VAULT','AGENT')", name="ck_allocation_pref_target_type"),
-        sa.CheckConstraint(
-            "allocation_pct >= 0 AND allocation_pct <= 100", name="ck_allocation_pref_pct_range"
-        ),
+        # 0..100 enforced server-side (routes_account._parse_pct); a NUMERIC range
+        # CHECK is not SQLite/PostgreSQL-portable (PreciseNumeric TEXT affinity).
     )
     op.create_index("ix_allocation_pref_user", "live_allocation_preferences", ["user_id"])
 
