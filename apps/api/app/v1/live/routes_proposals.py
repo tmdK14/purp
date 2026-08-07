@@ -397,7 +397,34 @@ def approve_proposal_route(
     ctx: LiveAgentContext = Depends(live_agent_context),
     key: str = Depends(idempotency_key_header),
 ) -> PSch.ProposalOut:
+    from app.config import settings
+    from app.trading.risk.service import evaluate_agent_risk, persist_risk_decision
+
     def apply(proposal: TradeProposal, now: datetime) -> TradeProposal:
+        # Phase 3C: run the authoritative risk engine, persist the decision, and
+        # require ALLOW before approval (no bypass). The decision is recorded
+        # even when it blocks approval.
+        result = evaluate_agent_risk(
+            ctx.session, ctx.live_agent, settings=settings, proposal=proposal, now=now
+        )
+        decision_row = persist_risk_decision(
+            ctx.session, result,
+            environment=ctx.live_agent.environment,
+            live_agent_id=int(ctx.live_agent.id),
+            agent_id=int(ctx.live_agent.agent_id),
+            proposal_id=proposal.proposal_id,
+            market_snapshot_id=proposal.market_snapshot_id,
+            now=now,
+        )
+        if result.decision.value != "ALLOW":
+            # Surface the machine-readable reason codes so a block is diagnosable.
+            codes = ",".join(c.value for c in result.reason_codes)
+            code = (
+                LiveErrorCode.RISK_HALTED
+                if result.decision.value == "HALT"
+                else LiveErrorCode.RISK_BLOCKED
+            )
+            raise LiveApiError(code, f"risk {result.decision.value}: {codes}")
         return PS.approve_proposal(
             ctx.session,
             proposal=proposal,
@@ -405,6 +432,8 @@ def approve_proposal_route(
             actor_id=ctx.principal.address,
             idempotency_key=key,
             now=now,
+            risk_decision=result.decision.value,
+            risk_decision_id=decision_row.risk_decision_id,
         )
 
     return _command(
