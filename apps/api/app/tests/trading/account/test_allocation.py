@@ -43,7 +43,7 @@ def test_put_allocation_is_never_active_and_notes_so():
     h.seed_user(address=USER_A)
     c = h.client(as_address=USER_A)
 
-    r = c.put("/v1/live/allocations", json=_put_body())
+    r = c.put("/v1/live/allocations", headers={"Idempotency-Key": "acct-idem-000001"}, json=_put_body())
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["active"] is False
@@ -59,7 +59,7 @@ def test_put_allocation_pct_out_of_range_rejected(pct):
     h.seed_user(address=USER_A)
     c = h.client(as_address=USER_A)
 
-    r = c.put("/v1/live/allocations", json=_put_body(allocation_pct=pct))
+    r = c.put("/v1/live/allocations", headers={"Idempotency-Key": "acct-idem-000001"}, json=_put_body(allocation_pct=pct))
     assert r.status_code == 422, r.text
 
 
@@ -71,8 +71,8 @@ def test_list_allocations_returns_only_own():
     ca = h.client(as_address=USER_A)
     cb = h.client(as_address=USER_B)
 
-    ca.put("/v1/live/allocations", json=_put_body(target_id=1, allocation_pct="10"))
-    cb.put("/v1/live/allocations", json=_put_body(target_id=2, allocation_pct="20"))
+    ca.put("/v1/live/allocations", headers={"Idempotency-Key": "acct-idem-000001"}, json=_put_body(target_id=1, allocation_pct="10"))
+    cb.put("/v1/live/allocations", headers={"Idempotency-Key": "acct-idem-000001"}, json=_put_body(target_id=2, allocation_pct="20"))
 
     a_list = ca.get("/v1/live/allocations").json()["allocations"]
     b_list = cb.get("/v1/live/allocations").json()["allocations"]

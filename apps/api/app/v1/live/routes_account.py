@@ -26,6 +26,7 @@ from app.trading.models.allocation import AllocationPreference, NotificationPref
 from app.trading.models.fees import FeeEvent, HwmState, RefundObligation
 from app.v1.live.dependencies import (
     LiveAgentContext,
+    idempotency_key_header,
     live_agent_context,
     require_user,
     to_http_exception,
@@ -155,6 +156,7 @@ def put_notification_pref(
     environment: str = Query(default="mainnet", pattern="^(testnet|mainnet)$"),
     user_id: int = Depends(require_user),
     session: Session = Depends(get_session),
+    key: str = Depends(idempotency_key_header),
 ) -> NotificationPrefsOut:
     row = session.exec(
         select(NotificationPreference).where(
@@ -279,6 +281,7 @@ def put_allocation(
     environment: str = Query(default="mainnet", pattern="^(testnet|mainnet)$"),
     user_id: int = Depends(require_user),
     session: Session = Depends(get_session),
+    key: str = Depends(idempotency_key_header),
 ) -> AllocationOut:
     pct = _parse_pct(body.allocation_pct)
     max_notional = _opt_dec("max_notional_usd", body.max_notional_usd)

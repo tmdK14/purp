@@ -34,7 +34,7 @@ def test_put_disables_single_category_and_persists():
     h.seed_user(address=USER_A)
     c = h.client(as_address=USER_A)
 
-    r = c.put("/v1/live/notification-preferences",
+    r = c.put("/v1/live/notification-preferences", headers={"Idempotency-Key": "acct-idem-000001"},
               json={"category": "RISK", "enabled": False})
     assert r.status_code == 200, r.text
     after = {p["category"]: p["enabled"] for p in r.json()["preferences"]}
@@ -53,8 +53,7 @@ def test_isolation_per_user():
     h.seed_user(address=USER_A)
     h.seed_user(address=USER_B)
 
-    h.client(as_address=USER_A).put(
-        "/v1/live/notification-preferences",
+    h.client(as_address=USER_A).put("/v1/live/notification-preferences", headers={"Idempotency-Key": "acct-idem-000001"},
         json={"category": "STRATEGY", "enabled": False},
     )
     b_prefs = {p["category"]: p["enabled"]
@@ -69,7 +68,7 @@ def test_isolation_per_environment():
     h.seed_user(address=USER_A)
     c = h.client(as_address=USER_A)
 
-    c.put("/v1/live/notification-preferences",
+    c.put("/v1/live/notification-preferences", headers={"Idempotency-Key": "acct-idem-000001"},
           params={"environment": "mainnet"},
           json={"category": "SYSTEM", "enabled": False})
 
@@ -85,6 +84,6 @@ def test_invalid_category_rejected():
     h.seed_user(address=USER_A)
     c = h.client(as_address=USER_A)
 
-    r = c.put("/v1/live/notification-preferences",
+    r = c.put("/v1/live/notification-preferences", headers={"Idempotency-Key": "acct-idem-000001"},
               json={"category": "NOT_A_CATEGORY", "enabled": True})
     assert r.status_code == 422, r.text
