@@ -69,8 +69,11 @@ from .notifications import (
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
 from .proposals import ProposalTransition, TradeProposal
+from .strategy_runs import StrategyRun, StrategySignal
 
 __all__ = [
+    "StrategyRun",
+    "StrategySignal",
     "TradeProposal",
     "ProposalTransition",
     "LiveBacktest",

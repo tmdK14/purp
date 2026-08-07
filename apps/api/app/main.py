@@ -53,6 +53,7 @@ from .v1.live import routes_funding as v1_live_funding
 from .v1.live import routes_governance as v1_live_governance
 from .v1.live import routes_proposals as v1_live_proposals
 from .v1.live import routes_read as v1_live_read
+from .v1.live import routes_strategy as v1_live_strategy
 from .v1.live.errors import LiveApiError
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
@@ -858,6 +859,7 @@ app.include_router(v1_runtime_routes.router)
 # domain services (read projections + explicit commands with HTTP idempotency).
 app.include_router(v1_live_read.router)
 app.include_router(v1_live_proposals.router)
+app.include_router(v1_live_strategy.router)
 app.include_router(v1_live_commands.router)
 app.include_router(v1_live_governance.router)
 app.include_router(v1_live_funding.router)

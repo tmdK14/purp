@@ -80,6 +80,7 @@ from .compliance import EligibilityDecision, WalletScreeningDecision
 from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
 from .proposals import ProposalTransition, TradeProposal
+from .strategy_runs import StrategyRun, StrategySignal
 from .notifications import (
     EmailVerification,
     NotificationDeliveryAttempt,
@@ -245,6 +246,11 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
         }
     ),
     ProposalTransition: frozenset(),
+    # Plan 7 Phase 3B — strategy evaluation. A run and its signals are historical
+    # facts; only the run's proposal linkage/count is filled in during the same
+    # evaluation transaction, so the run stays effectively append-only.
+    StrategyRun: frozenset(),
+    StrategySignal: frozenset(),
 }
 
 
