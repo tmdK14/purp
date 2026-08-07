@@ -70,8 +70,13 @@ from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
 from .proposals import ProposalTransition, TradeProposal
 from .strategy_runs import StrategyRun, StrategySignal
+from .risk import RiskDecision
+from .reconciliation import ReconciliationRun, WorkerHeartbeat
 
 __all__ = [
+    "RiskDecision",
+    "ReconciliationRun",
+    "WorkerHeartbeat",
     "StrategyRun",
     "StrategySignal",
     "TradeProposal",

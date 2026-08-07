@@ -214,8 +214,7 @@ def test_manual_approval_transitions_and_records_reason(session, meta):
         session, draft=make_draft(now), meta=meta, idempotency_key="k1",
         actor_type=ActorType.USER, actor_id="u1", now=now,
     )
-    approved = approve_proposal(
-        session, proposal=res.proposal, actor_type=ActorType.USER,
+    approved = approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal, actor_type=ActorType.USER,
         actor_id="approver", idempotency_key="k1", now=now,
     )
     assert approved.state == ProposalState.APPROVED.value
@@ -231,9 +230,9 @@ def test_manual_approval_is_idempotent(session, meta):
         actor_type=ActorType.USER, actor_id="u1", now=now,
     )
     p = res.proposal
-    approve_proposal(session, proposal=p, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k1", now=now)
-    approve_proposal(session, proposal=p, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k1", now=now)
     assert p.state == ProposalState.APPROVED.value
     manual = [t for t in _transitions(session, p) if t.reason_code == "manual_approval"]
@@ -260,7 +259,7 @@ def test_reject_and_cancel(session, meta):
         session, draft=make_draft(now, strategy_run_id="run-2"), meta=meta,
         idempotency_key="k2", actor_type=ActorType.USER, actor_id="u1", now=now,
     )
-    approve_proposal(session, proposal=r2.proposal, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=r2.proposal, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k2", now=now)
     cancelled = cancel_proposal(
         session, proposal=r2.proposal, actor_type=ActorType.USER,
@@ -281,8 +280,7 @@ def test_approve_after_expiry_raises_and_marks_expired(session, meta):
     )
     later = now + timedelta(hours=1)
     with pytest.raises(LiveApiError) as exc:
-        approve_proposal(
-            session, proposal=res.proposal, actor_type=ActorType.USER,
+        approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal, actor_type=ActorType.USER,
             actor_id="u1", idempotency_key="k1", now=later,
         )
     assert exc.value.code is LiveErrorCode.PROPOSAL_EXPIRED
@@ -306,7 +304,7 @@ def test_expire_due_proposals_transitions_overdue(session, meta):
         meta=meta, idempotency_key="k2", actor_type=ActorType.USER,
         actor_id="u1", now=now,
     ).proposal
-    approve_proposal(session, proposal=approved, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=approved, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k2", now=now)
 
     fresh = create_proposal(
@@ -404,8 +402,7 @@ def test_autonomous_approval_blocked_without_context(session, meta):
         actor_id="rt", now=now,
     )
     with pytest.raises(LiveApiError) as exc:
-        approve_proposal(
-            session, proposal=res.proposal,
+        approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal,
             actor_type=ActorType.AUTONOMOUS_RUNTIME, actor_id="rt",
             idempotency_key="k1", now=now,
         )
@@ -423,8 +420,7 @@ def test_autonomous_approval_blocked_with_partial_context(session, meta):
     )
     bad = dataclasses.replace(_full_autonomy(), risk_decision_allow=False)
     with pytest.raises(LiveApiError) as exc:
-        approve_proposal(
-            session, proposal=res.proposal,
+        approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal,
             actor_type=ActorType.AUTONOMOUS_RUNTIME, actor_id="rt",
             idempotency_key="k1", now=now, autonomy=bad,
         )
@@ -438,8 +434,7 @@ def test_autonomous_approval_succeeds_with_full_context(session, meta):
         idempotency_key="k1", actor_type=ActorType.AUTONOMOUS_RUNTIME,
         actor_id="rt", now=now,
     )
-    approved = approve_proposal(
-        session, proposal=res.proposal,
+    approved = approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal,
         actor_type=ActorType.AUTONOMOUS_RUNTIME, actor_id="rt",
         idempotency_key="k1", now=now, autonomy=_full_autonomy(),
     )
@@ -457,8 +452,7 @@ def test_advance_to_submitting_hard_blocked_when_disabled(session, meta):
         session, draft=make_draft(now), meta=meta, idempotency_key="k1",
         actor_type=ActorType.USER, actor_id="u1", now=now,
     )
-    approved = approve_proposal(
-        session, proposal=res.proposal, actor_type=ActorType.USER,
+    approved = approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal, actor_type=ActorType.USER,
         actor_id="u1", idempotency_key="k1", now=now,
     )
     with pytest.raises(SubmissionDisabledError) as exc:
@@ -475,8 +469,7 @@ def test_advance_to_submitting_succeeds_when_enabled(session, meta):
         session, draft=make_draft(now), meta=meta, idempotency_key="k1",
         actor_type=ActorType.USER, actor_id="u1", now=now,
     )
-    approved = approve_proposal(
-        session, proposal=res.proposal, actor_type=ActorType.USER,
+    approved = approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal, actor_type=ActorType.USER,
         actor_id="u1", idempotency_key="k1", now=now,
     )
     submitting = advance_to_submitting(
@@ -495,8 +488,7 @@ def test_transitions_store_fingerprint_never_raw_key(session, meta):
         session, draft=make_draft(now), meta=meta, idempotency_key=key,
         actor_type=ActorType.USER, actor_id="u1", now=now,
     )
-    approve_proposal(
-        session, proposal=res.proposal, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=res.proposal, actor_type=ActorType.USER,
         actor_id="u1", idempotency_key=key, now=now,
     )
     expected_fp = idempotency_key_fingerprint(key)

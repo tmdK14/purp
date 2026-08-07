@@ -450,9 +450,16 @@ def approve_proposal(
     idempotency_key: Optional[str],
     now: datetime,
     autonomy: Optional[AutonomyContext] = None,
+    risk_decision: Optional[str] = None,
+    risk_decision_id: Optional[str] = None,
 ) -> TradeProposal:
     """Approve a PROPOSED proposal (MANUAL or AUTONOMOUS). Idempotent if already
-    APPROVED. Refuses expired proposals (transitioning them to EXPIRED)."""
+    APPROVED. Refuses expired proposals (transitioning them to EXPIRED).
+
+    Phase 3C: approval — in BOTH manual and autonomous modes — requires a risk
+    decision of ``ALLOW``. A ``HALT`` decision raises ``RISK_HALTED``; any other
+    non-ALLOW decision raises ``RISK_BLOCKED``. There is no risk bypass.
+    """
     state = ProposalState(proposal.state)
     if state is ProposalState.APPROVED:
         return proposal  # idempotent
@@ -477,6 +484,16 @@ def approve_proposal(
         raise LiveApiError(
             LiveErrorCode.PROPOSAL_EXPIRED, "proposal expired before approval"
         )
+    # Risk gate (fail closed): a missing or non-ALLOW decision blocks approval.
+    if risk_decision != "ALLOW":
+        if risk_decision == "HALT":
+            raise LiveApiError(LiveErrorCode.RISK_HALTED, "risk engine halted trading")
+        raise LiveApiError(
+            LiveErrorCode.RISK_BLOCKED,
+            "approval requires a risk decision of ALLOW",
+        )
+    if risk_decision_id is not None:
+        proposal.risk_decision_id = risk_decision_id
 
     if proposal.approval_mode == "AUTONOMOUS":
         ctx = autonomy or AutonomyContext(

@@ -118,7 +118,7 @@ def test_recovery_full_matrix(session, meta):
 
     # 2. APPROVED, unexpired.
     p_approved = _create(session, meta, now0, "k2", strategy_run_id="r2")
-    approve_proposal(session, proposal=p_approved, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p_approved, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k2", now=now0)
 
     # 3. PROPOSED, past expiry.
@@ -128,19 +128,19 @@ def test_recovery_full_matrix(session, meta):
     # 4. APPROVED, past expiry (approved while fresh, expires shortly after).
     p_appr_exp = _create(session, meta, now0, "k4", strategy_run_id="r4",
                          expires_at=now0 + timedelta(minutes=1))
-    approve_proposal(session, proposal=p_appr_exp, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p_appr_exp, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k4", now=now0)
 
     # 5. SUBMITTING (via the enabled advance path).
     p_submitting = _create(session, meta, now0, "k5", strategy_run_id="r5")
-    approve_proposal(session, proposal=p_submitting, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p_submitting, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k5", now=now0)
     advance_to_submitting(session, proposal=p_submitting,
                           submission_enabled=True, now=now0)
 
     # 6. UNKNOWN (SUBMITTING -> UNKNOWN).
     p_unknown = _create(session, meta, now0, "k6", strategy_run_id="r6")
-    approve_proposal(session, proposal=p_unknown, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p_unknown, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k6", now=now0)
     advance_to_submitting(session, proposal=p_unknown,
                           submission_enabled=True, now=now0)
@@ -148,7 +148,7 @@ def test_recovery_full_matrix(session, meta):
 
     # 7. RECONCILING (SUBMITTING -> OPEN -> RECONCILING).
     p_reconciling = _create(session, meta, now0, "k7", strategy_run_id="r7")
-    approve_proposal(session, proposal=p_reconciling, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p_reconciling, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k7", now=now0)
     advance_to_submitting(session, proposal=p_reconciling,
                           submission_enabled=True, now=now0)
@@ -195,7 +195,7 @@ def test_recovery_full_matrix(session, meta):
 def test_recovery_never_auto_submits_approved(session, meta):
     now0 = datetime.now(timezone.utc)
     p = _create(session, meta, now0, "k1")
-    approve_proposal(session, proposal=p, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k1", now=now0)
     recover_proposals(session, submission_enabled=False, now=now0)
     session.refresh(p)
@@ -206,7 +206,7 @@ def test_recovery_never_auto_submits_approved(session, meta):
 def test_unknown_preserved_and_only_leaves_via_reconciliation(session, meta):
     now0 = datetime.now(timezone.utc)
     p = _create(session, meta, now0, "k1")
-    approve_proposal(session, proposal=p, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key="k1", now=now0)
     advance_to_submitting(session, proposal=p, submission_enabled=True, now=now0)
     _force(session, p, ProposalState.UNKNOWN, now=now0)

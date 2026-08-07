@@ -315,6 +315,128 @@ def list_proposals_admin(
 
 
 # --------------------------------------------------------------------------- #
+# Risk decisions + reconciliation (Plan 7 Phase 3C/3E) — admin global views
+# --------------------------------------------------------------------------- #
+@admin_read_router.get("/risk/decisions", response_model=Page)
+def list_risk_decisions_admin(
+    agent_id: Optional[int] = Query(default=None),
+    decision: Optional[str] = Query(default=None, pattern="^(ALLOW|DENY|HALT)$"),
+    environment: Optional[str] = Query(default=None, pattern="^(testnet|mainnet)$"),
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    from ..trading.models.risk import RiskDecision
+
+    limit, offset = _bounds(limit, offset)
+    stmt = select(RiskDecision)
+    if agent_id is not None:
+        stmt = stmt.where(RiskDecision.live_agent_id == agent_id)
+    if decision:
+        stmt = stmt.where(RiskDecision.decision == decision)
+    if environment:
+        stmt = stmt.where(RiskDecision.environment == environment)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
+    rows = session.exec(
+        stmt.order_by(RiskDecision.id.desc()).offset(offset).limit(limit)
+    ).all()
+    items = [
+        {
+            "risk_decision_id": r.risk_decision_id, "scope": r.scope,
+            "decision": r.decision, "proposal_id": r.proposal_id,
+            "live_agent_id": r.live_agent_id, "environment": r.environment,
+            "reason_codes": list(r.reason_codes or []), "summary": r.summary,
+            "created_at": str(r.created_at or ""),
+        }
+        for r in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@admin_read_router.get("/reconciliation/runs", response_model=Page)
+def list_recon_runs_admin(
+    agent_id: Optional[int] = Query(default=None),
+    health: Optional[str] = Query(default=None, pattern="^(HEALTHY|DEGRADED|STALE|HALTED)$"),
+    environment: Optional[str] = Query(default=None, pattern="^(testnet|mainnet)$"),
+    limit: int = 50,
+    offset: int = 0,
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> Page:
+    from ..trading.models.reconciliation import ReconciliationRun
+
+    limit, offset = _bounds(limit, offset)
+    stmt = select(ReconciliationRun)
+    if agent_id is not None:
+        stmt = stmt.where(ReconciliationRun.live_agent_id == agent_id)
+    if health:
+        stmt = stmt.where(ReconciliationRun.health == health)
+    if environment:
+        stmt = stmt.where(ReconciliationRun.environment == environment)
+    total = int(session.exec(select(func.count()).select_from(stmt.subquery())).one())
+    rows = session.exec(
+        stmt.order_by(ReconciliationRun.id.desc()).offset(offset).limit(limit)
+    ).all()
+    items = [
+        {
+            "recon_run_id": r.recon_run_id, "scope": r.scope,
+            "live_agent_id": r.live_agent_id, "environment": r.environment,
+            "health": r.health, "orders_checked": r.orders_checked,
+            "mismatches_count": r.mismatches_count, "unknown_count": r.unknown_count,
+            "completed_at": str(r.completed_at or ""), "created_at": str(r.created_at or ""),
+        }
+        for r in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+class GlobalRiskStatusOut(BaseModel):
+    emergency_stop_active: bool
+    submission_enabled: bool
+    unknown_proposals: int
+    reconciling_proposals: int
+    degraded_agents: int
+    stale_agents: int
+
+
+@admin_read_router.get("/risk/status", response_model=GlobalRiskStatusOut)
+def global_risk_status(
+    environment: Optional[str] = Query(default=None, pattern="^(testnet|mainnet)$"),
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> GlobalRiskStatusOut:
+    from ..config import settings as _settings
+    from ..trading.models.proposals import TradeProposal
+    from ..trading.models.reconciliation import ReconciliationRun
+
+    def _count_state(state: str) -> int:
+        stmt = select(func.count()).select_from(TradeProposal).where(
+            TradeProposal.state == state
+        )
+        if environment:
+            stmt = stmt.where(TradeProposal.environment == environment)
+        return int(session.exec(stmt).one())
+
+    def _count_health(health: str) -> int:
+        stmt = select(func.count()).select_from(ReconciliationRun).where(
+            ReconciliationRun.health == health
+        )
+        if environment:
+            stmt = stmt.where(ReconciliationRun.environment == environment)
+        return int(session.exec(stmt).one())
+
+    return GlobalRiskStatusOut(
+        emergency_stop_active=bool(getattr(_settings, "emergency_stop_enabled", False)),
+        submission_enabled=bool(getattr(_settings, "live_submission_enabled", False)),
+        unknown_proposals=_count_state("UNKNOWN"),
+        reconciling_proposals=_count_state("RECONCILING"),
+        degraded_agents=_count_health("DEGRADED"),
+        stale_agents=_count_health("STALE"),
+    )
+
+
+# --------------------------------------------------------------------------- #
 # Subsystem availability (honest, no fabricated data)
 # --------------------------------------------------------------------------- #
 class SubsystemStatus(BaseModel):

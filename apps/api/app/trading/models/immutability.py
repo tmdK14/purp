@@ -81,6 +81,8 @@ from .ownership import LiveAgentOwnershipBinding, LiveAgentSubaccountBinding
 from .backtest import LiveBacktest
 from .proposals import ProposalTransition, TradeProposal
 from .strategy_runs import StrategyRun, StrategySignal
+from .risk import RiskDecision
+from .reconciliation import ReconciliationRun
 from .notifications import (
     EmailVerification,
     NotificationDeliveryAttempt,
@@ -231,6 +233,7 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
             "state",
             "approval_mode",
             "approved_by",
+            "risk_decision_id",
             "last_reason_code",
             "venue_order_id",
             "cumulative_filled_qty",
@@ -251,6 +254,10 @@ IMMUTABLE_MODELS: dict[type, frozenset[str]] = {
     # evaluation transaction, so the run stays effectively append-only.
     StrategyRun: frozenset(),
     StrategySignal: frozenset(),
+    # Plan 7 Phase 3C/3E — risk decisions and reconciliation runs are immutable
+    # facts. (WorkerHeartbeat is intentionally mutable and NOT registered.)
+    RiskDecision: frozenset(),
+    ReconciliationRun: frozenset(),
 }
 
 

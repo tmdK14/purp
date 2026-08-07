@@ -101,7 +101,7 @@ def _make_open(session, meta, now, key="k1", **overrides) -> TradeProposal:
         session, draft=make_draft(now, **overrides), meta=meta,
         idempotency_key=key, actor_type=ActorType.USER, actor_id="u1", now=now,
     ).proposal
-    approve_proposal(session, proposal=p, actor_type=ActorType.USER,
+    approve_proposal(session, risk_decision="ALLOW", proposal=p, actor_type=ActorType.USER,
                      actor_id="u1", idempotency_key=key, now=now)
     advance_to_submitting(session, proposal=p, submission_enabled=True, now=now)
     _force(session, p, ProposalState.OPEN, now=now)
