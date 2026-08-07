@@ -119,12 +119,14 @@ def test_approve_reject_cancel_flow_and_history():
 
     r = c.post(f"/v1/live/agents/{aid}/proposals/{pid}/approve",
                json={}, headers={"Idempotency-Key": "idem-appr-0000001"})
-    assert r.status_code == 200 and r.json()["state"] == "APPROVED"
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "APPROVED"
 
     # cancel an APPROVED (prepared-but-not-submitted) proposal
     r = c.post(f"/v1/live/agents/{aid}/proposals/{pid}/cancel",
                json={}, headers={"Idempotency-Key": "idem-canc-0000001"})
-    assert r.status_code == 200 and r.json()["state"] == "CANCELLED"
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "CANCELLED"
 
     hist = c.get(f"/v1/live/agents/{aid}/proposals/{pid}/history").json()
     states = [t["new_state"] for t in hist["items"]]
