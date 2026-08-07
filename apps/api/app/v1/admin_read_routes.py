@@ -437,6 +437,96 @@ def global_risk_status(
 
 
 # --------------------------------------------------------------------------- #
+# Launch readiness + platform risk (Plan 7 Phase 4) — admin, read-only
+# --------------------------------------------------------------------------- #
+class LaunchGateOut(BaseModel):
+    name: str
+    status: str
+    reason: str
+
+
+class LaunchReadinessOut(BaseModel):
+    gates: list[LaunchGateOut]
+    pass_count: int
+    fail_count: int
+    unknown_count: int
+    overall_ready: bool
+    blocking_gates: list[str]
+    unresolved_gates: list[str]
+    submission_disabled: bool
+
+
+@admin_read_router.get("/launch-readiness", response_model=LaunchReadinessOut)
+def launch_readiness(
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> LaunchReadinessOut:
+    from ..config import settings as _settings
+    from ..ops.launch_readiness import (
+        blocking_gates,
+        build_launch_gates,
+        launch_overall_ready,
+        launch_totals,
+        unresolved_gates,
+    )
+
+    checks = build_launch_gates(_settings, session=session, observations={})
+    totals = launch_totals(checks)
+    return LaunchReadinessOut(
+        gates=[LaunchGateOut(name=c.name, status=c.status, reason=c.reason) for c in checks],
+        pass_count=totals.get("PASS", 0),
+        fail_count=totals.get("FAIL", 0),
+        unknown_count=totals.get("UNKNOWN", 0),
+        overall_ready=launch_overall_ready(checks),
+        blocking_gates=blocking_gates(checks),
+        unresolved_gates=unresolved_gates(checks),
+        submission_disabled=not bool(getattr(_settings, "live_submission_enabled", False)),
+    )
+
+
+class PlatformRiskOut(BaseModel):
+    environment: Optional[str]
+    modeled_gross_exposure: str
+    venue_exposure: str
+    account_exposure: str
+    active_agents: int
+    halted_agents: int
+    unknown_orders: int
+    unreconciled_orders: int
+    stale_reconciliations: int
+    stale_workers: int
+    stale_market_data: str
+    thresholds_configured: bool
+    notes: list[str]
+
+
+@admin_read_router.get("/platform-risk", response_model=PlatformRiskOut)
+def platform_risk(
+    environment: Optional[str] = Query(default=None, pattern="^(testnet|mainnet)$"),
+    admin: AdminPrincipal = Depends(require_admin_principal),
+    session: Session = Depends(get_session),
+) -> PlatformRiskOut:
+    from ..ops.platform_risk import build_platform_risk
+
+    p = build_platform_risk(session, environment=environment)
+    return PlatformRiskOut(
+        environment=p.environment,
+        modeled_gross_exposure=p.modeled_gross_exposure,
+        venue_exposure=p.venue_exposure,
+        account_exposure=p.account_exposure,
+        active_agents=p.active_agents,
+        halted_agents=p.halted_agents,
+        unknown_orders=p.unknown_orders,
+        unreconciled_orders=p.unreconciled_orders,
+        stale_reconciliations=p.stale_reconciliations,
+        stale_workers=p.stale_workers,
+        stale_market_data=p.stale_market_data,
+        thresholds_configured=p.thresholds_configured,
+        notes=list(p.notes),
+    )
+
+
+# --------------------------------------------------------------------------- #
 # Subsystem availability (honest, no fabricated data)
 # --------------------------------------------------------------------------- #
 class SubsystemStatus(BaseModel):

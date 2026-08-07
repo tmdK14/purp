@@ -72,8 +72,11 @@ from .proposals import ProposalTransition, TradeProposal
 from .strategy_runs import StrategyRun, StrategySignal
 from .risk import RiskDecision
 from .reconciliation import ReconciliationRun, WorkerHeartbeat
+from .allocation import AllocationPreference, NotificationPreference
 
 __all__ = [
+    "AllocationPreference",
+    "NotificationPreference",
     "RiskDecision",
     "ReconciliationRun",
     "WorkerHeartbeat",

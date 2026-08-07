@@ -114,11 +114,42 @@ def _cmd_clear_plan(args) -> int:
     return 0
 
 
+def _cmd_launch_readiness(args) -> int:
+    from app.ops.launch_readiness import (
+        blocking_gates,
+        build_launch_gates,
+        format_launch_report,
+        launch_overall_ready,
+        launch_totals,
+        unresolved_gates,
+    )
+
+    # Read-only, config-level aggregate (no DB session here; the DB-backed
+    # platform-risk gates are available via GET /v1/admin/launch-readiness).
+    checks = build_launch_gates(_settings(), session=None, observations=None)
+    print(format_launch_report(checks))
+    totals = launch_totals(checks)
+    print(
+        "LAUNCH: "
+        + ("READY" if launch_overall_ready(checks) else "NOT-READY")
+        + f"  (PASS={totals['PASS']} FAIL={totals['FAIL']} UNKNOWN={totals['UNKNOWN']})"
+    )
+    blocking = blocking_gates(checks)
+    unresolved = unresolved_gates(checks)
+    if blocking:
+        print("BLOCKING: " + ", ".join(blocking))
+    if unresolved:
+        print("UNRESOLVED: " + ", ".join(unresolved))
+    # Read-only command: report is the product; NOT-READY is expected pre-launch.
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="production-ctl")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("production-readiness").set_defaults(func=_cmd_readiness)
+    sub.add_parser("production-launch-readiness").set_defaults(func=_cmd_launch_readiness)
     sub.add_parser("production-emergency-stop-status").set_defaults(func=_cmd_stop_status)
 
     act = sub.add_parser("activate-production-emergency-stop")
