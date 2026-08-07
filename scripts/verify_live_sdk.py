@@ -477,7 +477,7 @@ def _seed_runtime() -> tuple[str, object]:
             owner_user_id=user.id,
             name="Packed SDK Live Proof",
             slug="packed-sdk-live-proof",
-            status="paper",
+            status="draft",
         )
         session.add(agent)
         session.flush()
