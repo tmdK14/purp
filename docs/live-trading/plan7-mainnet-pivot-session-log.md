@@ -307,6 +307,48 @@ Phase 4 **COMPLETE**. Backend `57f882c`, frontend `805aa2e`. Migration head `liv
 
 ---
 
+## Phase 5 — release-readiness & production-validation (COMPLETE)
+
+Release-readiness/production-validation ONLY — **no real-money execution, no submission, no
+deploy**. Non-duplicative of Phase 4 (which already built launch gates, platform risk, security
+CI, env-separation, runbooks, threat model): this phase consolidates and validates them.
+
+**Backend (`baacee8`):** `app/ops/release_gate.py` — one consolidated, deterministic release
+gate reusing existing checks (submission-disabled, environment separation, secret-clean,
+no-paper, single migration head, launch-gate structure); READY only when all PASS. CLI
+`production-release-gate` (blocking, exits non-zero on FAIL) + `production-launch-readiness`
+(report). **Wired into the main `contracts.yml`**: env-separation + secret scan + release gate
++ launch-readiness report now run alongside migrations/OpenAPI-drift/full-pytest (previously
+only in `live-trading-security.yml`). `docs/runbooks/release-checklist.md` — authoritative
+read-only pre-release sequence + hard boundaries.
+
+**Tests (`6bfe00c`):** Phase-5 suite **11 passed** — release gate all-PASS on clean repo +
+submission-enabled negative; launch-gate internal consistency + UNKNOWN-explainability + READY
+reachability; MAINNET_GATE_CODES coverage; external-gate-never-satisfied-without-evidence;
+attestation fail-closed placeholder; submission-disabled config invariant. Full `app/tests/ops`
+suite **23 passed**. Local release gate: **READY (PASS=6 FAIL=0 UNKNOWN=0)**; launch readiness
+remains NOT-READY (external owner/ops gates unmet — expected).
+
+**CI @`6bfe00c` all terminal SUCCESS:** `Backend contracts` (full suite on PG16 + OpenAPI drift
++ the new env-separation/secret/release-gate/launch-readiness steps), both PG16 matrices, and
+`live-trading-security`. PR #14 draft/unmerged; submission disabled at every layer; no
+secrets/keys/deposits/registration/deploy.
+
+Phase 5 **COMPLETE**. Backend `6bfe00c`. Migration head unchanged `live18allocprefs01`.
+
+---
+
+## Program status (Plan 7 mainnet pivot)
+
+Phases 1–5 COMPLETE and CI-green. Backend `6bfe00c`, frontend `805aa2e`, migration head
+`live18allocprefs01`, PR #14 draft/unmerged. Standing safety state holds: submission disabled
+in every layer; signer private-only; no mainnet order/deposit/registration/key-generation; no
+production infra/secret; readiness NOT-READY (external owner/ops launch gates unmet — vendor/ops
+action, out of program scope). Real-money execution remains a separate, explicitly-approved
+future phase and was never enabled.
+
+---
+
 ## SHA timeline (final)
 
 | Area | SHA | What |
