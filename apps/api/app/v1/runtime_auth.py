@@ -48,7 +48,7 @@ RUNTIME_RATE_WINDOW_SECONDS = 60
 # IP, and this bound exists to cap database load, not to police callers.
 PREAUTH_RATE_LIMIT = 600
 PREAUTH_RATE_WINDOW_SECONDS = 60
-_VALID_ENVIRONMENTS = frozenset({"paper", "shadow", "restricted_live"})
+_VALID_ENVIRONMENTS = frozenset({"restricted_live"})
 _MAX_VERSION_HEADER_LENGTH = 128
 
 

@@ -1,6 +1,6 @@
 """Idempotent vault-accounting background jobs.
 
-Mirrors ``paper_engine``'s shape: ``run_vault_accounting_cycle`` is a callable
+``run_vault_accounting_cycle`` is a callable
 cycle of independently idempotent steps, each safe to run twice with the same
 ``now`` and safe under a second concurrent worker:
 
@@ -37,12 +37,14 @@ from ..v1.vaults.nav import compute_nav, record_snapshot
 from ..v1.vaults.returns import compute_performance
 
 
-def _active_paper_vaults(session: Session) -> list[Vault]:
-    return list(
-        session.exec(
-            select(Vault).where(Vault.mode == "paper", Vault.status == "active")
-        ).all()
-    )
+def _active_vaults(session: Session) -> list[Vault]:
+    # Live-trading Plan 1: the legacy vault estate is archived read-only — no
+    # NAV snapshots, no performance aggregation, no fee settlement may be
+    # written for it. The cycle keeps running (invariant checks remain
+    # valuable), but it iterates zero vaults until a later plan introduces live
+    # vaults with their own authoritative accounting inputs.
+    del session
+    return []
 
 
 def _periodic_snapshot(
@@ -55,7 +57,7 @@ def _periodic_snapshot(
     the unique-index collision by adopting the winner's row.
     """
     written = 0
-    for vault in _active_paper_vaults(session):
+    for vault in _active_vaults(session):
         existing = session.exec(
             select(NavSnapshot.id).where(
                 NavSnapshot.vault_id == vault.id,
@@ -72,7 +74,7 @@ def _periodic_snapshot(
 
 
 def snapshot_interval(session: Session, *, now: datetime) -> int:
-    """One ``interval`` snapshot per active paper vault per interval bucket."""
+    """One ``interval`` snapshot per active vault per interval bucket."""
     seconds = max(60, settings.v1_nav_snapshot_interval_seconds)
     bucket = int(now.timestamp()) // seconds
     return _periodic_snapshot(
@@ -81,7 +83,7 @@ def snapshot_interval(session: Session, *, now: datetime) -> int:
 
 
 def snapshot_daily(session: Session, *, now: datetime) -> int:
-    """One ``day_boundary`` snapshot per active paper vault per UTC day."""
+    """One ``day_boundary`` snapshot per active vault per UTC day."""
     day = now.astimezone(timezone.utc).strftime("%Y-%m-%d")
     return _periodic_snapshot(
         session, now=now, trigger="day_boundary", period_key=f"day:{day}"
@@ -91,7 +93,7 @@ def snapshot_daily(session: Session, *, now: datetime) -> int:
 def performance_aggregation(session: Session, *, now: datetime) -> int:
     """Recompute performance per vault; report how many were computable."""
     computed = 0
-    for vault in _active_paper_vaults(session):
+    for vault in _active_vaults(session):
         perf = compute_performance(session, vault, now=now)
         if perf.return_all_time is not None:
             computed += 1
@@ -101,7 +103,7 @@ def performance_aggregation(session: Session, *, now: datetime) -> int:
 def fee_estimation(session: Session, *, now: datetime) -> int:
     """Count vaults whose live accrued fee is positive. Writes nothing."""
     positive = 0
-    for vault in _active_paper_vaults(session):
+    for vault in _active_vaults(session):
         result = compute_nav(session, vault, now=now)
         if result.available and result.accrued_performance_fees > 0:
             positive += 1
@@ -124,7 +126,7 @@ def fee_settlement(session: Session, *, now: datetime) -> int:
         return 0
     period = timedelta(days=max(1, settings.v1_fee_period_days))
     settled = 0
-    for vault in _active_paper_vaults(session):
+    for vault in _active_vaults(session):
         created = _as_utc(vault.created_at)
         elapsed = now - created
         index = int(elapsed / period)
@@ -167,7 +169,7 @@ def marketplace_metrics_refresh(session: Session, *, now: datetime) -> int:
 
 
 def run_vault_accounting_cycle(session: Session, *, now: datetime) -> dict[str, int]:
-    """One full cycle. Report-only counters, mirroring the paper engine."""
+    """One full cycle. Report-only counters over the archived vault estate."""
     report = {
         "snapshot_interval": snapshot_interval(session, now=now),
         "snapshot_daily": snapshot_daily(session, now=now),

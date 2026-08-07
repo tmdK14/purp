@@ -36,10 +36,31 @@ _SECRET_PATTERNS = (
         r"|sk-or-v1-[A-Za-z0-9_-]{32,}"
         r")(?![A-Za-z0-9_-])"
     ),
+    # Credentials embedded in a connection URI (e.g. a database DSN
+    # ``postgresql://user:password@host/db``): strip the ``user:pass@`` part
+    # wherever such a URI appears in text (Plan 6A.1 Group 3).
+    re.compile(r"(?i)([a-z][a-z0-9+.\-]*://)[^\s:/@]+:[^\s:/@]+@"),
 )
+# A field NAME is sensitive if it CONTAINS any of these tokens anywhere (not
+# only as a suffix). Case-insensitive, and ``[_-]?`` plus the (?i) flag cover
+# snake_case, kebab-case, and camelCase (private_key / private-key / privateKey).
+# Matching anywhere deliberately over-redacts field names like ``x_api_key_2``
+# rather than risk leaking a credential — the fail-safe direction. This governs
+# field-NAME redaction only; value-pattern redaction (_SECRET_PATTERNS) is
+# unchanged and remains the second line of defense.
 _SENSITIVE_FIELD = re.compile(
-    r"(?i)(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
-    r"token|token_hash|secret|password|plaintext|pepper|key_hash)$"
+    r"(?i)(?:authorization|bearer|api[_-]?key|access[_-]?token|refresh[_-]?token|"
+    r"token|token_hash|secret|password|plaintext|pepper|key_hash|"
+    # Raw signing material must never reach audit logs (live-trading Plan 1/2).
+    r"private[_-]?key|signing[_-]?key|mnemonic|seed[_-]?phrase|seed|credential|"
+    # Plan 6A.1 Group 3 — envelope-encryption + venue-signing custody material,
+    # signed payloads/signature material, screening/eligibility evidence, and
+    # database connection strings. Field-NAME redaction (over-redacts on purpose).
+    r"data[_-]?encryption[_-]?key|encryption[_-]?key|wrapped[_-]?key|wrapping[_-]?key|"
+    r"(?:^|[_-])(?:dek|kek)(?:$|[_-])|"
+    r"signature|signed[_-]?tx|signed[_-]?payload|tx[_-]?info|call[_-]?data|"
+    r"eligibility[_-]?evidence|screening[_-]?evidence|sanctions|screening[_-]?match|match[_-]?detail|"
+    r"database[_-]?url|dsn|connection[_-]?string)"
 )
 
 
@@ -55,7 +76,9 @@ def _redact_text(value: str) -> str:
     redacted = _SECRET_PATTERNS[2].sub(_REDACTED, redacted)
     redacted = _SECRET_PATTERNS[3].sub(lambda match: f"{match.group(1)}={_REDACTED}", redacted)
     redacted = _SECRET_PATTERNS[4].sub(_REDACTED, redacted)
-    return _SECRET_PATTERNS[5].sub(_REDACTED, redacted)
+    redacted = _SECRET_PATTERNS[5].sub(_REDACTED, redacted)
+    # URI-embedded credentials: keep the scheme, drop ``user:pass@``.
+    return _SECRET_PATTERNS[6].sub(lambda match: f"{match.group(1)}{_REDACTED}@", redacted)
 
 
 def contains_secret(value: str) -> bool:

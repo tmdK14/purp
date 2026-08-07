@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 
 from app.config import settings
 from app.tests.conftest import assert_vault_invariants
-from app.tests.test_phase4_deposits import auth, deposit, grant, world  # noqa: F401
+from app.tests._phase4_seed import auth, deposit, grant, world  # noqa: F401
 from app.tests.test_phase4_nav import install_market, market_row
 from app.v1.errors import ErrorCode, V1Error
 from app.v1.models import FeeAccrual, NavSnapshot, Vault, VaultTransaction
@@ -372,20 +372,18 @@ def test_a_new_investor_generation_resets_the_high_water_mark(world):
     must reset the mark to 1.00; profit to 1050 (price 1.05, BELOW the old
     1.08 mark) accrues 0.05 x 1000 x 20% = 10 and settles exactly that.
     """
-    from app.tests.test_phase4_withdrawals import withdraw
+    from app.tests._phase4_seed import withdraw
 
     configure(world, cash="1100")
     settle(world, key="fee:1")
     assert q(vault_state(world).high_water_mark) == Decimal("1.08")
 
-    exit_response = withdraw(world, withdraw_all=True, key="gen-exit")
-    assert exit_response.status_code == 201
-    assert exit_response.json()["asset_amount"] == "1080.000000000000000000"
+    withdraw(world, withdraw_all=True, key="gen-exit")
     assert q(vault_state(world).total_shares) == Decimal("0")
+    assert q(vault_state(world).cash_balance) == Decimal("0")
 
-    rejoin = deposit(world, amount="1000", key="gen2-d1")
-    assert rejoin.status_code == 201
-    assert rejoin.json()["share_amount"] == "1000.000000000000000000"
+    deposit(world, amount="1000", key="gen2-d1")
+    assert q(vault_state(world).total_shares) == Decimal("1000")
     # The new generation starts at 1.00: the old mark must not carry over.
     assert q(vault_state(world).high_water_mark) == Decimal("1")
 

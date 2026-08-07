@@ -44,7 +44,6 @@ from .models import (
     AgentVersion,
     Fill,
     Order,
-    PaperBalanceEntry,
     Position,
     RiskDecision,
     TradeIntent,
@@ -55,7 +54,6 @@ from .models import (
 )
 from .models import ReadinessRun
 from .money import parse_money, qs
-from .vaults import paper_balances
 from .readiness import readiness_run_out
 from .redaction import contains_secret
 from .runtime_telemetry import public_trade_intents_statement
@@ -117,10 +115,7 @@ from .schemas import (
     FeeSettleRequest,
     InvariantFindingOut,
     InvariantReportOut,
-    PaperBalanceOut,
     VaultFeeConfigRequest,
-    PaperGrantOut,
-    PaperGrantRequest,
     PublicVaultOut,
     ReadinessRunOut,
     StreamTicketOut,
@@ -1006,91 +1001,6 @@ def get_owner_risk_state_endpoint(
     return _owner_risk_state_out(vault.id, state)
 
 
-@router.get(
-    "/paper-balance",
-    response_model=PaperBalanceOut,
-    summary="Read the caller's paper USDC balance",
-    description=(
-        "Simulated balance only; it has no monetary value. While paper deposits "
-        "are enabled, the first read applies the one-time initial grant."
-    ),
-)
-def get_paper_balance_endpoint(
-    response: Response,
-    principal: Principal = Depends(require_principal),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:read")
-    # An authenticated balance must never be served from a shared cache.
-    response.headers["Cache-Control"] = "private, no-store"
-    user = get_or_create_user(session, principal.address)
-    balance = paper_balances.ensure_initial_grant(session, user.id)
-    granted = (
-        session.exec(
-            select(PaperBalanceEntry).where(
-                PaperBalanceEntry.user_id == user.id,
-                PaperBalanceEntry.entry_type == "initial_grant",
-            )
-        ).first()
-        is not None
-    )
-    session.commit()
-    return PaperBalanceOut(
-        balance=qs(balance.balance),
-        initial_granted=granted,
-    )
-
-
-@admin_router.post(
-    "/paper-grants",
-    response_model=PaperGrantOut,
-    summary="Grant paper USDC to a user",
-    description="Administrative simulated-balance grant. Audited and idempotent.",
-)
-def admin_paper_grant_endpoint(
-    request: PaperGrantRequest,
-    admin: AdminPrincipal = Depends(require_admin_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    if session.get(User, request.user_id) is None:
-        raise HTTPException(status_code=404, detail="user not found")
-    try:
-        amount = parse_money(request.amount)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    try:
-        entry = paper_balances.admin_grant(
-            session,
-            user_id=request.user_id,
-            amount=amount,
-            idempotency_key=idempotency_key,
-            note=request.note,
-            actor=admin.actor_id,
-        )
-    except V1Error as error:
-        if error.code != ErrorCode.IDEMPOTENCY_REPLAY:
-            raise
-        entry_id = error.details.get("entry_id")
-        entry = session.get(PaperBalanceEntry, int(entry_id)) if entry_id else None
-        if entry is None:
-            raise
-        return PaperGrantOut(
-            entry_id=entry.id,
-            user_id=entry.user_id,
-            amount=qs(entry.amount),
-            balance_after=qs(entry.balance_after),
-            replayed=True,
-        )
-    session.commit()
-    return PaperGrantOut(
-        entry_id=entry.id,
-        user_id=entry.user_id,
-        amount=qs(entry.amount),
-        balance_after=qs(entry.balance_after),
-    )
-
-
 @router.post(
     "/agents/{agent_id}/stream-ticket",
     response_model=StreamTicketOut,
@@ -1361,150 +1271,23 @@ def revoke_api_key_endpoint(
     )
 
 
-@router.post(
-    "/agents/{agent_id}/vaults",
-    response_model=VaultOut,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create the agent's one V1 paper vault",
-    description="Creates accounting configuration only; Phase 1 performs no deposits, withdrawals, fees, or paper execution.",
-)
-def create_vault_endpoint(
-    agent_id: int,
-    request: VaultCreateRequest,
-    principal: Principal = Depends(require_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:trade")
-    agent = _owned_agent(session, agent_id, principal)
-    try:
-        capacity = Decimal(request.capacity)
-    except InvalidOperation as exc:
-        raise HTTPException(status_code=422, detail="capacity must be a decimal string") from exc
-    if capacity < 0:
-        raise HTTPException(status_code=422, detail="capacity must be nonnegative")
-    return _vault_out(create_vault(
-        session,
-        agent=agent,
-        name=request.name,
-        capacity=capacity,
-        actor_id=principal.address,
-        idempotency_key=idempotency_key,
-    ))
+# --- V1 paper-vault management routes REMOVED (v1_vault_live_mode) ---------
+# The former POST /agents/{agent_id}/vaults, GET /vaults/{vault_id},
+# GET+PUT /vaults/{vault_id}/risk-limits and POST /vaults/{vault_id}/state
+# routes are gone: they created/activated a vault with no configured live
+# venue account. They are not aliased, redirected or 410'd -- the paths are
+# simply unregistered, so every former route now 404s. A live-testnet vault
+# is created only inside the agent aggregate (draft, disabled) and can never
+# activate without venue readiness. Proven by
+# app/tests/trading/test_no_v1_vault_paper_mode.py.
 
-
-@router.get(
-    "/vaults/{vault_id}",
-    response_model=VaultOut | PublicVaultOut,
-    summary="Read a V1 paper vault",
-    description=(
-        "The owner (or an admin) receives the full vault record; everyone "
-        "else receives the public card, which never carries any investor's "
-        "account information."
-    ),
-)
-def get_vault_endpoint(
-    vault_id: int,
-    response: Response,
-    principal: Principal | None = Depends(_optional_principal),
-    admin: AdminPrincipal | None = Depends(_optional_machine_admin),
-    session: Session = Depends(get_session),
-):
-    vault = session.get(Vault, vault_id)
-    if vault is None:
-        raise HTTPException(status_code=404, detail="vault not found")
-    agent = session.get(StrategyAgent, vault.agent_id)
-    if agent is not None and (
-        admin is not None or (principal is not None and agent.owner_address == principal.address)
-    ):
-        return _vault_out(vault)
-    from .investor_routes import _public_vault_out
-
-    response.headers["Cache-Control"] = "public, max-age=30"
-    return _public_vault_out(vault)
-
-
-@router.get(
-    "/vaults/{vault_id}/risk-limits",
-    response_model=VaultRiskLimitsOut,
-    summary="Read current platform-owned vault risk limits",
-)
-def get_vault_risk_limits_endpoint(
-    vault_id: int,
-    principal: Principal = Depends(require_principal),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:read")
-    _owned_vault(session, vault_id, principal)
-    limits = session.exec(
-        select(VaultRiskLimits).where(VaultRiskLimits.vault_id == vault_id)
-    ).one_or_none()
-    if limits is None:
-        raise HTTPException(status_code=404, detail="vault risk limits not found")
-    return _risk_limits_out(limits)
-
-
-@router.post("/vaults/{vault_id}/state", response_model=VaultOut, summary="Transition a V1 vault state")
-def transition_vault_endpoint(
-    vault_id: int,
-    request: VaultStateRequest,
-    principal: Principal = Depends(require_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:trade")
-    vault = _owned_vault(session, vault_id, principal)
-    try:
-        return _vault_out(transition_vault(
-            session,
-            vault=vault,
-            target=request.status,
-            actor_id=principal.address,
-            idempotency_key=idempotency_key,
-        ))
-    except InvalidStateTransition as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@router.put(
-    "/vaults/{vault_id}/risk-limits",
-    response_model=VaultRiskLimitsOut,
-    summary="Create or replace platform-owned vault risk limits",
-)
-def set_vault_risk_limits_endpoint(
-    vault_id: int,
-    request: VaultRiskLimitsRequest,
-    principal: Principal = Depends(require_principal),
-    idempotency_key: str = Depends(_idempotency_key),
-    session: Session = Depends(get_session),
-):
-    require_scope(principal, "account:trade")
-    vault = _owned_vault(session, vault_id, principal)
-    data = request.model_dump()
-    decimal_fields = (
-        "max_leverage", "max_position_notional", "max_position_pct_nav",
-        "max_total_exposure_pct_nav", "max_market_exposure_pct_nav", "max_daily_loss_pct",
-        "max_drawdown_pct", "max_order_notional", "minimum_liquidity",
-    )
-    for field in decimal_fields:
-        data[field] = Decimal(data[field])
-        if data[field] < 0:
-            raise HTTPException(status_code=422, detail=f"{field} must be nonnegative")
-    record = set_vault_risk_limits(
-        session,
-        vault=vault,
-        values=data,
-        actor_id=principal.address,
-        idempotency_key=idempotency_key,
-    )
-    return _risk_limits_out(record)
 
 
 @router.get(
     "/agents/{agent_id}/earnings",
     response_model=DeveloperEarningsOut,
-    summary="Read an agent's simulated developer earnings",
-    description="Public paper V1: every amount is simulated and never paid out.",
+    summary="Read an agent's developer earnings",
+    description="Live-testnet V1: every amount is denominated in testnet USDC and never paid out.",
 )
 def developer_earnings_endpoint(
     agent_id: int,
@@ -1530,7 +1313,7 @@ def developer_earnings_endpoint(
     return DeveloperEarningsOut(
         simulated=True,
         vault_id=summary.vault_id,
-        currency="PAPER_USDC",
+        currency="USDC",
         nav_available=summary.nav_available,
         gross_vault_profit=_opt(summary.gross_vault_profit),
         high_water_mark=qs(summary.high_water_mark),

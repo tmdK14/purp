@@ -7,6 +7,8 @@ const nextConfig = {
   output: "export",
   images: { unoptimized: true },
   trailingSlash: true,
+  // The generated live-agent API client is consumed from the shared package.
+  transpilePackages: ["@purp/client"],
   experimental: {
     // This app imports its shared code (lib/api, lib/types, lib/wallet, and the
     // generic components) straight out of ../web via a tsconfig path fallback.

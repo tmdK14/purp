@@ -107,8 +107,8 @@ def client(monkeypatch):
             spec_hash="heartbeat-spec",
             owner_address=OWNER,
             idempotency_key="heartbeat-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
             state_version=3,
             runtime_boot_id=BOOT_ID,
@@ -127,7 +127,7 @@ def client(monkeypatch):
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=["heartbeat:write"],
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -258,7 +258,7 @@ def test_permanently_terminal_heartbeat_rejects_and_revokes_all_active_keys(
             key_prefix=f"sibling-{terminal}",
             key_hash=f"sibling-hash-{terminal}",
             scopes=["heartbeat:write"],
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm="HMAC_SHA256",
             pepper_version=4,
             credential_schema_version=2,
@@ -312,7 +312,7 @@ def test_terminal_state_winning_auth_to_heartbeat_lock_race_is_rechecked(
             key_prefix=f"race-sibling-{terminal}",
             key_hash=f"race-sibling-hash-{terminal}",
             scopes=["heartbeat:write"],
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm="HMAC_SHA256",
             pepper_version=4,
             credential_schema_version=2,
@@ -467,8 +467,8 @@ def test_concurrent_equal_hot_sequences_have_exactly_one_database_winner(
             spec_hash="concurrent-heartbeat-spec",
             owner_address=OWNER,
             idempotency_key="concurrent-heartbeat-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
             runtime_boot_id=BOOT_ID,
             heartbeat_sequence=8,
@@ -1057,8 +1057,8 @@ def test_monitor_only_performs_declared_edges(client):
                     spec_hash=f"monitor-{status}",
                     owner_address=OWNER,
                     idempotency_key=f"monitor-{status}-{index}",
-                    mode="paper",
-                    environment="paper",
+                    mode="restricted_live",
+                    environment="restricted_live",
                     status=status,
                     last_heartbeat_at=now - timedelta(hours=1),
                 )
@@ -1100,14 +1100,12 @@ def test_lifespan_cancels_and_awaits_runtime_health_monitor(monkeypatch):
     monkeypatch.setattr(main_module, "runtime_health_loop", monitored_loop)
     monkeypatch.setattr(main_module.runtime_rate_limiter, "startup", lambda: None)
     monkeypatch.setattr(main_module, "init_db", lambda: None)
-    monkeypatch.setattr(main_module, "_refresh_marketplace_read_cache", lambda: None)
     monkeypatch.setattr(settings, "runtime_monitor_seconds", 1)
     monkeypatch.setattr(settings, "retention_interval_seconds", 0)
     monkeypatch.setattr(settings, "auto_collect", False)
     monkeypatch.setattr(settings, "wallet_auto_collect", False)
     monkeypatch.setattr(settings, "wallet_discovery_enabled", False)
     monkeypatch.setattr(settings, "wallet_event_stream", False)
-    monkeypatch.setattr(settings, "execution_enabled", False)
     monkeypatch.setattr(settings, "launchpad_enabled", False)
     monkeypatch.setattr(settings, "agent_source_refresh_enabled", False)
     monkeypatch.setattr(settings, "agent_live_trading_enabled", False)

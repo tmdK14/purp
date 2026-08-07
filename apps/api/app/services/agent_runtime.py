@@ -1,24 +1,23 @@
-"""One evaluation cycle of a deployed agent.
+"""One evaluation cycle of a deployed agent — Plan 1 non-trading state.
 
-The cycle is exactly §9's:
+Plan 1 of the live-trading program removed forward simulation from this
+runtime:
 
-    trigger → load approved version → collect data → validate freshness →
-    evaluate rules → propose → deterministic risk checks → paper fill →
-    reconcile → metrics → evidence and activity
+- paper/shadow deployments are archived on their next cycle (status
+  ``stopped``; records stay readable, nothing executes);
+- live deployments fail safely through the live-only execution port
+  (``app.trading.ports.execution``): no adapter exists until Plan 2, so
+  ``require_port`` raises ``ExecutionUnavailable`` and the deployment pauses;
+- the inline simulated fills that used to settle entries and exits were
+  deleted. Approved intents can only ever execute through the port — there is
+  no simulated fallback of any kind.
 
 No model is consulted anywhere in here. The strategy was designed by one, but
 running it is arithmetic — which is what makes a decision record reproducible
 and a backtest comparable to live behaviour.
 
-Records are stamped `paper` from the deployment's actual mode, so paper, shadow
-and live results are never mistaken for one another (§2).
-
-Both sides of a position cross the live bridge. Entries call `bridge_decision`
-after the internal fill is recorded; exits do the same from `_close_position`,
-which every protective path — stop-loss, take-profit, drawdown halt, daily-loss
-halt, close-all — funnels through. An exit that reached only Purp's own books
-would leave a real position open while the agent reported flat, defeating all of
-those at once, so a failed live exit halts the deployment rather than continuing.
+The legacy live bridge (``agent_live``/``execution``, System B) is frozen
+donor code for Plan 2 and is no longer reachable from this runtime.
 """
 from __future__ import annotations
 
@@ -36,7 +35,8 @@ from ..models import (
     StrategyAgent, Venue as VenueModel, utcnow,
 )
 from ..schemas.strategy_spec import DataSource, StrategySpec
-from . import agent_live, agent_network
+from . import agent_network
+from ..trading.ports.execution import ExecutionUnavailable, require_port
 from .agent_risk import PortfolioState, RiskVerdict, check_entry, check_exit, should_halt
 from .strategy_compiler import Bar, CompiledStrategy, compile_spec
 from .route_testing import _build_bars, _resolve_markets
@@ -308,6 +308,45 @@ def run_once(
 
     started = utcnow()
     try:
+        # ------------------------------------------------------------------
+        # Fail-closed: the only accepted deployment mode is restricted_live
+        # (real live testnet). Any other value — including archived legacy rows
+        # frozen by the agent-deployment live-mode migration — is inert and must
+        # never execute. Simulation is never a fallback.
+        # ------------------------------------------------------------------
+        if deployment.archived or deployment.mode != "restricted_live":
+            if deployment.status != "stopped":
+                deployment.status = "stopped"
+                deployment.status_reason = (
+                    "non-live deployment is archived and inert; "
+                    "records are read-only"
+                )
+                _alert(
+                    session, deployment, "deployment_archived",
+                    "This deployment is not an active live-testnet deployment; "
+                    "it is archived and its history remains readable.",
+                    severity="warning",
+                )
+                _activity(
+                    session, deployment, run, "archived",
+                    "Deployment archived: only restricted_live deployments run.",
+                    severity="warning",
+                )
+            raise RunSkipped("non-live deployment is inert (restricted_live only)")
+        try:
+            require_port(None)  # Plan 2 injects the live adapter; none exists yet.
+        except ExecutionUnavailable as unavailable:
+            if deployment.status != "paused":
+                deployment.status = "paused"
+                deployment.status_reason = "live execution unavailable (no live adapter enabled)"
+                _alert(
+                    session, deployment, "execution_unavailable",
+                    "Live execution is unavailable: no live adapter is enabled. "
+                    "The agent is paused; no simulated fallback exists.",
+                    severity="critical",
+                )
+            raise RunSkipped(str(unavailable) or "live execution unavailable") from unavailable
+
         version = session.get(AgentRouteVersion, deployment.route_version_id)
         if version is None:
             raise RunSkipped("the approved route version is missing")
@@ -332,30 +371,11 @@ def run_once(
                       severity="critical")
             raise RunSkipped(halt_reason)
 
-        # Reconcile before evaluating, for a deployment that touches a venue.
-        # A position the venue holds that we do not know about will never be
-        # closed by our exit rules, because those rules only see positions we
-        # recorded — so trading on a disagreed picture is worse than not trading.
-        if deployment.mode == "live":
-            drifts = agent_live.detect_drift(session, deployment)
-            if drifts:
-                summary = ", ".join(
-                    f"{d.coin} venue ${d.venue_usd:,.0f} vs intended ${abs(d.intended_usd):,.0f}"
-                    for d in drifts[:3]
-                )
-                deployment.status = "paused"
-                deployment.status_reason = "position drift against the venue"
-                _alert(
-                    session, deployment, "venue_drift",
-                    f"Paused: the venue disagrees with our position record ({summary}).",
-                    severity="critical",
-                    detail={"drifts": [d.__dict__ for d in drifts]},
-                )
-                _activity(
-                    session, deployment, run, "halted",
-                    f"Halted on position drift: {summary}", severity="critical",
-                )
-                raise RunSkipped("position drift against the venue")
+        # Venue-drift reconciliation moved: the legacy bridge (System B) is
+        # frozen donor code. Plan 2 rebuilds mandatory pre-exposure
+        # reconciliation on the authoritative V1 path; until then the mode
+        # gate above prevents any deployment from reaching this point with
+        # venue exposure.
 
         steps, problems, newest_bar_at = _market_steps(
             session, spec, compiled, now, deployment.last_evaluated_bar_at
@@ -535,7 +555,7 @@ def _maybe_enter(
             triggered_rules_json=json.dumps(fired),
             calculations_json=json.dumps(calculations, default=str),
             rejection_reason="; ".join(evaluation.blocked_by),
-            price=view.price, paper=deployment.mode == "paper",
+            price=view.price,
         )
         session.add(decision)
         session.flush()
@@ -555,7 +575,7 @@ def _maybe_enter(
             triggered_rules_json=json.dumps(fired),
             calculations_json=json.dumps(calculations, default=str),
             rejection_reason="confirmation conditions not met",
-            price=view.price, paper=deployment.mode == "paper",
+            price=view.price,
         )
         session.add(decision)
         session.flush()
@@ -600,7 +620,7 @@ def _maybe_enter(
         rejection_reason=verdict.rejection_reason,
         proposed_size_usd=round(proposed, 2),
         final_size_usd=verdict.size_usd if verdict.approved else 0.0,
-        price=view.price, paper=deployment.mode == "paper",
+        price=view.price,
     )
     session.add(decision)
     session.flush()
@@ -640,70 +660,16 @@ def _maybe_enter(
             _alert(session, deployment, "risk_limit", verdict.halt_reason, severity="critical")
         return True
 
-    # Paper fill: cross the spread by the spec's own slippage assumption rather
-    # than filling at the mid, so paper and backtest cost the same.
-    slip = spec.execution.slippage_bps / 10_000
-    fill_price = view.price * (1 + slip if side == "long" else 1 - slip)
-    fees = verdict.size_usd * spec.execution.taker_fee_bps / 10_000
-    decision.fill_price = round(fill_price, 8)
-    decision.fees_usd = round(fees, 4)
-    decision.slippage_usd = round(verdict.size_usd * slip, 4)
-
-    session.add(AgentPositionSnapshot(
-        deployment_id=deployment.id, symbol=view.symbol, side=side,
-        size_usd=verdict.size_usd, entry_price=fill_price, mark_price=view.price,
-        opened_at=now, status="open", paper=deployment.mode == "paper",
-    ))
-    deployment.equity_usd -= decision.fees_usd + decision.slippage_usd
-    state.equity_usd = deployment.equity_usd
-    state.open_positions[view.symbol] = (
-        verdict.size_usd if side == "long" else -verdict.size_usd
+    # Plan 1 (live-trading program): the inline simulated fill was removed.
+    # An approved entry can only be executed through the live-only execution
+    # port; no adapter exists until Plan 2, so this raises
+    # ``ExecutionUnavailable`` and the caller pauses the deployment. There is
+    # no simulated fallback, and this path is unreachable in Plan 1 because
+    # ``run_once`` gates every mode before evaluation.
+    require_port(None)
+    raise ExecutionUnavailable(
+        "approved entry cannot execute: no live execution adapter is enabled"
     )
-    decision.portfolio_after_json = json.dumps({
-        "equity_usd": round(deployment.equity_usd, 2),
-        "open_positions": {k: round(v, 2) for k, v in state.open_positions.items()},
-        "gross_exposure_usd": round(state.gross_exposure_usd, 2),
-    })
-    session.add(decision)
-    _activity(
-        session, deployment, run, "position_opened",
-        f"Opened {side} {view.symbol} at {fill_price:,.2f}, size ${verdict.size_usd:,.0f}.",
-        decision_id=decision.id,
-    )
-
-    # The live bridge runs only after the paper fill is recorded, and only for a
-    # deployment that is not in paper mode. Ordering matters: the internal record
-    # is written first so a venue failure leaves the agent's own books intact and
-    # reconcilable, rather than losing the decision entirely.
-    if deployment.mode != "paper":
-        result = agent_live.bridge_decision(session, deployment, decision)
-        if result.mode == "shadow":
-            _activity(
-                session, deployment, run, "shadow_order",
-                f"Shadow mode: recorded the {side} {view.symbol} order without sending it.",
-                decision_id=decision.id, detail={"intent_id": result.intent_id},
-            )
-        elif result.submitted:
-            _activity(
-                session, deployment, run, "live_order",
-                f"Submitted a live {side} {view.symbol} order.",
-                decision_id=decision.id, detail={"intent_id": result.intent_id},
-            )
-        else:
-            # A refused live order is an alert, not a silent no-op: the agent
-            # believes it holds a paper position that the venue never opened.
-            _alert(
-                session, deployment, "live_rejected",
-                f"The live order for {view.symbol} was not sent: {result.reason}",
-                severity="critical",
-                detail={"status": result.status, "intent_id": result.intent_id},
-            )
-            _activity(
-                session, deployment, run, "live_rejected",
-                f"Live order refused: {result.reason}",
-                severity="critical", decision_id=decision.id,
-            )
-    return True
 
 
 def _participate_in_network(
@@ -779,89 +745,29 @@ def _close_position(
     spec: StrategySpec, position: AgentPositionSnapshot, price: float, reason: str,
     now: datetime, rules: list[str], verdict: Optional[RiskVerdict] = None,
 ) -> AgentDecision:
-    slip = spec.execution.slippage_bps / 10_000
-    direction = 1.0 if position.side == "long" else -1.0
-    fill_price = price * (1 - slip if position.side == "long" else 1 + slip)
-    units = position.size_usd / position.entry_price
-    gross = (fill_price - position.entry_price) * units * direction
-    fees = position.size_usd * spec.execution.taker_fee_bps / 10_000
-    slippage = position.size_usd * slip
-    net = gross - fees - slippage
-
-    decision = AgentDecision(
-        run_id=run.id, deployment_id=deployment.id, agent_id=deployment.agent_id,
-        symbol=position.symbol, proposed_action="exit", side=position.side,
-        final_action="executed",
-        rationale=f"Closed the {position.side} in {position.symbol} on {reason.replace('_', ' ')}.",
-        triggered_rules_json=json.dumps(rules),
-        risk_checks_json=json.dumps(verdict.as_list() if verdict else []),
-        proposed_size_usd=position.size_usd, final_size_usd=position.size_usd,
-        price=price, fill_price=round(fill_price, 8),
-        fees_usd=round(fees, 4), slippage_usd=round(slippage, 4),
-        realized_pnl_usd=round(net, 4), paper=deployment.mode == "paper",
+    # Plan 1 (live-trading program): the inline simulated close was removed.
+    # Exits MUST reach the venue: closing only an internal snapshot while a
+    # real position stays open would defeat every protective mechanism that
+    # funnels through this function. Until Plan 2 wires the live-only
+    # execution port there is no way to execute an exit, so this fails
+    # safely — the deployment pauses and the position record is left
+    # untouched (never marked closed without a venue fill). No simulated
+    # fallback exists, and ``run_once`` gates every mode before evaluation,
+    # so this path is unreachable in Plan 1.
+    deployment.status = "paused"
+    deployment.status_reason = "live execution unavailable: exit could not be sent"
+    _alert(
+        session, deployment, "execution_unavailable",
+        f"The close for {position.symbol} could not be sent: no live execution "
+        f"adapter is enabled. The position record was NOT altered.",
+        severity="critical",
+        detail={"symbol": position.symbol, "size_usd": position.size_usd,
+                "reason": reason},
     )
-    session.add(decision)
-    session.flush()
-
-    position.status = "closed"
-    position.mark_price = price
-    position.timestamp = now
-    session.add(position)
-
-    deployment.equity_usd += net
-    deployment.peak_equity_usd = max(deployment.peak_equity_usd, deployment.equity_usd)
-    state.equity_usd = deployment.equity_usd
-    state.peak_equity_usd = deployment.peak_equity_usd
-    state.open_positions.pop(position.symbol, None)
-    state.last_closed_at[position.symbol] = now
-    decision.portfolio_after_json = json.dumps({
-        "equity_usd": round(deployment.equity_usd, 2),
-        "open_positions": {k: round(v, 2) for k, v in state.open_positions.items()},
-        "gross_exposure_usd": round(state.gross_exposure_usd, 2),
-    })
-    session.add(decision)
-
-    # Exits MUST reach the venue. Closing only the internal snapshot leaves a
-    # real position open while Purp reports flat — and because every protective
-    # mechanism (stop-loss, take-profit, drawdown halt, daily-loss halt,
-    # close-all) funnels through this function, that divergence would defeat all
-    # of them at once. `bridge_decision` infers reduce-only and inverts the side
-    # from `proposed_action == "exit"`.
-    if deployment.mode != "paper":
-        result = agent_live.bridge_decision(session, deployment, decision)
-        if result.mode == "shadow":
-            _activity(
-                session, deployment, run, "shadow_order",
-                f"Shadow mode: recorded the close of {position.symbol} without sending it.",
-                decision_id=decision.id, detail={"intent_id": result.intent_id},
-            )
-        elif result.submitted:
-            _activity(
-                session, deployment, run, "live_order",
-                f"Submitted a live reduce-only close for {position.symbol}.",
-                decision_id=decision.id, detail={"intent_id": result.intent_id},
-            )
-        else:
-            # The most dangerous state this system can reach: our books say flat,
-            # the venue may not be. Halt rather than continue trading against a
-            # position we believe we no longer hold.
-            deployment.status = "paused"
-            deployment.status_reason = "a live exit could not be sent"
-            _alert(
-                session, deployment, "live_exit_failed",
-                f"CRITICAL: the close for {position.symbol} was not sent ({result.reason}). "
-                f"Purp now shows flat; the venue position may still be open. "
-                f"Check the venue before resuming.",
-                severity="critical",
-                detail={"status": result.status, "intent_id": result.intent_id,
-                        "symbol": position.symbol, "size_usd": position.size_usd},
-            )
-            _activity(
-                session, deployment, run, "live_exit_failed",
-                f"Halted: could not close {position.symbol} at the venue — {result.reason}",
-                severity="critical", decision_id=decision.id,
-            )
-    return decision
+    require_port(None)
+    raise ExecutionUnavailable(
+        f"exit for {position.symbol} cannot execute: no live execution adapter is enabled"
+    )
 
 
 def _close_all(
@@ -953,5 +859,4 @@ def _snapshot(
         fees_usd=round(sum(d.fees_usd for d in closed), 4),
         realized_pnl_usd=round(sum(d.realized_pnl_usd for d in closed), 4),
         unrealized_pnl_usd=round(unrealized, 4),
-        paper=deployment.mode == "paper",
     ))

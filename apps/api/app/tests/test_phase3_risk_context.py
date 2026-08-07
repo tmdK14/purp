@@ -42,7 +42,7 @@ def _principal(seeded: dict) -> RuntimePrincipal:
         key_prefix="pk_risk",
         agent_id=seeded["agent_id"],
         deployment_id=seeded["deployment_id"],
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset({"orders:write"}),
         agent_version_id=seeded["version_id"],
         agent_version_number=1,
@@ -95,7 +95,7 @@ def session(monkeypatch):
             owner_user_id=user.id,
             name="Risk Context Cat",
             slug="risk-context-cat",
-            status="paper",
+            status="restricted_live",
         )
         open_session.add(agent)
         open_session.flush()
@@ -106,7 +106,7 @@ def session(monkeypatch):
             agent_id=agent.id,
             name="Risk Context Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             cash_balance=Decimal("9000.25"),
             net_asset_value=Decimal("10000.75"),
@@ -135,8 +135,8 @@ def session(monkeypatch):
             spec_hash="risk-context-spec",
             owner_address=OWNER,
             idempotency_key="risk-context-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         open_session.add_all([limits, nav, deployment])

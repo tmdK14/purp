@@ -46,7 +46,7 @@ function TestResults({ test }: { test: RouteTest | null }) {
             {TEST_LABEL[test.test_type]}
           </span>
           <span className="rounded border border-edge px-2 py-0.5 text-[11px] uppercase tracking-wide text-muted">
-            Simulated — no capital at risk
+            Historical backtest — not live · not predictive
           </span>
         </div>
         <p className="mt-2 text-xs text-muted">{TEST_BLURB[test.test_type]}</p>

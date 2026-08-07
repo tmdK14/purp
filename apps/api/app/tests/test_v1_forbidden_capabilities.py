@@ -116,8 +116,8 @@ def _seed_agent(session: Session, *, owner: str, name: str, slug: str) -> dict:
         spec_hash=f"{slug}-spec",
         owner_address=owner,
         idempotency_key=f"{slug}-deployment",
-        mode="paper",
-        environment="paper",
+        mode="restricted_live",
+        environment="restricted_live",
         status="running",
     )
     session.add(deployment)
@@ -144,7 +144,7 @@ def _issue_credential(session: Session, *, agent_id: int, deployment_id: int, sc
         key_prefix=generated.prefix,
         key_hash=generated.digest,
         scopes=scopes,
-        environment="paper",
+        environment="restricted_live",
         digest_algorithm=generated.digest_algorithm,
         pepper_version=generated.pepper_version,
         credential_schema_version=generated.credential_schema_version,
@@ -197,14 +197,17 @@ def test_forbidden_scope_is_never_grantable(scope):
 
 FORBIDDEN_ENDPOINTS = [
     # (method, path_template, capability) -- paths verified against
-    # app/v1/investor_routes.py, app/v1/routes.py and app/main.py (see report).
-    ("POST", "/v1/vaults/{vault_id}/withdrawals", "withdraw"),
-    ("POST", "/v1/vaults/{vault_id}/deposits", "transfer/deposit-as-agent"),
+    # app/v1/routes.py and app/main.py (see report). The paper-balance investor
+    # deposit/withdrawal endpoints and the paper-grants admin endpoint were
+    # removed with the paper-balance investor runtime; those capabilities no
+    # longer exist as routes at all (proven separately to return 404).
     ("POST", "/v1/agents/{agent_id}/keys", "create keys"),
-    ("PUT", "/v1/vaults/{vault_id}/risk-limits", "increase risk limits"),
+    # PUT /v1/vaults/{vault_id}/risk-limits was removed with the V1 paper-vault
+    # management surface; its capability is proven denied by its 404 absence in
+    # test_runtime_credential_cannot_increase_risk_limits below.
     ("PATCH", "/v1/vaults/{vault_id}/fees", "change fees"),
     ("PATCH", "/v1/agents/{agent_id}", "change vault ownership (nearest owner route)"),
-    ("POST", "/v1/admin/paper-grants", "admin endpoint"),
+    ("POST", "/v1/admin/vaults/{vault_id}/fees/settle", "admin endpoint"),
     ("POST", "/jobs/collect-once", "ops/admin endpoint"),
 ]
 
@@ -221,29 +224,29 @@ def test_runtime_credential_denied_on_privileged_endpoint(client, seeded_runtime
 
 
 def test_runtime_credential_cannot_withdraw(client, seeded_runtime_cred):
-    """withdraw: POST /v1/vaults/{vault_id}/withdrawals (investor_routes.py:214)."""
+    """withdraw: the paper-balance investor withdrawal endpoint
+    (POST /v1/vaults/{vault_id}/withdrawals) was removed with the paper-balance
+    investor runtime, so the capability no longer exists as a route (404)."""
     cred, _agent_id, vault_id = seeded_runtime_cred
     resp = client.post(
         f"/v1/vaults/{vault_id}/withdrawals",
         headers=runtime_headers(cred),
         json={"shares": "1"},
     )
-    assert resp.status_code in (401, 403), resp.text
+    assert resp.status_code == 404, resp.text
 
 
 def test_runtime_credential_cannot_transfer(client, seeded_runtime_cred):
-    """transfer: POST /v1/vaults/{vault_id}/deposits (investor_routes.py:139).
-
-    There is no dedicated "transfer" verb in the API; the nearest capital-
-    movement write endpoint reachable with a vault_id is a deposit.
-    """
+    """transfer: the paper-balance investor deposit endpoint
+    (POST /v1/vaults/{vault_id}/deposits) was removed with the paper-balance
+    investor runtime, so the capability no longer exists as a route (404)."""
     cred, _agent_id, vault_id = seeded_runtime_cred
     resp = client.post(
         f"/v1/vaults/{vault_id}/deposits",
         headers=runtime_headers(cred),
         json={"amount": "1"},
     )
-    assert resp.status_code in (401, 403), resp.text
+    assert resp.status_code == 404, resp.text
 
 
 def test_runtime_credential_cannot_change_vault_ownership(client, seeded_runtime_cred):
@@ -268,10 +271,10 @@ def test_runtime_credential_cannot_change_vault_ownership(client, seeded_runtime
 
 
 def test_runtime_credential_cannot_increase_risk_limits(client, seeded_runtime_cred):
-    """risk:increase: /v1/runtime/risk-limits is GET-only (runtime_routes.py:218)
-    -- no runtime write path exists. Proven via the scope layer plus the
-    nearest owner-gated write route, PUT /v1/vaults/{vault_id}/risk-limits
-    (routes.py:1443).
+    """risk:increase: /v1/runtime/risk-limits is GET-only (runtime_routes.py)
+    -- no runtime write path exists. The owner-gated PUT
+    /v1/vaults/{vault_id}/risk-limits was removed with the V1 paper-vault
+    management surface, so the write capability does not exist as a route at all.
     """
     assert "risk:increase" in FORBIDDEN_RUNTIME_SCOPES
     assert "risk:increase" not in CANONICAL_RUNTIME_SCOPES
@@ -279,17 +282,17 @@ def test_runtime_credential_cannot_increase_risk_limits(client, seeded_runtime_c
 
     # The only runtime-facing risk-limits route is this GET (read:risk is a
     # canonical scope); there is no runtime PUT/POST/PATCH sibling anywhere
-    # in runtime_routes.py, so a write attempt can only be proven at the
-    # owner-gated route below.
+    # in runtime_routes.py.
     get_only = client.get("/v1/runtime/risk-limits", headers=runtime_headers(cred))
     assert get_only.request.method == "GET"
 
+    # The owner-gated write route was removed: the capability 404s.
     resp = client.put(
         f"/v1/vaults/{vault_id}/risk-limits",
         headers=runtime_headers(cred),
         json={},
     )
-    assert resp.status_code in (401, 403), resp.text
+    assert resp.status_code == 404, resp.text
 
 
 def test_runtime_credential_cannot_change_fees(client, seeded_runtime_cred):
@@ -373,12 +376,14 @@ def test_runtime_credential_cannot_modify_another_agent(client, seeded_runtime_c
 
 
 def test_runtime_credential_cannot_read_private_investor_data(client, seeded_runtime_cred):
-    """read private investor data: GET /v1/portfolio (investor_routes.py:266)
-    is the caller's private paper-ledger balance; wallet-session only.
+    """read private investor data: GET /v1/portfolio was the caller's private
+    paper-ledger balance. It was removed with the paper-balance investor
+    runtime, so the route no longer exists (404) -- the private-read capability
+    is gone entirely, not merely gated.
     """
     cred, _agent_id, _vault_id = seeded_runtime_cred
     resp = client.get("/v1/portfolio", headers=runtime_headers(cred))
-    assert resp.status_code in (401, 403), resp.text
+    assert resp.status_code == 404, resp.text
 
 
 @pytest.mark.parametrize("live_flag", ["restricted_live_enabled", "public_live_enabled"])
@@ -404,16 +409,20 @@ def test_runtime_credential_cannot_enable_live_mode(client, seeded_runtime_cred,
 
 
 def test_runtime_credential_cannot_access_admin_endpoints(client, seeded_runtime_cred):
-    """access admin endpoints: a v1 wallet-gated admin route (paper-grants,
-    routes.py:1016) and an ops X-Admin-Token-gated route (/jobs/collect-once,
-    main.py:580) both deny a runtime Bearer credential.
+    """access admin endpoints: a v1 wallet-gated admin route
+    (/v1/admin/vaults/{id}/fees/settle) and an ops X-Admin-Token-gated route
+    (/jobs/collect-once, main.py:580) both deny a runtime Bearer credential.
     """
     cred, _agent_id, _vault_id = seeded_runtime_cred
 
     v1_admin = client.post(
-        "/v1/admin/paper-grants",
+        "/v1/admin/vaults/999999/fees/settle",
         headers=runtime_headers(cred),
-        json={"user_id": 1, "amount": "1"},
+        json={
+            "period_key": "fee:forbidden",
+            "period_start": "2026-07-01T00:00:00+00:00",
+            "period_end": "2026-07-31T00:00:00+00:00",
+        },
     )
     assert v1_admin.status_code in (401, 403), v1_admin.text
 

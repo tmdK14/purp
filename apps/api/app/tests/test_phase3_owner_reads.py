@@ -80,7 +80,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Owner Reads Cat",
             slug="owner-reads-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -89,7 +89,7 @@ def _seed(engine) -> dict:
             agent_id=agent.id,
             name="Owner Reads Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("10000"),
             cash_balance=Decimal("10000"),
@@ -104,8 +104,8 @@ def _seed(engine) -> dict:
             spec_hash="owner-reads-spec",
             owner_address=OWNER,
             idempotency_key="owner-reads-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         session.add_all([agent, deployment])
@@ -207,7 +207,7 @@ def make_order(engine, seeded, intent_id: int, **overrides) -> Order:
         trade_intent_id=intent_id,
         vault_id=seeded["vault_id"],
         agent_id=seeded["agent_id"],
-        execution_mode="paper",
+        execution_mode="restricted_live",
         venue="",
         market="BTC-PERP",
         side="long",
@@ -554,7 +554,7 @@ def test_risk_state_on_a_vaultless_agent_is_409_not_404(client):
             owner_wallet_address=OWNER,
             name="Vaultless",
             slug="vaultless-agent",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.commit()

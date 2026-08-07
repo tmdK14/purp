@@ -72,7 +72,7 @@ def client(monkeypatch):
             owner_user_id=user.id,
             name="Runtime Reads Cat",
             slug="runtime-reads-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -86,7 +86,7 @@ def client(monkeypatch):
             agent_id=agent.id,
             name="Runtime Reads Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             capacity=Decimal("10000"),
             net_asset_value=Decimal("10123.5"),
@@ -139,8 +139,8 @@ def client(monkeypatch):
             spec_hash="runtime-reads-spec",
             owner_address=OWNER,
             idempotency_key="runtime-reads-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -196,7 +196,7 @@ def client(monkeypatch):
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=ALL_READ_SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,

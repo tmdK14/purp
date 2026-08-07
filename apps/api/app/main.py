@@ -22,25 +22,44 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from .api import (
-    routes_agents, routes_alerts, routes_assets, routes_auth, routes_execution, routes_launchpad,
-    routes_marketplace, routes_markets, routes_venues, routes_wallets,
+    routes_agents, routes_alerts, routes_assets, routes_auth, routes_launchpad,
+    routes_live_execution, routes_marketplace, routes_markets, routes_venues,
+    routes_wallets,
 )
-from .config import settings, validate_database_config, validate_metrics_config, validate_privy_config
-from .database import init_db
+from .config import (
+    settings,
+    validate_database_config,
+    validate_metrics_config,
+    validate_privy_config,
+    validate_production_config,
+)
+from .database import get_session, init_db
 from .jobs.collect_snapshots import collect_once
 from .jobs.wallet_discovery import discover_wallets_once
 from .jobs.wallet_intelligence import collect_wallet_intelligence_once
 from .jobs.wallet_events import wallet_event_stream_loop
-from .jobs.execution_reconciliation import sync_open_execution_intents_once
 from .jobs.agent_worker import agent_worker_loop, run_due_deployments_once
 from .jobs.runtime_health import runtime_health_loop
 from .schemas import CollectResult
 from .v1 import admin_login as v1_admin_login
 from .v1 import admin_routes as v1_admin_routes
-from .v1 import investor_routes as v1_investor_routes
 from .v1 import public_routes as v1_public_routes
 from .v1 import routes as v1_routes
 from .v1 import runtime_routes as v1_runtime_routes
+from .v1.live import routes_commands as v1_live_commands
+from .v1.live import routes_comms as v1_live_comms
+from .v1.live import routes_emergency as v1_live_emergency
+from .v1.live import routes_funding as v1_live_funding
+from .v1.live import routes_governance as v1_live_governance
+from .v1.live import routes_account as v1_live_account
+from .v1.live import routes_overview as v1_live_overview
+from .v1.live import routes_portfolio as v1_live_portfolio
+from .v1.live import routes_proposals as v1_live_proposals
+from .v1.live import routes_read as v1_live_read
+from .v1.live import routes_reconciliation as v1_live_reconciliation
+from .v1.live import routes_risk as v1_live_risk
+from .v1.live import routes_strategy as v1_live_strategy
+from .v1.live.errors import LiveApiError
 from .v1.admin_auth import AdminPrincipal, require_machine_admin
 from .v1.errors import ErrorCode, V1Error, error_response, request_id
 from .v1.observability import metrics as obs_metrics
@@ -64,10 +83,10 @@ runtime_rate_limiter = RuntimeRateLimiter(
 
 # D4 bounded `job` catalog for `purp_job_runs_total`/`purp_job_duration_seconds`/
 # `purp_job_last_success_timestamp` -- API-process background loops only.
-# `agent_worker`/`source_refresh`/`reconcile` ARE included: these loops are
+# `agent_worker`/`source_refresh` ARE included: these loops are
 # started directly in THIS process's `lifespan` (gated by settings, and
 # `agent_worker`/`source_refresh` are on by default), so they are just as
-# blind without instrumentation as the other five API-process jobs below.
+# blind without instrumentation as the other API-process jobs below.
 # `start_worker.py` runs its own copies of these same loops in a separate
 # process; the counters recorded here reflect API-process executions ONLY --
 # they are not a substitute for scraping the worker process, which remains
@@ -76,7 +95,7 @@ runtime_rate_limiter = RuntimeRateLimiter(
 _JOB_CATALOG: frozenset[str] = frozenset(
     {
         "collect", "janitor", "wallet_intelligence", "wallet_discovery",
-        "execution_sync", "agent_worker", "source_refresh", "reconcile",
+        "agent_worker", "source_refresh",
     }
 )
 
@@ -113,20 +132,37 @@ async def lifespan(app: FastAPI):
     # Phase 6 WS5: a staging/production deployment must not silently run on
     # ephemeral SQLite or a localhost DB (accounting state would not persist).
     validate_database_config(settings)
-    # Privy hybrid login (V1): if enabled, PURP_PRIVY_APP_ID + the verification
-    # key must be set and the identity max age positive, else fail startup closed
-    # (before any DB init) rather than expose an exchange that can never verify.
+    # Plan 6A: fail closed if Privy hybrid login is enabled without app id +
+    # verification key (never accept unverifiable Privy tokens).
     validate_privy_config(settings)
+    # Plan 7 (mainnet pivot): fail closed on the production/mainnet boundary —
+    # production must select mainnet, use mainnet-only endpoints, carry no
+    # testnet confirmation phrase, not reuse the staging Privy wallet, and keep
+    # order submission disabled. No-op for development/staging/testnet.
+    validate_production_config(settings)
     assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless
     # distributed limiting is explicitly required.
     await asyncio.to_thread(runtime_rate_limiter.startup)
     init_db()
-    # Paying the aggregate cost during boot keeps it entirely out of the user
-    # request path. Railway does not route traffic to this instance until startup
-    # completes, so every served Vaults request has a ready in-memory snapshot.
-    await asyncio.to_thread(_refresh_marketplace_read_cache)
+    # Plan 7 Phase 3A: bring any non-terminal trade proposals to a safe state on
+    # startup (never auto-submit while submission is disabled; SUBMITTING -> UNKNOWN
+    # for later read-only reconciliation). Fail-open: a recovery error must never
+    # block serving traffic.
+    try:
+        from app.database import get_session
+        from app.trading.recovery.proposal_recovery import recover_proposals
+
+        _rec_session = next(get_session())
+        try:
+            recover_proposals(
+                _rec_session, submission_enabled=settings.live_submission_enabled
+            )
+        finally:
+            _rec_session.close()
+    except Exception:  # pragma: no cover - recovery must never crash startup
+        _log.exception("proposal startup recovery failed (continuing)")
     janitor_task = (
         asyncio.create_task(_janitor_loop())
         if settings.retention_interval_seconds > 0
@@ -149,11 +185,9 @@ async def lifespan(app: FastAPI):
         if settings.wallet_event_stream
         else None
     )
-    execution_task = (
-        asyncio.create_task(_execution_sync_loop())
-        if settings.execution_enabled and settings.execution_sync_interval_seconds > 0
-        else None
-    )
+    # Live-trading Plan 2: the System B execution-sync loop is retired. Order
+    # lifecycle sync moves to the new authoritative Lighter reconciler; no
+    # startup hook may reach the frozen donor code.
     agent_task = (
         asyncio.create_task(agent_worker_loop())
         if settings.launchpad_enabled
@@ -175,16 +209,9 @@ async def lifespan(app: FastAPI):
         and settings.agent_source_refresh_interval_seconds > 0
         else None
     )
-    # Position reconciliation is tied to *agent* live trading rather than
-    # `execution_enabled`: it is what makes a live agent's venue comparison
-    # fresh, and without it `agent_live` refuses every order. Paper-only
-    # deployments never need it and do not pay for it.
-    reconcile_task = (
-        asyncio.create_task(_reconciliation_loop())
-        if settings.agent_live_trading_enabled
-        and settings.agent_live_max_reconciliation_age_seconds > 0
-        else None
-    )
+    # Live-trading Plan 2: the System B position-reconciliation loop is retired.
+    # Authoritative reconciliation moves to the new Lighter reconciler
+    # (app/trading/reconciliation); no startup hook reaches the frozen donor code.
     try:
         yield
     finally:
@@ -196,8 +223,6 @@ async def lifespan(app: FastAPI):
                 pass
         if agent_task:
             agent_task.cancel()
-        if reconcile_task:
-            reconcile_task.cancel()
         if source_task:
             source_task.cancel()
         if janitor_task:
@@ -210,13 +235,11 @@ async def lifespan(app: FastAPI):
             wallet_discovery_task.cancel()
         if wallet_event_task:
             wallet_event_task.cancel()
-        if execution_task:
-            execution_task.cancel()
 
 
 API_DESCRIPTION = (
-    "Purp's market intelligence, legacy paper marketplace, and the versioned V1 agent-vault "
-    "foundation with Phase 3 paper-only custom runtime connectivity.\n\n"
+    "Purp's market intelligence and the versioned V1 agent-vault foundation, in the "
+    "live-trading Plan 1 non-trading state.\n\n"
     "Wallet-authenticated owners manage agents, immutable versions, deployments, vault risk "
     "configuration, readiness history, and show-once runtime credentials under `/v1/agents/*`. "
     "Independently authenticated runtime principals operate only under `/v1/runtime/*` using "
@@ -228,10 +251,12 @@ API_DESCRIPTION = (
     "`X-Purp-Protocol-Version`, `X-Purp-SDK-Version`, `X-Purp-Runtime-Version`, and "
     "`X-Purp-Agent-Version` as diagnostic claims; stored credential bindings remain "
     "authoritative.\n\n"
-    "Phase 3 is paper-only. Trade intents execute through the risk engine to simulated paper "
-    "fills only: `execution_mode` is always `paper` or `shadow`, never a real venue, and no "
-    "endpoint reaches a live exchange or moves real funds. Orders, fills, and positions are "
-    "simulated; there are no deposits, withdrawals, fee settlement, or public performance.\n\n"
+    "Execution is deliberately disabled (live-trading Plan 1): forward paper and shadow "
+    "simulation were removed, no live venue adapter is enabled yet, and every "
+    "position-changing path fails safely with a typed EXECUTION_DISABLED/"
+    "EXECUTION_UNAVAILABLE refusal. Historical backtesting remains. Paper-era records are "
+    "archived read-only; deposits and withdrawals are disabled until live USDG funding "
+    "ships. No endpoint reaches a live exchange or moves real funds.\n\n"
     "Error bodies differ by surface, and the contract declares which one each operation "
     "returns. `/v1/runtime/*` operations return the stable `ErrorEnvelope` with a `code`, "
     "`message`, `request_id`, and bounded `details`. Owner-authenticated `/v1/agents/*`, "
@@ -250,11 +275,11 @@ app = FastAPI(
     version="1.0.0",
     description=API_DESCRIPTION,
     openapi_tags=[
-        {"name": "v1", "description": "Versioned V1 paper-agent and vault foundation."},
+        {"name": "v1", "description": "Versioned V1 agent and vault foundation (execution disabled in Plan 1)."},
         {
             "name": "runtime",
             "description": (
-                "Phase 3 custom runtime protocol endpoints; paper-only, authenticated by "
+                "Custom runtime protocol endpoints; execution disabled (Plan 1), authenticated by "
                 "deployment-bound agent keys, and never able to execute a real-venue trade."
             ),
         },
@@ -427,6 +452,13 @@ _mutation_windows: dict[str, deque[float]] = defaultdict(deque)
 @app.exception_handler(V1Error)
 async def handle_v1_error(request: Request, error: V1Error):  # noqa: ANN201
     return error_response(request, error)
+
+
+@app.exception_handler(LiveApiError)
+async def handle_live_api_error(request: Request, error: LiveApiError):  # noqa: ANN201
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(status_code=error.status_code, content=error.to_envelope())
 
 
 @app.exception_handler(RequestValidationError)
@@ -820,15 +852,39 @@ app.include_router(routes_alerts.router)
 app.include_router(routes_agents.router)
 app.include_router(routes_auth.router)
 app.include_router(routes_wallets.router)
-app.include_router(routes_execution.router)
+# Live-trading Plan 1: the legacy System B execution control plane
+# (routes_execution) is UNMOUNTED. Its services (services/execution.py,
+# services/reconciliation.py) are frozen donor code for Plan 2's venue
+# gateway and must be unreachable from the public API until then. The
+# release gate test_no_simulation_runtime.py asserts the routes stay off.
 app.include_router(routes_marketplace.router)
 app.include_router(v1_routes.router)
 app.include_router(v1_routes.admin_router)
 app.include_router(v1_admin_routes.admin_controls_router)
+from .v1.admin_read_routes import admin_read_router as _admin_read_router  # noqa: E402
+app.include_router(_admin_read_router)
 app.include_router(v1_admin_login.router)
-app.include_router(v1_investor_routes.router)
 app.include_router(v1_public_routes.public_router)
 app.include_router(v1_runtime_routes.router)
+# Live-trading Plan 5: versioned live-agent HTTP surface exposing the Plan 3/4
+# domain services (read projections + explicit commands with HTTP idempotency).
+app.include_router(v1_live_read.router)
+app.include_router(v1_live_proposals.router)
+app.include_router(v1_live_strategy.router)
+app.include_router(v1_live_risk.router)
+app.include_router(v1_live_reconciliation.router)
+app.include_router(v1_live_overview.router)
+app.include_router(v1_live_portfolio.router)
+app.include_router(v1_live_account.router)
+app.include_router(v1_live_commands.router)
+app.include_router(v1_live_governance.router)
+app.include_router(v1_live_funding.router)
+app.include_router(v1_live_emergency.router)
+app.include_router(v1_live_comms.router)
+# Live-trading Plan 6A: the ACTIVE testnet execution route -- an authenticated
+# submit that flows request -> risk/preparation gate -> durable command ->
+# private-signer dispatch -> order state machine. Fails closed with typed states.
+app.include_router(routes_live_execution.router)
 app.include_router(routes_launchpad.router)
 
 
@@ -944,6 +1000,108 @@ def venue_health():
     }
 
 
+@app.get("/health/worker", tags=["meta"])
+def worker_health():
+    """Fresh-heartbeat liveness for the worker process (fail-closed).
+
+    Backs the live-trading readiness gate: API liveness alone does not prove the
+    worker's agent loop is cycling, so this reads the Redis heartbeat the worker
+    writes each cycle and refuses (``503``) unless it is present, well-formed,
+    and fresh. Missing key, Redis outage, wrong schema, or an aged timestamp all
+    deny readiness. Unauthenticated and sanitized — it never surfaces the Redis
+    URL or any error text (see ``app.ops.worker_heartbeat``).
+    """
+    from .ops.worker_heartbeat import HEARTBEAT_SCHEMA, max_age_seconds, read_heartbeat
+
+    beat = read_heartbeat()
+    # A Redis failure resolves to ``None`` inside ``read_heartbeat`` and is
+    # treated as "missing": fail closed rather than assume the worker is fine.
+    if beat is None:
+        return JSONResponse(status_code=503, content={"status": "missing_heartbeat"})
+    if beat.get("schema") != HEARTBEAT_SCHEMA:
+        return JSONResponse(status_code=503, content={"status": "invalid_heartbeat"})
+
+    now = time.time()
+    ts = beat.get("ts")
+    if not isinstance(ts, (int, float)):
+        return JSONResponse(status_code=503, content={"status": "invalid_heartbeat"})
+
+    age = now - ts
+    if age > max_age_seconds():
+        return JSONResponse(
+            status_code=503,
+            content={"status": "stale_heartbeat", "heartbeat_age_seconds": round(age, 1)},
+        )
+
+    last_success_ts = beat.get("last_success_ts")
+    last_error_ts = beat.get("last_error_ts")
+    return {
+        "status": "ok",
+        "heartbeat_age_seconds": round(age, 1),
+        "started_at": beat.get("started_at"),
+        "loops": beat.get("loops"),
+        "last_success_age_seconds": (
+            round(now - last_success_ts, 1)
+            if isinstance(last_success_ts, (int, float))
+            else None
+        ),
+        "last_error_age_seconds": (
+            round(now - last_error_ts, 1)
+            if isinstance(last_error_ts, (int, float))
+            else None
+        ),
+        "degraded_reason": beat.get("degraded_reason"),
+        "submission_enabled": beat.get("submission_enabled"),
+        "source_git_sha": beat.get("source_git_sha"),
+    }
+
+
+@app.get("/health/execution", tags=["meta"])
+def execution_health(session=Depends(get_session)):
+    """Read-only live-execution safety counts (fail-closed).
+
+    Surfaces only non-negative counts — active halts, unknown-state orders,
+    pending key registrations, submitted-but-unreconciled orders — so a
+    readiness gate can block trading on any of them without exposing order
+    details or error text. Any database error fails closed to ``503``: a query
+    that cannot run must never be read as "all clear" (see
+    ``app.ops.execution_health``).
+    """
+    from .ops.execution_health import execution_health_counts
+
+    try:
+        return execution_health_counts(session)
+    except Exception:  # noqa: BLE001 - fail closed, and never leak the error text
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+
+
+@app.get("/health/build", tags=["meta"])
+def build_health_endpoint():
+    """Build provenance + runtime artifact self-verification.
+
+    Returns the sanitized ``build_info.json`` fields alongside the hash of the
+    *running* ``app/`` tree, and whether they match. Always ``200``: this is
+    evidence for the readiness gate to judge, not a gate itself. ``tree_match``
+    is ``False`` for the committed null placeholder and for any real drift (see
+    ``app.ops.build_health``).
+    """
+    from .ops.build_health import load_build_info, runtime_tree
+
+    build = load_build_info()
+    runtime_hash, file_count = runtime_tree()
+    tree_match = (
+        build is not None
+        and build.get("tree_sha256") == runtime_hash
+        and file_count > 0
+    )
+    return {
+        "build": build,
+        "runtime_tree_sha256": runtime_hash,
+        "runtime_tree_file_count": file_count,
+        "tree_match": tree_match,
+    }
+
+
 def require_admin(
     principal: AdminPrincipal = Depends(require_machine_admin),
 ) -> AdminPrincipal:
@@ -990,27 +1148,6 @@ async def collect_once_endpoint():
 async def retention_once_endpoint():
     """Force a retention pass now (ops escape hatch for a filling volume)."""
     return await _run_janitor_once()
-
-
-@app.post(
-    "/jobs/purge-presignal-vault-history",
-    tags=["jobs"],
-    dependencies=[Depends(require_admin)],
-)
-def purge_presignal_vault_history_endpoint():
-    """One-time: drop vault marks recorded before the first wallet was observed.
-
-    Kept off any timer. It is a correction for the window when vaults ticked with
-    no cohort seeded, not routine maintenance — once the cutoff has passed there
-    is nothing left for it to remove.
-    """
-    from sqlmodel import Session
-
-    from .database import engine
-    from .services.wallet_store import purge_presignal_vault_history
-
-    with Session(engine) as session:
-        return purge_presignal_vault_history(session)
 
 
 @app.get("/jobs/storage", tags=["jobs"], dependencies=[Depends(require_admin)])
@@ -1060,10 +1197,8 @@ async def vacuum_full_endpoint():
     dependencies=[Depends(require_admin)],
 )
 async def wallet_intelligence_once_endpoint():
-    """Run wallet observations, scoring, cohort maintenance and paper ticks now."""
+    """Run wallet observations, scoring and cohort maintenance now."""
     result = await collect_wallet_intelligence_once()
-    if result["vaults_ticked"]:
-        await asyncio.to_thread(_refresh_marketplace_read_cache)
     return result
 
 
@@ -1075,16 +1210,6 @@ async def wallet_intelligence_once_endpoint():
 async def agent_worker_once_endpoint():
     """Evaluate every due agent deployment now (ops/cron convenience)."""
     return await asyncio.to_thread(run_due_deployments_once)
-
-
-@app.post(
-    "/jobs/execution-sync-once",
-    tags=["jobs"],
-    dependencies=[Depends(require_admin)],
-)
-async def execution_sync_once_endpoint():
-    """Synchronize all nonterminal live order intents now."""
-    return await sync_open_execution_intents_once()
 
 
 # In-memory status for the fire-and-forget collector. Single-process only, which
@@ -1317,10 +1442,6 @@ async def _wallet_intelligence_loop() -> None:
         job_result = "failure"
         try:
             result = await collect_wallet_intelligence_once()
-            if result["vaults_ticked"]:
-                # Build the next snapshot in a worker thread. The old complete
-                # snapshot remains available to readers until the atomic swap.
-                await asyncio.to_thread(_refresh_marketplace_read_cache)
             log_event(
                 _log, "INFO", "job.wallets.completed", "wallet intelligence pass completed",
                 job="wallet_intelligence", result="success",
@@ -1388,46 +1509,6 @@ async def _wallet_event_stream_after_discovery() -> None:
     await wallet_event_stream_loop()
 
 
-def _refresh_marketplace_read_cache() -> None:
-    from sqlmodel import Session
-
-    from .database import engine
-    from .services.marketplace import refresh_strategy_metrics_cache
-
-    with Session(engine) as session:
-        rows = refresh_strategy_metrics_cache(session)
-    log_event(
-        _log, "INFO", "job.marketplace.cache_refreshed", "marketplace read cache refreshed",
-        job="marketplace", result="success", cached_vaults=len(rows),
-    )
-
-
-async def _execution_sync_loop() -> None:
-    while True:
-        job_started = time.perf_counter()
-        job_result = "failure"
-        try:
-            result = await sync_open_execution_intents_once()
-            if result["synced"] or result["failed"]:
-                log_event(
-                    _log, "INFO", "job.execution.sync_completed",
-                    "execution intent sync completed",
-                    job="execution_sync", result="success",
-                    synced=result["synced"], failed=result["failed"],
-                )
-            job_result = "success"
-        except Exception as exc:  # noqa: BLE001
-            log_event(
-                _log, "ERROR", "job.execution.loop_warning", str(exc),
-                job="execution_sync", result="failure", error_code=type(exc).__name__,
-            )
-        finally:
-            _record_job_result(
-                "execution_sync", result=job_result, duration_seconds=time.perf_counter() - job_started
-            )
-        await asyncio.sleep(settings.execution_sync_interval_seconds)
-
-
 async def _source_refresh_loop() -> None:
     """Keep attached URL sources from silently going stale.
 
@@ -1472,61 +1553,6 @@ async def _source_refresh_loop() -> None:
                 duration_seconds=time.perf_counter() - job_started,
             )
         await asyncio.sleep(settings.agent_source_refresh_interval_seconds)
-
-
-async def _reconciliation_loop() -> None:
-    """Keep every venue account's position comparison fresh.
-
-    This loop synchronises order *lifecycles*, which is a different question from
-    "does the venue agree about what we hold". Without a scheduled position
-    comparison an account is only reconciled when an operator asks, so it goes
-    stale on its own — and `agent_live` then refuses to trade, which is safe but
-    means a live agent silently stops working.
-
-    Refresh runs at half the staleness limit so accounts are normally reconciled
-    before they would block an order rather than after.
-    """
-    from sqlmodel import Session
-
-    from .database import engine
-    from .services import reconciliation
-
-    max_age = settings.agent_live_max_reconciliation_age_seconds
-    interval = max(30, max_age // 4) if max_age > 0 else 300
-    while True:
-        job_started = time.perf_counter()
-        job_result = "failure"
-        try:
-            # Awaited directly rather than pushed to a thread: the venue calls are
-            # async httpx and the surrounding queries are small, matching
-            # `_execution_sync_loop`. A fresh session per pass — this loop lives
-            # for the process lifetime and must not hold one open across it.
-            with Session(engine) as session:
-                result = await reconciliation.reconcile_due_accounts(
-                    session, max_age_seconds=max_age or 900
-                )
-            if result["reconciled"] or result["failures"]:
-                log_event(
-                    _log, "INFO", "job.reconcile.completed",
-                    "position reconciliation pass completed",
-                    job="reconcile", result="success",
-                    due=result["due"], reconciled=result["reconciled"],
-                    # `redact_bounded_details` (via `log_event`) redacts and bounds
-                    # this list; it may otherwise carry venue/account error text.
-                    failures=result["failures"][:5],
-                )
-            job_result = "success"
-        except Exception as exc:  # noqa: BLE001
-            log_event(
-                _log, "ERROR", "job.reconcile.loop_warning", str(exc),
-                job="reconcile", result="failure", error_code=type(exc).__name__,
-            )
-        finally:
-            _record_job_result(
-                "reconcile", result=job_result,
-                duration_seconds=time.perf_counter() - job_started,
-            )
-        await asyncio.sleep(interval)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

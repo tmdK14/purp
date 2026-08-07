@@ -125,8 +125,8 @@ def _seed_agent_with_keys(engine, *, key_count: int = 1) -> dict:
         deployment = AgentDeployment(
             agent_id=agent.id, route_version_id=None, agent_version_id=version.id,
             spec_hash=f"task9-spec-{secrets.token_hex(4)}", owner_address=WALLET,
-            idempotency_key=f"task9-deploy-{secrets.token_hex(4)}", mode="paper",
-            environment="paper", status="running",
+            idempotency_key=f"task9-deploy-{secrets.token_hex(4)}", mode="restricted_live",
+            environment="restricted_live", status="running",
         )
         session.add_all([agent, deployment])
         session.flush()
@@ -136,7 +136,7 @@ def _seed_agent_with_keys(engine, *, key_count: int = 1) -> dict:
             generated = generate_agent_key("paper", settings.pepper_registry)
             credential = AgentApiKey(
                 agent_id=agent.id, deployment_id=deployment.id, key_prefix=generated.prefix,
-                key_hash=generated.digest, scopes=["heartbeat:write"], environment="paper",
+                key_hash=generated.digest, scopes=["heartbeat:write"], environment="restricted_live",
                 digest_algorithm=generated.digest_algorithm,
                 pepper_version=generated.pepper_version,
                 credential_schema_version=generated.credential_schema_version,

@@ -13,9 +13,6 @@ import type {
   OrderPreviewRequest,
   Regime,
   SeriesPoint,
-  StrategyMarketplace,
-  StrategyDetail,
-  StrategyCandles,
   Venue,
   VenueComparison,
   AuthNonce,
@@ -152,28 +149,10 @@ export const api = {
     getJson<{ started: boolean; running: boolean }>(`/jobs/collect`, { method: "POST" }),
   collectStatus: () =>
     getJson<{ running: boolean; last: Record<string, unknown> | null }>(`/jobs/collect/status`),
-  // This endpoint is a server-warmed read model and carries public cache headers.
-  // Cap the visible loading state at three seconds and let the page retry in the
-  // background if the service is deploying or the user's connection drops.
-  //
-  // Three seconds is a deliberate ceiling, not a guess: a healthy backend answers
-  // this in ~0.2s because it serves a pure in-memory snapshot. If this starts
-  // tripping again, the cause is server-side stalling, not a too-tight budget —
-  // do not raise it. (It tripped once when the collect loop rebuilt the rows read
-  // model on the event loop and froze every request for 10-20s; see _run_collection.)
-  strategies: () =>
-    getJson<StrategyMarketplace[]>(
-      "/marketplace/strategies?sort_by=featured",
-      { cache: "default" },
-      { timeoutMs: 3000, retries: 0 },
-    ),
-  // Detail is heavy on a cold cache and the DB is small; give it far more than the
-  // default 10s so a slow-but-alive backend loads instead of aborting as "server
-  // down". The response is cached server-side, so this only bites the rare cold miss.
-  strategyDetail: (id: number) =>
-    getJson<StrategyDetail>(`/marketplace/strategies/${id}/detail`, undefined, { timeoutMs: 30000 }),
-  strategyCandles: (id: number, days = 7, interval = "1h") =>
-    getJson<StrategyCandles>(`/marketplace/strategies/${id}/candles?days=${days}&interval=${interval}`),
+  // NOTE: the marketplace-strategy client methods were removed with the
+  // legacy "Agent Vaults" performance surface — those readings came from an
+  // archived snapshot estate, so they must not be reintroduced in the live
+  // frontend (the release gate enforces this structurally).
   authNonce: (address: string) => getJson<AuthNonce>("/auth/nonce", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }),
   }),
@@ -284,7 +263,7 @@ export const api = {
   },
   deployAgent: (
     token: string, id: number,
-    body: { mode?: "paper" | "shadow" | "live"; starting_equity_usd?: number; idempotency_key?: string },
+    body: { mode?: "live"; starting_equity_usd?: number; idempotency_key?: string },
   ) =>
     getJson<AgentDeployment>(`/launchpad/agents/${id}/deployments`, {
       method: "POST", headers: authHeaders(token), body: JSON.stringify(body),

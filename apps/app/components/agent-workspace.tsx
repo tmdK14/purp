@@ -166,10 +166,9 @@ function AgentWorkspace({ agentId, token }: { agentId: number; token: string }) 
           approved={approved}
           busy={busy}
           redeploy={finished.length > 0}
-          onDeploy={(mode, idempotencyKey) =>
+          onDeploy={(idempotencyKey) =>
             run(() =>
               api.deployAgent(token, agentId, {
-                mode,
                 starting_equity_usd: 10_000,
                 idempotency_key: idempotencyKey,
               }),
@@ -221,24 +220,12 @@ function AgentWorkspace({ agentId, token }: { agentId: number; token: string }) 
           </p>
         </div>
         <div className="flex items-center gap-1">
-          {/* §2: paper and live must be unmistakable. This asserted "paper" for
-              every deployment, including a shadow or live one created through
-              the API — the one place a wrong label is most costly. */}
-          <span
-            className={`hidden rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide sm:inline ${
-              active?.mode === "live"
-                ? "border-rose-500/50 bg-rose-500/10 text-rose-300"
-                : active?.mode === "shadow"
-                  ? "border-amber-500/50 bg-amber-500/10 text-amber-300"
-                  : "border-edge text-muted"
-            }`}
-          >
-            {active?.mode === "live"
-              ? "Live · real capital at risk"
-              : active?.mode === "shadow"
-                ? "Shadow · orders recorded, not sent"
-                : "Paper · no capital at risk"}
-          </span>
+          {/* When capital is at risk the label must be unmistakable. */}
+          {active && (
+            <span className="hidden rounded-full border border-rose-500/50 bg-rose-500/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-rose-300 sm:inline">
+              Live · real capital at risk
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setDrawer((open) => !open)}
@@ -328,16 +315,10 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Launch review (§8) and mode choice.
+/** Launch review (§8).
  *
- * The backend accepts paper, shadow and live; the UI previously offered only
- * paper, which meant shadow mode — the thing that has to happen *before* live —
- * was unreachable except through the API.
- *
- * Live is shown but not offered. It needs six independent gates, one of which is
- * a shadow history that cannot exist yet, so presenting it as a button would be
- * offering something that will always refuse. Naming the requirement is more
- * honest than hiding the mode entirely.
+ * Deploying starts the approved specification on the live runtime, which is the
+ * only runtime.
  */
 function DeployPanel({
   approved, busy, redeploy, onDeploy,
@@ -345,9 +326,8 @@ function DeployPanel({
   approved: { label: string; version: number; spec_hash: string };
   busy: boolean;
   redeploy: boolean;
-  onDeploy: (mode: "paper" | "shadow", idempotencyKey: string) => void;
+  onDeploy: (idempotencyKey: string) => void;
 }) {
-  const [mode, setMode] = useState<"paper" | "shadow">("paper");
   // Minted once per mounted panel: a double-click reuses it (so the deployment
   // is not created twice), but a later deploy after a kill gets a fresh one.
   // Keying it on the spec hash alone made redeploying the same route impossible
@@ -366,71 +346,15 @@ function DeployPanel({
         You can pause or kill it at any time.
       </p>
 
-      <div className="mt-3 space-y-1.5">
-        <ModeOption
-          id="paper"
-          selected={mode === "paper"}
-          onSelect={() => setMode("paper")}
-          title="Paper"
-          body="No capital at risk. Fills are simulated at the spec's own slippage assumption, so paper and backtest cost the same."
-        />
-        <ModeOption
-          id="shadow"
-          selected={mode === "shadow"}
-          onSelect={() => setMode("shadow")}
-          title="Shadow"
-          body="Runs the entire live path against a connected venue account and stops immediately before submitting, recording exactly what it would have sent. Required before live."
-        />
-        <div className="rounded-md border border-edge bg-panel/50 p-2.5 opacity-60">
-          <div className="text-xs font-medium text-ink">Live · not available</div>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-            Needs the live flag, an allowlisted owner, a connected venue account, an
-            enabled venue, a recent venue reconciliation, and a shadow history. Build the
-            shadow history first.
-          </p>
-        </div>
-      </div>
-
       <button
         type="button"
         disabled={busy}
-        onClick={() => onDeploy(mode, attemptKey)}
+        onClick={() => onDeploy(attemptKey)}
         className="mt-3 rounded-md border border-emerald-500/50 bg-emerald-500/10 px-3 py-1.5 text-sm text-ink transition-colors hover:bg-emerald-500/20 disabled:opacity-40"
       >
-        {busy ? "Deploying…" : mode === "paper" ? "Start paper trading" : "Start shadow mode"}
+        {busy ? "Deploying…" : "Deploy"}
       </button>
-      {mode === "shadow" && (
-        <p className="mt-2 text-[11px] text-amber-400">
-          Shadow needs a connected venue account. Without one the deployment is refused.
-        </p>
-      )}
     </div>
-  );
-}
-
-function ModeOption({
-  id, selected, onSelect, title, body,
-}: {
-  id: string;
-  selected: boolean;
-  onSelect: () => void;
-  title: string;
-  body: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={`block w-full rounded-md border p-2.5 text-left transition-colors ${
-        selected
-          ? "border-accent/50 bg-accent/10"
-          : "border-edge bg-panel/50 hover:border-accent/30"
-      }`}
-    >
-      <div className="text-xs font-medium text-ink">{title}</div>
-      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{body}</p>
-    </button>
   );
 }
 

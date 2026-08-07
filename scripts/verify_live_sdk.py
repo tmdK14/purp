@@ -477,7 +477,7 @@ def _seed_runtime() -> tuple[str, object]:
             owner_user_id=user.id,
             name="Packed SDK Live Proof",
             slug="packed-sdk-live-proof",
-            status="paper",
+            status="draft",
         )
         session.add(agent)
         session.flush()
@@ -490,7 +490,7 @@ def _seed_runtime() -> tuple[str, object]:
         vault = Vault(
             agent_id=agent.id,
             name="Packed SDK Proof Vault",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             capacity=Decimal("10000"),
             net_asset_value=Decimal("10000"),
@@ -512,8 +512,8 @@ def _seed_runtime() -> tuple[str, object]:
             spec_hash="packed-sdk-live-proof",
             owner_address=owner,
             idempotency_key="packed-sdk-live-proof",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         session.add_all([agent, limits, deployment])
@@ -545,7 +545,7 @@ def _seed_runtime() -> tuple[str, object]:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=sorted(CANONICAL_RUNTIME_SCOPES),
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,

@@ -28,9 +28,9 @@ const ACTION_TONE: Record<string, string> = {
 
 /** The deployed agent: state, positions, decisions, controls.
  *
- * The paper banner is deliberately loud and always present. §2 requires paper
- * and live to be unmistakable, and the moment a user has to *infer* which one
- * they are looking at, the labelling has already failed.
+ * The live banner is deliberately loud and always present. When real capital is
+ * at risk the user must never have to *infer* it — the moment they do, the
+ * labelling has already failed.
  */
 function LiveAgentView({
   deployment, token, onChanged,
@@ -88,21 +88,13 @@ function LiveAgentView({
 
   return (
     <div className="space-y-4">
-      <div
-        className={`rounded-lg border p-3 ${
-          deployment.mode === "paper"
-            ? "border-sky-500/40 bg-sky-500/5"
-            : "border-rose-500/50 bg-rose-500/10"
-        }`}
-      >
+      <div className="rounded-lg border border-rose-500/50 bg-rose-500/10 p-3">
         <p className="text-sm font-semibold text-ink">
-          {deployment.mode === "paper"
-            ? "Paper trading — no capital at risk"
-            : "LIVE — real capital at risk"}
+          LIVE — real capital at risk
         </p>
         <p className="mt-0.5 text-[11px] text-muted">
           Running the approved specification {deployment.spec_hash.slice(0, 12)}. Every
-          number below is {deployment.mode === "paper" ? "simulated" : "real"}.
+          number below is real.
         </p>
       </div>
 
@@ -186,7 +178,7 @@ function LiveAgentView({
       {curve.length > 1 && (
         <div className="rounded-lg border border-edge bg-card p-3">
           <h4 className="mb-2 text-[11px] uppercase tracking-wide text-muted">
-            Equity ({deployment.mode})
+            Equity (live)
           </h4>
           <div className="h-40">
             <ResponsiveContainer width="100%" height="100%">

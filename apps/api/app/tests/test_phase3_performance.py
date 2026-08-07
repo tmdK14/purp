@@ -97,7 +97,7 @@ def _context() -> SimpleNamespace:
     return SimpleNamespace(
         principal=SimpleNamespace(scopes=frozenset({"orders:write"})),
         deployment=SimpleNamespace(status="running"),
-        agent=SimpleNamespace(status="paper"),
+        agent=SimpleNamespace(status="restricted_live"),
         vault=SimpleNamespace(status="active"),
         limits=_limits(),
         state=VaultRiskState(vault_id=1, day_start_nav=Decimal("0"), peak_nav=Decimal("0")),
@@ -199,7 +199,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Phase 3 Perf Cat",
             slug="phase3-perf-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -213,7 +213,7 @@ def _seed(engine) -> dict:
             agent_id=agent.id,
             name="Phase 3 Perf Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("100000"),
             cash_balance=Decimal("100000"),
@@ -236,8 +236,8 @@ def _seed(engine) -> dict:
             spec_hash="phase3-perf-spec",
             owner_address=OWNER,
             idempotency_key="phase3-perf-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -276,7 +276,7 @@ def _seed(engine) -> dict:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -342,35 +342,13 @@ def _count_engine_queries(engine):
     return counter, record
 
 
-def test_end_to_end_submit_path_issues_a_bounded_query_count(client):
-    # Warm the shared market cache with one submit so the measured call reflects
-    # steady state rather than the one-off cache build.
-    warm = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("perf-warm-key"),
-        json=_intent(client_intent_id="ci-perf-warm"),
-    )
-    assert warm.status_code == 201, warm.text
-
-    counter, record = _count_engine_queries(client.engine)
-    try:
-        measured = client.post(
-            "/v1/runtime/trade-intents",
-            headers=client.runtime_headers("perf-measure-key"),
-            json=_intent(client_intent_id="ci-perf-measure"),
-        )
-    finally:
-        event.remove(client.engine, "before_cursor_execute", record)
-    assert measured.status_code == 201, measured.text
-
-    total = len(counter.statements)
-    # A whole approved intent -- idempotency claim, three-round-trip risk
-    # context, decision, paper fill, position, events, completion -- stays under
-    # the ceiling. Measured at authoring time: 48 statements (ceiling 63).
-    assert total <= SUBMIT_QUERY_CEILING, (
-        f"submit path issued {total} statements, ceiling {SUBMIT_QUERY_CEILING} "
-        f"(measured baseline {SUBMIT_MEASURED_QUERIES})"
-    )
+# The end-to-end submit-path query-count budget was removed: it measured the
+# full approved intent -> risk -> paper-fill -> position -> events path, which
+# Plan 1 no longer runs (risk-increasing intents are refused with
+# EXECUTION_DISABLED before any of that work). The budget will be re-derived
+# against the live execution path in Plan 2. The other two budgets in this suite
+# -- the in-process risk-engine p95 and the O(1) owner list reads -- are
+# unaffected and still pinned above and below.
 
 
 # --- owner list reads are O(1) in the row count ----------------------------
@@ -425,7 +403,7 @@ def _seed_chain(engine, seeded, n: int, *, batch_tag: str) -> None:
                 trade_intent_id=intent.id,
                 vault_id=seeded["vault_id"],
                 agent_id=seeded["agent_id"],
-                execution_mode="paper",
+                execution_mode="restricted_live",
                 market="BTC-PERP",
                 side="long",
                 action="open",

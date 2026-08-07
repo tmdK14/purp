@@ -10,18 +10,26 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, insert as sa_insert, inspect, text
 from sqlmodel import Session, SQLModel
 
-from app import models as _legacy_models  # noqa: F401 - registers strategy_agents
-from app.v1.models import PaperBalance, PreciseNumeric, Vault
+from app import models as _app_models  # noqa: F401 - registers strategy_agents
+from app.v1.models import PreciseNumeric, Vault
 
 
 API_ROOT = Path(__file__).resolve().parents[2]
+
+# ``paper_balances`` was relocated out of the active app metadata to
+# ``alembic/_legacy_models.py`` when the paper-balance investor runtime was
+# removed; the table still exists in the migrated schema. Import its
+# migration-only definition here so this affinity test can reference it.
+sys.path.insert(0, str(API_ROOT / "alembic"))
+from _legacy_models import PaperBalance  # noqa: E402
 PHASE3_REVISION = "a1c4f7e93b20"
 PHASE4_REVISION = "b7e2a9c45d10"
 
@@ -145,9 +153,17 @@ def orm_session(database: Path) -> Session:
 def test_exact_round_trip_through_the_migrated_schema(fresh_head, value):
     from app.v1.money import q
 
+    now = datetime(2026, 7, 24, tzinfo=timezone.utc)
     with orm_session(fresh_head) as session:
-        session.add(PaperBalance(id=None, user_id=1, balance=q(abs(value))))
-        vault = Vault(agent_id=1, name="rt", mode="paper", status="active",
+        # PaperBalance is archived: seed it with a Core insert so the
+        # process-wide flush guard (registered when any sibling test imports it)
+        # cannot mask this test's decimal-fidelity check with a refusal.
+        session.connection().execute(
+            sa_insert(PaperBalance.__table__).values(
+                user_id=1, balance=q(abs(value)), created_at=now, updated_at=now
+            )
+        )
+        vault = Vault(agent_id=1, name="rt", mode="restricted_live", status="active",
                       cash_balance=q(value))
         session.add(vault)
         session.commit()

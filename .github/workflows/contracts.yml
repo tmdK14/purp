@@ -68,6 +68,20 @@ jobs:
       - name: Check generated OpenAPI
         working-directory: .
         run: python scripts/export_openapi.py --check
+      - name: Environment-separation qualification
+        working-directory: .
+        run: python scripts/verify_environment_separation.py
+      - name: Secret scan (deterministic, offline)
+        working-directory: .
+        run: python scripts/secret_scan.py
+      - name: Release gate (deterministic release-readiness invariants)
+        env:
+          PYTHONPATH: .
+        run: python scripts/production_ctl.py production-release-gate
+      - name: Launch readiness report (informational; NOT-READY expected pre-launch)
+        env:
+          PYTHONPATH: .
+        run: python scripts/production_ctl.py production-launch-readiness
       - name: Exercise packed SDK live gate
         working-directory: .
         run: >-

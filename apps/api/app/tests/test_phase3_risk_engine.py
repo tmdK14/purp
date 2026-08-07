@@ -140,7 +140,7 @@ def context_factory():
         defaults = dict(
             principal=SimpleNamespace(scopes=frozenset({"orders:write"})),
             deployment=SimpleNamespace(status="running"),
-            agent=SimpleNamespace(status="paper"),
+            agent=SimpleNamespace(status="restricted_live"),
             vault=SimpleNamespace(status="active"),
             limits=limits,
             state=state,

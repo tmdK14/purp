@@ -63,7 +63,7 @@ def test_openapi_contract_has_v1_enums_tags_decimal_strings_and_idempotency(tmp_
     assert document["paths"]["/v1/runtime/capabilities"]["get"]["tags"] == ["runtime"]
     assert document["paths"]["/v1/admin/feature-flags"]["put"]["tags"] == ["admin"]
     assert document["components"]["schemas"]["AgentStatus"]["enum"] == [
-        "draft", "testing", "paper", "shadow", "restricted_live", "paused", "failed", "archived"
+        "draft", "testing", "restricted_live", "paused", "failed", "archived"
     ]
     assert document["components"]["schemas"]["VaultOut"]["properties"]["capacity"]["type"] == "string"
 
@@ -326,19 +326,23 @@ def test_legacy_api_key_adapter_is_deprecated_but_retained(tmp_path):
                 assert not operation.get("deprecated"), f"{method.upper()} {path} must stay canonical"
 
 
-def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path):
+def test_contract_description_declares_the_disabled_execution_boundary(tmp_path):
+    """Live-trading Plan 1: the description must declare the non-trading state."""
     document = export_document(tmp_path)
     description = document["info"]["description"]
     # Substring checks like `"3.0" in description` are satisfied by "0.3.0" and
     # `"execution"` by "execution boundary", so they can never fail. These assert
-    # the actual normative Phase 3 sentences instead.
+    # the actual normative Plan 1 sentences instead.
     for phrase in (
-        "Phase 3 is paper-only.",
+        "Execution is deliberately disabled (live-trading Plan 1)",
+        "forward paper and shadow "
+        "simulation were removed",
         "The runtime protocol is frozen at version `3.0` with SDK `0.3.0`",
         "Protocol `2.0` (Phase 2) and every other protocol or SDK version fail "
         "closed with 426 `UPGRADE_REQUIRED`.",
-        "no endpoint reaches a live exchange or moves real funds",
+        "No endpoint reaches a live exchange or moves real funds",
         "stored credential bindings remain authoritative",
+        "Historical backtesting remains",
     ):
         assert phrase in description, f"API description omits {phrase!r}"
     # The published policy must match the code that enforces it, not just read well.
@@ -347,7 +351,7 @@ def test_contract_description_declares_the_paper_only_runtime_boundary(tmp_path)
     assert evaluate_compatibility("3.0", "0.3.0") is CompatibilityStatus.SUPPORTED
     assert evaluate_compatibility("2.0", "0.2.0") is CompatibilityStatus.UPGRADE_REQUIRED
     tags = {tag["name"]: tag["description"] for tag in document["tags"]}
-    assert "paper-only" in tags["runtime"]
+    assert "execution disabled" in tags["runtime"]
     assert "never able to execute a real-venue trade" in tags["runtime"]
 
 
@@ -370,15 +374,19 @@ def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
     from app.v1.models import Order
     from app.v1.orders import EXECUTION_MODES
 
-    assert EXECUTION_MODES == {"paper", "shadow"}
+    # After the v1_vault_live_mode contract the only accepted execution mode is
+    # restricted_live (the live-testnet mode); paper/shadow were removed. An
+    # archived legacy order row may retain its historical mode, but no new order
+    # can persist a simulated mode.
+    assert EXECUTION_MODES == {"restricted_live"}
     execution_mode_check = next(
         constraint
         for constraint in Order.__table__.constraints
         if getattr(constraint, "name", None) == "ck_order_execution_mode_simulated"
     )
     check_sql = str(execution_mode_check.sqltext)
-    assert "'paper'" in check_sql and "'shadow'" in check_sql
-    assert "'live'" not in check_sql and "'real'" not in check_sql
+    assert "'restricted_live'" in check_sql
+    assert "'paper'" not in check_sql and "'shadow'" not in check_sql
     # `RuntimeCapabilitiesOut.execution_enabled` is a bare `bool`, not a `const`,
     # so the published schema alone cannot encode the paper-only guarantee --
     # asserting `type == "boolean"` here would pass even with execution enabled.
@@ -398,7 +406,7 @@ def test_published_runtime_schemas_keep_execution_disabled(tmp_path):
             key_prefix="purp_test_0",
             agent_id=1,
             deployment_id=1,
-            environment="paper",
+            environment="restricted_live",
             scopes=frozenset({"market:read"}),
             agent_version_id=1,
             agent_version_number=1,

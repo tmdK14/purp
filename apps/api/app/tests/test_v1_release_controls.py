@@ -35,24 +35,22 @@ SECURITY_CRITICAL_FALSE = [
     "public_live_enabled",
     "agent_live_trading_enabled",
     "agent_network_enabled",   # Phase 6 WS7: flipped True -> False
-    "execution_enabled",
 ]
 
-# Product surface that is ON for V1 paper trading.
+# Product surface that is ON for V1. Plan 1: paper_trading_enabled and
+# shadow_mode_enabled were removed alongside the archived paper-simulation
+# execution path, so they are no longer settings to audit.
 PRODUCT_TRUE = [
     "agent_creation_enabled",
     "custom_agents_enabled",
     "template_agents_enabled",
-    "paper_trading_enabled",
-    "shadow_mode_enabled",
 ]
 
 # Financial-enable flags: ship OFF (safe default); production turns them on via
-# an explicit env override. The design's "target=true" is the production
-# env-override state, NOT the committed default.
+# an explicit env override. Plan 1: paper_deposits_enabled and
+# paper_withdrawals_enabled were removed with the archived paper deposit /
+# withdrawal path, leaving developer_fees_enabled as the remaining flag.
 FINANCIAL_ENABLE_DEFAULT_FALSE = [
-    "paper_deposits_enabled",
-    "paper_withdrawals_enabled",
     "developer_fees_enabled",
 ]
 

@@ -232,135 +232,11 @@ export interface MarketFilters {
   tags?: string[];
 }
 
-export interface StrategyMarketplace {
-  strategy_id: number;
-  slug: string;
-  name: string;
-  description: string;
-  status: "paper" | "guarded_live" | "paused" | "closed";
-  paper: boolean;
-  risk_tier: string;
-  coin: string;
-  track_days: number;
-  observations: number;
-  nav: number | null;
-  return_pct: number;
-  gross_return_pct: number;
-  hold_return_pct: number;
-  vs_hold_pct: number;
-  max_drawdown_pct: number;
-  turnover: number;
-  current_allocation: number;
-  effective_voices: number;
-  min_effective_voices: number;
-  contributing_wallets: number;
-  independent_clusters: number;
-  confidence_low: number;
-  confidence_high: number;
-  data_coverage: number;
-  visibility_confidence: number;
-  signal_age_seconds: number | null;
-  expected_cost_bps: number;
-  signal_reason: string;
-  model_version: string;
-  fees: {
-    management_fee_bps_annual: number;
-    performance_fee_bps: number;
-    execution_fee_bps: number;
-    accrued_usd: number;
-    accrued_by_type: Record<string, number>;
-  };
-  modeled_costs: {
-    funding_usd: number;
-    execution_usd: number;
-    total_usd: number;
-  };
-  minimum_allocation_usd: number;
-  capacity_usd: number | null;
-  featured: boolean;
-  disclaimer: string;
-}
-
-export interface StrategyHistoryPoint {
-  timestamp: string;
-  price: number;
-  raw_verdict: number;
-  target_allocation: number;
-  effective_voices: number;
-  contributing_wallets: number;
-  independent_clusters: number;
-  confidence_low: number;
-  confidence_high: number;
-  data_coverage: number;
-  visibility_confidence: number;
-  signal_age_seconds: number | null;
-  expected_cost_bps: number;
-  signal_reason: string;
-  model_version: string;
-  nav: number;
-  gross_nav: number;
-  hold_nav: number;
-  turnover: number;
-  funding_cost_usd: number;
-  execution_cost_usd: number;
-}
-
-export interface StrategyDriver {
-  wallet_id: number;
-  address: string;
-  label: string;
-  side: "long" | "short";
-  notional_usd: number;
-  account_value_usd: number;
-  conviction: number;
-  skill_score: number;
-  copyability_score: number;
-  score_confidence: number;
-  visibility_confidence: number;
-  leverage_safety: number;
-  cluster_id: string;
-}
-
-export type TradeAction = "open" | "add" | "trim" | "flip" | "close";
-
-export interface StrategyTrade {
-  timestamp: string;
-  action: TradeAction;
-  side: "buy" | "sell";
-  price: number;
-  delta_allocation: number;
-  from_allocation: number;
-  to_allocation: number;
-  notional_usd: number;
-  nav: number;
-  entry_price: number | null;
-  realized_pnl_usd: number;
-  execution_cost_usd: number;
-  effective_voices: number;
-  contributing_wallets: number;
-}
-
-export interface StrategyDetail {
-  strategy: StrategyMarketplace;
-  history: StrategyHistoryPoint[];
-  trades: StrategyTrade[];
-  drivers: StrategyDriver[];
-}
-
-export interface CandlePoint {
-  timestamp: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-}
-
-export interface StrategyCandles {
-  coin: string;
-  interval: string;
-  source: "hyperliquid" | "snapshot";
-  candles: CandlePoint[];
-}
+// The Strategy* / vault data shapes (StrategyMarketplace, StrategyHistoryPoint,
+// StrategyDriver, TradeAction, StrategyTrade, StrategyDetail, CandlePoint,
+// StrategyCandles) were removed with the legacy "Agent Vaults" surface —
+// they modeled an archived snapshot performance estate and have no place in the
+// live product. Do not reintroduce them.
 
 export interface AuthNonce { nonce: string; message: string; expires_at: string }
 export interface AuthSession { token: string; address: string; scopes: string[]; expires_at: string }
@@ -385,7 +261,7 @@ export interface ExecutionIntent {
 
 export type AgentStatus =
   | "draft" | "profiling" | "routing" | "testing" | "ready"
-  | "paper" | "live" | "paused" | "failed";
+  | "live" | "paused" | "failed";
 
 export interface AgentProfile {
   id: number;
@@ -422,7 +298,6 @@ export interface AgentControls {
   use_news?: boolean;
   consult_other_agents?: boolean;
   require_trade_approval?: boolean;
-  mode?: "paper" | "live";
 }
 
 export interface ValidationIssue {
@@ -443,8 +318,10 @@ export interface RouteValidation {
 }
 
 /** Which method produced a result. Historical and replay numbers are NOT
- *  comparable evidence, so every surface that shows one must show this too. */
-export type TestType = "historical" | "replay" | "forward_paper";
+ *  comparable evidence, so every surface that shows one must show this too.
+ *  Both are historical backtests over collected data — not live, not
+ *  predictive, and not a guarantee of future results. */
+export type TestType = "historical" | "replay";
 
 export interface RouteTest {
   id: number;
@@ -559,7 +436,6 @@ export interface ExploreAgent {
   name: string;
   description: string;
   status: "running" | "paused";
-  mode: "paper" | "shadow" | "live";
   owner_label: string;
   markets: string[];
   strategy: string;
@@ -597,7 +473,6 @@ export interface AgentPosition {
   mark_price: number | null;
   unrealized_pnl_usd: number;
   opened_at: string | null;
-  paper: boolean;
   status: string;
 }
 
@@ -622,9 +497,8 @@ export interface AgentDeployment {
   agent_id: number;
   route_version_id: number;
   spec_hash: string;
-  /** Paper and live results must be unmistakably distinguishable (§2). */
-  // Shadow runs the full live path and stops before submitting.
-  mode: "paper" | "shadow" | "live";
+  /** Live runtime is the only mode. */
+  mode: "live";
   status: DeploymentStatus;
   status_reason: string;
   starting_equity_usd: number;
@@ -686,7 +560,6 @@ export interface AgentDecision {
   slippage_usd: number;
   realized_pnl_usd: number;
   portfolio_after: Record<string, unknown>;
-  paper: boolean;
   created_at: string;
 }
 

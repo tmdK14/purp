@@ -1,6 +1,7 @@
 """The durable order and fill lifecycle store.
 
-Every simulated fill lands here, and nothing else in the V1 runtime is allowed
+Every venue-acknowledged fill lands here; simulated (paper/shadow) fills were
+removed and can never be written. Nothing else in the V1 runtime is allowed
 to write an ``orders`` or ``fills`` row. Centralizing the writes is what makes
 three otherwise-conflicting guarantees hold at once:
 
@@ -44,7 +45,7 @@ ORDER_STATUSES = ("pending", "submitted", "partially_filled", "filled",
                   "cancelled", "rejected", "failed", "expired")
 TERMINAL_STATUSES = frozenset({"filled", "cancelled", "rejected", "failed", "expired"})
 
-EXECUTION_MODES = frozenset({"paper", "shadow"})
+EXECUTION_MODES = frozenset({"restricted_live"})
 SIDES = frozenset({"long", "short"})
 ACTIONS = frozenset({"open", "increase", "reduce", "close"})
 TIMES_IN_FORCE = frozenset({"gtc", "ioc", "fok"})
@@ -116,8 +117,8 @@ def create_order(session: Session, *, intent: TradeIntent, venue: str, **fields)
     """Create the ``pending`` order that will carry ``intent`` to a venue.
 
     ``venue`` names the pricing book. It is separate from ``execution_mode``,
-    which is the database-level "no real order" gate: a shadow order names the
-    real venue it shadows, so the venue string can never be the safety check.
+    which is the database-level execution-mode gate (the only accepted value is
+    ``restricted_live``), so the venue string can never be the safety check.
 
     Anything in ``fields`` that the whitelist accepts and the derivations below
     do not consume is an explicit override and wins over the value derived from
@@ -135,11 +136,11 @@ def create_order(session: Session, *, intent: TradeIntent, venue: str, **fields)
         # does not say what the caller asked for.
         raise _invalid("unknown order field", fields=sorted(unknown))
 
-    execution_mode = fields.pop("execution_mode", "paper")
+    execution_mode = fields.pop("execution_mode", "restricted_live")
     if execution_mode not in EXECUTION_MODES:
-        raise _invalid("execution mode must be paper or shadow", execution_mode=execution_mode)
-    if execution_mode == "shadow" and not venue:
-        raise _invalid("a shadow order must name the venue it shadows")
+        raise _invalid(
+            "execution mode must be restricted_live", execution_mode=execution_mode
+        )
 
     quantity = _amount(fields, "quantity", intent.requested_quantity)
     if quantity < 0:

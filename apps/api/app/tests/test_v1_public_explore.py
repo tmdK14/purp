@@ -71,7 +71,7 @@ def _make_agent(
     name,
     ticker,
     owner_address,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
     avatar_url="",
@@ -102,7 +102,7 @@ def _make_vault(
     *,
     cash,
     shares,
-    mode="paper",
+    mode="restricted_live",
     status="active",
     deposits_enabled=True,
     capacity="0",
@@ -207,7 +207,7 @@ def seeded_marketplace(engine) -> SeededMarketplace:
 
         gamma_agent = _make_agent(session, name="Gamma Vault", ticker="GAMA", owner_address="0x" + "c3" * 20)
         gamma_vault = _make_vault(
-            session, gamma_agent, cash="5000", shares="5000", mode="shadow", deposits_enabled=False
+            session, gamma_agent, cash="5000", shares="5000", mode="restricted_live", deposits_enabled=False
         )
         _markets(session, gamma_vault, ["BTC-PERP"])
         _strategy(session, gamma_agent, "momentum")
@@ -379,18 +379,24 @@ def test_ineligible_agents_never_appear(client, seeded_marketplace):
 # --- filters narrow ----------------------------------------------------------
 
 
-def test_mode_filter_narrows(client, seeded_marketplace):
-    unfiltered = client.get("/v1/explore/agents?limit=100").json()
-    filtered = client.get("/v1/explore/agents?limit=100&mode=paper").json()
-    assert len(filtered["items"]) < len(unfiltered["items"])
-    assert all(item["mode"] == "paper" for item in filtered["items"])
+def test_removed_paper_mode_filter_is_rejected(client, seeded_marketplace):
+    # ``paper``/``shadow`` are no longer accepted mode filter values: the only
+    # public mode is ``live`` (internal ``restricted_live``).
+    rejected = client.get("/v1/explore/agents?limit=100&mode=paper")
+    assert rejected.status_code == 422
+    rejected = client.get("/v1/explore/agents?limit=100&mode=shadow")
+    assert rejected.status_code == 422
 
 
 def test_mode_filter_maps_live_to_restricted_live(client, seeded_marketplace):
     body = client.get("/v1/explore/agents?limit=100&mode=live").json()
     ids = _all_vault_ids(body)
-    assert ids == [seeded_marketplace.delta]
-    assert body["items"][0]["mode"] == "live"
+    # Every eligible vault is restricted_live, so the live filter is a no-op that
+    # returns the same catalog as the unfiltered read -- every card reads "live".
+    unfiltered = _all_vault_ids(client.get("/v1/explore/agents?limit=100").json())
+    assert ids == unfiltered
+    assert seeded_marketplace.delta in ids
+    assert all(item["mode"] == "live" for item in body["items"])
 
 
 def test_market_filter_narrows(client, seeded_marketplace):
@@ -411,8 +417,10 @@ def test_deposits_open_filter_narrows(client, seeded_marketplace):
     unfiltered = client.get("/v1/explore/agents?limit=100").json()
     filtered = client.get("/v1/explore/agents?limit=100&deposits_open=true").json()
     assert len(filtered["items"]) < len(unfiltered["items"])
+    # gamma has deposits disabled, so it is never deposits_open; delta is an
+    # active restricted_live vault with deposits enabled, so it IS deposits_open.
     assert seeded_marketplace.gamma not in _all_vault_ids(filtered)
-    assert seeded_marketplace.delta not in _all_vault_ids(filtered)  # restricted_live -> never deposits_open
+    assert seeded_marketplace.delta in _all_vault_ids(filtered)
 
 
 def test_min_track_days_filter_narrows(client, seeded_marketplace):
@@ -622,7 +630,7 @@ def test_sql_rank_ordering_matches_exact_decimal_ordering(client, engine):
             metrics = VaultMarketplaceMetrics(
                 vault_id=vault.id,
                 agent_id=agent.id,
-                mode="paper",
+                mode="restricted_live",
                 nav_status="complete",
                 deposits_open=True,
                 strategy_category="momentum",
@@ -647,7 +655,7 @@ def test_sql_rank_ordering_matches_exact_decimal_ordering(client, engine):
         huge_metrics = VaultMarketplaceMetrics(
             vault_id=huge_vault.id,
             agent_id=huge_agent.id,
-            mode="paper",
+            mode="restricted_live",
             nav_status="complete",
             deposits_open=True,
             strategy_category="momentum",

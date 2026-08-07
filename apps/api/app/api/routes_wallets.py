@@ -1,4 +1,12 @@
-"""Wallet leaderboard, cohort administration, and paper-vault endpoints."""
+"""Wallet leaderboard and cohort administration endpoints.
+
+Removed with the agent paper-vault runtime (no longer served here): the
+wallet-cohort paper-vault admin surface -- the create, tick, and list
+operations that previously wrote and read forward-simulation snapshots.
+Forward paper simulation no longer runs anywhere in the product, so there is
+nothing to create, tick, or list. The underlying archived tables are never
+read or written by any active route.
+"""
 from __future__ import annotations
 
 import hmac
@@ -10,16 +18,12 @@ from sqlmodel import Session, select
 from ..config import settings
 from ..collectors.hyperliquid import HyperliquidAdapter
 from ..database import get_session
-from ..models import (
-    PaperVault, PaperVaultSnapshot, TrackedWallet, WalletCohort,
-    WalletCohortMember,
-)
+from ..models import TrackedWallet, WalletCohort, WalletCohortMember
 from ..schemas import (
-    CohortCreateRequest, PaperVaultCreateRequest, PaperVaultOut,
-    PaperVaultTickRequest, WalletLeaderboardEntry, WalletObservationRequest,
+    CohortCreateRequest, WalletLeaderboardEntry, WalletObservationRequest,
 )
 from ..services.wallet_store import (
-    latest_scores, record_observation, refresh_wallet_score, tick_paper_vault,
+    latest_scores, record_observation, refresh_wallet_score,
 )
 
 router = APIRouter(tags=["wallet-intelligence"])
@@ -124,41 +128,3 @@ def create_cohort(req: CohortCreateRequest, session: Session = Depends(get_sessi
     session.add_all([WalletCohortMember(cohort_id=cohort.id, wallet_id=wid) for wid in set(req.wallet_ids)])
     session.commit()
     return {"id": cohort.id, "slug": cohort.slug, "wallet_count": len(set(req.wallet_ids))}
-
-
-@router.post("/paper-vaults", dependencies=[Depends(require_wallet_admin)])
-def create_paper_vault(req: PaperVaultCreateRequest, session: Session = Depends(get_session)):
-    if session.get(WalletCohort, req.cohort_id) is None:
-        raise HTTPException(status_code=400, detail="cohort not found")
-    if session.exec(select(PaperVault).where(PaperVault.slug == req.slug)).first():
-        raise HTTPException(status_code=409, detail="vault slug already exists")
-    data = req.model_dump()
-    data["coin"] = req.coin.upper()
-    vault = PaperVault(**data)
-    session.add(vault)
-    session.commit()
-    session.refresh(vault)
-    return vault
-
-
-@router.post("/paper-vaults/{vault_id}/tick", dependencies=[Depends(require_wallet_admin)])
-def paper_vault_tick(vault_id: int, req: PaperVaultTickRequest, session: Session = Depends(get_session)):
-    vault = session.get(PaperVault, vault_id)
-    if vault is None:
-        raise HTTPException(status_code=404, detail="paper vault not found")
-    return tick_paper_vault(session, vault, req.price, req.observed_at)
-
-
-@router.get("/paper-vaults", response_model=list[PaperVaultOut])
-def list_paper_vaults(session: Session = Depends(get_session)):
-    out = []
-    for vault in session.exec(select(PaperVault)).all():
-        latest = session.exec(select(PaperVaultSnapshot).where(
-            PaperVaultSnapshot.vault_id == vault.id
-        ).order_by(PaperVaultSnapshot.timestamp.desc())).first()
-        out.append(PaperVaultOut(
-            id=vault.id, slug=vault.slug, name=vault.name, coin=vault.coin,
-            cohort_id=vault.cohort_id, created_at=vault.created_at,
-            latest=latest.model_dump() if latest else None,
-        ))
-    return out

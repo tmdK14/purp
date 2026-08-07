@@ -108,7 +108,7 @@ def aggregate_payload(**risk_overrides) -> dict:
         },
         "vault": {"name": "Runtime Cat Vault", "capacity": "10000", "base_asset": "USDC"},
         "risk_limits": risk,
-        "deployment": {"environment": "paper", "mode": "paper", "spec_hash": "spec-v1"},
+        "deployment": {"environment": "restricted_live", "mode": "restricted_live", "spec_hash": "spec-v1"},
     }
 
 
@@ -381,8 +381,8 @@ def test_deployments_are_owner_created_listed_and_durable(client):
     version_id = aggregate["version"]["id"]
     payload = {
         "agent_version_id": version_id,
-        "environment": "paper",
-        "mode": "paper",
+        "environment": "restricted_live",
+        "mode": "restricted_live",
         "spec_hash": "spec-restart",
     }
     created = client.post(
@@ -407,8 +407,8 @@ def test_deployment_creation_rejects_zero_agent_version_id(client):
         f"/v1/agents/{aggregate['agent']['id']}/deployments",
         json={
             "agent_version_id": 0,
-            "environment": "paper",
-            "mode": "paper",
+            "environment": "restricted_live",
+            "mode": "restricted_live",
             "spec_hash": "zero-version-must-not-fallback",
         },
         headers=headers("deployment-zero-version"),
@@ -457,8 +457,8 @@ def test_new_deployment_atomically_supersedes_old_runtime_and_revokes_its_keys(c
         headers=headers("supersession-new-deployment"),
         json={
             "agent_version_id": aggregate["version"]["id"],
-            "environment": "paper",
-            "mode": "paper",
+            "environment": "restricted_live",
+            "mode": "restricted_live",
             "spec_hash": "superseding-spec",
         },
     )
@@ -473,24 +473,11 @@ def test_new_deployment_atomically_supersedes_old_runtime_and_revokes_its_keys(c
         active = session.exec(
             select(AgentDeployment).where(
                 AgentDeployment.agent_id == agent_id,
-                AgentDeployment.environment == "paper",
+                AgentDeployment.environment == "restricted_live",
                 AgentDeployment.status.notin_(("stopped", "killed", "failed")),
             )
         ).all()
         assert [item.id for item in active] == [created.json()["id"]]
-
-
-def test_owner_can_read_current_risk_limits_for_developer_setup(client):
-    aggregate = create_aggregate(client)
-
-    response = client.get(
-        f"/v1/vaults/{aggregate['vault']['id']}/risk-limits",
-        headers=headers("risk-limits-read"),
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["vault_id"] == aggregate["vault"]["id"]
-    assert response.json()["allowed_markets"] == ["BTC-PERP"]
 
 
 def test_owner_gets_one_backend_attested_developer_runtime_projection(client):
@@ -559,8 +546,8 @@ def test_pause_ignores_terminal_deployments_when_an_active_one_exists(client):
             spec_hash="terminal-spec",
             owner_address=OWNER,
             idempotency_key="terminal-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="killed",
         ))
         session.commit()

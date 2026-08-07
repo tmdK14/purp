@@ -10,5 +10,11 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
+# Migrations run at container boot via app/database.py:migrate() ->
+# command.upgrade(cfg, "head") using the app's own engine/driver (the proven,
+# in-Railway mechanism). A boot migration failure crashes the container, so
+# ON_FAILURE keeps the previous healthy deployment serving (no partial exposure).
+# scripts/railway_migrate.py ships in the image as a standalone verification tool
+# (run via `railway ssh`/exec) that also prints server version + single-head + check.
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5

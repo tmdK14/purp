@@ -342,10 +342,12 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                 snaps = FB.fallback_snapshots(adapter.venue_slug)
                 used_fallback = True
 
-            # TRUST GUARD: never persist fabricated prices in production. A venue
-            # with no live data is skipped (and reported degraded) unless mock
-            # fallback is explicitly enabled for local development.
-            if used_fallback and not settings.allow_mock_fallback:
+            # TRUST GUARD: never persist fabricated prices. Synthetic fallback
+            # data is NEVER allowed -- a venue that returned no live data is
+            # always skipped (and reported degraded) so stale rows age out /
+            # are flagged downstream. This fails closed with no configuration
+            # escape hatch.
+            if used_fallback:
                 errors.append(f"{adapter.venue_slug}: SKIPPED — no live data (mock disabled)")
                 venue_status[adapter.venue_slug] = {
                     "ok": False,
@@ -353,8 +355,6 @@ async def collect_once(include_orderbook: bool = True) -> dict:
                     "reason": "no live data",
                 }
                 continue
-            if used_fallback:
-                errors.append(f"{adapter.venue_slug}: USING FALLBACK MOCK DATA (dev)")
 
             snap_by_symbol: dict[str, NormalizedSnapshot] = {s.symbol: s for s in snaps}
 

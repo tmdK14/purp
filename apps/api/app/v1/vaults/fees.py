@@ -276,7 +276,6 @@ def _settle_fees(
             idempotency_key=fee_settlement_key(period_key),
             completed_at=now,
             metadata_={
-                "paper": True,
                 "developer_fee": format(preview.developer_fee, "f"),
                 "protocol_fee": format(preview.protocol_fee, "f"),
             },
@@ -393,7 +392,7 @@ def reverse_settlement(
             status="completed",
             idempotency_key=fee_reversal_key(accrual.id or 0),
             completed_at=now,
-            metadata_={"paper": True, "reason": reason[:256]},
+            metadata_={"reason": reason[:256]},
         )
         _guarded_system_insert(session, transaction)
         vault.cash_balance = q(add(q(vault.cash_balance), gross))

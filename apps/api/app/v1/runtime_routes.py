@@ -10,7 +10,7 @@ from ..models import AgentDeployment, Market
 from .compatibility import evaluate_compatibility
 from .credentials import CANONICAL_RUNTIME_SCOPES, FORBIDDEN_RUNTIME_SCOPES
 from .errors import ErrorCode, V1Error
-from .feature_flags import FeatureFlag, emergency_flag_state
+
 from .heartbeat import accept_heartbeat
 from .models import RuntimeEvent
 from .observability.metrics import RUNTIME_HEARTBEATS_TOTAL
@@ -455,8 +455,8 @@ def runtime_trade_intent(
 ) -> TradeIntentOut | TradeIntentAcceptedOut:
     validate_readiness_run(session, principal, readiness_run_id)
     if readiness_run_id is None and request.readiness_run_id is None:
-        # Emergency paper-trading chokepoint: server-side, before risk
-        # evaluation or paper-order creation, and enforced regardless of the
+        # Emergency risk-increase chokepoint: server-side, before risk
+        # evaluation or order creation, and enforced regardless of the
         # client/runtime's own readiness or connectivity state. Only
         # open/increase (risk-increasing) actions are blocked; reduce/close
         # always keep flowing so a globally-disabled vault can still shed
@@ -464,26 +464,21 @@ def runtime_trade_intent(
         # A resolver failure raises uncaught -- fail closed, never fall back
         # to silently allowing the intent.
         if request.action in _RISK_INCREASING_ACTIONS:
-            state = emergency_flag_state(session, FeatureFlag.PAPER_TRADING, config=settings)
-            if not state.effective:
-                raise V1Error(
-                    409,
-                    ErrorCode.PAPER_TRADING_DISABLED,
-                    "Paper trading is disabled",
-                )
-            # Per-market admin kill switch (Phase 6 WS2 Task 10, control 8a):
-            # additional to -- never a replacement for -- the global paper-
-            # trading chokepoint above. Only open/increase is blocked here;
-            # reduce/close on a disabled market must keep flowing so a vault
-            # can still de-risk out of a market an operator just disabled,
-            # exactly like the global gate's reduce/close carve-out.
-            if _market_admin_disabled(session, request.market):
-                raise V1Error(
-                    409,
-                    ErrorCode.MARKET_DISABLED,
-                    "Market is disabled by an administrator",
-                    {"market": request.market},
-                )
+            # Live-trading Plan 1: forward simulation was removed and no live
+            # adapter exists yet, so risk-increasing intents are refused
+            # unconditionally. Reduce/close intents keep flowing to the
+            # execution seam, which also refuses (EXECUTION_DISABLED) — the
+            # carve-out shape is preserved for when live execution ships.
+            raise V1Error(
+                409,
+                ErrorCode.EXECUTION_DISABLED,
+                "Execution is disabled: forward simulation was removed and "
+                "no live adapter is enabled",
+            )
+            # (Plan 2 cleanup) The per-market admin kill-switch check that used
+            # to sit here was unreachable after the unconditional refusal above
+            # and has been removed. When live execution ships, the market-
+            # disabled gate returns as an explicit check in the live path.
         # Live path: full risk -> execution orchestration, which owns its commit.
         # A readiness intent identified by either the header or the payload keeps
         # the Phase 2 structural-record behavior below and never executes.

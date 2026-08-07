@@ -1,0 +1,10 @@
+{
+  "_comment": "Deterministic golden for the external ChangePubKey signing seam. Captured from the real lighter-sdk==1.1.2 native signer (SignChangePubKey) with fixed inputs. The messageToSign has NO time/random component, so it is byte-stable; the eip191_digest is the keccak256 of the EIP-191 personal_sign prefixing of messageToSign and is fully reproducible without any key. Note: the FULL serialized tx_info is NOT captured because it embeds a time-based ExpiredAt and a random Schnorr Sig; only the L1-signing preimage (messageToSign + digest) is deterministic.",
+  "new_public_key": "0x8cbb4600c86fb923c217dbeacefa5d398eaaa0665c41c90bb06fc7a702b39f49cb08510b524aece9",
+  "api_key_index": 3,
+  "account_index": 77,
+  "nonce": 0,
+  "tx_type": 8,
+  "message_to_sign": "Register Lighter Account\n\npubkey: 0x8cbb4600c86fb923c217dbeacefa5d398eaaa0665c41c90bb06fc7a702b39f49cb08510b524aece9\nnonce: 0x0000000000000000\naccount index: 0x000000000000004d\napi key index: 0x0000000000000003\nOnly sign this message for a trusted client!",
+  "eip191_digest": "925e309abdae0887246a9455534cd15c3bbd77bc493a8aefc9f155eb5dcb4dbe"
+}

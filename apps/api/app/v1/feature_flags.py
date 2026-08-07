@@ -21,10 +21,6 @@ class FeatureFlag(StrEnum):
     AGENT_CREATION = "agent_creation_enabled"
     CUSTOM_AGENTS = "custom_agents_enabled"
     TEMPLATE_AGENTS = "template_agents_enabled"
-    PAPER_TRADING = "paper_trading_enabled"
-    SHADOW_MODE = "shadow_mode_enabled"
-    PAPER_DEPOSITS = "paper_deposits_enabled"
-    PAPER_WITHDRAWALS = "paper_withdrawals_enabled"
     DEVELOPER_FEES = "developer_fees_enabled"
     RESTRICTED_LIVE = "restricted_live_enabled"
     PUBLIC_LIVE = "public_live_enabled"
@@ -197,13 +193,14 @@ def set_feature_override(
 
 # --- emergency flag enforcement --------------------------------------------
 #
-# Only these three flags get a GLOBAL DB override that is actually enforced by
-# the real gates (deposits, withdrawals, paper trading). Every other flag's
-# resolution (per-user / per-agent allowlists, other global overrides handled
-# only by ``resolve_feature_flag``) is untouched by this section.
-EMERGENCY_FLAGS = frozenset(
-    {FeatureFlag.PAPER_TRADING, FeatureFlag.PAPER_DEPOSITS, FeatureFlag.PAPER_WITHDRAWALS}
-)
+# An emergency flag gets a GLOBAL DB override that is actually enforced by a
+# real gate. The three emergency flags for paper trading were removed (with
+# deposits and withdrawals) alongside the simulation feature set, so this
+# set is currently empty; the enforcement mechanism below is retained for
+# future gated flags. Every other flag's resolution (per-user / per-agent
+# allowlists, other global overrides handled only by ``resolve_feature_flag``)
+# is untouched by this section.
+EMERGENCY_FLAGS: frozenset[FeatureFlag] = frozenset()
 
 
 def _require_emergency_flag(flag: FeatureFlag) -> None:

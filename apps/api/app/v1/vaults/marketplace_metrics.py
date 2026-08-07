@@ -220,7 +220,9 @@ def refresh_marketplace_metrics(session: Session, *, now: datetime) -> int:
 
         deployment = latest_deployment_by_agent.get(agent.id)
         deposits_open = bool(
-            vault.deposits_enabled and vault.status == "active" and vault.mode == "paper"
+            vault.deposits_enabled
+            and vault.status == "active"
+            and vault.mode == "restricted_live"
         )
 
         row = existing_rows_by_vault.get(vault.id)

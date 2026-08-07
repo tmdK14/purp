@@ -1,0 +1,33 @@
+# Repo-root-context build for the purp API/worker (Plan 6 monorepo fix).
+#
+# WHY: apps/api/requirements.txt installs the shared package via
+#   -e ../../packages/purp_trading_core
+# which cannot resolve when the Docker build context is apps/api. This Dockerfile
+# builds from the REPO ROOT context so `packages/` is available. From WORKDIR /app,
+# `../../packages` resolves to `/packages`, so we COPY packages there.
+#
+# To use it, set the Railway `purp` (and `purp-worker`) service:
+#   - Root Directory:  /            (repo root)
+#   - Dockerfile Path: Dockerfile.api
+FROM python:3.12-slim
+WORKDIR /app
+
+# Shared package first so `-e ../../packages/purp_trading_core` (=> /packages/...) resolves.
+COPY packages /packages
+COPY apps/api/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt psycopg[binary]
+
+COPY apps/api/app ./app
+COPY apps/api/alembic.ini .
+COPY apps/api/alembic ./alembic
+COPY apps/api/scripts ./scripts
+# Build provenance + no-paper attestation. The committed file is a fail-closed
+# placeholder (all nulls); scripts/make_build_attestation.py writes the real one
+# into the deployment archive so the deployed readiness gate can verify the
+# artifact. A placeholder build fails build_provenance/no_paper by design.
+COPY apps/api/build_info.json ./build_info.json
+COPY apps/api/start.py .
+COPY apps/api/start_worker.py .
+EXPOSE 8000
+# Migrations run at boot (app/database.py:migrate -> alembic upgrade head).
+CMD ["python", "start.py"]

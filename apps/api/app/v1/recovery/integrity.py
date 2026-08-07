@@ -120,16 +120,6 @@ _ACT_NAV = (
     "authoritative components (ledger, positions/fills, share balances) going "
     "forward; never edit the ledger to match a derived NAV."
 )
-_ACT_PAPER_LEDGER = (
-    "The paper-balance entry ledger is authoritative. Rebuild the cached "
-    "PaperBalance total from its ledger entries; never edit ledger entries to "
-    "match the cached balance."
-)
-_ACT_PAPER_NEGATIVE = (
-    "The confirmed paper-balance ledger is authoritative. A negative derived "
-    "balance means a missing or erroneous entry -- reconcile against the entry "
-    "ledger; never overwrite the ledger to hide it."
-)
 _ACT_POSITION = (
     "Positions and fills outrank derived NAV. Recompute the position's derived "
     "fields from its confirmed fills; never alter fills to satisfy a cached field."
@@ -196,8 +186,6 @@ SEVERITY_CATALOG: dict[str, Severity] = {
     "HWM_INCONSISTENT": Severity.high,
     # --- reused WS2 diagnostics ---
     "CASH_LEDGER_MISMATCH": Severity.critical,
-    "PAPER_BALANCE_LEDGER_MISMATCH": Severity.critical,
-    "PAPER_BALANCE_NEGATIVE": Severity.critical,
     "POSITION_INVARIANT_VIOLATION": Severity.high,
     "ORDER_FILLED_QUANTITY_MISMATCH": Severity.high,
     "ORDER_FEES_MISMATCH": Severity.high,
@@ -219,8 +207,6 @@ SCOPE_CATALOG: dict[str, str] = {
     "LIVE_EXECUTION_ENABLED": "global",
     "HWM_INCONSISTENT": "accounting-period",
     "CASH_LEDGER_MISMATCH": "vault",
-    "PAPER_BALANCE_LEDGER_MISMATCH": "global",
-    "PAPER_BALANCE_NEGATIVE": "global",
     "POSITION_INVARIANT_VIOLATION": "vault",
     "ORDER_FILLED_QUANTITY_MISMATCH": "vault",
     "ORDER_FEES_MISMATCH": "vault",
@@ -240,8 +226,6 @@ _ACTION_CATALOG: dict[str, str] = {
     "LIVE_EXECUTION_ENABLED": _ACT_LIVE,
     "HWM_INCONSISTENT": _ACT_HWM,
     "CASH_LEDGER_MISMATCH": _ACT_LEDGER_CASH,
-    "PAPER_BALANCE_LEDGER_MISMATCH": _ACT_PAPER_LEDGER,
-    "PAPER_BALANCE_NEGATIVE": _ACT_PAPER_NEGATIVE,
     "POSITION_INVARIANT_VIOLATION": _ACT_POSITION,
     "ORDER_FILLED_QUANTITY_MISMATCH": _ACT_ORDER,
     "ORDER_FEES_MISMATCH": _ACT_ORDER,
@@ -258,8 +242,6 @@ _ACTION_CATALOG: dict[str, str] = {
 # explicitly rather than via this table.
 _TARGET_KIND_CATALOG: dict[str, str] = {
     "CASH_LEDGER_MISMATCH": "vault",
-    "PAPER_BALANCE_LEDGER_MISMATCH": "user",
-    "PAPER_BALANCE_NEGATIVE": "user",
     "POSITION_INVARIANT_VIOLATION": "vault",
     "ORDER_FILLED_QUANTITY_MISMATCH": "vault",
     "ORDER_FEES_MISMATCH": "vault",
@@ -605,8 +587,7 @@ def run_integrity(
     findings: list[Finding] = []
     vaults = all_vaults(session)
 
-    # Reused WS2 diagnostics (global scope also runs the user-scoped paper
-    # balance checks once, then every per-vault check for every vault). Cash and
+    # Reused WS2 diagnostics (every per-vault check for every vault). Cash and
     # NAV are intentionally excluded -- the new checks below own them.
     diagnostics = run_diagnostics(
         session,

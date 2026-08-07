@@ -12,11 +12,8 @@ import pytest
 from sqlmodel import Session, select
 
 from app.tests.conftest import assert_vault_invariants
-from app.tests.test_phase4_deposits import deposit, grant, world  # noqa: F401
-from app.tests.test_phase4_withdrawals import withdraw
+from app.tests._phase4_seed import deposit, grant, withdraw, world  # noqa: F401
 from app.v1.models import (
-    PaperBalance,
-    PaperBalanceEntry,
     ReconciliationAlert,
     Vault,
     VaultAccount,
@@ -91,55 +88,6 @@ def test_the_database_itself_rejects_a_negative_share_balance(world):
                 text("UPDATE vault_accounts SET share_balance = '-1.000000000000000000'")
             )
         session.rollback()
-
-
-def test_paper_ledger_mismatch_is_found(world):
-    seeded(world)
-    with Session(world.engine) as session:
-        balance = session.exec(select(PaperBalance)).one()
-        balance.balance = q(q(balance.balance) + Decimal("5"))
-        session.add(balance)
-        session.commit()
-    found = findings_of(world, "paper_balance_ledger")
-    assert len(found) == 1
-
-
-def test_missing_deposit_debit_is_found(world):
-    seeded(world)
-    with Session(world.engine) as session:
-        entry = session.exec(
-            select(PaperBalanceEntry).where(
-                PaperBalanceEntry.entry_type == "deposit_debit"
-            )
-        ).one()
-        session.delete(entry)
-        session.commit()
-    checks = {f.check for f in findings_of(world)}
-    assert "deposit_debited_once" in checks
-
-
-def test_duplicate_withdrawal_credit_is_found(world):
-    seeded(world)
-    with Session(world.engine) as session:
-        entry = session.exec(
-            select(PaperBalanceEntry).where(
-                PaperBalanceEntry.entry_type == "withdrawal_credit"
-            )
-        ).one()
-        session.add(
-            PaperBalanceEntry(
-                user_id=entry.user_id,
-                entry_type="withdrawal_credit",
-                amount=q(entry.amount),
-                balance_after=q(entry.balance_after),
-                reference_type=entry.reference_type,
-                reference_id=entry.reference_id,
-                idempotency_key="forged-duplicate",
-            )
-        )
-        session.commit()
-    checks = {f.check for f in findings_of(world)}
-    assert "withdrawal_credited_once" in checks
 
 
 def test_vault_cash_mismatch_is_found(world):
@@ -235,7 +183,7 @@ def test_admin_endpoint_requires_admin(world):
     the ambiguous `Principal(is_admin=True)` path in favor of the explicit
     `require_admin_principal` dependency, which never distinguishes
     "authenticated but not admin" from "not authenticated at all"."""
-    from app.tests.test_phase4_deposits import auth
+    from app.tests._phase4_seed import auth
 
     denied = world.get("/v1/admin/accounting/invariants", headers=auth())
     assert denied.status_code == 401

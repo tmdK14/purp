@@ -120,8 +120,32 @@ async def agent_worker_loop() -> None:
     also reused verbatim by the separate `start_worker.py` process; that
     process's executions are not covered by this API's `/metrics` (see
     `main.py::_JOB_CATALOG`'s docstring).
+
+    Every cycle first refreshes the Redis worker heartbeat that
+    `/health/worker` reads. Writing it at the *top* of the loop (off the event
+    loop, like the pass itself) means a wedged or crash-looping cycle stops
+    refreshing it, so the heartbeat goes stale and the readiness gate fails
+    closed — exactly the liveness signal API HTTP health cannot give.
     """
+    from ..ops.worker_heartbeat import write_heartbeat
+
+    # Carried across cycles so the heartbeat reports the *last* observed outcome;
+    # `degraded_reason` is a sanitized exception class name, never a message.
+    last_success_ts: float | None = None
+    last_error_ts: float | None = None
+    degraded_reason: str | None = None
     while True:
+        try:
+            await asyncio.to_thread(
+                write_heartbeat,
+                loops={"agent_loop": True, "source_refresh": True},
+                last_success_ts=last_success_ts,
+                last_error_ts=last_error_ts,
+                degraded_reason=degraded_reason,
+            )
+        except Exception:  # noqa: BLE001 - a heartbeat write must never kill the loop
+            pass
+
         job_started = time.perf_counter()
         job_result = "failure"
         try:
@@ -137,8 +161,14 @@ async def agent_worker_loop() -> None:
                     errors=result["errors"],
                 )
             job_result = "success"
+            last_success_ts = time.time()
+            degraded_reason = None
         except Exception as exc:  # noqa: BLE001
             # A broken pass must not kill the loop; the next tick retries.
+            last_error_ts = time.time()
+            # Class name only — the heartbeat is surfaced on an unauthenticated
+            # endpoint, so never carry the exception message.
+            degraded_reason = type(exc).__name__
             log_event(
                 _log, "ERROR", "job.agents.loop_warning", str(exc),
                 job="agent_worker", result="failure", error_code=type(exc).__name__,

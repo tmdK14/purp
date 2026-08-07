@@ -1,0 +1,28 @@
+{
+  "code": 200,
+  "total": 1,
+  "accounts": [
+    {
+      "account_index": 900001,
+      "index": 900001,
+      "l1_address": "0x00000000000000000000000000000000deadbeef",
+      "collateral": "1025.400000",
+      "available_balance": "812.150000",
+      "total_asset_value": "1031.900000",
+      "status": 0,
+      "positions": [
+        {
+          "market_id": 0,
+          "symbol": "ETH",
+          "sign": 1,
+          "position": "0.5000",
+          "avg_entry_price": "2000.00",
+          "position_value": "1000.00",
+          "unrealized_pnl": "6.50",
+          "realized_pnl": "0.00",
+          "liquidation_price": "1450.00"
+        }
+      ]
+    }
+  ]
+}

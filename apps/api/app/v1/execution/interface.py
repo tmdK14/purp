@@ -1,29 +1,26 @@
-"""The execution seam: one interface, two simulated adapters, no live branch.
+"""The execution seam: one interface, no adapters, no simulation.
 
 Everything upstream of this module -- intents, risk, orchestration -- decides
 *whether* a trade may happen. Everything below it decides *how* it is filled.
-Keeping the two apart is what makes the "no real order" guarantee checkable in
-one place instead of being an emergent property of the whole runtime.
 
-Three rules hold the guarantee up, and all three are enforced here rather than
-by convention:
+Plan 1 of the live-trading program removed forward paper and shadow execution.
+As of Plan 1 this seam refuses **every** mode with ``EXECUTION_DISABLED``:
 
-- ``adapter_for`` is an **allowlist**. ``paper`` and ``shadow`` each name a
-  class; every other mode -- including ``restricted_live``, which the vault
-  schema does permit -- raises ``EXECUTION_DISABLED``. A mode that is not
-  understood must never fall through to a default adapter.
-- There is no live adapter to return. The package holds no symbol for one and
-  the release gate in the suite asserts that it still does not.
-- ``Order.execution_mode`` is CHECK-constrained to the simulated pair, so even
-  a bug here cannot write a row that claims a real fill.
+- the simulated adapters (paper, shadow) were deleted and must never return;
+- the live venue adapter does not exist yet -- it arrives in Plan 2 behind the
+  live-only execution port (``app.trading.ports.execution``), which raises
+  ``ExecutionUnavailable`` rather than ever falling back to simulation;
+- a mode that is not understood must never fall through to a default adapter.
 
-**Market data arrives on the request; the adapter never fetches it.**
-``OrderRequest`` carries the ``BookQuote`` that risk already approved. An
-adapter that refetched would price against data risk never saw -- the fill
-would silently disagree with the decision that authorized it -- and it would
-stop being a pure function of its request, so a fill could not be reproduced
-from the row that recorded it. Freshness is the caller's obligation, checked
-before approval; by the time the request is built the book is a fact.
+The suite's release gate (``app/tests/trading/test_no_simulation_runtime.py``)
+asserts that no simulated adapter is importable and that this function refuses
+all modes. Deliberate non-trading is the required Plan 1 end state: uncertain
+or unavailable execution blocks new exposure, it never simulates it.
+
+**Market data arrives on the request; an adapter never fetches it.**
+``OrderRequest`` carries the ``BookQuote`` that risk already approved, so any
+future adapter remains a pure function of its request and every fill can be
+reproduced from the row that recorded it.
 """
 from __future__ import annotations
 
@@ -38,10 +35,31 @@ from ..errors import ErrorCode, V1Error
 from ..models import Position, TradeIntent, Vault
 from .model import BookQuote
 
+# Position-side vocabulary shared by intent handling. Relocated from the
+# deleted paper adapter: it is a pure semantic mapping, not simulation.
+OPPOSITE = {"long": "short", "short": "long"}
 
-# The only modes that can be executed at all. Kept as a frozenset next to the
-# registry so that widening it is a visible, reviewable edit.
-SIMULATED_MODES = frozenset({"paper", "shadow"})
+# The actions whose fill runs against the position rather than with it.
+CLOSING_ACTIONS = frozenset({"reduce", "close"})
+
+
+def fill_direction(action: str, side: str) -> str:
+    """Map ``(action, side)`` to the direction the fill actually trades.
+
+    ``side`` describes the *position*; ``action`` describes what is being done
+    to it. Opening or increasing a short sells; reducing or closing one buys.
+    The mapping is written down once, here, and never inlined.
+    """
+    if side not in OPPOSITE:
+        raise V1Error(409, ErrorCode.VALIDATION_ERROR, "order side must be long or short", {"side": side})
+    if action in CLOSING_ACTIONS:
+        return OPPOSITE[side]
+    if action in {"open", "increase"}:
+        return side
+    raise V1Error(
+        409, ErrorCode.VALIDATION_ERROR,
+        "order action must be open, increase, reduce or close", {"action": action},
+    )
 
 
 @dataclass(frozen=True)
@@ -155,25 +173,18 @@ class ExecutionAdapter(Protocol):
 
 
 def adapter_for(session: Session, vault: Vault) -> ExecutionAdapter:
-    """Return the adapter for ``vault``'s mode, or refuse to execute at all.
+    """Refuse to execute for every vault mode (Plan 1 non-trading state).
 
-    The imports are function-local because the adapters import the request and
-    result types defined above; hoisting them would make the package import
-    itself. Keeping the registry in the same module as the interface is
-    deliberate -- the allowlist and the contract it serves should not be able
-    to drift into separate files.
+    Forward paper and shadow execution were deleted; the live adapter does not
+    exist until Plan 2 wires the live-only execution port. Until then every
+    mode -- simulated, live, or unknown -- fails safely with
+    ``EXECUTION_DISABLED``. There is no default adapter and no fallback to
+    simulation.
     """
-    from .paper import PaperExecutionAdapter
-    from .shadow import ShadowExecutionAdapter
-
     mode = vault.mode
-    if mode == "paper":
-        return PaperExecutionAdapter(session, vault)
-    if mode == "shadow":
-        return ShadowExecutionAdapter(session, vault)
     raise V1Error(
         409,
         ErrorCode.EXECUTION_DISABLED,
-        "Execution is only available for simulated vault modes",
-        {"mode": mode if isinstance(mode, str) else "", "supported": sorted(SIMULATED_MODES)},
+        "Execution is disabled: forward simulation was removed and no live adapter is enabled",
+        {"mode": mode if isinstance(mode, str) else "", "supported": []},
     )

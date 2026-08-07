@@ -17,9 +17,18 @@ from sqlmodel import SQLModel
 
 # `alembic` may be invoked from anywhere; make `app` importable regardless.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# ...and make this alembic directory importable so the migration-only
+# ``_legacy_models`` module (frozen paper estate) can be imported below.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.config import settings  # noqa: E402
 from app import models  # noqa: E402,F401  (registers every table on the metadata)
+from app.trading import models as trading_models  # noqa: E402,F401  (live-trading domain tables)
+# Frozen paper-balance investor estate (paper_balances / paper_balance_entries).
+# These tables are retained inert for audit; their definitions live outside the
+# active app metadata (see the module docstring) and are registered here so
+# Alembic history/compare still accounts for them without any app runtime import.
+import _legacy_models  # noqa: E402,F401
 
 config = context.config
 if config.config_file_name is not None:
@@ -30,6 +39,19 @@ config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"
 target_metadata = SQLModel.metadata
 
 
+# CHECK constraints created for the postgres dialect only (DB backstops) that are
+# intentionally absent from the SQLModel metadata. Includes BOTH the Plan 7
+# privy_auth_identities backstop and main's privy_identities backstop (Privy
+# reconciliation): both migrations add a postgres-only wallet-format CHECK that
+# is deliberately not declared on the dialect-agnostic SQLModel.
+_POSTGRES_ONLY_BACKSTOP_CHECKS = frozenset(
+    {
+        "ck_privy_auth_identity_wallet_format",
+        "ck_privy_identities_primary_wallet_format",
+    }
+)
+
+
 def _include_object(obj, name, type_, reflected, compare_to) -> bool:  # noqa: ANN001
     """Keep autogenerate focused on tables this app actually owns.
 
@@ -38,6 +60,13 @@ def _include_object(obj, name, type_, reflected, compare_to) -> bool:  # noqa: A
     other services on the same Postgres instance.
     """
     if type_ == "table" and reflected and name not in target_metadata.tables:
+        return False
+    # PostgreSQL-only DB-backstop CHECK constraints are created by a migration
+    # for the postgres dialect ONLY and are intentionally NOT declared on the
+    # dialect-agnostic SQLModel (see live14_privy_auth_identities). Exclude them
+    # from autogenerate so ``alembic check`` does not spuriously propose dropping
+    # them on PostgreSQL (they are absent on SQLite, so this is a no-op there).
+    if type_ == "check_constraint" and reflected and name in _POSTGRES_ONLY_BACKSTOP_CHECKS:
         return False
     return True
 

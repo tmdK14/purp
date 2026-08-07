@@ -224,7 +224,7 @@ def _risk_context(now, **over):
     defaults = dict(
         principal=SimpleNamespace(scopes=frozenset({"orders:write"})),
         deployment=SimpleNamespace(status="running"),
-        agent=SimpleNamespace(status="paper"),
+        agent=SimpleNamespace(status="restricted_live"),
         vault=SimpleNamespace(status="active"),
         limits=_risk_limits(),
         state=_risk_state(),
@@ -300,7 +300,7 @@ def test_evaluate_approved_intent_increments_only_the_approved_counter():
 def _paper_vault(session, *, cash="100000") -> "object":
     from app.v1.models import Vault
 
-    row = Vault(agent_id=1, name="metrics-vault", mode="paper", status="active",
+    row = Vault(agent_id=1, name="metrics-vault", mode="restricted_live", status="active",
                 cash_balance=Decimal(cash))
     session.add(row)
     session.flush()
@@ -332,47 +332,20 @@ def _paper_book():
     )
 
 
-def test_submit_order_fill_increments_paper_orders_and_fills(session):
-    from app.v1.execution.interface import OrderRequest, adapter_for
-
-    subject = _paper_vault(session)
-    adapter = adapter_for(session, subject)
-
-    before_orders = _count(obs_metrics.PAPER_ORDERS_TOTAL, fill_status="filled")
-    before_fills = _count(obs_metrics.PAPER_FILLS_TOTAL, result="success")
-    adapter.submit_order(OrderRequest(
-        intent=_paper_intent(session, subject),
-        book=_paper_book(), quantity=Decimal("10"), venue="paper", client_order_id="",
-    ))
-    after_orders = _count(obs_metrics.PAPER_ORDERS_TOTAL, fill_status="filled")
-    after_fills = _count(obs_metrics.PAPER_FILLS_TOTAL, result="success")
-    assert after_orders == before_orders + 1
-    assert after_fills == before_fills + 1
-
-
-def test_submit_order_failure_increments_execution_failures_and_still_raises(session):
-    """A limit order with no limit price fails deep inside the guarded
-    pricing step (after the order row already exists) -- exactly the failure
-    class `purp_execution_failures_total` exists to surface. The original
-    `V1Error` and its message must reach the caller unmodified."""
+def test_adapter_for_refuses_every_mode_with_execution_disabled(session):
+    """Plan 1 deleted the forward paper-execution adapter, so there is no
+    ``submit_order`` site left to instrument. The two former submit-order
+    instrumentation tests (``paper_orders``/``paper_fills`` on fill and
+    ``execution_failures`` on a bad limit order) collapse to this single typed
+    refusal: ``adapter_for`` returns no adapter and raises ``EXECUTION_DISABLED``
+    for every vault mode."""
     from app.v1.errors import V1Error
-    from app.v1.execution.interface import OrderRequest, adapter_for
+    from app.v1.execution.interface import adapter_for
 
     subject = _paper_vault(session)
-    adapter = adapter_for(session, subject)
-
-    before = _count(obs_metrics.EXECUTION_FAILURES_TOTAL, result="failure")
     with pytest.raises(V1Error) as raised:
-        adapter.submit_order(OrderRequest(
-            intent=_paper_intent(session, subject, order_type="limit", limit_price=None),
-            book=_paper_book(),
-            quantity=Decimal("10"),
-            venue="paper",
-            client_order_id="",
-        ))
-    assert raised.value.message == "a limit order must carry a limit price"
-    after = _count(obs_metrics.EXECUTION_FAILURES_TOTAL, result="failure")
-    assert after == before + 1
+        adapter_for(session, subject)
+    assert raised.value.code.value == "EXECUTION_DISABLED"
 
 
 # --- NAV unavailable (v1/vaults/nav.py) -------------------------------------
@@ -398,102 +371,6 @@ def test_require_available_increments_nav_unavailable_and_raises(session):
     assert after == before + 1
 
 
-# --- Deposits (v1/vaults/deposits.py) ---------------------------------------
-
-
-def test_execute_deposit_success_increments_deposits_total(monkeypatch):
-    from app.tests.test_phase4_deposits import grant, world  # noqa: F401
-    from app.v1.vaults.deposits import execute_deposit
-
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    SQLModel.metadata.create_all(engine)
-    from app.config import settings
-    from app.models import StrategyAgent
-    from app.v1.models import User, Vault
-    from app.v1.money import q
-
-    monkeypatch.setattr(settings, "paper_deposits_enabled", True)
-
-    with Session(engine) as session:
-        user = User(wallet_address="0x" + "b2" * 20)
-        session.add(user)
-        session.flush()
-        agent = StrategyAgent(
-            owner_address="0x" + "c3" * 20, owner_wallet_address="0x" + "c3" * 20,
-            name="Metrics Cat", slug="metrics-cat", status="paper",
-        )
-        session.add(agent)
-        session.flush()
-        vault = Vault(
-            agent_id=agent.id, name="Metrics Vault", mode="paper", status="active",
-            deposits_enabled=True, withdrawals_enabled=True,
-            minimum_deposit=q(Decimal("1")), maximum_deposit_per_user=q(Decimal("5000")),
-            capacity=q(Decimal("100000")),
-        )
-        session.add(vault)
-        session.flush()
-        from app.v1.vaults import paper_balances
-
-        paper_balances.credit(
-            session, user_id=user.id, amount=Decimal("10000"),
-            entry_type="admin_grant", idempotency_key="metrics-seed",
-        )
-        session.commit()
-
-        before = _count(obs_metrics.DEPOSITS_TOTAL, result="success")
-        execute_deposit(
-            session, vault_id=vault.id, user=user, amount=Decimal("100"),
-            idempotency_key="metrics-deposit-1", quoted_share_price=None,
-            now=datetime.now(timezone.utc),
-        )
-        after = _count(obs_metrics.DEPOSITS_TOTAL, result="success")
-        assert after == before + 1
-
-
-def test_execute_deposit_failure_increments_failure_and_still_raises(monkeypatch):
-    from app.config import settings
-    from app.models import StrategyAgent
-    from app.v1.errors import V1Error
-    from app.v1.models import User, Vault
-    from app.v1.vaults.deposits import execute_deposit
-
-    monkeypatch.setattr(settings, "paper_deposits_enabled", True)
-
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
-        user = User(wallet_address="0x" + "d4" * 20)
-        session.add(user)
-        session.flush()
-        agent = StrategyAgent(
-            owner_address="0x" + "e5" * 20, owner_wallet_address="0x" + "e5" * 20,
-            name="Failure Cat", slug="failure-cat", status="paper",
-        )
-        session.add(agent)
-        session.flush()
-        vault = Vault(
-            agent_id=agent.id, name="Failure Vault", mode="paper", status="active",
-            deposits_enabled=False,  # deposits disabled -> _disabled(...) raised
-        )
-        session.add(vault)
-        session.flush()
-        session.commit()
-
-        before = _count(obs_metrics.DEPOSITS_TOTAL, result="failure")
-        with pytest.raises(V1Error):
-            execute_deposit(
-                session, vault_id=vault.id, user=user, amount=Decimal("100"),
-                idempotency_key="metrics-deposit-fail", quoted_share_price=None,
-                now=datetime.now(timezone.utc),
-            )
-        after = _count(obs_metrics.DEPOSITS_TOTAL, result="failure")
-        assert after == before + 1
-
-
 # --- Accounting invariant failures (v1/vaults/invariants.py) ----------------
 
 
@@ -506,41 +383,6 @@ def test_raise_alerts_increments_accounting_invariant_failures(session):
     )
     raise_alerts(session, [finding])
     after = _count(obs_metrics.ACCOUNTING_INVARIANT_FAILURES_TOTAL)
-    assert after == before + 1
-
-
-# --- Reconciliation mismatch (services/reconciliation.py) -------------------
-
-
-def test_record_reconciliation_daily_loss_breach_increments_mismatch(session):
-    from app.models import AgentTradingAccount
-    from app.services import reconciliation
-
-    account = AgentTradingAccount(
-        name="acct", venue_slug="hyperliquid", owner_address="0x" + "a" * 40,
-        key_ref="PURP_EXECUTION_KEY_TEST", max_notional_usd=10_000.0,
-        max_leverage=3.0, max_daily_loss_usd=1.0,
-    )
-    session.add(account)
-    session.commit()
-    session.refresh(account)
-
-    before = _count(obs_metrics.RECONCILIATION_MISMATCH_TOTAL)
-    state = {
-        "account_value_usd": 9_000.0,  # a 1000 USD drop breaches the 1.0 limit
-        "total_notional_usd": 3_000.0,
-        "positions": [],
-    }
-    # First reconciliation of the day sets the baseline (no breach possible on
-    # its own); a second, lower reading against that baseline breaches it.
-    reconciliation.record_reconciliation(session, account, {
-        "account_value_usd": 10_000.0, "total_notional_usd": 3_000.0, "positions": [],
-    })
-    session.commit()
-    reconciled = reconciliation.record_reconciliation(session, account, state)
-    session.commit()
-    assert reconciled.drift_status == "daily_loss_breached"
-    after = _count(obs_metrics.RECONCILIATION_MISMATCH_TOTAL)
     assert after == before + 1
 
 
@@ -636,29 +478,6 @@ def test_source_refresh_loop_one_iteration_increments_job_runs(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(main_module._source_refresh_loop())
     after = _count(obs_metrics.JOB_RUNS_TOTAL, job="source_refresh", result="success")
-    assert after == before + 1
-
-
-def test_reconciliation_loop_one_iteration_increments_job_runs(monkeypatch):
-    import app.main as main_module
-    from app.services import reconciliation
-
-    async def _fake_reconcile_due_accounts(*a, **kw):
-        return {"due": 0, "reconciled": 0, "failures": []}
-
-    monkeypatch.setattr(
-        reconciliation, "reconcile_due_accounts", _fake_reconcile_due_accounts
-    )
-
-    async def _boom_sleep(_seconds):
-        raise asyncio.CancelledError()
-
-    monkeypatch.setattr(main_module.asyncio, "sleep", _boom_sleep)
-
-    before = _count(obs_metrics.JOB_RUNS_TOTAL, job="reconcile", result="success")
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(main_module._reconciliation_loop())
-    after = _count(obs_metrics.JOB_RUNS_TOTAL, job="reconcile", result="success")
     assert after == before + 1
 
 

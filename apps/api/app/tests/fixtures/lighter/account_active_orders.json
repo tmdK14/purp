@@ -1,0 +1,9 @@
+{
+  "code": 200,
+  "orders": [
+    {"order_index": 500001, "client_order_index": 100001, "market_id": 0,
+     "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
+     "remaining_base_amount": 5000, "type": 0, "time_in_force": 0,
+     "reduce_only": 0, "status": 2, "expiry": 1922000000000}
+  ]
+}

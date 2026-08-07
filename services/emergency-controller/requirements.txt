@@ -1,0 +1,6 @@
+# emergency-controller: private deployable (GCP Confidential VM, no public ingress).
+cryptography>=43
+lighter-sdk==1.1.2  # wheel sha256 3e24211acd06081001e39dece2fa1f10e69405908272a51ce5d70f284175b5a0
+sqlalchemy>=2.0
+psycopg2-binary>=2.9
+-e ../../packages/purp_trading_core

@@ -71,7 +71,7 @@ def install_market(monkeypatch, *rows: dict) -> None:
 
 def make_vault(session, *, cash="1100", shares="1000", fee_bps=2000, hwm="1") -> Vault:
     row = Vault(
-        agent_id=next(_counter), name="nav-vault", mode="paper", status="active",
+        agent_id=next(_counter), name="nav-vault", mode="restricted_live", status="active",
         cash_balance=q(Decimal(cash)), total_shares=q(Decimal(shares)),
         performance_fee_bps=fee_bps, high_water_mark=q(Decimal(hwm)),
         share_price=q(Decimal("1")),
@@ -253,86 +253,26 @@ def test_duplicate_period_key_returns_the_first_row(session, monkeypatch):
     assert len(rows) == 1
 
 
-# --- trigger wiring --------------------------------------------------------
+# --- execution seam: no trigger fires because execution is disabled ---------
 
 
-def test_adapter_fill_writes_a_fill_snapshot(session, monkeypatch):
-    from app.tests.test_phase3_execution_adapter import (
-        book as adapter_book,
-        request as adapter_request,
-        vault as adapter_vault,
-    )
+def test_execution_is_disabled_for_every_vault_mode(session, monkeypatch):
+    """Live-trading Plan 1 removed forward paper/shadow execution: ``adapter_for``
+    refuses every mode with ``EXECUTION_DISABLED``, so no fill/close/funding
+    snapshot trigger can ever fire again. One refusal pins the whole seam; the
+    per-trigger snapshot permutations they replaced tested a removed path."""
     from app.v1.execution.interface import adapter_for
 
     install_market(monkeypatch, market_row())
-    subject = adapter_vault(session, mode="paper")
-    adapter = adapter_for(session, subject)
-    adapter.submit_order(adapter_request(session, subject, quote=adapter_book()))
+    subject = make_vault(session, cash="100000", shares="0", fee_bps=0)
+    # ``adapter_for`` is a pure function of ``vault.mode``; exercise every mode
+    # (including an unknown one) without persisting an invalid mode.
+    for mode in ("paper", "shadow", "live", "anything-else"):
+        subject.mode = mode
+        with pytest.raises(V1Error) as caught:
+            adapter_for(session, subject)
+        assert caught.value.code == ErrorCode.EXECUTION_DISABLED
 
-    rows = session.exec(
-        select(NavSnapshot).where(NavSnapshot.vault_id == subject.id)
-    ).all()
-    assert [row.trigger for row in rows] == ["fill"]
-
-
-def test_closing_fill_writes_a_position_close_snapshot(session, monkeypatch):
-    from app.tests.test_phase3_execution_adapter import (
-        book as adapter_book,
-        request as adapter_request,
-        seed_position,
-        vault as adapter_vault,
-    )
-    from app.v1.execution.interface import adapter_for
-
-    install_market(monkeypatch, market_row())
-    subject = adapter_vault(session, mode="paper")
-    seed_position(session, subject, quantity="5", entry="100")
-    adapter = adapter_for(session, subject)
-    # A close intent names the *position's* side; the fill direction is derived.
-    adapter.submit_order(
-        adapter_request(
-            session, subject, quantity="5", quote=adapter_book(),
-            action="close", side="long",
-        )
-    )
-
-    rows = session.exec(
-        select(NavSnapshot).where(NavSnapshot.vault_id == subject.id)
-    ).all()
-    assert [row.trigger for row in rows] == ["position_close"]
-
-
-def test_shadow_settlement_writes_no_snapshot(session, monkeypatch):
-    from app.tests.test_phase3_execution_adapter import (
-        book as adapter_book,
-        request as adapter_request,
-        vault as adapter_vault,
-    )
-    from app.v1.execution.interface import adapter_for
-
-    install_market(monkeypatch, market_row())
-    subject = adapter_vault(session, mode="shadow")
-    adapter = adapter_for(session, subject)
-    adapter.submit_order(
-        adapter_request(session, subject, quote=adapter_book(), venue="binance")
-    )
-
-    rows = session.exec(select(NavSnapshot)).all()
-    assert rows == []
-
-
-def test_funding_accrual_writes_a_funding_snapshot(session, monkeypatch):
-    from app.jobs import paper_engine
-    from app.tests.test_phase3_jobs import seed_position as jobs_seed_position
-
-    install_market(monkeypatch, market_row())
-    vault = make_vault(session, cash="100000", shares="0", fee_bps=0)
-    jobs_seed_position(session, vault)
-
-    accrued = paper_engine.accrue_funding(session, now=NOW)
-    assert accrued == 1
-
-    rows = session.exec(
-        select(NavSnapshot).where(NavSnapshot.vault_id == vault.id)
-    ).all()
-    assert [row.trigger for row in rows] == ["funding"]
+    subject.mode = "restricted_live"  # restore a valid mode before the autoflushing read
+    # No execution path ran, so no snapshot of any kind was written.
+    assert session.exec(select(NavSnapshot)).all() == []

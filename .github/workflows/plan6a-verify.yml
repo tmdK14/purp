@@ -1,0 +1,144 @@
+# Plan 6A verification — backend + infrastructure only. No deploy, no cloud
+# credentials, no terraform apply/import. Runs the checks this dev sandbox cannot
+# (real PostgreSQL 16, no-deploy/no-paper guards, signer suite). Manually triggerable.
+#
+# Frontend build/e2e is intentionally NOT here: the definitive frontend build is
+# owned by the UI branch (ui/frontend-polish). This workflow verifies backend +
+# infra and the network-free frontend no-paper text scan only.
+#
+# The GCP/Terraform `terraform` job was removed: infra/ is the DEPRECATED GCP
+# composition (see infra/DEPRECATED-GCP.md); the live architecture is Railway +
+# Cloudflare Pages + Privy. Terraform is never applied and no longer linted here.
+name: plan6a-verify
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ["live-trading/plan-6a", "live-trading/plan-6*"]
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml pytest
+      - name: No-deploy guard (structured, YAML-aware) + its tests
+        run: |
+          python scripts/guard_no_deploy_commands.py
+          python -m pytest scripts/tests/test_guard_no_deploy_commands.py -q
+      - name: Global active no-paper scan (backend + services + scripts + frontend)
+        run: python scripts/scan_active_no_paper.py
+      - name: Guard-script suites (readiness command, no-paper scanner, build attestation)
+        run: python -m pytest scripts/tests -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Frontend no-paper release gate (network-free text scan)
+        run: node scripts/scan-no-paper.mjs
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: purp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    # NOTE: DATABASE_URL / PURP_DATABASE_URL are deliberately NOT exported at the
+    # job level. Only those two feed app.config._resolve_database_url, so a broad
+    # export would leak the PostgreSQL DSN into ordinary unit/config tests (e.g.
+    # test_config.test_blank_db_url_falls_back_to_sqlite, which sets
+    # PURP_DATABASE_URL="" and asserts the SQLite fallback). PURP_TEST_POSTGRES_DSN
+    # / PURP_TEST_REDIS_URL are read only by the explicit release gates and never
+    # feed the config resolver, so they stay at job level.
+    env:
+      PURP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/purp_test
+      PURP_TEST_REDIS_URL: redis://localhost:6379/0
+      # The suite runs from apps/api, but a handful of CLI/backup tests import the
+      # repo-root ``tools`` package. Put the repo root on PYTHONPATH so it resolves
+      # deterministically (the site-packages ``tools`` must not shadow it).
+      # PYTHONPATH does not feed the DB config resolver.
+      PYTHONPATH: ${{ github.workspace }}
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Alembic upgrade head + check (real PostgreSQL 16)
+        # PostgreSQL-specific step: the DSN is scoped here only, and we assert the
+        # server really is PostgreSQL 16.
+        env:
+          PURP_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/purp_test
+        run: |
+          python -c "import sqlalchemy as sa, os; v=sa.create_engine(os.environ['PURP_DATABASE_URL']).connect().execute(sa.text('SHOW server_version')).scalar(); print('PostgreSQL server version:', v); assert v.split('.')[0]=='16', v"
+          python -m alembic upgrade head
+          python -m alembic check
+      - name: OpenAPI drift (served contract matches committed snapshot)
+        working-directory: ${{ github.workspace }}
+        run: python scripts/export_openapi.py --check
+      - name: PostgreSQL concurrency release gate
+        run: python -m pytest app/tests/postgres_release_gate.py -q
+      - name: Redis multi-worker gate
+        run: python -m pytest app/tests/redis_release_gate.py -q
+      - name: Log-redaction + safety-critical suites
+        run: python -m pytest app/tests/test_log_redaction_plan6a.py -q
+      - name: Config-resolver fallback regression (canonical env, no DATABASE_URL leak)
+        # Explicit guard that a blank PURP_DATABASE_URL falls back to SQLite when
+        # no generic DATABASE_URL is intentionally provided. This is the exact
+        # test that the previous job-level DATABASE_URL export made fail.
+        run: python -m pytest app/tests/test_config.py -q
+      - name: Full backend suite (canonical env)
+        run: python -m pytest -q
+
+  signer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/signer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - name: Private signer service suite
+        run: python -m pytest tests -q
+
+  # The DEPLOYED Railway signer (services/purp-lighter-signer) — previously its
+  # tests ran in no workflow. Runs the canonical readiness-v2 contract + the
+  # black-box denial suite on every push.
+  lighter-signer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/purp-lighter-signer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # httpx is a TEST-ONLY dependency (starlette TestClient); it is deliberately
+      # not in the service's runtime requirements.
+      - run: pip install -r requirements.txt pytest httpx
+      - name: Deployed lighter signer suite (readiness v2 + denials)
+        run: python -m pytest tests -q

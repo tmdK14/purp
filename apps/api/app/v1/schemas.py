@@ -111,7 +111,7 @@ class LegacyAgentApiKeyCreateRequest(BaseModel):
 
     deployment_id: int | None = None
     scopes: list[str] = Field(min_length=1, max_length=8)
-    environment: Literal["paper", "shadow", "restricted_live"] | None = None
+    environment: Literal["restricted_live"] | None = None
     expires_at: datetime | None = None
 
 
@@ -174,7 +174,7 @@ class VaultCreateRequest(BaseModel):
     capacity: str = Field(pattern=DECIMAL_PATTERN)
 
 
-class PaperVaultCreate(VaultCreateRequest):
+class VaultConfigCreate(VaultCreateRequest):
     base_asset: Literal["USDC"] = "USDC"
 
 
@@ -234,9 +234,12 @@ class VaultRiskLimitsOut(VaultRiskLimitsRequest):
 
 
 class DraftDeploymentCreate(BaseModel):
+    # The only accepted deployment vocabulary is the live-testnet mode. Paper
+    # and shadow were removed; a request naming them is rejected by pydantic
+    # (422) rather than silently converted to live.
     agent_version_id: int | None = Field(default=None, gt=0)
-    environment: Literal["paper"] = "paper"
-    mode: Literal["paper"] = "paper"
+    environment: Literal["restricted_live"] = "restricted_live"
+    mode: Literal["restricted_live"] = "restricted_live"
     spec_hash: str = Field(min_length=1, max_length=128)
 
 
@@ -264,7 +267,7 @@ class DeploymentOut(BaseModel):
 class AgentAggregateCreateRequest(BaseModel):
     identity: AgentIdentityCreate
     version: InitialAgentVersionCreate
-    vault: PaperVaultCreate
+    vault: VaultConfigCreate
     risk_limits: VaultRiskLimitsRequest
     deployment: DraftDeploymentCreate
 
@@ -1003,107 +1006,6 @@ class FeatureFlagOverrideOut(BaseModel):
     updated_at: datetime
 
 
-# --- Phase 4: paper balances ------------------------------------------------
-
-
-class PaperBalanceOut(BaseModel):
-    balance: str = Field(description="Fixed-precision decimal string.")
-    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
-    initial_granted: bool = Field(
-        description="Whether the one-time initial paper grant has been applied."
-    )
-
-
-class PaperGrantRequest(BaseModel):
-    user_id: int
-    amount: str = Field(description="Positive fixed-precision decimal string.")
-    note: str = Field(default="", max_length=512)
-
-
-class PaperGrantOut(BaseModel):
-    entry_id: int
-    user_id: int
-    amount: str = Field(description="Fixed-precision decimal string.")
-    balance_after: str = Field(description="Fixed-precision decimal string.")
-    replayed: bool = False
-
-
-# --- Phase 4: deposits and withdrawals --------------------------------------
-
-
-class DepositQuoteRequest(BaseModel):
-    amount: str = Field(description="Positive fixed-precision decimal string.")
-
-
-class DepositQuoteOut(BaseModel):
-    amount: str = Field(description="Fixed-precision decimal string.")
-    share_price: str = Field(description="Fixed-precision decimal string.")
-    estimated_shares: str = Field(description="Fixed-precision decimal string.")
-    performance_fee_bps: int
-    protocol_fee_share_bps: int
-    vault_mode: str
-    quote_expires_at: datetime
-    risk_acknowledgement: str
-
-
-class DepositRequest(BaseModel):
-    amount: str = Field(description="Positive fixed-precision decimal string.")
-    quoted_share_price: str | None = Field(
-        default=None,
-        description=(
-            "The share price this deposit was quoted at. When present, the "
-            "deposit is rejected if the live price drifted beyond the "
-            "configured tolerance."
-        ),
-    )
-
-
-class VaultTransactionOut(BaseModel):
-    id: int
-    vault_id: int
-    transaction_type: str
-    asset: str
-    asset_amount: str = Field(description="Fixed-precision decimal string.")
-    share_amount: str = Field(description="Fixed-precision decimal string.")
-    share_price: str = Field(description="Fixed-precision decimal string.")
-    status: str
-    created_at: datetime
-    completed_at: datetime | None
-    replayed: bool = False
-
-
-class WithdrawalQuoteRequest(BaseModel):
-    shares: str | None = Field(
-        default=None, description="Positive fixed-precision decimal string of shares."
-    )
-    withdraw_all: bool = Field(
-        default=False, description="Withdraw the entire share balance."
-    )
-
-
-class WithdrawalQuoteOut(BaseModel):
-    shares_to_burn: str = Field(description="Fixed-precision decimal string.")
-    share_price: str = Field(description="Fixed-precision decimal string.")
-    estimated_amount: str = Field(description="Fixed-precision decimal string.")
-    fee: str = Field(description="Fixed-precision decimal string. Always 0 in paper V1.")
-    available_liquidity: str = Field(
-        description=(
-            "The vault's simulated cash. Paper-only observability; not a "
-            "liquidity promise and never one live mode may inherit."
-        )
-    )
-    quote_expires_at: datetime
-
-
-class WithdrawalRequest(BaseModel):
-    shares: str | None = Field(
-        default=None, description="Positive fixed-precision decimal string of shares."
-    )
-    withdraw_all: bool = Field(
-        default=False, description="Withdraw the entire share balance."
-    )
-
-
 class InvariantFindingOut(BaseModel):
     check: str
     vault_id: int | None
@@ -1150,78 +1052,7 @@ class FeeAccrualOut(BaseModel):
     replayed: bool = False
 
 
-# --- Phase 4: investor portfolio and public vault reads ---------------------
-
-
-class PortfolioVaultRowOut(BaseModel):
-    vault_id: int
-    vault_name: str
-    vault_status: str
-    vault_mode: str
-    shares: str = Field(description="Fixed-precision decimal string.")
-    share_price: str | None = Field(description="Null while NAV is unavailable.")
-    value: str | None = Field(description="Null while NAV is unavailable.")
-    nav_status: Literal["complete", "unavailable"]
-    total_deposited: str = Field(description="Fixed-precision decimal string.")
-    total_withdrawn: str = Field(description="Fixed-precision decimal string.")
-    average_entry_share_price: str = Field(description="Fixed-precision decimal string.")
-
-
-class PortfolioSummaryOut(BaseModel):
-    """Server-computed aggregates; see ``vaults/portfolio.py`` for formulas.
-
-    ``current_value``, ``profit``, ``return_fraction`` and ``unrealized_pnl``
-    are null together whenever any currently held vault is unpriced -- a
-    partial sum would understate the truth, so nothing is ever silently
-    treated as zero. ``total_deposited`` and ``realized_pnl`` need no live
-    price. All monetary fields are null when the investor has never held a
-    vault position at all.
-    """
-
-    total_deposited: str | None = Field(description="Fixed-precision decimal string.")
-    current_value: str | None = Field(description="Fixed-precision decimal string.")
-    profit: str | None = Field(description="Fixed-precision decimal string.")
-    return_fraction: str | None = Field(description="Fixed-precision decimal string.")
-    realized_pnl: str | None = Field(description="Fixed-precision decimal string.")
-    unrealized_pnl: str | None = Field(description="Fixed-precision decimal string.")
-    fees_paid_estimate: str = Field(
-        description=(
-            "Fixed-precision decimal string. Settled performance fees pro-rated by "
-            "the investor's current share balance against each accrual's "
-            "snapshotted total shares -- an estimate, exact only when that balance "
-            "is unchanged since settlement."
-        )
-    )
-    held_vault_count: int
-    unpriced_vault_count: int
-
-
-class PortfolioOut(BaseModel):
-    paper_balance: str = Field(description="Fixed-precision decimal string.")
-    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
-    vaults: list[PortfolioVaultRowOut]
-    summary: PortfolioSummaryOut
-
-
-class ActivityItemOut(BaseModel):
-    id: int
-    kind: str
-    amount: str = Field(description="Signed fixed-precision decimal string.")
-    balance_after: str = Field(description="Fixed-precision decimal string.")
-    vault_id: int | None
-    transaction_id: int | None
-    note: str
-    created_at: datetime
-
-
-class ActivityPageOut(BaseModel):
-    items: list[ActivityItemOut]
-    next_cursor: int | None
-
-
-class PortfolioVaultDetailOut(BaseModel):
-    account: PortfolioVaultRowOut
-    vault: "PublicVaultOut"
+# --- Public vault reads -----------------------------------------------------
 
 
 class PublicVaultOut(BaseModel):
@@ -1285,7 +1116,7 @@ class DeveloperEarningsSplitOut(BaseModel):
 class DeveloperEarningsOut(BaseModel):
     simulated: Literal[True] = True
     vault_id: int
-    currency: Literal["PAPER_USDC"] = "PAPER_USDC"
+    currency: Literal["USDC"] = "USDC"
     nav_available: bool
     gross_vault_profit: str | None
     high_water_mark: str
@@ -1322,7 +1153,7 @@ class ExploreAgentCardOut(BaseModel):
     ticker: str
     avatar_url: str
     developer: ExploreDeveloperOut
-    mode: Literal["paper", "shadow", "live"]
+    mode: Literal["live"]
     runtime_status: Literal["online", "stale", "offline", "none"]
     return_7d: str | None = Field(description="Fixed-precision decimal string.")
     return_30d: str | None = Field(description="Fixed-precision decimal string.")
@@ -1456,7 +1287,7 @@ class PublicAgentDetailOut(BaseModel):
 
     agent: PublicAgentRefOut
     developer: PublicDeveloperRefOut
-    mode: Literal["paper", "shadow", "live"]
+    mode: Literal["live"]
     runtime_status: Literal["online", "stale", "offline", "none"]
     vault: PublicVaultOut
     performance: VaultPerformanceOut | None = Field(
@@ -1484,6 +1315,17 @@ class PublicAgentDetailOut(BaseModel):
     performance_under_review_since: datetime | None = Field(
         description="Timestamp the agent was marked under review; null when "
         "`performance_under_review` is false."
+    )
+    lifecycle: str = Field(
+        default="DRAFT",
+        description="Backend-normalized lifecycle (DRAFT/AWAITING_ACCOUNT/"
+        "AWAITING_API_KEY/AWAITING_REGISTRATION/AWAITING_FUNDING/READY/ACTIVE/"
+        "PAUSED/HALTED/ARCHIVED/BLOCKED). Authoritative; never inferred client-side.",
+    )
+    execution_enabled: bool = Field(
+        default=False,
+        description="True only when the agent is ACTIVE and submission is enabled "
+        "(always false while mainnet submission is disabled).",
     )
 
 

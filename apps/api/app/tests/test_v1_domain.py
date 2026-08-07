@@ -17,7 +17,10 @@ from app.v1.domain import (
     ("current", "target"),
     [
         (AgentStatus.DRAFT, AgentStatus.TESTING),
-        (AgentStatus.PAPER, AgentStatus.SHADOW),
+        # paper/shadow removed: testing advances straight to restricted_live.
+        (AgentStatus.TESTING, AgentStatus.RESTRICTED_LIVE),
+        (AgentStatus.RESTRICTED_LIVE, AgentStatus.PAUSED),
+        (AgentStatus.PAUSED, AgentStatus.RESTRICTED_LIVE),
         (DeploymentStatus.PENDING, DeploymentStatus.STARTING),
         (DeploymentStatus.RUNNING, DeploymentStatus.PAUSED),
         (VaultStatus.DRAFT, VaultStatus.ACTIVE),
@@ -35,10 +38,20 @@ def test_repeating_a_state_is_idempotent():
     assert validate_transition(VaultStatus.ACTIVE, VaultStatus.ACTIVE) == VaultStatus.ACTIVE
 
 
+def test_agent_status_has_no_paper_or_shadow():
+    members = {s.value for s in AgentStatus}
+    assert "paper" not in members and "shadow" not in members
+    assert members == {"draft", "testing", "restricted_live", "paused", "failed", "archived"}
+    assert not hasattr(AgentStatus, "PAPER")
+    assert not hasattr(AgentStatus, "SHADOW")
+
+
 @pytest.mark.parametrize(
     ("current", "target"),
     [
-        (AgentStatus.ARCHIVED, AgentStatus.PAPER),
+        (AgentStatus.ARCHIVED, AgentStatus.RESTRICTED_LIVE),
+        # testing can no longer reach a (removed) paper/shadow state.
+        (AgentStatus.TESTING, AgentStatus.PAUSED),
         (DeploymentStatus.STOPPED, DeploymentStatus.RUNNING),
         (VaultStatus.CLOSED, VaultStatus.ACTIVE),
         (TradeIntentStatus.REJECTED, TradeIntentStatus.APPROVED),

@@ -1,0 +1,2 @@
+cryptography>=43
+# emergency-gateway is a minimal deployable; no venue SDK, no KMS access.

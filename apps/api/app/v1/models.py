@@ -122,10 +122,221 @@ def optional_rank_field():
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "principal_type IN ('HUMAN','SERVICE')", name="ck_users_principal_type"
+        ),
+        # A SERVICE principal is a non-human operator/service identity that can
+        # NEVER authenticate; a HUMAN must never carry the service flag. The two
+        # markers are kept coherent so a service principal can never be mistaken
+        # for (or inherit the permissions of) an authenticated end user.
+        CheckConstraint(
+            "(principal_type='HUMAN' AND is_service_principal = false)"
+            " OR (principal_type='SERVICE' AND is_service_principal = true)",
+            name="ck_users_service_principal_coherent",
+        ),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     wallet_address: str = Field(index=True, unique=True)
     display_name: str = ""
+    # Principal typing (Plan 6A). HUMAN users authenticate via EIP-191 wallet
+    # signatures; a SERVICE principal is a non-human staging operator identity
+    # that cannot log in and cannot receive frontend sessions.
+    principal_type: str = Field(default="HUMAN")
+    is_service_principal: bool = Field(default=False)
+    # Non-secret service metadata (only populated for SERVICE principals).
+    service_label: str = ""
+    service_environment: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class UserWalletBinding(SQLModel, table=True):
+    """Authoritative user↔wallet binding (Plan 5 multi-wallet identity).
+
+    One user may hold multiple ACTIVE wallet bindings. A wallet is ACTIVE for at
+    most one user (a partial-unique index makes silent reassignment impossible).
+    Adding a wallet requires an explicit, session-authenticated add-wallet flow
+    plus a fresh signature from the wallet being added; the primary wallet never
+    changes automatically; the last ACTIVE wallet cannot be removed.
+    """
+
+    __tablename__ = "user_wallet_bindings"
+    __table_args__ = (
+        # A wallet is ACTIVE for at most one user.
+        Index(
+            "uq_wallet_binding_active",
+            "wallet_address",
+            unique=True,
+            sqlite_where=text("status='ACTIVE'"),
+            postgresql_where=text("status='ACTIVE'"),
+        ),
+        # One primary per user.
+        Index(
+            "uq_wallet_binding_primary",
+            "user_id",
+            unique=True,
+            sqlite_where=text("status='ACTIVE' AND is_primary=1"),
+            postgresql_where=text("status='ACTIVE' AND is_primary"),
+        ),
+        CheckConstraint("status IN ('ACTIVE','REMOVED')", name="ck_wallet_binding_status"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    wallet_address: str = Field(index=True)
+    is_primary: bool = Field(default=False)
+    status: str = Field(default="ACTIVE", index=True)
+    binding_version: int = Field(default=1)
+    verified_at: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class AgentPrivyWallet(SQLModel, table=True):
+    """Authoritative agent↔Privy-wallet binding (Plan 6 Privy custody).
+
+    Wallets are resolved by (agent_id, environment) — NEVER by address alone.
+    At most one ACTIVE binding per agent per environment (partial-unique index).
+    Testnet and mainnet are separate Privy apps/wallets/policies, so `environment`
+    is part of every binding and a testnet binding can never satisfy a mainnet
+    lookup.
+    """
+
+    __tablename__ = "agent_privy_wallets"
+    __table_args__ = (
+        # One ACTIVE agent-scoped (USER_CONTROLLED) wallet per (agent, env). The
+        # ``agent_id IS NOT NULL`` predicate lets APPLICATION_CONTROLLED server
+        # wallets (agent_id NULL) coexist without colliding here.
+        Index(
+            "uq_agent_privy_wallet_active",
+            "agent_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status='ACTIVE' AND agent_id IS NOT NULL"),
+            postgresql_where=text("status='ACTIVE' AND agent_id IS NOT NULL"),
+        ),
+        # A given Privy wallet may be the ACTIVE owner for at most one principal
+        # per environment (a wallet cannot be attached to multiple active owners).
+        Index(
+            "uq_agent_privy_wallet_by_wallet_active",
+            "privy_wallet_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status='ACTIVE'"),
+            postgresql_where=text("status='ACTIVE'"),
+        ),
+        CheckConstraint("status IN ('ACTIVE','DISABLED')", name="ck_agent_privy_wallet_status"),
+        CheckConstraint(
+            "environment IN ('testnet','mainnet')", name="ck_agent_privy_wallet_env"
+        ),
+        CheckConstraint(
+            "authorization_model IN ('application-controlled','user-delegated')",
+            name="ck_agent_privy_wallet_authmodel",
+        ),
+        CheckConstraint(
+            "ownership_type IN ('USER_CONTROLLED','APPLICATION_CONTROLLED')",
+            name="ck_agent_privy_wallet_ownership_type",
+        ),
+        # First-class ownership invariants:
+        #  * USER_CONTROLLED  requires a real Privy user id (a delegated end-user
+        #    wallet) and is agent-scoped;
+        #  * APPLICATION_CONTROLLED (authorization-key-owned server wallet) must
+        #    NOT carry a Privy user id (there is no end user) — proving the server
+        #    wallet can never impersonate an authenticated human.
+        CheckConstraint(
+            "(ownership_type='USER_CONTROLLED' AND privy_user_id IS NOT NULL)"
+            " OR (ownership_type='APPLICATION_CONTROLLED' AND privy_user_id IS NULL)",
+            name="ck_agent_privy_wallet_ownership_coherent",
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    # NULL for an APPLICATION_CONTROLLED server wallet not yet bound to an agent.
+    agent_id: Optional[int] = Field(default=None, index=True)
+    # NULL for an APPLICATION_CONTROLLED server wallet (no delegated end user).
+    privy_user_id: Optional[str] = Field(default=None, index=True)
+    privy_wallet_id: str = Field(index=True)
+    wallet_address: str = Field(index=True)
+    chain_type: str = Field(default="ethereum")
+    environment: str = Field(index=True)  # 'testnet' | 'mainnet'
+    policy_id: str
+    authorization_model: str = Field(default="application-controlled")
+    # First-class ownership dimension.
+    ownership_type: str = Field(default="USER_CONTROLLED")
+    # Non-secret fingerprint of the controlling Privy authorization key (only set
+    # for APPLICATION_CONTROLLED). Never a private key or credential value.
+    authorization_key_fingerprint: Optional[str] = Field(default=None)
+    status: str = Field(default="ACTIVE", index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    disabled_at: Optional[datetime] = Field(default=None)
+
+
+class LighterApiKeyBinding(SQLModel, table=True):
+    """Authoritative agent↔Lighter-API-key binding (Plan 6 split custody).
+
+    Corrected custody model: Privy custodies the L1 owner wallet; a SEPARATE
+    Lighter-native API key (held ONLY in the isolated signer service) signs
+    orders. This table stores **public metadata only** — never a private key or
+    an encrypted key blob. Bindings are resolved by (agent_id, environment) and
+    (environment, account, api_key_index); NEVER by public key alone. A testnet
+    binding can never satisfy a lookup in another environment.
+    """
+
+    __tablename__ = "lighter_api_key_bindings"
+    __table_args__ = (
+        # Exactly one API key per (environment, account, subaccount, key index).
+        Index(
+            "uq_lighter_apikey_slot",
+            "environment",
+            "lighter_account_index",
+            "lighter_subaccount_index",
+            "api_key_index",
+            unique=True,
+        ),
+        # At most one ACTIVE binding per agent per environment (rotation uses the
+        # ROTATING state so a new ACTIVE key never collides with an old one).
+        Index(
+            "uq_lighter_apikey_active_agent",
+            "agent_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status='ACTIVE'"),
+            postgresql_where=text("status='ACTIVE'"),
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_REGISTRATION','ACTIVE','DISABLED','ROTATING','REVOKED','ERROR')",
+            name="ck_lighter_apikey_status",
+        ),
+        CheckConstraint(
+            "registration_status IN ('UNREGISTERED','PENDING','REGISTERED','FAILED','REVOKED')",
+            name="ck_lighter_apikey_regstatus",
+        ),
+        CheckConstraint(
+            "environment IN ('testnet','mainnet')", name="ck_lighter_apikey_env"
+        ),
+        CheckConstraint("api_key_index >= 0", name="ck_lighter_apikey_index_nonneg"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: Optional[int] = Field(default=None, foreign_key="users.id", index=True)
+    agent_id: int = Field(index=True)
+    environment: str = Field(index=True)  # 'testnet' | 'mainnet'
+    lighter_account_index: int = Field(sa_column=Column(BigInteger, nullable=False, index=True))
+    lighter_subaccount_index: int = Field(default=0)
+    api_key_index: int = Field()
+    # Public metadata only — NO private key, NO encrypted key blob here.
+    public_key: str
+    public_key_fingerprint: str = Field(index=True)
+    signer_service_id: str = Field(index=True)
+    registration_status: str = Field(default="UNREGISTERED")
+    status: str = Field(default="PENDING_REGISTRATION", index=True)
+    registered_at: Optional[datetime] = Field(default=None)
+    last_verified_at: Optional[datetime] = Field(default=None)
+    rotated_at: Optional[datetime] = Field(default=None)
+    revoked_at: Optional[datetime] = Field(default=None)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -151,6 +362,9 @@ class AgentVersion(SQLModel, table=True):
     source_repository: str = ""
     changelog: str = ""
     created_by: Optional[int] = Field(default=None, foreign_key="users.id")
+    # SHA-256 of the canonical strategy content, populated for live agents so
+    # a user approval can be bound to the exact version bytes it approved.
+    content_hash: str = Field(default="", index=True)
     created_at: datetime = Field(default_factory=utcnow)
     activated_at: Optional[datetime] = None
     retired_at: Optional[datetime] = None
@@ -165,7 +379,7 @@ class Runtime(SQLModel, table=True):
     name: str
     protocol_version: str = "1.0"
     endpoint_url: str = ""
-    environment: str = "paper"
+    environment: str = "restricted_live"
     status: str = "registered"
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
@@ -176,7 +390,9 @@ class AgentApiKey(SQLModel, table=True):
     __table_args__ = (
         Index("ix_agent_api_key_prefix", "key_prefix", unique=True),
         Index("uq_agent_api_key_replaced_key_id", "replaced_key_id", unique=True),
-        CheckConstraint("environment IN ('paper','shadow','restricted_live')", name="ck_agent_api_key_environment"),
+        # Live-testnet is the only environment an active credential may carry.
+        # A legacy paper/shadow key may survive only once it is revoked (frozen).
+        CheckConstraint("environment = 'restricted_live' OR revoked_at IS NOT NULL", name="ck_agent_api_key_environment"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -185,7 +401,7 @@ class AgentApiKey(SQLModel, table=True):
     key_prefix: str
     key_hash: str = Field(index=True, unique=True)
     scopes: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    environment: str = "paper"
+    environment: str = "restricted_live"
     digest_algorithm: str = "sha256_legacy"
     pepper_version: int | None = None
     credential_schema_version: int = 1
@@ -283,16 +499,28 @@ class Vault(SQLModel, table=True):
         CheckConstraint("total_shares >= 0", name="ck_vault_total_shares_nonnegative"),
         CheckConstraint("performance_fee_bps >= 0 AND performance_fee_bps <= 10000", name="ck_vault_performance_fee_bps"),
         CheckConstraint("protocol_fee_share_bps >= 0 AND protocol_fee_share_bps <= 10000", name="ck_vault_protocol_fee_share_bps"),
-        CheckConstraint("mode IN ('paper','shadow','restricted_live')", name="ck_vault_mode"),
+        # Live-testnet is the ONLY mode an active vault may carry. Paper and
+        # shadow are removed from the accepted vocabulary: a vault is either the
+        # real ``restricted_live`` testnet mode or an ``archived`` legacy row
+        # that can never activate (see the ``archived`` marker below and the
+        # ``v1_vault_live_mode`` migration). Widening this back to a simulated
+        # mode *is* reintroducing paper trading; the name says so.
+        CheckConstraint("mode = 'restricted_live' OR archived", name="ck_vault_mode"),
         CheckConstraint("status IN ('draft','active','paused','closing','closed')", name="ck_vault_status"),
+        # An archived (legacy paper/shadow) vault is disabled forever: it can
+        # carry a legacy mode value but must never be active.
+        CheckConstraint("NOT archived OR status <> 'active'", name="ck_vault_archived_never_active"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id")
     name: str
     base_asset: str = "USDC"
-    mode: str = "paper"
+    mode: str = "restricted_live"
     status: str = Field(default="draft", index=True)
+    # Disabled/archived legacy marker. A True value freezes the row: it may
+    # retain a legacy paper/shadow ``mode`` for history but can never activate.
+    archived: bool = Field(default=False, index=True)
     capacity: Decimal = decimal_field("0")
     minimum_deposit: Decimal = decimal_field("0")
     maximum_deposit_per_user: Decimal = decimal_field("0")
@@ -452,11 +680,12 @@ class Order(SQLModel, table=True):
         Index("ix_order_vault_status", "vault_id", "status"),
         Index("ix_order_pending_expiry", "status", "expires_at"),
         CheckConstraint("status IN ('pending','submitted','partially_filled','filled','cancelled','rejected','failed','expired')", name="ck_order_status"),
-        # The sole database-level "no real order" guarantee. Widening this
-        # constraint *is* deleting the gate; the name is meant to say so out
-        # loud in whatever diff proposes it.
-        CheckConstraint("execution_mode IN ('paper','shadow')", name="ck_order_execution_mode_simulated"),
-        CheckConstraint("execution_mode <> 'shadow' OR venue <> ''", name="ck_order_shadow_names_its_venue"),
+        # Live-testnet is the only accepted execution mode. The simulated
+        # ``paper``/``shadow`` modes were removed from the accepted vocabulary;
+        # a legacy order row may retain its historical mode only when it is
+        # ``archived`` (frozen, inert). Widening this back to a simulated mode
+        # *is* reintroducing paper execution; the name says so.
+        CheckConstraint("execution_mode = 'restricted_live' OR archived", name="ck_order_execution_mode_simulated"),
         CheckConstraint("side IN ('long','short')", name="ck_order_side"),
         CheckConstraint("action IN ('open','increase','reduce','close')", name="ck_order_action"),
         CheckConstraint("time_in_force IN ('gtc','ioc','fok')", name="ck_order_time_in_force"),
@@ -466,13 +695,15 @@ class Order(SQLModel, table=True):
     trade_intent_id: int = Field(foreign_key="trade_intents.id", index=True)
     vault_id: int = Field(foreign_key="vaults.id", index=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
-    # How the order executed. Constrained to simulated modes; this is the sole
-    # database-level "no real order" guarantee.
-    execution_mode: str = "paper"
+    # How the order executed. Constrained to the live-testnet mode; this is the
+    # sole database-level execution-mode gate.
+    execution_mode: str = "restricted_live"
+    # Disabled/archived legacy marker for a frozen paper/shadow order row.
+    archived: bool = Field(default=False, index=True)
     # Which market's book priced this order. '' when Purp's normalized cache
-    # priced it with no single upstream venue. Deliberately unconstrained: a
-    # shadow order must be able to record the real venue it shadows, and adding
-    # a market must never require touching the safety constraint above.
+    # priced it with no single upstream venue. Deliberately unconstrained:
+    # adding a market must never require touching the execution-mode constraint
+    # above.
     venue: str = ""
     venue_order_id: str = ""
     client_order_id: str = ""
@@ -733,54 +964,11 @@ class FeeAccrual(SQLModel, table=True):
     settled_at: Optional[datetime] = None
 
 
-class PaperBalance(SQLModel, table=True):
-    """Cached materialization of one user's paper USDC ledger.
-
-    The ``paper_balance_entries`` ledger is authoritative; this row is only
-    ever written in the same transaction that appends an entry.
-    """
-
-    __tablename__ = "paper_balances"
-    __table_args__ = (
-        Index("uq_paper_balance_user", "user_id", unique=True),
-        CheckConstraint("balance >= 0", name="ck_paper_balance_nonnegative"),
-    )
-
-    id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="users.id")
-    balance: Decimal = decimal_field("0")
-    created_at: datetime = Field(default_factory=utcnow)
-    updated_at: datetime = Field(default_factory=utcnow)
-
-
-class PaperBalanceEntry(SQLModel, table=True):
-    __tablename__ = "paper_balance_entries"
-    __table_args__ = (
-        Index("ix_paper_balance_entry_user_created", "user_id", "created_at"),
-        Index(
-            "uq_paper_balance_entry_idempotency",
-            "user_id",
-            "entry_type",
-            "idempotency_key",
-            unique=True,
-        ),
-        CheckConstraint(
-            "entry_type IN ('initial_grant','admin_grant','deposit_debit',"
-            "'withdrawal_credit','adjustment')",
-            name="ck_paper_balance_entry_type",
-        ),
-    )
-
-    id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="users.id", index=True)
-    entry_type: str
-    amount: Decimal = decimal_field("0")  # signed
-    balance_after: Decimal = decimal_field("0")
-    reference_type: str = ""
-    reference_id: Optional[int] = None
-    idempotency_key: str
-    note: str = ""
-    created_at: datetime = Field(default_factory=utcnow)
+# NOTE: the frozen paper-balance investor ORM models were relocated OUT of the
+# active application metadata to ``alembic/_legacy_models.py`` when the
+# paper-balance investor runtime was removed. Their underlying tables are
+# retained (inert, for audit) but no active route/service/job/model references
+# them; the definitions live only in the migration-only legacy module.
 
 
 class ReconciliationAlert(SQLModel, table=True):
@@ -847,7 +1035,7 @@ class VaultMarketplaceMetrics(SQLModel, table=True):
 
     vault_id: int = Field(foreign_key="vaults.id", primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id")
-    mode: str = "paper"
+    mode: str = "restricted_live"
     runtime_status: str = "none"
     share_price: Optional[Decimal] = optional_decimal_field()
     aum: Optional[Decimal] = optional_decimal_field()

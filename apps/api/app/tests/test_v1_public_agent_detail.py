@@ -103,7 +103,7 @@ def _make_agent(
     name,
     ticker,
     owner_address,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
     owner_user_id=None,
@@ -132,7 +132,7 @@ def _make_vault(session, agent, *, cash, shares, capacity="0") -> Vault:
     vault = Vault(
         agent_id=agent.id,
         name=f"{agent.name} Vault",
-        mode="paper",
+        mode="restricted_live",
         status="active",
         capacity=q(Decimal(capacity)),
         cash_balance=q(Decimal(cash)),
@@ -186,7 +186,7 @@ def _deployment(session, agent, *, status, last_heartbeat_at=None) -> AgentDeplo
     row = AgentDeployment(
         agent_id=agent.id,
         agent_version_id=version.id,
-        mode="paper",
+        mode="restricted_live",
         status=status,
         spec_hash=f"spec-{next(_counter)}",
         owner_address=agent.owner_address,
@@ -268,7 +268,7 @@ def test_published_agent_full_projection(client, published_world):
     assert body["agent"]["ticker"] == "ALPH"
     assert body["agent"]["strategy_category"] == "momentum"
     assert body["developer"] == {"id": body["developer"]["id"], "display_name": "Alpha Team"}
-    assert body["mode"] == "paper"
+    assert body["mode"] == "live"
     assert body["runtime_status"] == "online"
     assert body["vault"]["id"] == vault_id
     assert body["close_only"] is False
@@ -459,3 +459,16 @@ def test_detail_render_query_count_is_bounded(client, published_world, engine):
             response = client.get(f"/v1/public/agents/{agent_id}")
     assert response.status_code == 200
     assert counter.total <= 15, counter.statements
+
+
+def test_detail_exposes_backend_normalized_lifecycle(client, published_world):
+    """Plan 7 Phase 2: the public detail carries the backend-normalized lifecycle
+    (never inferred client-side) and execution stays disabled."""
+    agent_id, _vault_id = published_world
+    body = client.get(f"/v1/public/agents/{agent_id}").json()
+    assert "lifecycle" in body
+    assert body["lifecycle"] in {
+        "DRAFT", "AWAITING_ACCOUNT", "AWAITING_API_KEY", "AWAITING_REGISTRATION",
+        "AWAITING_FUNDING", "READY", "ACTIVE", "PAUSED", "HALTED", "ARCHIVED", "BLOCKED",
+    }
+    assert body["execution_enabled"] is False

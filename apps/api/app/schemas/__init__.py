@@ -367,7 +367,7 @@ class AgentPlanResponse(BaseModel):
     execution: dict
 
 
-# ---- Phase 2: wallet intelligence and paper vaults -------------------------
+# ---- Phase 2: wallet intelligence (paper-vault schemas were removed) -------
 
 
 class WalletPositionObservation(BaseModel):
@@ -428,136 +428,17 @@ class CohortCreateRequest(BaseModel):
     min_observations: int = Field(default=24, ge=2)
 
 
-class PaperVaultCreateRequest(BaseModel):
-    slug: str
-    name: str
-    coin: str
-    cohort_id: int
-    entry_threshold: float = Field(default=0.12, ge=0, le=1)
-    exit_threshold: float = Field(default=0.08, ge=0, le=1)
-    min_effective_voices: float = Field(default=3.0, ge=1)
+# The wallet-cohort paper-vault schemas were removed with the agent paper-vault
+# runtime and are never reintroduced; no active route creates, ticks or lists a
+# paper vault, and no removed paper-vault surface synthesizes state.
 
 
-class PaperVaultTickRequest(BaseModel):
-    price: float = Field(gt=0)
-    observed_at: Optional[datetime] = None
-
-
-class PaperVaultOut(BaseModel):
-    id: int
-    slug: str
-    name: str
-    coin: str
-    cohort_id: int
-    created_at: datetime
-    latest: Optional[dict] = None
-
-
-# ---- Phase 3: guarded execution -------------------------------------------
-
-
-class TradingAccountCreateRequest(BaseModel):
-    name: str
-    venue_slug: str = "hyperliquid"
-    owner_address: str
-    agent_address: str = ""
-    key_ref: str
-    venue_account_index: Optional[int] = Field(default=None, ge=0)
-    venue_api_key_index: Optional[int] = Field(default=None, ge=0, le=254)
-    max_notional_usd: float = Field(gt=0)
-    max_leverage: float = Field(default=3.0, ge=1, le=100)
-    max_daily_loss_usd: float = Field(gt=0)
-    builder_address: str = ""
-    builder_fee_tenths_bps: int = Field(default=0, ge=0, le=1000)
-    integrator_account_index: Optional[int] = Field(default=None, ge=0)
-    integrator_taker_fee: int = Field(default=0, ge=0, le=255)
-    integrator_maker_fee: int = Field(default=0, ge=0, le=255)
-
-
-class TradingAccountOut(BaseModel):
-    id: int
-    name: str
-    venue_slug: str
-    owner_address: str
-    agent_address: str
-    key_ref: str
-    venue_account_index: Optional[int]
-    venue_api_key_index: Optional[int]
-    status: str
-    kill_switch: bool
-    max_notional_usd: float
-    max_leverage: float
-    max_daily_loss_usd: float
-    builder_address: str
-    builder_fee_tenths_bps: int
-    integrator_account_index: Optional[int]
-    integrator_taker_fee: int
-    integrator_maker_fee: int
-    live_execution_enabled: bool
-
-
-class ExecutePlanRequest(BaseModel):
-    idempotency_key: str = Field(min_length=8, max_length=128)
-    market_id: str
-    policy: AgentPlanRequest
-    reduce_only: bool = False
-
-
-class ExecutionIntentOut(BaseModel):
-    id: int
-    account_id: int
-    idempotency_key: str
-    plan_id: str
-    market_id: str
-    coin: str
-    side: str
-    notional_usd: float
-    base_size: Optional[float]
-    limit_price: Optional[float]
-    leverage: float
-    reduce_only: bool
-    status: str
-    venue_order_id: str
-    filled_size: float
-    average_fill_price: Optional[float]
-    fees_usd: float
-    last_synced_at: Optional[datetime]
-    error: str
-    created_at: datetime
-
-
-class ExecutionFillOut(BaseModel):
-    id: int
-    intent_id: int
-    account_id: int
-    venue_fill_id: str
-    venue_order_id: str
-    coin: str
-    side: str
-    size: float
-    price: float
-    fee_usd: float
-    realized_pnl_usd: float
-    timestamp: datetime
-
-
-class KillSwitchRequest(BaseModel):
-    enabled: bool
-
-
-class ReconciliationOut(BaseModel):
-    id: int
-    account_id: int
-    timestamp: datetime
-    account_value_usd: float
-    total_notional_usd: float
-    position_count: int
-    drift_status: str
-    details: dict
+# ---- Phase 3 guarded execution schemas removed with System B (Plan 2) ----
 
 
 class AuthNonceRequest(BaseModel):
     address: str
+    action: str = "sign-in"
 
 
 class AuthNonceOut(BaseModel):
@@ -570,6 +451,7 @@ class AuthVerifyRequest(BaseModel):
     address: str
     nonce: str
     signature: str
+    action: str = "sign-in"
 
 
 class PrivyExchangeRequest(BaseModel):
@@ -591,6 +473,16 @@ class AuthMeOut(BaseModel):
     expires_at: datetime
 
 
+class PrivyExchangeRequest(BaseModel):
+    """Body for ``POST /auth/privy/exchange`` (Plan 6A hybrid login). The Privy
+    access + identity tokens travel in the ``Authorization`` and ``privy-id-token``
+    headers, NOT in the body."""
+
+    address: str
+    nonce: str
+    signature: str
+
+
 # ---- Phase 4: marketplace --------------------------------------------------
 
 
@@ -598,8 +490,7 @@ class StrategyListingCreateRequest(BaseModel):
     slug: str
     name: str
     description: str = ""
-    paper_vault_id: int
-    status: str = "paper"
+    status: str = "restricted_live"
     risk_tier: str = "balanced"
     management_fee_bps_annual: float = Field(default=0, ge=0)
     performance_fee_bps: float = Field(default=1000, ge=0, le=10000)

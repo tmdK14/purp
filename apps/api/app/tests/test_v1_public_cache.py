@@ -7,10 +7,11 @@ Three guarantees, each with its own test:
    list, so a future public GET without the header fails this test -- sends
    back ``Cache-Control: public, max-age=30, stale-while-revalidate=60`` and
    ``Vary: Accept-Encoding`` on a successful (200) response.
-2. The authenticated Phase 4 investor endpoint ``GET /v1/portfolio`` still
-   carries its own, unrelated ``private, no-store`` header -- proving this
-   task's router-level dependency on ``public_router`` never touched
-   ``v1_investor_routes.router``.
+2. An authenticated, non-public route (``GET /auth/me``) never inherits the
+   public ``max-age`` cache header -- proving this task's router-level
+   dependency on ``public_router`` is scoped to public routes only. (The former
+   ``GET /v1/portfolio`` investor read was removed with the paper-balance
+   investor runtime.)
 3. A public 404 (nonexistent agent id) is *not* cached -- see
    ``app/v1/public_cache.py``'s module docstring for why: the FastAPI
    dependency that sets the header runs before the endpoint raises, but the
@@ -32,16 +33,30 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.database import get_session
 from app.main import app
-from app.models import StrategyAgent
+from app.models import StrategyAgent, UserSession
+from app.services.auth import _hash
 from app.v1.models import User, Vault
 from app.v1.money import q
 from app.v1.public_routes import public_router
 
-from app.tests.test_phase4_deposits import auth, world  # noqa: F401
 from app.tests.test_v1_public_explore import (  # noqa: F401
     client as explore_client,
     seeded_marketplace,
 )
+
+
+# Plan 1 archived the paper deposit path; the former ``world`` fixture imported
+# from ``test_phase4_deposits`` set the removed ``paper_deposits_enabled`` flag
+# and can no longer be collected. This test only needs an authenticated investor
+# to read ``GET /v1/portfolio``, so it uses a self-contained fixture here.
+_PORTFOLIO_INVESTOR = "0x" + "b2" * 20
+_PORTFOLIO_TOKEN = "cache-portfolio-token"
+
+
+def auth(extra: dict | None = None) -> dict:
+    headers = {"Authorization": f"Bearer {_PORTFOLIO_TOKEN}"}
+    headers.update(extra or {})
+    return headers
 
 
 FIXED_NOW = datetime(2026, 7, 24, 12, 0, tzinfo=timezone.utc)
@@ -100,7 +115,7 @@ def eligible_agent(engine) -> dict:
             name=f"Cache Agent {n}",
             slug=f"cache-agent-{n}",
             ticker="CACH",
-            status="paper",
+            status="restricted_live",
             visibility="public",
             published_at=FIXED_NOW - timedelta(days=10),
             created_at=FIXED_NOW - timedelta(days=10),
@@ -111,7 +126,7 @@ def eligible_agent(engine) -> dict:
         vault = Vault(
             agent_id=agent.id,
             name=f"{agent.name} Vault",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             capacity=q(Decimal("0")),
             cash_balance=q(Decimal("1000")),
@@ -172,16 +187,44 @@ def test_enumeration_covers_every_known_public_path():
     }
 
 
-# --- 2. authenticated /v1/portfolio keeps its own no-store header ----------
+# --- 2. an authenticated non-public route is never public-cached ------------
 
 
-def test_portfolio_still_no_store(world):
-    """Untouched by this task: ``v1_investor_routes.router`` is a separate
-    router from ``public_router``, so the new router-level dependency never
-    reaches it."""
-    response = world.get("/v1/portfolio", headers=auth())
+@pytest.fixture()
+def portfolio_client(engine):
+    """An authenticated wallet with an active session, enough to read the
+    authenticated ``GET /auth/me`` route (the former ``GET /v1/portfolio``
+    investor read was removed with the paper-balance investor runtime)."""
+    with Session(engine) as session:
+        session.add(User(wallet_address=_PORTFOLIO_INVESTOR))
+        session.add(
+            UserSession(
+                address=_PORTFOLIO_INVESTOR,
+                token_hash=_hash(_PORTFOLIO_TOKEN),
+                scopes="account:read,account:trade",
+                expires_at=datetime.now(timezone.utc) + timedelta(days=365),
+            )
+        )
+        session.commit()
+
+    def override():
+        with Session(engine) as inner:
+            yield inner
+
+    app.dependency_overrides[get_session] = override
+    value = TestClient(app)
+    value.engine = engine
+    yield value
+    app.dependency_overrides.clear()
+
+
+def test_authenticated_route_is_not_public_cached(portfolio_client):
+    """The public cache-control dependency is attached to ``public_router``
+    only, so an authenticated non-public route (here ``GET /auth/me``) never
+    inherits the public ``max-age`` cache header."""
+    response = portfolio_client.get("/auth/me", headers=auth())
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers.get("cache-control") != EXPECTED_CACHE_CONTROL
 
 
 # --- 3. a public 404 is not cached ------------------------------------------

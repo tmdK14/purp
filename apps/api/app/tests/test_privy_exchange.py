@@ -132,6 +132,22 @@ def test_first_login_binds_and_mints(make_token, db):
     assert "auth.privy.login" in _audit_actions(db)
 
 
+def test_login_does_not_dual_write_plan7_identity_table(make_token, db):
+    """Reconciliation invariant (main Privy is authoritative): a normal login
+    writes ONLY ``privy_identities`` (main). Plan 7's ``privy_auth_identities``
+    is retained as an INERT compatibility table and must NEVER receive a runtime
+    binding — there is exactly ONE active identity mapping, never a dual-write."""
+    from app.models import PrivyAuthIdentity
+
+    w = Account.create()
+    nonce, sig = _issue_and_sign(db, w)
+    access, identity = _tokens(make_token, w)
+    token, _ = _call(db, w, nonce, sig, access, identity)
+    assert token  # login succeeded
+    assert len(db.exec(select(PrivyIdentity)).all()) == 1  # active table written
+    assert len(db.exec(select(PrivyAuthIdentity)).all()) == 0  # inert table untouched
+
+
 def test_second_login_same_wallet_updates_and_mints(make_token, db):
     w = Account.create()
     sessions = 0

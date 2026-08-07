@@ -140,7 +140,7 @@ def test_public_marketplace_p95_under_budget(client, timing_marketplace):
         "/v1/explore/agents?sort=newest&limit=24",
         "/v1/explore/agents?sort=risk_adjusted&limit=24",
         "/v1/explore/agents?limit=10",
-        "/v1/explore/agents?limit=10&mode=paper",
+        "/v1/explore/agents?limit=10&mode=live",
         "/v1/explore/agents?limit=10&market=BTC-PERP",
         "/v1/explore/agents?limit=10&strategy=momentum",
         "/v1/explore/agents?limit=10&deposits_open=true",

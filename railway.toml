@@ -1,0 +1,11 @@
+# Repo-root Railway config for the staging purp API + worker (Plan 6 monorepo fix).
+# Used only by services whose Root Directory is "/" (staging purp + purp-worker).
+# Builds Dockerfile.api from the REPO ROOT context so the shared package
+# packages/purp_trading_core is available (see Dockerfile.api).
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.api"
+
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

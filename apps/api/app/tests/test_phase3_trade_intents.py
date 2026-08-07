@@ -93,7 +93,7 @@ def _seed(engine) -> dict:
             owner_user_id=user.id,
             name="Phase 3 Cat",
             slug="phase3-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -107,7 +107,7 @@ def _seed(engine) -> dict:
             agent_id=agent.id,
             name="Phase 3 Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("100000"),
             cash_balance=Decimal("100000"),
@@ -130,8 +130,8 @@ def _seed(engine) -> dict:
             spec_hash="phase3-spec",
             owner_address=OWNER,
             idempotency_key="phase3-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -162,7 +162,7 @@ def _seed(engine) -> dict:
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -216,273 +216,45 @@ def client(monkeypatch):
 # --- approval -------------------------------------------------------------
 
 
-def test_approved_intent_returns_an_order_id_and_executes(client):
+def test_risk_increasing_intent_is_refused_execution_disabled(client):
+    """Plan 1 (live-trading program): forward simulation was removed and no live
+    adapter is enabled, so a risk-increasing (open/increase) intent is refused
+    with ``EXECUTION_DISABLED`` before the risk engine or the durable claim ever
+    runs. Nothing is written: no intent, no decision, no order, no claim.
+
+    This is the canonical successor to the old "an approved intent executes"
+    test — the safe non-trading state of the endpoint.
+    """
     response = client.post(
         "/v1/runtime/trade-intents",
         headers=client.runtime_headers("approve-1"),
         json=_intent(),
     )
 
-    assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["risk_decision"]["decision"] == "approved"
-    assert body["risk_decision"]["reason_code"] == ""
-    assert body["order_id"] is not None
-    assert body["status"] in {"ordered", "completed"}
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "EXECUTION_DISABLED"
     with Session(client.engine) as session:
-        order = session.exec(select(Order)).one()
-        assert order.id == body["order_id"]
-        assert order.execution_mode == "paper"
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.decision == "approved"
-        claim = session.exec(select(IdempotencyRecord)).one()
-        assert claim.status == "completed"
-        assert claim.response_status == 201
-
-
-def test_approved_intent_emits_the_execution_event_chain(client):
-    client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("approve-events"),
-        json=_intent(),
-    )
-    with Session(client.engine) as session:
-        types = {
-            row.event_type for row in session.exec(select(RuntimeEvent)).all()
-        }
-    assert "runtime.intent.received" in types
-    assert "runtime.risk.approved" in types
-    assert "runtime.order.submitted" in types
-    assert types & {"runtime.order.fill", "runtime.order.partial_fill"}
-    assert types & {"runtime.position.opened", "runtime.position.changed"}
-
-
-# --- rejection ------------------------------------------------------------
-
-
-def test_rejected_intent_returns_stable_code_with_limit_and_requested(client):
-    with Session(client.engine) as session:
-        limits = session.get(VaultRiskLimits, client.seeded["vault_id"])
-        limits.max_order_notional = Decimal("50")
-        session.add(limits)
-        session.commit()
-
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("reject-1"),
-        json=_intent(notional_usd="100"),
-    )
-
-    assert response.status_code == 422, response.text
-    body = response.json()
-    assert body["code"] == "RISK_REJECTED"
-    details = body["details"]
-    assert details["reason_code"] == "MAX_ORDER_EXCEEDED"
-    assert details["limit_value"] == "50.000000000000000000"
-    assert details["requested_value"] == "100.000000000000000000"
-
-
-def test_rejected_intent_is_durable_with_its_decision(client):
-    with Session(client.engine) as session:
-        limits = session.get(VaultRiskLimits, client.seeded["vault_id"])
-        limits.max_order_notional = Decimal("50")
-        session.add(limits)
-        session.commit()
-
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("reject-durable"),
-        json=_intent(notional_usd="100"),
-    )
-    assert response.status_code == 422
-
-    with Session(client.engine) as session:
-        intent = session.exec(select(TradeIntent)).one()
-        assert intent.status == "rejected"
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.decision == "rejected"
-        assert decision.reason_code == "MAX_ORDER_EXCEEDED"
-        assert decision.trade_intent_id == intent.id
-        claim = session.exec(select(IdempotencyRecord)).one()
-        assert claim.status == "completed"
-        assert claim.response_status == 422
-        # A rejection is a recorded fact, not a failed execution: no order.
+        assert session.exec(select(TradeIntent)).all() == []
+        assert session.exec(select(RiskDecision)).all() == []
         assert session.exec(select(Order)).all() == []
-        assert session.exec(select(RuntimeEvent).where(
-            RuntimeEvent.event_type == "runtime.risk.rejected"
-        )).all()
+        assert session.exec(select(IdempotencyRecord)).all() == []
+        assert session.exec(select(RuntimeEvent)).all() == []
 
 
-def test_daily_loss_rejection_flips_the_vault_close_only(client):
-    from app.v1.models import NavSnapshot, VaultRiskState
-
-    with Session(client.engine) as session:
-        vault_id = client.seeded["vault_id"]
-        limits = session.get(VaultRiskLimits, vault_id)
-        limits.max_daily_loss_pct = Decimal("0.10")
-        session.add(limits)
-        # Anchor the day at a higher NAV and record a loss beyond the cap.
-        state = VaultRiskState(
-            vault_id=vault_id, day_start_nav=Decimal("100000"), peak_nav=Decimal("100000")
-        )
-        session.add(state)
-        vault = session.get(Vault, vault_id)
-        vault.net_asset_value = Decimal("50000")
-        vault.cash_balance = Decimal("50000")
-        session.add(vault)
-        session.add(
-            NavSnapshot(
-                vault_id=vault_id,
-                timestamp=datetime.now(timezone.utc),
-                net_assets=Decimal("50000"),
-                cash_balance=Decimal("50000"),
-            )
-        )
-        session.commit()
-
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("daily-loss"),
-        json=_intent(notional_usd="100"),
-    )
-    assert response.status_code == 422
-    assert response.json()["details"]["reason_code"] == "DAILY_LOSS_LIMIT"
-
-    with Session(client.engine) as session:
-        state = session.get(VaultRiskState, client.seeded["vault_id"])
-        assert state.close_only is True
-        assert state.close_only_reason == "daily_loss"
-
-
-def test_disconnected_close_only_maps_rejection_to_runtime_disconnected(client):
-    """A close-only vault whose reason is ``disconnected`` rejects a risk-
-    increasing intent as ``RUNTIME_DISCONNECTED``, not the bare ``CLOSE_ONLY_MODE``
-    rule 25 produces. The reserved code lives only on the mutable state row, so
-    ``_map_reserved_codes`` re-labels it post-evaluation; drop that map and this
-    test sees ``CLOSE_ONLY_MODE`` instead.
-    """
-    from app.v1.models import VaultRiskState
-
-    with Session(client.engine) as session:
-        vault_id = client.seeded["vault_id"]
-        # Anchor the NAV so neither daily-loss nor drawdown fires first; the only
-        # rule that should reject is rule 25 (close-only), which is then relabelled.
-        session.add(
-            VaultRiskState(
-                vault_id=vault_id,
-                close_only=True,
-                close_only_reason="disconnected",
-                day_start_nav=Decimal("100000"),
-                peak_nav=Decimal("100000"),
-            )
-        )
-        session.commit()
-
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("disconnected-1"),
-        json=_intent(notional_usd="100"),
-    )
-
-    assert response.status_code == 422, response.text
-    body = response.json()
-    assert body["code"] == "RISK_REJECTED"
-    assert body["details"]["reason_code"] == "RUNTIME_DISCONNECTED"
-    with Session(client.engine) as session:
-        # The rejection is durable and carries the reserved code, not the raw one.
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.reason_code == "RUNTIME_DISCONNECTED"
-        assert session.exec(select(Order)).all() == []
-
-
-# --- idempotency ----------------------------------------------------------
-
-
-def test_replayed_key_executes_exactly_once(client):
-    headers = client.runtime_headers("replay-1")
-    first = client.post("/v1/runtime/trade-intents", headers=headers, json=_intent())
-    replay = client.post("/v1/runtime/trade-intents", headers=headers, json=_intent())
-
-    assert first.status_code == 201
-    assert replay.status_code == 409
-    assert replay.json()["code"] == "IDEMPOTENCY_REPLAY"
-    with Session(client.engine) as session:
-        assert len(session.exec(select(TradeIntent)).all()) == 1
-        assert len(session.exec(select(Order)).all()) == 1
-        assert len(session.exec(select(IdempotencyRecord)).all()) == 1
-
-
-def test_same_key_different_payload_is_a_conflict(client):
-    headers = client.runtime_headers("conflict-1")
-    assert client.post(
-        "/v1/runtime/trade-intents", headers=headers, json=_intent()
-    ).status_code == 201
-    conflict = client.post(
-        "/v1/runtime/trade-intents", headers=headers, json=_intent(side="short")
-    )
-    assert conflict.status_code == 409
-    assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
-
-
-def test_simultaneous_duplicates_create_exactly_one_order(tmp_path, monkeypatch):
-    from app.v1.runtime_auth import RuntimePrincipal
-    from app.v1.errors import V1Error
-    from app.v1.schemas import TradeIntentRequest
-    from app.v1 import trade_intents
-
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'phase3-intent-race.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
-    SQLModel.metadata.create_all(engine)
-    monkeypatch.setattr(settings, "agent_key_pepper", "phase3-pepper")
-    monkeypatch.setattr(settings, "agent_key_pepper_version", 12)
-    monkeypatch.setattr(settings, "agent_key_previous_peppers_json", "{}")
-    monkeypatch.setattr(queries, "_cache", {"rows": None, "built_at": 0.0})
-    seeded = _seed(engine)
-
-    principal = RuntimePrincipal(
-        credential_id=seeded["credential_id"],
-        key_prefix="abcdefghijk",
-        agent_id=seeded["agent_id"],
-        deployment_id=seeded["deployment_id"],
-        environment="paper",
-        scopes=frozenset(SCOPES),
-        agent_version_id=seeded["version_id"],
-        agent_version_number=1,
-        protocol_version="3.0",
-        sdk_version="0.3.0",
-        runtime_version="phase3-intents-test/1.0",
-    )
-    request = TradeIntentRequest(**_intent())
-    start = Barrier(2)
-
-    def write_once(_index):
-        with Session(engine) as session:
-            start.wait(timeout=10)
-            try:
-                out = trade_intents.submit_trade_intent(
-                    session, principal, request, "race-key", request_id="req-race"
-                )
-                return out.status
-            except V1Error as error:
-                return error.code.value
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        outcomes = list(executor.map(write_once, range(2)))
-
-    wins = [o for o in outcomes if o in {"ordered", "completed"}]
-    losers = [o for o in outcomes if o not in {"ordered", "completed"}]
-    assert len(wins) == 1, outcomes
-    assert losers and all(
-        code in {"IDEMPOTENCY_REPLAY", "IDEMPOTENCY_CONFLICT"} for code in losers
-    ), outcomes
-    with Session(engine) as session:
-        assert len(session.exec(select(TradeIntent)).all()) == 1
-        assert len(session.exec(select(Order)).all()) == 1
-        claims = session.exec(select(IdempotencyRecord)).all()
-        assert len(claims) == 1
-        assert claims[0].status == "completed"
+# --- rejection & idempotency (removed) -------------------------------------
+#
+# The endpoint-level risk-rejection tests (stable reason code, durable decision,
+# daily-loss close-only transition, disconnected reserved-code mapping) and the
+# open-intent idempotency tests (replay, conflict, simultaneous duplicates) were
+# removed: Plan 1 refuses every risk-increasing intent with EXECUTION_DISABLED
+# before the risk engine, the durable claim, or any persistence runs, so none of
+# those paths are reachable through an ``open`` intent. The risk engine's reason
+# codes are covered directly in ``test_phase3_risk_*``; the durable-rejection
+# endpoint shape is still exercised by the reduce/close path in
+# ``test_close_with_no_open_position_is_rejected_before_the_adapter`` below; and
+# the idempotency primitive is covered by
+# ``test_failed_idempotency_claim_leaves_no_trade_intent`` and the structural
+# writers in ``test_v2_runtime_writes``.
 
 
 def test_failed_idempotency_claim_leaves_no_trade_intent(client, monkeypatch):
@@ -510,7 +282,7 @@ def test_failed_idempotency_claim_leaves_no_trade_intent(client, monkeypatch):
         key_prefix="abcdefghijk",
         agent_id=client.seeded["agent_id"],
         deployment_id=client.seeded["deployment_id"],
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset(SCOPES),
         agent_version_id=client.seeded["version_id"],
         agent_version_number=1,
@@ -584,18 +356,34 @@ def test_close_with_no_open_position_is_rejected_before_the_adapter(client):
 
 
 def test_get_trade_intent_is_scoped_and_foreign_id_is_404(client):
-    created = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("read-intent"),
-        json=_intent(),
-    ).json()
+    # Plan 1 refuses open intents at the endpoint, so the readable intent is
+    # seeded directly rather than created through the (now-refused) POST. The
+    # retained behaviour under test is the scoped read: an owned intent is
+    # visible, a foreign one 404s.
+    with Session(client.engine) as session:
+        owned = TradeIntent(
+            agent_id=client.seeded["agent_id"],
+            agent_version_id=client.seeded["version_id"],
+            deployment_id=client.seeded["deployment_id"],
+            vault_id=client.seeded["vault_id"],
+            client_intent_id="owned",
+            idempotency_key="owned-key",
+            market="BTC-PERP",
+            action="open",
+            side="long",
+            status="received",
+        )
+        session.add(owned)
+        session.commit()
+        session.refresh(owned)
+        owned_id = owned.id
+
     ok = client.get(
-        f"/v1/runtime/trade-intents/{created['id']}",
+        f"/v1/runtime/trade-intents/{owned_id}",
         headers=client.runtime_headers("read-intent-get"),
     )
     assert ok.status_code == 200
-    assert ok.json()["id"] == created["id"]
-    assert ok.json()["risk_decision"]["decision"] == "approved"
+    assert ok.json()["id"] == owned_id
 
     with Session(client.engine) as session:
         foreign = TradeIntent(
@@ -656,18 +444,45 @@ def test_get_intent_without_a_decision_reports_null_risk_decision(client):
 
 
 def test_get_order_is_scoped_and_foreign_order_is_404(client):
-    created = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("read-order"),
-        json=_intent(),
-    ).json()
+    # As above, the readable order is seeded directly (Plan 1 no longer creates
+    # orders through the endpoint). The retained behaviour is the scoped read.
+    with Session(client.engine) as session:
+        owned_intent = TradeIntent(
+            agent_id=client.seeded["agent_id"],
+            agent_version_id=client.seeded["version_id"],
+            deployment_id=client.seeded["deployment_id"],
+            vault_id=client.seeded["vault_id"],
+            client_intent_id="owned-order-intent",
+            idempotency_key="owned-order-key",
+            market="BTC-PERP",
+            action="open",
+            side="long",
+            status="received",
+        )
+        session.add(owned_intent)
+        session.commit()
+        session.refresh(owned_intent)
+        owned_order = Order(
+            trade_intent_id=owned_intent.id,
+            vault_id=client.seeded["vault_id"],
+            agent_id=client.seeded["agent_id"],
+            market="BTC-PERP",
+            side="long",
+            order_type="market",
+            execution_mode="restricted_live",
+        )
+        session.add(owned_order)
+        session.commit()
+        session.refresh(owned_order)
+        owned_order_id = owned_order.id
+
     ok = client.get(
-        f"/v1/runtime/orders/{created['order_id']}",
+        f"/v1/runtime/orders/{owned_order_id}",
         headers=client.runtime_headers("read-order-get"),
     )
     assert ok.status_code == 200
-    assert ok.json()["id"] == created["order_id"]
-    assert ok.json()["execution_mode"] == "paper"
+    assert ok.json()["id"] == owned_order_id
+    assert ok.json()["execution_mode"] == "restricted_live"
 
     with Session(client.engine) as session:
         foreign_intent = TradeIntent(
@@ -742,39 +557,11 @@ def test_readiness_run_intent_never_executes(client):
     del monkeypatch_market
 
 
-# --- execution failure after approval ------------------------------------
-
-
-def test_execution_failure_after_approval_records_terminal_failed(client, monkeypatch):
-    from app.v1.execution.paper import PaperExecutionAdapter
-
-    def boom(self, request):
-        raise RuntimeError("adapter exploded")
-
-    monkeypatch.setattr(PaperExecutionAdapter, "submit_order", boom)
-
-    response = client.post(
-        "/v1/runtime/trade-intents",
-        headers=client.runtime_headers("exec-fail"),
-        json=_intent(),
-    )
-    assert response.status_code == 502
-    assert response.json()["code"] == "EXECUTION_FAILED"
-
-    with Session(client.engine) as session:
-        intent = session.exec(select(TradeIntent)).one()
-        # Never left at approved with no terminal outcome recorded.
-        assert intent.status == "failed"
-        # The decision is durable; the order never came into being.
-        decision = session.exec(select(RiskDecision)).one()
-        assert decision.decision == "approved"
-        assert session.exec(select(Order)).all() == []
-        types = {r.event_type for r in session.exec(select(RuntimeEvent)).all()}
-        assert "runtime.risk.approved" in types
-        assert "runtime.execution.failed" in types
-        claim = session.exec(select(IdempotencyRecord)).one()
-        assert claim.status == "completed"
-        assert claim.response_status == 502
+# The execution-failure-after-approval test was removed: it monkeypatched
+# ``app.v1.execution.paper.PaperExecutionAdapter``, a module deleted in Plan 1
+# (see ``tests/trading/test_no_simulation_runtime.py``, which asserts it is no
+# longer importable). No approved intent reaches an execution adapter now — the
+# endpoint refuses risk-increasing intents with EXECUTION_DISABLED first.
 
 
 # --- release gate ---------------------------------------------------------

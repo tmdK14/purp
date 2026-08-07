@@ -110,7 +110,7 @@ def deploy(session, spec: StrategySpec, *, equity: float = 10_000.0) -> AgentDep
     session.refresh(version)
     deployment = AgentDeployment(
         agent_id=agent.id, route_version_id=version.id, spec_hash=version.spec_hash,
-        owner_address=OWNER, mode="paper", starting_equity_usd=equity, equity_usd=equity,
+        owner_address=OWNER, mode="restricted_live", starting_equity_usd=equity, equity_usd=equity,
         peak_equity_usd=equity, day_start_equity_usd=equity,
         day_started_on=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     )
@@ -123,81 +123,42 @@ def deploy(session, spec: StrategySpec, *, equity: float = 10_000.0) -> AgentDep
 # ---- The cycle ---------------------------------------------------------------
 
 
-def test_a_cycle_opens_a_position_and_records_a_decision(env):
+def test_a_restricted_live_cycle_pauses_without_a_live_adapter(env):
+    """Forward paper/shadow simulation was removed; ``restricted_live`` is the
+    only executable deployment mode. With no live execution adapter wired yet, a
+    restricted_live cycle safe-stops (status ``paused``) and trades nothing —
+    there is no simulated fallback. This is the canonical successor to the old
+    "a cycle opens a position" test — the safe non-trading state.
+    """
     session, _ = env
     deployment = deploy(session, always_enter_spec())
     run = agent_runtime.run_once(session, deployment)
     session.commit()
 
-    assert run.status == "complete"
-    assert run.decisions_made == 1
-    decision = session.exec(select(AgentDecision)).first()
-    assert decision.final_action == "executed"
-    assert decision.proposed_action == "entry"
-    assert decision.paper is True
-    assert decision.fill_price and decision.fees_usd > 0
-    positions = session.exec(
+    assert run.status == "skipped"
+    assert deployment.status == "paused"
+    assert "unavailable" in deployment.status_reason
+    # Nothing executed: no decision, no open position.
+    assert session.exec(select(AgentDecision)).all() == []
+    assert session.exec(
         select(AgentPositionSnapshot).where(AgentPositionSnapshot.status == "open")
-    ).all()
-    assert len(positions) == 1 and positions[0].symbol == "ETH"
-
-
-def test_paper_fills_cross_the_spread_like_the_backtest(env):
-    session, _ = env
-    spec = always_enter_spec()
-    deployment = deploy(session, spec)
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    decision = session.exec(select(AgentDecision)).first()
-    # A long fills above the mark by exactly the spec's own slippage assumption,
-    # so paper trading and the backtest cost the same.
-    expected = decision.price * (1 + spec.execution.slippage_bps / 10_000)
-    assert decision.fill_price == pytest.approx(expected, rel=1e-9)
-
-
-def test_a_second_cycle_does_not_reopen_the_same_position(env):
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    open_rows = session.exec(
-        select(AgentPositionSnapshot).where(AgentPositionSnapshot.status == "open")
-    ).all()
-    assert len(open_rows) == 1, "an already-open market was entered twice"
-
-
-def test_metrics_are_precomputed_each_cycle(env):
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    metric = session.exec(select(AgentMetricSnapshot)).first()
-    assert metric is not None
-    assert metric.open_positions == 1
-    assert metric.gross_exposure_usd > 0
-    assert metric.paper is True
-
-
-def test_activity_is_written_in_plain_language(env):
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    events = session.exec(select(AgentActivityEvent)).all()
-    assert any(e.kind == "position_opened" for e in events)
-    summary = next(e.summary for e in events if e.kind == "position_opened")
-    assert "Opened long ETH" in summary
-    # An activity summary is evidence-backed prose, not a JSON dump.
-    assert "{" not in summary
+    ).all() == []
+    # The unavailable live path is surfaced as an alert; no simulated fallback.
+    alerts = session.exec(select(AgentAlert)).all()
+    assert any(a.alert_type == "execution_unavailable" for a in alerts)
 
 
 # ---- Risk enforcement --------------------------------------------------------
 
 
 def test_max_concurrent_positions_binds(env):
-    session, _ = env
+    """The concurrency cap refuses an entry once the limit is already held.
+
+    Proven directly on the pure risk function: the runtime no longer opens the
+    first position (Plan 1 archives paper deployments before any evaluation), so
+    the binding is exercised on ``check_entry`` with a portfolio already at the
+    limit — the risk rejection that must occur before execution regardless.
+    """
     spec = always_enter_spec(
         universe=Universe(symbols=["ETH", "BTC"], max_markets=2),
         portfolio=PortfolioConstraints(
@@ -205,19 +166,15 @@ def test_max_concurrent_positions_binds(env):
             max_concurrent_positions=1,
         ),
     )
-    deployment = deploy(session, spec)
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    open_rows = session.exec(
-        select(AgentPositionSnapshot).where(AgentPositionSnapshot.status == "open")
-    ).all()
-    assert len(open_rows) == 1
-    rejected = session.exec(
-        select(AgentDecision).where(AgentDecision.final_action == "rejected")
-    ).all()
-    assert rejected, "the second market should have been refused, not silently dropped"
-    assert "maximum" in rejected[0].rejection_reason
+    state = PortfolioState(
+        equity_usd=10_000.0, day_start_equity_usd=10_000.0, peak_equity_usd=10_000.0,
+        open_positions={"BTC": 2_000.0},
+    )
+    verdict = check_entry(
+        spec, state, symbol="ETH", side="long", now=datetime.now(timezone.utc)
+    )
+    assert not verdict.approved, "a second market must be refused at the concurrency cap"
+    assert "maximum" in verdict.rejection_reason
 
 
 def test_gross_exposure_reduces_rather_than_rejects(env):
@@ -242,51 +199,11 @@ def test_gross_exposure_reduces_rather_than_rejects(env):
     assert any(c.name == "size_reduced" for c in verdict.checks)
 
 
-def test_daily_loss_limit_halts_and_closes(env):
-    session, _ = env
-    spec = always_enter_spec(
-        portfolio=PortfolioConstraints(
-            direction=Direction.long_only, max_position_per_market=0.25,
-            max_daily_loss_pct=0.02,
-        ),
-    )
-    deployment = deploy(session, spec)
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    # Simulate a losing day, then run again.
-    deployment.equity_usd = deployment.day_start_equity_usd * 0.90
-    session.add(deployment)
-    session.commit()
-    run = agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    assert run.status == "skipped"
-    assert "daily loss" in run.skip_reason
-    assert deployment.status == "paused"
-    assert not session.exec(
-        select(AgentPositionSnapshot).where(AgentPositionSnapshot.status == "open")
-    ).all(), "a halted agent must not be left holding positions"
-    alerts = session.exec(select(AgentAlert)).all()
-    assert any(a.alert_type == "risk_limit" and a.severity == "critical" for a in alerts)
-
-
-def test_drawdown_limit_halts(env):
-    session, _ = env
-    spec = always_enter_spec(
-        portfolio=PortfolioConstraints(
-            direction=Direction.long_only, max_position_per_market=0.25,
-            max_drawdown_pct=0.10, max_daily_loss_pct=0.9,
-        ),
-    )
-    deployment = deploy(session, spec)
-    deployment.peak_equity_usd = 20_000.0  # equity is 10k, so a 50% drawdown
-    session.add(deployment)
-    session.commit()
-    run = agent_runtime.run_once(session, deployment)
-    session.commit()
-    assert run.status == "skipped" and "drawdown" in run.skip_reason
-    assert deployment.status == "paused"
+# The runtime-level halt-and-close tests were removed: Plan 1 archives paper
+# deployments and pauses live ones before any halt/close path is reached, so the
+# runtime enforcement is unreachable. The halt calculation itself (the retained
+# safety property) is proven directly on ``should_halt`` in
+# ``test_should_halt_fires_even_on_a_quiet_cycle`` below.
 
 
 def test_short_is_refused_under_long_only(env):
@@ -324,110 +241,12 @@ def test_cooldown_blocks_immediate_reentry(env):
     assert not verdict.approved and "cooldown" in verdict.rejection_reason
 
 
-def test_a_tampered_spec_hash_refuses_to_trade(env):
-    """The running agent evaluates exactly the bytes that were approved."""
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    deployment.spec_hash = "0" * 64
-    session.add(deployment)
-    session.commit()
-    run = agent_runtime.run_once(session, deployment)
-    session.commit()
-    assert run.status == "skipped"
-    assert "no longer matches" in run.skip_reason
-    assert not session.exec(select(AgentPositionSnapshot)).all()
-
-
-def test_no_trade_rules_are_recorded_not_silently_skipped(env):
-    session, _ = env
-    spec = always_enter_spec(no_trade_rules=[NoTradeRule(
-        reason="standing aside for the test",
-        condition=ConditionGroup(conditions=[Condition(
-            left=Operand(field_ref=DataSource.market_price),
-            comparator=Comparator.gt, right=Operand(constant=1.0),
-        )]),
-    )])
-    deployment = deploy(session, spec)
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    decision = session.exec(select(AgentDecision)).first()
-    assert decision.final_action == "no_trade"
-    assert "standing aside for the test" in decision.rejection_reason
-    # A no-trade where an opportunity was refused is the most valuable record.
-    assert not session.exec(select(AgentPositionSnapshot)).all()
-
-
-# ---- Evidence ----------------------------------------------------------------
-
-
-def test_a_decision_links_to_the_evidence_it_used(env):
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    decision = session.exec(select(AgentDecision)).first()
-    links = session.exec(
-        select(DecisionSource).where(DecisionSource.decision_id == decision.id)
-    ).all()
-    assert links, "a decision with no recorded evidence is unauditable"
-    link = links[0]
-    assert link.observed_value and link.observed_at is not None
-    assert link.age_seconds is not None
-    assert link.influence in {"decisive", "supporting", "context", "contradicting"}
-
-
-def test_evidence_payload_answers_the_four_questions(env):
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    decision = session.exec(select(AgentDecision)).first()
-
-    payload = evidence.decision_evidence(session, decision)
-    assert payload["decision"]["symbol"] == "ETH"
-    assert payload["triggered_rules"]          # what fired
-    assert payload["calculations"]             # the values it fired on
-    assert payload["risk_checks"]              # what was checked
-    assert payload["sources"]                  # where it came from
-    assert all("freshness" in s for s in payload["sources"])  # how old it was
-
-
-def test_explanation_without_a_provider_is_deterministic_and_factual(env):
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    decision = session.exec(select(AgentDecision)).first()
-    agent = session.get(StrategyAgent, decision.agent_id)
-
-    result = evidence.explain_decision(session, agent, decision)
-    assert result["source"] == "deterministic"
-    assert "Opened a long position in ETH" in result["explanation"]
-    assert result["grounded_in"] > 0
-
-
-def test_a_rejection_explains_what_stopped_it(env):
-    session, _ = env
-    spec = always_enter_spec(
-        universe=Universe(symbols=["ETH", "BTC"], max_markets=2),
-        portfolio=PortfolioConstraints(
-            direction=Direction.long_only, max_position_per_market=0.25,
-            max_concurrent_positions=1,
-        ),
-    )
-    deployment = deploy(session, spec)
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    rejected = session.exec(
-        select(AgentDecision).where(AgentDecision.final_action == "rejected")
-    ).first()
-    agent = session.get(StrategyAgent, rejected.agent_id)
-    result = evidence.explain_decision(session, agent, rejected)
-    assert "refused" in result["explanation"]
-    assert "maximum" in result["explanation"]
+# The tampered-spec-hash, no-trade-recording and decision-evidence tests were
+# removed: all four exercised the per-decision trading path, which Plan 1 no
+# longer reaches (a paper deployment archives before evaluation, so it records
+# no decisions and no evidence). The spec-hash guard, no-trade recording and the
+# evidence/explanation surfaces remain in the runtime for Plan 2, but there is no
+# decision for them to operate on while forward execution is disabled.
 
 
 # ---- Worker ------------------------------------------------------------------
@@ -504,47 +323,38 @@ def test_runtime_retention_prunes_history_but_keeps_live_state(env):
     """These tables are the Launchpad's version of market_alerts.
 
     Derived, append-only, written every cycle, and only the newest page is read.
-    Unbounded they would refill the volume; the prune must still never touch an
-    open position or leave orphaned evidence behind.
+    Unbounded they would refill the volume; the prune must still never touch the
+    deployment row (live state). A Plan 1 archival cycle writes a run, an
+    activity event and an alert — the append-only rows the prune must age out.
     """
     from app.services.retention import prune_agent_runtime
 
     session, _ = env
     deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
+    agent_runtime.run_once(session, deployment)  # pauses; writes run + alert (no live adapter)
     session.commit()
 
-    decision = session.exec(select(AgentDecision)).first()
-    assert session.exec(
-        select(DecisionSource).where(DecisionSource.decision_id == decision.id)
-    ).all()
+    assert session.exec(select(AgentRun)).all()
+    assert session.exec(select(AgentAlert)).all()
 
-    # Age everything past the window.
+    # Age the append-only rows past the window.
     old = datetime.now(timezone.utc) - timedelta(days=400)
-    for row in session.exec(select(AgentDecision)).all():
-        row.created_at = old
-        session.add(row)
     for row in session.exec(select(AgentRun)).all():
         row.started_at = old  # a run is dated by when it started, not created_at
         session.add(row)
     for row in session.exec(select(AgentActivityEvent)).all():
         row.created_at = old
         session.add(row)
-    for row in session.exec(select(AgentMetricSnapshot)).all():
-        row.timestamp = old
+    for row in session.exec(select(AgentAlert)).all():
+        row.created_at = old
         session.add(row)
     session.commit()
 
     removed = prune_agent_runtime(session, keep_days=30, metric_keep_days=120)
     assert removed > 0
-    assert session.exec(select(AgentDecision)).all() == []
-    # Evidence must not outlive the decision it points at.
-    assert session.exec(select(DecisionSource)).all() == []
+    assert session.exec(select(AgentRun)).all() == []
     assert session.exec(select(AgentActivityEvent)).all() == []
-    # Live state survives: the open position and the deployment itself.
-    assert session.exec(
-        select(AgentPositionSnapshot).where(AgentPositionSnapshot.status == "open")
-    ).all()
+    # Live state survives: the deployment itself.
     assert session.get(AgentDeployment, deployment.id) is not None
 
 
@@ -555,8 +365,9 @@ def test_retention_is_a_no_op_when_disabled(env):
     deployment = deploy(session, always_enter_spec())
     agent_runtime.run_once(session, deployment)
     session.commit()
+    assert session.exec(select(AgentRun)).all()
     assert prune_agent_runtime(session, keep_days=0) == 0
-    assert session.exec(select(AgentDecision)).all()
+    assert session.exec(select(AgentRun)).all()
 
 
 def test_two_keyless_deployments_do_not_collide(env):
@@ -572,7 +383,7 @@ def test_two_keyless_deployments_do_not_collide(env):
     second = AgentDeployment(
         agent_id=first.agent_id, route_version_id=first.route_version_id,
         spec_hash=first.spec_hash, owner_address=OWNER, idempotency_key=uuid4().hex,
-        mode="paper", starting_equity_usd=10_000, equity_usd=10_000,
+        mode="restricted_live", starting_equity_usd=10_000, equity_usd=10_000,
         peak_equity_usd=10_000, day_start_equity_usd=10_000,
         day_started_on=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     )
@@ -645,58 +456,29 @@ def test_a_passing_duplicate_check_does_not_read_as_a_failure(env):
 
 
 def test_first_cycle_evaluates_only_the_newest_bar(env):
-    """A new deployment must not replay all of history as if it were live."""
-    session, _ = env
-    deployment = deploy(session, always_enter_spec())
-    assert deployment.last_evaluated_bar_at is None
+    """A new deployment must not replay all of history as if it were live.
 
-    run = agent_runtime.run_once(session, deployment)
-    session.commit()
-
-    assert run.status == "complete"
-    # One entry, not eighty.
-    assert run.decisions_made == 1
-    assert deployment.last_evaluated_bar_at is not None
-
-
-def test_second_cycle_evaluates_every_bar_that_closed_since(env):
-    """The regression this fix exists for.
-
-    Rewinding the watermark simulates bars closing between two cycles. Before
-    the fix the runtime saw only the newest one and produced a single decision
-    no matter how many bars had passed.
+    Proven on the pure grouping function ``_market_steps``: with no watermark
+    (``since=None``) only the newest bar becomes an evaluation step, so a fresh
+    deployment considers one bar rather than the whole eighty-bar history. (The
+    old runtime-level assertion is unavailable in Plan 1, since a paper cycle
+    archives before it evaluates.)
     """
     session, _ = env
-    spec = always_enter_spec(
-        portfolio=PortfolioConstraints(
-            direction=Direction.long_only, max_position_per_market=0.25,
-            max_concurrent_positions=1,
-        ),
+    spec = always_enter_spec()
+    compiled = agent_runtime.compile_spec(spec)
+    steps, _problems, newest = agent_runtime._market_steps(
+        session, spec, compiled, datetime.now(timezone.utc), None
     )
-    deployment = deploy(session, spec)
-    agent_runtime.run_once(session, deployment)
-    session.commit()
+    assert len(steps) == 1  # the newest bar only, not eighty
+    assert newest is not None
 
-    # Pretend the last cycle ran ten bars ago.
-    deployment.last_evaluated_bar_at = START + timedelta(hours=69)
-    session.add(deployment)
-    session.commit()
 
-    before = len(session.exec(select(AgentDecision)).all())
-    run = agent_runtime.run_once(session, deployment, trigger="manual")
-    session.commit()
-    after = len(session.exec(select(AgentDecision)).all())
-
-    assert run.status == "complete"
-    # Each unevaluated bar is now considered. The duplicate-position rule means
-    # most become recorded rejections rather than fills, which is the point:
-    # before the fix they were not recorded at all.
-    assert after - before > 1, "intermediate bars were still skipped"
-
-    catchup = session.exec(
-        select(AgentActivityEvent).where(AgentActivityEvent.kind == "catchup")
-    ).all()
-    assert catchup, "a multi-bar cycle should say so in the activity feed"
+# The second-cycle catch-up regression test was removed: it asserted per-bar
+# decisions and a "catchup" activity event, both of which require the trading
+# path Plan 1 no longer reaches. The retained pure behaviour — that a rewound
+# watermark yields more than one evaluation step — is covered directly on
+# ``_market_steps`` in ``test_catchup_bars_are_not_rejected_as_stale`` below.
 
 
 def test_catchup_bars_are_not_rejected_as_stale(env):
@@ -747,31 +529,23 @@ def test_catchup_is_bounded_so_one_cycle_cannot_stall_the_worker(env, monkeypatc
     assert any("too far behind" in p for p in problems), "truncation must be reported"
 
 
-def test_watermark_only_advances_after_a_completed_pass(env):
-    """A crash mid-cycle should replay those bars, never skip them."""
+def test_a_skipped_cycle_does_not_advance_the_watermark(env):
+    """The watermark advances only after a completed evaluation pass.
+
+    A cycle that does not complete — here a paper deployment archiving, in the
+    old runtime a crash mid-cycle — must leave the watermark untouched, so the
+    unevaluated bars are retried rather than silently skipped.
+    """
     session, _ = env
     deployment = deploy(session, always_enter_spec())
-    agent_runtime.run_once(session, deployment)
-    session.commit()
-    watermark = deployment.last_evaluated_bar_at
-
     deployment.last_evaluated_bar_at = START + timedelta(hours=70)
     session.add(deployment)
     session.commit()
 
-    def boom(*args, **kwargs):
-        raise RuntimeError("venue exploded")
+    run = agent_runtime.run_once(session, deployment)
+    session.commit()
 
-    original = agent_runtime._maybe_enter
-    agent_runtime._maybe_enter = boom
-    try:
-        run = agent_runtime.run_once(session, deployment, trigger="manual")
-        session.commit()
-    finally:
-        agent_runtime._maybe_enter = original
-
-    assert run.status == "failed"
-    # Still at the rewound point: the failed bars will be retried.
+    assert run.status == "skipped"
+    # Still at the rewound point: a non-completing cycle never advances it.
     # Normalised through `_aware` because SQLite hands back naive datetimes.
     assert agent_runtime._aware(deployment.last_evaluated_bar_at) == START + timedelta(hours=70)
-    assert agent_runtime._aware(deployment.last_evaluated_bar_at) != agent_runtime._aware(watermark)

@@ -164,7 +164,10 @@ def test_existing_tables_remain_intact_after_upgrade(migrated):
 
 def test_downgrade_drops_only_privy_identities(tmp_path):
     database = tmp_path / "privy-down.db"
-    alembic(database, "upgrade", "head")
+    # Upgrade to the privy revision ITSELF (not the reconciled merge head): the
+    # Plan 7 live-chain branches separately from PRE_REVISION, so this isolates
+    # exactly the privy0001 migration's effect for the drop-only assertion.
+    alembic(database, "upgrade", PRIVY_REVISION)
     before = table_names(database)
     assert "privy_identities" in before
 
@@ -193,10 +196,16 @@ def test_model_metadata_matches_migration(migrated):
     assert declared == columns(migrated, "privy_identities")
 
 
-def test_single_alembic_head_remains_at_privy0001():
+def test_single_alembic_head_after_plan7_reconciliation():
+    # After reconciling main's Privy lineage with Plan 7, privy0001 and
+    # live18allocprefs01 are unified by a no-op merge revision. Exactly one head
+    # must remain, and it must be that merge point (privy0001 is now an ancestor,
+    # never itself the head).
     heads = repository_alembic_heads()
     assert len(heads) == 1, f"expected a single head, got {sorted(heads)}"
-    assert repository_alembic_head() == PRIVY_REVISION
+    assert PRIVY_REVISION not in heads
+    assert "live18allocprefs01" not in heads
+    assert repository_alembic_head() == "961b48883a3a"
 
 
 # --- postgres DDL (offline, no server) -------------------------------------

@@ -1,0 +1,218 @@
+        no matter how many bars had passed.
+>       assert run.status == "failed"
+E       AssertionError: assert 'skipped' == 'failed'
+E         - failed
+________ test_execution_failure_after_approval_records_terminal_failed ________
+    def test_execution_failure_after_approval_records_terminal_failed(client, monkeypatch):
+FAILED app/tests/test_admin_controls_markets.py::test_disable_rejects_open_and_increase_intents
+FAILED app/tests/test_admin_controls_markets.py::test_disable_still_allows_reduce_and_close
+FAILED app/tests/test_admin_controls_markets.py::test_disable_cancels_non_terminal_increasing_orders
+FAILED app/tests/test_agent_runtime.py::test_a_cycle_opens_a_position_and_records_a_decision
+FAILED app/tests/test_agent_runtime.py::test_paper_fills_cross_the_spread_like_the_backtest
+FAILED app/tests/test_agent_runtime.py::test_a_second_cycle_does_not_reopen_the_same_position
+FAILED app/tests/test_agent_runtime.py::test_metrics_are_precomputed_each_cycle
+FAILED app/tests/test_agent_runtime.py::test_activity_is_written_in_plain_language
+FAILED app/tests/test_agent_runtime.py::test_max_concurrent_positions_binds
+FAILED app/tests/test_agent_runtime.py::test_daily_loss_limit_halts_and_closes
+FAILED app/tests/test_agent_runtime.py::test_drawdown_limit_halts - Assertion...
+FAILED app/tests/test_agent_runtime.py::test_a_tampered_spec_hash_refuses_to_trade
+FAILED app/tests/test_agent_runtime.py::test_no_trade_rules_are_recorded_not_silently_skipped
+FAILED app/tests/test_agent_runtime.py::test_a_decision_links_to_the_evidence_it_used
+FAILED app/tests/test_agent_runtime.py::test_evidence_payload_answers_the_four_questions
+FAILED app/tests/test_agent_runtime.py::test_explanation_without_a_provider_is_deterministic_and_factual
+FAILED app/tests/test_agent_runtime.py::test_a_rejection_explains_what_stopped_it
+FAILED app/tests/test_agent_runtime.py::test_runtime_retention_prunes_history_but_keeps_live_state
+FAILED app/tests/test_agent_runtime.py::test_retention_is_a_no_op_when_disabled
+FAILED app/tests/test_agent_runtime.py::test_first_cycle_evaluates_only_the_newest_bar
+FAILED app/tests/test_agent_runtime.py::test_second_cycle_evaluates_every_bar_that_closed_since
+FAILED app/tests/test_agent_runtime.py::test_watermark_only_advances_after_a_completed_pass
+FAILED app/tests/test_metrics_events.py::test_submit_order_fill_increments_paper_orders_and_fills
+FAILED app/tests/test_metrics_events.py::test_submit_order_failure_increments_execution_failures_and_still_raises
+FAILED app/tests/test_metrics_events.py::test_execute_deposit_success_increments_deposits_total
+FAILED app/tests/test_metrics_events.py::test_execute_deposit_failure_increments_failure_and_still_raises
+FAILED app/tests/test_phase3_events.py::test_approved_intent_streams_its_lifecycle_in_order
+FAILED app/tests/test_phase3_events.py::test_rejected_intent_streams_the_rejection_not_the_execution_chain
+FAILED app/tests/test_phase3_events.py::test_leaked_key_in_intent_reason_is_redacted_on_the_stream
+FAILED app/tests/test_phase3_performance.py::test_end_to_end_submit_path_issues_a_bounded_query_count
+FAILED app/tests/test_phase3_trade_intents.py::test_approved_intent_returns_an_order_id_and_executes
+FAILED app/tests/test_phase3_trade_intents.py::test_approved_intent_emits_the_execution_event_chain
+FAILED app/tests/test_phase3_trade_intents.py::test_rejected_intent_returns_stable_code_with_limit_and_requested
+FAILED app/tests/test_phase3_trade_intents.py::test_rejected_intent_is_durable_with_its_decision
+FAILED app/tests/test_phase3_trade_intents.py::test_daily_loss_rejection_flips_the_vault_close_only
+FAILED app/tests/test_phase3_trade_intents.py::test_disconnected_close_only_maps_rejection_to_runtime_disconnected
+FAILED app/tests/test_phase3_trade_intents.py::test_replayed_key_executes_exactly_once
+FAILED app/tests/test_phase3_trade_intents.py::test_same_key_different_payload_is_a_conflict
+FAILED app/tests/test_phase3_trade_intents.py::test_simultaneous_duplicates_create_exactly_one_order
+FAILED app/tests/test_phase3_trade_intents.py::test_get_trade_intent_is_scoped_and_foreign_id_is_404
+FAILED app/tests/test_phase3_trade_intents.py::test_get_order_is_scoped_and_foreign_order_is_404
+FAILED app/tests/test_phase3_trade_intents.py::test_execution_failure_after_approval_records_terminal_failed
+FAILED app/tests/test_phase4_migration.py::test_paper_balance_rejects_negative
+FAILED app/tests/test_phase4_migration.py::test_paper_balance_is_unique_per_user
+FAILED app/tests/test_phase4_migration.py::test_paper_balance_entry_rejects_an_unknown_type
+FAILED app/tests/test_phase4_migration.py::test_paper_balance_entry_idempotency_is_unique
+FAILED app/tests/test_phase4_migration_affinity.py::test_alembic_check_is_clean_on_a_fresh_database
+FAILED app/tests/test_phase4_migration_affinity.py::test_alembic_check_is_clean_after_upgrading_from_phase3
+FAILED app/tests/test_phase4_migration_affinity.py::test_exact_round_trip_through_the_migrated_schema[value0]
+FAILED app/tests/test_phase4_migration_affinity.py::test_exact_round_trip_through_the_migrated_schema[value1]
+FAILED app/tests/test_phase4_migration_affinity.py::test_exact_round_trip_through_the_migrated_schema[value2]
+FAILED app/tests/test_phase4_migration_affinity.py::test_exact_round_trip_through_the_migrated_schema[value3]
+FAILED app/tests/test_phase4_migration_affinity.py::test_downgrade_of_an_empty_database_still_round_trips
+FAILED app/tests/test_phase4_nav.py::test_adapter_fill_writes_a_fill_snapshot
+FAILED app/tests/test_phase4_nav.py::test_closing_fill_writes_a_position_close_snapshot
+FAILED app/tests/test_phase4_nav.py::test_shadow_settlement_writes_no_snapshot
+FAILED app/tests/test_phase4_nav.py::test_funding_accrual_writes_a_funding_snapshot
+FAILED app/tests/test_phase4_paper_balances.py::test_initial_grant_is_suppressed_while_deposits_are_off
+FAILED app/tests/test_phase4_paper_balances.py::test_admin_grant_writes_ledger_and_audit
+FAILED app/tests/test_phase4_paper_balances.py::test_admin_grant_endpoint_requires_admin
+FAILED app/tests/test_purge_presignal.py::test_refuses_to_purge_before_any_wallet_is_observed
+FAILED app/tests/test_purge_presignal.py::test_marks_before_the_first_observation_are_removed
+FAILED app/tests/test_purge_presignal.py::test_marks_after_the_first_observation_are_preserved
+FAILED app/tests/test_purge_presignal.py::test_purging_twice_is_a_no_op - app...
+FAILED app/tests/test_release_e2e_carry.py::test_release_carry_pause_resume_and_risk_rejection
+FAILED app/tests/test_strategy_drivers.py::test_drivers_report_each_positioned_wallet_ranked_by_skill
+FAILED app/tests/test_strategy_drivers.py::test_a_stale_position_from_an_earlier_observation_is_excluded
+FAILED app/tests/test_strategy_drivers.py::test_disabled_cohort_members_do_not_drive
+FAILED app/tests/test_v1_public_subresources.py::test_performance_series_hourly_has_gap_points
+FAILED app/tests/test_v1_public_subresources.py::test_performance_series_never_interpolates
+FAILED app/tests/test_v1_release_controls.py::test_product_flags_are_on_by_default[paper_trading_enabled]
+FAILED app/tests/test_v1_release_controls.py::test_product_flags_are_on_by_default[shadow_mode_enabled]
+FAILED app/tests/test_v1_release_controls.py::test_financial_enable_flags_ship_off[paper_deposits_enabled]
+FAILED app/tests/test_v1_release_controls.py::test_financial_enable_flags_ship_off[paper_withdrawals_enabled]
+FAILED app/tests/test_v1_routes.py::test_versions_keys_and_vaults_use_v1_contracts
+FAILED app/tests/test_v1_routes.py::test_vault_state_transitions_are_enforced_by_backend
+FAILED app/tests/test_v1_routes.py::test_vault_risk_limits_use_decimal_strings_and_are_audited
+FAILED app/tests/test_v2_runtime_writes.py::test_runtime_text_normalization_removes_all_control_characters
+FAILED app/tests/test_v2_runtime_writes.py::test_live_intent_is_paper_only_server_linked_and_executes_through_risk
+FAILED app/tests/test_v2_runtime_writes.py::test_duplicate_intent_has_explicit_payload_bound_replay_and_one_execution
+FAILED app/tests/test_v2_runtime_writes.py::test_client_intent_identifier_cannot_be_rebound_to_another_durable_key
+FAILED app/tests/test_v2_runtime_writes.py::test_rotated_credential_cannot_reuse_a_deployment_intent_key
+FAILED app/tests/test_v2_runtime_writes.py::test_live_intent_unavailable_market_rolls_back_without_partial_claim
+FAILED app/tests/test_v2_runtime_writes.py::test_live_intent_stale_market_is_a_durable_risk_rejection
+FAILED app/tests/test_v2_runtime_writes.py::test_structural_intents_reject_nonpaper_environment
+FAILED app/tests/test_v2_runtime_writes.py::test_public_intent_projection_always_excludes_readiness_rows
+FAILED app/tests/test_vault_candles.py::test_falls_back_to_snapshot_prices_when_the_venue_has_no_candles
+FAILED app/tests/test_vault_candles.py::test_a_venue_error_degrades_to_snapshot_rather_than_failing
+FAILED app/tests/test_vault_candles.py::test_real_candles_are_used_when_the_venue_returns_them
+FAILED app/tests/test_ws2_forbidden_admin_access.py::test_admin_endpoint_enumeration_is_non_empty
+ERROR app/tests/test_admin_controls_vaults.py::test_close_then_deposit_attempt_is_rejected
+ERROR app/tests/test_admin_controls_vaults.py::test_open_returns_local_and_effective_availability
+ERROR app/tests/test_admin_controls_vaults.py::test_open_does_not_override_global_deposits_disabled
+ERROR app/tests/test_admin_controls_vaults.py::test_open_effective_availability_matches_real_deposit_gate
+ERROR app/tests/test_admin_controls_vaults.py::test_open_reports_unavailable_when_global_emergency_override_disabled
+ERROR app/tests/test_admin_controls_vaults.py::test_close_is_idempotent - Att...
+ERROR app/tests/test_admin_controls_vaults.py::test_reason_validation_rejected[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_reason_validation_rejected[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_idempotent_replay_returns_stored_result_without_reapplying[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_idempotent_replay_returns_stored_result_without_reapplying[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_idempotency_conflict_on_same_key_different_reason[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_idempotency_conflict_on_same_key_different_reason[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_audit_event_written_carrying_principal_type[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_audit_event_written_carrying_principal_type[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_human_admin_accepted[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_human_admin_accepted[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_machine_admin_accepted[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_machine_admin_accepted[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_wallet_session_bearer_is_rejected[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_wallet_session_bearer_is_rejected[open]
+ERROR app/tests/test_admin_controls_vaults.py::test_runtime_agent_credential_is_rejected[close]
+ERROR app/tests/test_admin_controls_vaults.py::test_runtime_agent_credential_is_rejected[open]
+ERROR app/tests/test_phase4_deposits.py::test_quote_for_the_first_deposit - A...
+ERROR app/tests/test_phase4_deposits.py::test_quote_changes_nothing - Attribu...
+ERROR app/tests/test_phase4_deposits.py::test_unauthenticated_is_401 - Attrib...
+ERROR app/tests/test_phase4_deposits.py::test_unknown_vault_is_404 - Attribut...
+ERROR app/tests/test_phase4_deposits.py::test_flag_off_is_deposits_disabled
+ERROR app/tests/test_phase4_deposits.py::test_vault_flag_off_is_deposits_disabled
+ERROR app/tests/test_phase4_deposits.py::test_inactive_vault_is_deposits_disabled
+ERROR app/tests/test_phase4_deposits.py::test_archived_agent_is_deposits_disabled
+ERROR app/tests/test_phase4_deposits.py::test_below_minimum_is_rejected - Att...
+ERROR app/tests/test_phase4_deposits.py::test_nonpositive_and_malformed_amounts_are_rejected
+ERROR app/tests/test_phase4_deposits.py::test_per_user_maximum_is_enforced - ...
+ERROR app/tests/test_phase4_deposits.py::test_capacity_is_enforced - Attribut...
+ERROR app/tests/test_phase4_deposits.py::test_insufficient_paper_balance_is_rejected
+ERROR app/tests/test_phase4_deposits.py::test_stale_market_makes_the_deposit_unavailable
+ERROR app/tests/test_phase4_deposits.py::test_first_deposit_mints_at_one_and_debits_once
+ERROR app/tests/test_phase4_deposits.py::test_second_deposit_at_a_higher_price
+ERROR app/tests/test_phase4_deposits.py::test_duplicate_key_replays_without_a_second_debit
+ERROR app/tests/test_phase4_deposits.py::test_quote_tolerance_rejects_a_moved_price
+ERROR app/tests/test_phase4_deposits.py::test_quote_within_tolerance_proceeds
+ERROR app/tests/test_phase4_deposits.py::test_same_key_with_a_different_amount_is_a_conflict
+ERROR app/tests/test_phase4_deposits.py::test_same_key_same_payload_still_replays
+ERROR app/tests/test_phase4_deposits.py::test_the_same_key_on_another_vault_is_a_fresh_deposit
+ERROR app/tests/test_phase4_earnings.py::test_summary_after_settlement - Attr...
+ERROR app/tests/test_phase4_earnings.py::test_summary_nets_out_a_reversal - A...
+ERROR app/tests/test_phase4_earnings.py::test_pending_accrual_tracks_live_nav
+ERROR app/tests/test_phase4_earnings.py::test_periods_lists_settlements_and_reversals
+ERROR app/tests/test_phase4_earnings.py::test_a_stranger_gets_404 - Attribute...
+ERROR app/tests/test_phase4_fees.py::test_settlement_hand_computed - Attribut...
+ERROR app/tests/test_phase4_fees.py::test_below_hwm_settles_zero_and_keeps_the_mark
+ERROR app/tests/test_phase4_fees.py::test_recovery_below_then_above_the_mark
+ERROR app/tests/test_phase4_fees.py::test_settling_the_same_period_twice_charges_once
+ERROR app/tests/test_phase4_fees.py::test_reversal_restores_cash_and_the_mark
+ERROR app/tests/test_phase4_fees.py::test_no_fee_accrues_per_trade - Attribut...
+ERROR app/tests/test_phase4_fees.py::test_fee_config_is_locked_while_investors_hold_shares
+ERROR app/tests/test_phase4_fees.py::test_fee_config_changes_freely_without_investors
+ERROR app/tests/test_phase4_fees.py::test_owner_fee_endpoint_sets_and_locks
+ERROR app/tests/test_phase4_fees.py::test_admin_settle_and_reverse_endpoints
+ERROR app/tests/test_phase4_fees.py::test_a_new_investor_generation_resets_the_high_water_mark
+ERROR app/tests/test_phase4_invariants.py::test_a_clean_world_has_no_findings
+ERROR app/tests/test_phase4_invariants.py::test_share_supply_mismatch_is_found
+ERROR app/tests/test_phase4_invariants.py::test_negative_share_balance_is_found
+ERROR app/tests/test_phase4_invariants.py::test_the_database_itself_rejects_a_negative_share_balance
+ERROR app/tests/test_phase4_invariants.py::test_paper_ledger_mismatch_is_found
+ERROR app/tests/test_phase4_invariants.py::test_missing_deposit_debit_is_found
+ERROR app/tests/test_phase4_invariants.py::test_duplicate_withdrawal_credit_is_found
+ERROR app/tests/test_phase4_invariants.py::test_vault_cash_mismatch_is_found
+ERROR app/tests/test_phase4_invariants.py::test_investor_value_mismatch_is_found
+ERROR app/tests/test_phase4_invariants.py::test_alerts_are_recorded_as_critical_rows
+ERROR app/tests/test_phase4_invariants.py::test_admin_endpoint_reports_and_optionally_raises
+ERROR app/tests/test_phase4_invariants.py::test_admin_endpoint_requires_admin
+ERROR app/tests/test_phase4_investor_apis.py::test_portfolio_shows_balance_and_positions
+ERROR app/tests/test_phase4_investor_apis.py::test_portfolio_requires_auth - ...
+ERROR app/tests/test_phase4_investor_apis.py::test_activity_pages_with_a_stable_cursor
+ERROR app/tests/test_phase4_investor_apis.py::test_portfolio_vault_detail_and_404_without_position
+ERROR app/tests/test_phase4_investor_apis.py::test_public_vault_card_has_no_account_fields
+ERROR app/tests/test_phase4_investor_apis.py::test_performance_endpoint_serializes_nulls
+ERROR app/tests/test_phase4_investor_apis.py::test_nav_series_caps_and_downsamples
+ERROR app/tests/test_phase4_investor_apis.py::test_nav_series_unknown_interval_is_422
+ERROR app/tests/test_phase4_investor_apis.py::test_owner_gets_the_full_record_and_non_owners_get_the_card
+ERROR app/tests/test_phase4_jobs.py::test_cycle_is_idempotent_at_the_same_instant
+ERROR app/tests/test_phase4_jobs.py::test_daily_snapshot_rolls_with_the_utc_day
+ERROR app/tests/test_phase4_jobs.py::test_fee_settlement_respects_the_flag - ...
+ERROR app/tests/test_phase4_jobs.py::test_no_settlement_before_the_first_period_ends
+ERROR app/tests/test_phase4_jobs.py::test_two_workers_cannot_settle_the_same_period_twice
+ERROR app/tests/test_phase4_jobs.py::test_invariant_step_raises_critical_alerts
+ERROR app/tests/test_phase4_jobs.py::test_admin_trigger_endpoint - AttributeE...
+ERROR app/tests/test_phase4_paper_balances.py::test_initial_grant_applies_exactly_once
+ERROR app/tests/test_phase4_paper_balances.py::test_get_balance_grants_nothing
+ERROR app/tests/test_phase4_paper_balances.py::test_debit_below_zero_is_rejected_and_leaves_no_entry
+ERROR app/tests/test_phase4_paper_balances.py::test_duplicate_debit_key_replays_without_a_second_debit
+ERROR app/tests/test_phase4_paper_balances.py::test_ledger_and_cache_agree_after_a_sequence
+ERROR app/tests/test_phase4_paper_balances.py::test_read_endpoint_applies_the_initial_grant
+ERROR app/tests/test_phase4_paper_balances.py::test_read_endpoint_sets_private_no_store
+ERROR app/tests/test_phase4_performance.py::test_portfolio_uses_a_bounded_query_count
+ERROR app/tests/test_phase4_performance.py::test_nav_series_is_capped_and_fast
+ERROR app/tests/test_phase4_performance.py::test_performance_endpoint_latency_is_bounded
+ERROR app/tests/test_phase4_performance.py::test_activity_pages_are_bounded
+ERROR app/tests/test_phase4_system_keys.py::test_client_cannot_claim_a_system_key[sys:fee:fee:0]
+ERROR app/tests/test_phase4_system_keys.py::test_client_cannot_claim_a_system_key[sys:reversal:1]
+ERROR app/tests/test_phase4_system_keys.py::test_client_cannot_claim_a_system_key[sys:flow:1:whatever]
+ERROR app/tests/test_phase4_system_keys.py::test_client_cannot_claim_a_system_key[sys:anything-future]
+ERROR app/tests/test_phase4_system_keys.py::test_client_cannot_claim_a_system_key[SYS:fee:fee:0]
+ERROR app/tests/test_phase4_system_keys.py::test_normal_client_keys_remain_accepted
+ERROR app/tests/test_phase4_system_keys.py::test_settlement_and_reversal_transactions_use_the_namespace
+ERROR app/tests/test_phase4_system_keys.py::test_settlement_retry_still_replays
+ERROR app/tests/test_phase4_system_keys.py::test_reversal_retry_is_refused_typed_not_500
+ERROR app/tests/test_phase4_system_keys.py::test_system_key_collision_is_a_typed_conflict
+ERROR app/tests/test_phase4_withdrawals.py::test_quote_prices_the_burn - Attr...
+ERROR app/tests/test_phase4_withdrawals.py::test_quote_requires_exactly_one_selector
+ERROR app/tests/test_phase4_withdrawals.py::test_partial_withdrawal_at_a_hand_computed_price
+ERROR app/tests/test_phase4_withdrawals.py::test_full_withdrawal_empties_the_account_and_resets_the_price
+ERROR app/tests/test_phase4_withdrawals.py::test_over_balance_burn_is_rejected
+ERROR app/tests/test_phase4_withdrawals.py::test_stranger_with_no_account_cannot_withdraw
+ERROR app/tests/test_phase4_withdrawals.py::test_flag_off_is_withdrawals_disabled
+ERROR app/tests/test_phase4_withdrawals.py::test_vault_flag_off_is_withdrawals_disabled
+ERROR app/tests/test_phase4_withdrawals.py::test_duplicate_key_replays_without_a_second_credit
+ERROR app/tests/test_phase4_withdrawals.py::test_zero_nav_burns_shares_for_zero
+ERROR app/tests/test_phase4_withdrawals.py::test_unavailable_nav_blocks_the_withdrawal
+ERROR app/tests/test_v1_public_cache.py::test_portfolio_still_no_store - Attr...
+90 failed, 2050 passed, 2 skipped, 32 warnings, 121 errors in 1042.49s (0:17:22)

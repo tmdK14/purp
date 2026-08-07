@@ -157,20 +157,11 @@ INTENT_REJECTIONS_TOTAL = _get_or_create(
 )
 
 # --- Execution --------------------------------------------------------------
-
-PAPER_ORDERS_TOTAL = _get_or_create(
-    Counter,
-    "purp_paper_orders_total",
-    "Paper orders placed, by fill outcome.",
-    ("fill_status",),
-)
-
-PAPER_FILLS_TOTAL = _get_or_create(
-    Counter,
-    "purp_paper_fills_total",
-    "Paper fills recorded, by result.",
-    ("result",),
-)
+#
+# The paper-execution counters (``purp_paper_orders_total`` /
+# ``purp_paper_fills_total``) were removed with the agent paper-vault runtime.
+# Forward paper/shadow execution no longer runs, so no simulated order or fill
+# is ever counted; the only execution metric is the typed failure counter below.
 
 EXECUTION_FAILURES_TOTAL = _get_or_create(
     Counter,
@@ -407,8 +398,6 @@ __all__ = [
     "RUNTIME_HEARTBEAT_STALE_AGENTS",
     "INTENTS_TOTAL",
     "INTENT_REJECTIONS_TOTAL",
-    "PAPER_ORDERS_TOTAL",
-    "PAPER_FILLS_TOTAL",
     "EXECUTION_FAILURES_TOTAL",
     "RISK_RULE_DURATION_SECONDS",
     "DEPOSITS_TOTAL",

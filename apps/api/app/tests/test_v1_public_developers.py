@@ -88,7 +88,7 @@ def _make_agent(
     ticker,
     owner_address,
     owner_user_id=None,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
     archived_at=None,
@@ -118,7 +118,7 @@ def _make_vault(
     vault = Vault(
         agent_id=agent.id,
         name=f"{agent.name} Vault",
-        mode="paper",
+        mode="restricted_live",
         status="active",
         capacity=q(Decimal(capacity)),
         cash_balance=q(Decimal(cash)),

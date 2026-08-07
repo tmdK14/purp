@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, Index
+from sqlalchemy import JSON, CheckConstraint, Column, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -485,6 +485,13 @@ class AuthNonce(SQLModel, table=True):
     expires_at: datetime = Field(index=True)
     used_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
+    # Plan 5 hardened EIP-191 challenge binding.
+    domain: str = Field(default="")
+    origin: str = Field(default="")
+    action: str = Field(default="sign-in")
+    issued_at: Optional[datetime] = Field(default=None)
+    content_hash: str = Field(default="", index=True)
+    session_ref: Optional[str] = Field(default=None)
 
 
 class UserSession(SQLModel, table=True):
@@ -537,6 +544,44 @@ class AuditEvent(SQLModel, table=True):
     ip_address: str = ""
     user_agent: str = ""
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class PrivyAuthIdentity(SQLModel, table=True):
+    """Authentication-identity binding: one Privy user (DID) <-> one primary EVM
+    wallet, scoped per deployment ``environment`` (Plan 6A hybrid login).
+
+    Additive and isolated: it does NOT touch ``auth_nonces``, ``user_sessions``,
+    the wallet-binding identity tables, or the agent-custody table
+    ``agent_privy_wallets`` (a DISTINCT concept -- agent execution wallets, not
+    login identities). It stores NO access/identity/refresh tokens, NO wallet
+    signatures, NO OTPs, NO Privy secrets, and NO private keys -- only the DID,
+    the normalized-lowercase primary wallet, an optional Privy session id, and
+    lifecycle timestamps. ``primary_wallet_address`` is stored normalized
+    lowercase (``0x`` + 40 hex); the migration adds a PostgreSQL CHECK backstop.
+
+    Uniqueness is environment-scoped so a binding never leaks across environments,
+    and neither a wallet nor a DID can be silently rebound to another counterpart.
+    """
+
+    __tablename__ = "privy_auth_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "environment", "privy_user_id", name="uq_privy_auth_identity_env_did"
+        ),
+        UniqueConstraint(
+            "environment", "primary_wallet_address", name="uq_privy_auth_identity_env_wallet"
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    environment: str = Field(index=True)
+    privy_user_id: str = Field(index=True)
+    primary_wallet_address: str = Field(index=True)
+    privy_session_id: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    last_verified_at: datetime = Field(default_factory=utcnow)
+    disabled_at: Optional[datetime] = Field(default=None)
 
 
 # ---- Phase 4: strategy marketplace and transparent fees --------------------
@@ -600,9 +645,17 @@ class StrategyAgent(SQLModel, table=True):
     __table_args__ = (
         Index("ix_agent_owner_created", "owner_address", "created_at"),
         Index("ix_agent_status_published", "status", "published_at"),
+        # Public marketplace listing lookups filter on visibility='public'.
+        Index("ix_agent_visibility", "visibility"),
         CheckConstraint(
-            "status IN ('draft','profiling','routing','testing','ready','paper','shadow','live','restricted_live','paused','failed','archived')",
+            "status IN ('draft','profiling','routing','testing','ready','live','restricted_live','paused','failed','archived')",
             name="ck_strategy_agent_status",
+        ),
+        # Plan 7 Phase 2: visibility is a closed set (marketplace public/private/
+        # unlisted), not a free string, so a typo can never hide or leak an agent.
+        CheckConstraint(
+            "visibility IN ('public','private','unlisted')",
+            name="ck_strategy_agent_visibility",
         ),
     )
 
@@ -619,7 +672,7 @@ class StrategyAgent(SQLModel, table=True):
     # an interpretation of this, and interpretations get revised — so the source
     # of truth for "what did they actually ask for" must not be overwritten.
     goal_text: str = ""
-    # draft | profiling | routing | testing | ready | paper | live | paused | failed
+    # draft | profiling | routing | testing | ready | live | restricted_live | paused | failed | archived
     status: str = Field(default="draft", index=True)
     status_reason: str = ""
     visibility: str = "private"
@@ -765,8 +818,9 @@ class RouteTest(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(foreign_key="strategy_agents.id", index=True)
     route_version_id: int = Field(foreign_key="agent_route_versions.id", index=True)
-    # historical | replay | forward_paper. Surfaced in the UI on every number:
-    # a historical result and a replay result are not comparable evidence.
+    # historical | replay. Surfaced in the UI on every number: a historical
+    # result and a replay result are not comparable evidence. (The forward
+    # simulation test type was removed in live-trading Plan 1.)
     test_type: str = Field(default="historical", index=True)
     status: str = Field(default="queued", index=True)  # queued | running | complete | failed
     error: str = ""
@@ -830,7 +884,7 @@ class AgentConversationMessage(SQLModel, table=True):
 
 
 class AgentDeployment(SQLModel, table=True):
-    """An approved route version running in paper or live mode."""
+    """An approved route version running in restricted_live (live testnet) mode."""
 
     __tablename__ = "agent_deployments"
     __table_args__ = (
@@ -839,9 +893,19 @@ class AgentDeployment(SQLModel, table=True):
         # One deployment per idempotency key: a double-clicked Deploy button must
         # not start the same agent twice.
         Index("ix_deployment_idempotency", "agent_id", "idempotency_key", unique=True),
+        # The Launchpad agent-deployment contract is now restricted_live-only,
+        # aligned with the V1 vault/order contract. `paper`/`shadow`/`live` were
+        # removed from the active vocabulary by the agent-deployment live-mode
+        # migration; legacy rows are archived (never auto-activated) and the
+        # `archived` marker keeps the CHECK satisfiable for that frozen history.
         CheckConstraint(
-            "mode IN ('paper','shadow','live','restricted_live')",
+            "mode = 'restricted_live' OR archived",
             name="ck_agent_deployment_mode",
+        ),
+        # An archived deployment can never be in a runtime-executing state.
+        CheckConstraint(
+            "NOT archived OR status <> 'running'",
+            name="ck_agent_deployment_archived_never_running",
         ),
         CheckConstraint(
             "status IN ('pending','starting','running','degraded','disconnected','paused','stopping','stopped','killed','failed')",
@@ -865,9 +929,15 @@ class AgentDeployment(SQLModel, table=True):
     spec_hash: str = Field(index=True)
     owner_address: str = Field(index=True)
     idempotency_key: str = ""
-    mode: str = Field(default="paper", index=True)  # paper | live
+    mode: str = Field(default="restricted_live", index=True)  # restricted_live only
     status: str = Field(default="running", index=True)  # running | paused | killed | failed
-    environment: str = "paper"
+    environment: str = "restricted_live"
+    # One-way archival marker for frozen legacy paper/shadow/live deployments.
+    # An archived deployment is inert: it can never be `running`
+    # (ck_agent_deployment_archived_never_running) and requires an explicit
+    # operator migration after full live-testnet readiness before any new
+    # executable deployment is created.
+    archived: bool = Field(default=False, index=True)
     status_reason: str = ""
     starting_equity_usd: float = 10_000.0
     equity_usd: float = 10_000.0
@@ -976,10 +1046,9 @@ class AgentDecision(SQLModel, table=True):
     fees_usd: float = 0.0
     slippage_usd: float = 0.0
     realized_pnl_usd: float = 0.0
-    # Set once execution reaches a venue; null for paper.
+    # Set once execution reaches a venue.
     execution_intent_id: Optional[int] = Field(default=None, foreign_key="execution_intents.id")
     portfolio_after_json: str = "{}"
-    paper: bool = True
     created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
@@ -1049,7 +1118,6 @@ class AgentPositionSnapshot(SQLModel, table=True):
     funding_paid_usd: float = 0.0
     opened_at: Optional[datetime] = None
     status: str = "open"  # open | closed
-    paper: bool = True
 
 
 class AgentMetricSnapshot(SQLModel, table=True):
@@ -1072,7 +1140,6 @@ class AgentMetricSnapshot(SQLModel, table=True):
     funding_usd: float = 0.0
     realized_pnl_usd: float = 0.0
     unrealized_pnl_usd: float = 0.0
-    paper: bool = True
 
 
 class AgentAlert(SQLModel, table=True):

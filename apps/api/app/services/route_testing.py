@@ -10,8 +10,8 @@ not have traded at when the decision was made. The compiler already guarantees
 no rule reads past index `i`; this module completes the guard by settling the
 fill on the following bar and charging fees, slippage, and funding against it.
 
-Two levels are implemented here (forward paper testing belongs to the runtime,
-Phase 4):
+Two levels of historical backtest are implemented here (the runtime's older
+forward paper testing surface was removed and is never reintroduced).
 
 * `historical` — evaluate the rules over the bars we have.
 * `replay`     — the same walk, but a bar is usable only if the data it needs

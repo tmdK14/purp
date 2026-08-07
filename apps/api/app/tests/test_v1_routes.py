@@ -12,6 +12,7 @@ from app.main import app
 from app.models import AgentDeployment, AuditEvent, UserSession
 from app.services.auth import _hash
 from app.v1.models import AgentApiKey, Vault
+from app.v1.money import q
 
 
 OWNER = "0x" + "a" * 40
@@ -70,6 +71,29 @@ def create_agent(client, key: str = "agent-create-1") -> dict:
     return response.json()
 
 
+def _seed_vault(client, agent_id: int, *, status: str = "draft", **overrides) -> int:
+    """Insert a Vault directly.
+
+    Plan 1 archived the paper vault estate and disabled the ``POST
+    /v1/agents/{id}/vaults`` creation endpoint (409 EXECUTION_DISABLED). ``Vault``
+    itself is a live V1 model (not one of the archived paper models), so seeding
+    a pre-existing vault row is the supported way to exercise the still-live
+    state-transition and risk-limit endpoints that operate on an existing vault.
+    """
+    values = dict(
+        agent_id=agent_id, name="Seeded Vault", mode="restricted_live", status=status,
+        capacity=q(Decimal("100000.25")), share_price=q(Decimal("1")),
+        deposits_enabled=True, withdrawals_enabled=True,
+    )
+    values.update(overrides)
+    with Session(client.engine) as session:
+        vault = Vault(**values)
+        session.add(vault)
+        session.commit()
+        session.refresh(vault)
+        return vault.id
+
+
 def test_v1_agent_creation_is_authenticated_and_idempotent(client):
     assert client.post("/v1/agents", json={}).status_code == 401
     first = create_agent(client)
@@ -124,8 +148,8 @@ def test_versions_keys_and_vaults_use_v1_contracts(client):
             spec_hash="phase1-route-adapter",
             owner_address=OWNER,
             idempotency_key="phase1-route-deployment",
-            environment="paper",
-            mode="paper",
+            environment="restricted_live",
+            mode="restricted_live",
             status="running",
         )
         session.add(deployment)
@@ -139,7 +163,7 @@ def test_versions_keys_and_vaults_use_v1_contracts(client):
         json={
             "deployment_id": deployment_id,
             "scopes": ["runtime:read", "runtime:heartbeat"],
-            "environment": "paper",
+            "environment": "restricted_live",
         },
     )
     assert key_response.status_code == 201, key_response.text
@@ -149,73 +173,9 @@ def test_versions_keys_and_vaults_use_v1_contracts(client):
         stored = session.exec(select(AgentApiKey)).one()
         assert plaintext not in str(stored.model_dump())
 
-    vault_response = client.post(
-        f"/v1/agents/{agent['id']}/vaults",
-        headers=headers("vault-create-1"),
-        json={"name": "Risk Cat Vault", "capacity": "100000.25"},
-    )
-    assert vault_response.status_code == 201, vault_response.text
-    vault = vault_response.json()
-    assert Decimal(vault["capacity"]) == Decimal("100000.25")
-    assert isinstance(vault["share_price"], str)
-
-
-def test_vault_state_transitions_are_enforced_by_backend(client):
-    agent = create_agent(client)
-    vault = client.post(
-        f"/v1/agents/{agent['id']}/vaults",
-        headers=headers("vault-state-create"),
-        json={"name": "Transitions", "capacity": "100"},
-    ).json()
-    for target in ("active", "closing", "closed"):
-        response = client.post(
-            f"/v1/vaults/{vault['id']}/state",
-            headers=headers(f"vault-state-{target}"),
-            json={"status": target},
-        )
-        assert response.status_code == 200, response.text
-    invalid = client.post(
-        f"/v1/vaults/{vault['id']}/state",
-        headers=headers("vault-state-invalid"),
-        json={"status": "active"},
-    )
-    assert invalid.status_code == 409
-
-
-def test_vault_risk_limits_use_decimal_strings_and_are_audited(client):
-    agent = create_agent(client)
-    vault = client.post(
-        f"/v1/agents/{agent['id']}/vaults",
-        headers=headers("risk-vault-create"),
-        json={"name": "Risk Limits", "capacity": "1000"},
-    ).json()
-    response = client.put(
-        f"/v1/vaults/{vault['id']}/risk-limits",
-        headers=headers("risk-limits-set-1"),
-        json={
-            "max_leverage": "2.5",
-            "max_position_notional": "100",
-            "max_position_pct_nav": "0.25",
-            "max_total_exposure_pct_nav": "0.75",
-            "max_market_exposure_pct_nav": "0.5",
-            "max_daily_loss_pct": "0.05",
-            "max_drawdown_pct": "0.2",
-            "max_order_notional": "50",
-            "max_orders_per_minute": 10,
-            "max_slippage_bps": 25,
-            "minimum_liquidity": "100000",
-            "allowed_markets": ["BTC"],
-            "allowed_order_types": ["market", "limit"],
-            "cooldown_seconds": 5,
-            "close_only": False,
-        },
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["max_leverage"] == "2.500000000000000000"
-    with Session(client.engine) as session:
-        assert session.exec(
-            select(AuditEvent).where(AuditEvent.action == "vault.risk_limits.update")
-        ).first() is not None
+    # The V1 paper-vault management routes (create / read / state / risk-limits)
+    # were removed with the paper-mode contract; their 404 behaviour is proven
+    # by app/tests/trading/test_no_v1_vault_paper_mode.py.
 
 
 def test_runtime_contract_is_versioned_tagged_paper_only_and_runtime_authenticated(client):

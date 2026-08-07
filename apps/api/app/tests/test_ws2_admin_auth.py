@@ -113,9 +113,13 @@ def test_both_credentials_presented_is_rejected(client):
 def test_user_session_token_cannot_reach_admin_route(client):
     wallet_token = _mint_wallet_bearer(client.engine)
     resp = client.post(
-        "/v1/admin/paper-grants",
+        "/v1/admin/vaults/999999/fees/settle",
         headers={"Authorization": f"Bearer {wallet_token}", "Idempotency-Key": "ws2-task3-key-1"},
-        json={"user_id": 1, "amount": "1.00"},
+        json={
+            "period_key": "fee:ws2",
+            "period_start": "2026-07-01T00:00:00+00:00",
+            "period_end": "2026-07-31T00:00:00+00:00",
+        },
     )
     assert resp.status_code == 401, resp.text
 
@@ -199,9 +203,13 @@ def test_wrong_token_type_and_unknown_token_return_identical_bodies(client):
 def _machine_request(client, method: str, path: str):
     headers = {"X-Admin-Token": ADMIN_TOKEN}
     kwargs: dict = {}
-    if path == "/v1/admin/paper-grants":
-        headers["Idempotency-Key"] = "ws2-task3-regression-paper-grant"
-        kwargs["json"] = {"user_id": 999999, "amount": "1.00"}
+    if path == "/v1/admin/vaults/999999/fees/settle":
+        headers["Idempotency-Key"] = "ws2-task3-regression-fee-settle"
+        kwargs["json"] = {
+            "period_key": "fee:ws2",
+            "period_start": "2026-07-01T00:00:00+00:00",
+            "period_end": "2026-07-31T00:00:00+00:00",
+        }
     elif path == "/v1/admin/jobs/vault-accounting/run":
         headers["Idempotency-Key"] = "ws2-task3-regression-vault-accounting"
     elif path == "/v1/admin/feature-flags":
@@ -216,9 +224,13 @@ def _machine_request(client, method: str, path: str):
 def _wallet_request(client, method: str, path: str, wallet_token: str):
     headers = {"Authorization": f"Bearer {wallet_token}"}
     kwargs: dict = {}
-    if path == "/v1/admin/paper-grants":
-        headers["Idempotency-Key"] = "ws2-task3-regression-wallet-paper-grant"
-        kwargs["json"] = {"user_id": 999999, "amount": "1.00"}
+    if path == "/v1/admin/vaults/999999/fees/settle":
+        headers["Idempotency-Key"] = "ws2-task3-regression-wallet-fee-settle"
+        kwargs["json"] = {
+            "period_key": "fee:ws2",
+            "period_start": "2026-07-01T00:00:00+00:00",
+            "period_end": "2026-07-31T00:00:00+00:00",
+        }
     elif path == "/v1/admin/jobs/vault-accounting/run":
         headers["Idempotency-Key"] = "ws2-task3-regression-wallet-vault-accounting"
     elif path == "/v1/admin/feature-flags":
@@ -231,7 +243,7 @@ def _wallet_request(client, method: str, path: str, wallet_token: str):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST", "/v1/admin/paper-grants"),
+    ("POST", "/v1/admin/vaults/999999/fees/settle"),
     ("POST", "/v1/admin/jobs/vault-accounting/run"),
     ("GET", "/v1/admin/accounting/invariants"),
     ("PUT", "/v1/admin/feature-flags"),
@@ -305,9 +317,9 @@ def test_machine_admin_token_can_view_private_agent_and_vault(agent_vault_client
     assert agent_resp.status_code == 200, agent_resp.text
     assert agent_resp.json()["id"] == agent_id
 
+    # The GET /v1/vaults/{id} read was removed with the V1 paper-vault surface.
     vault_resp = client.get(f"/v1/vaults/{vault_id}", headers={"X-Admin-Token": ADMIN_TOKEN})
-    assert vault_resp.status_code == 200, vault_resp.text
-    assert vault_resp.json()["id"] == vault_id
+    assert vault_resp.status_code == 404, vault_resp.text
 
 
 def test_wallet_for_different_owner_cannot_view_private_agent_or_vault(agent_vault_client):
@@ -323,12 +335,9 @@ def test_wallet_for_different_owner_cannot_view_private_agent_or_vault(agent_vau
     agent_resp = client.get(f"/v1/agents/{agent_id}", headers=headers)
     assert agent_resp.status_code == 404, agent_resp.text
 
-    # A never-published private agent has no public projection either, so the
-    # vault falls back to `_public_vault_out`, not a 404 -- but it must never
-    # be the private, investor-account-bearing projection.
+    # The GET /v1/vaults/{id} read was removed with the V1 paper-vault surface.
     vault_resp = client.get(f"/v1/vaults/{vault_id}", headers=headers)
-    assert vault_resp.status_code == 200, vault_resp.text
-    assert "cash_balance" not in vault_resp.json()
+    assert vault_resp.status_code == 404, vault_resp.text
 
 
 def test_invalid_machine_admin_token_does_not_widen_visibility(agent_vault_client):
@@ -343,9 +352,9 @@ def test_invalid_machine_admin_token_does_not_widen_visibility(agent_vault_clien
     agent_resp = client.get(f"/v1/agents/{agent_id}", headers=headers)
     assert agent_resp.status_code == 404, agent_resp.text
 
+    # The GET /v1/vaults/{id} read was removed with the V1 paper-vault surface.
     vault_resp = client.get(f"/v1/vaults/{vault_id}", headers=headers)
-    assert vault_resp.status_code == 200, vault_resp.text
-    assert "cash_balance" not in vault_resp.json()
+    assert vault_resp.status_code == 404, vault_resp.text
 
 
 def test_generic_feature_flags_endpoint_rejects_human_admin(client):

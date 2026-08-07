@@ -39,7 +39,7 @@ def session():
 
 def make_vault(session, **overrides) -> Vault:
     values = dict(
-        agent_id=1, name="perf-vault", mode="paper", status="active",
+        agent_id=1, name="perf-vault", mode="restricted_live", status="active",
         created_at=DAY4 - timedelta(days=10),
     )
     values.update(overrides)

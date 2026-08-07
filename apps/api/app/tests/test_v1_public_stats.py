@@ -85,7 +85,7 @@ def _make_agent(
     *,
     name,
     owner_address,
-    status="paper",
+    status="restricted_live",
     visibility="public",
     published=True,
 ) -> StrategyAgent:
@@ -106,7 +106,7 @@ def _make_agent(
     return agent
 
 
-def _make_vault(session, agent, *, cash, shares, mode="paper") -> Vault:
+def _make_vault(session, agent, *, cash, shares, mode="restricted_live") -> Vault:
     vault = Vault(
         agent_id=agent.id,
         name=f"{agent.name} Vault",
@@ -160,7 +160,7 @@ def _fill(session, vault, agent, *, filled_at, created_at=None) -> Fill:
         trade_intent_id=n,  # no FK enforcement on the SQLite test engine
         vault_id=vault.id,
         agent_id=agent.id,
-        execution_mode="paper",
+        execution_mode="restricted_live",
         market="BTC-PERP",
         side="long",
         action="open",
@@ -219,7 +219,7 @@ def stats_marketplace(engine, monkeypatch) -> Seeded:
         # must be excluded from the AUM sum and counted in
         # unpriced_vault_count.
         gamma_agent = _make_agent(session, name="Gamma Vault", owner_address="0x" + "cc" * 20)
-        gamma_vault = _make_vault(session, gamma_agent, cash="2000", shares="2000", mode="shadow")
+        gamma_vault = _make_vault(session, gamma_agent, cash="2000", shares="2000", mode="restricted_live")
         session.add(
             Position(
                 vault_id=gamma_vault.id,
@@ -332,7 +332,7 @@ def test_total_paper_aum_null_when_every_vault_unavailable(client, engine, monke
     _install_market(monkeypatch)  # no rows: every market is unpriced
     with Session(engine) as session:
         agent = _make_agent(session, name="Onlyshadow", owner_address="0x" + "12" * 20)
-        vault = _make_vault(session, agent, cash="500", shares="500", mode="shadow")
+        vault = _make_vault(session, agent, cash="500", shares="500", mode="restricted_live")
         session.add(
             Position(
                 vault_id=vault.id,

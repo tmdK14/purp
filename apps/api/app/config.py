@@ -9,10 +9,102 @@ from __future__ import annotations
 import json
 import os
 import re
+import warnings
 from pathlib import Path
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Deprecated paper-simulation environment variables. The corresponding Settings
+# fields were removed (paper trading is no longer a runtime mode). These names
+# are kept ONLY so an existing production environment that still sets them does
+# not break startup -- `env_prefix="PURP_"` + `extra="ignore"` means an unknown
+# PURP_* var is already ignored, but we additionally emit a clear deprecation
+# warning so operators know the variable does nothing and can remove it. None of
+# these ever activate any behavior again.
+DEPRECATED_SIMULATION_ENV_VARS: tuple[str, ...] = (
+    "PURP_PAPER_TRADING_ENABLED",
+    "PURP_SHADOW_MODE_ENABLED",
+    "PURP_PAPER_DEPOSITS_ENABLED",
+    "PURP_PAPER_WITHDRAWALS_ENABLED",
+    "PURP_V1_PAPER_INITIAL_BALANCE",
+    "PURP_ALLOW_MOCK_FALLBACK",
+)
+
+
+class SimulationModeRejected(RuntimeError):
+    """A deprecated simulation/paper env var was set to an ENABLING value.
+
+    Paper/simulation is not a runtime mode. A request to *select* it (a truthy
+    flag, or a non-zero paper balance) is rejected at startup — fail closed —
+    rather than silently ignored, so no environment can attempt to turn paper on.
+    """
+
+
+def _is_enabling_value(name: str, raw: str) -> bool:
+    """True if ``raw`` is an attempt to ENABLE paper/simulation.
+
+    Boolean flags: truthy = ``1/true/yes/on/enable(d)`` (case-insensitive).
+    ``PURP_V1_PAPER_INITIAL_BALANCE``: a non-zero numeric is an enabling value.
+    Anything else (``0/false/no/off/""`` or an unparseable balance) is inert.
+    """
+    v = raw.strip().lower()
+    if name == "PURP_V1_PAPER_INITIAL_BALANCE":
+        try:
+            return float(v) != 0.0
+        except ValueError:
+            return False
+    return v in {"1", "true", "yes", "on", "enable", "enabled"}
+
+
+def reject_enabled_simulation_env() -> None:
+    """Fail closed if any deprecated simulation var is set to an enabling value.
+
+    Present-but-inert values (e.g. ``=false``/``=0``) do NOT raise — they are
+    surfaced by :func:`warn_deprecated_simulation_env` — so a leftover disabled
+    flag never crashes a deployment, but an attempt to *select* paper does.
+    """
+    enabling = [
+        name
+        for name in DEPRECATED_SIMULATION_ENV_VARS
+        if name in os.environ and _is_enabling_value(name, os.environ[name])
+    ]
+    if enabling:
+        raise SimulationModeRejected(
+            "paper/simulation is not a runtime mode and cannot be enabled; "
+            "remove these environment variable(s): " + ", ".join(sorted(enabling))
+        )
+
+
+def warn_deprecated_simulation_env() -> None:
+    """Warn (once per construction) for any deprecated simulation env var set.
+
+    Compatibility only: these variables are ignored and activate no behavior.
+    Emits both a ``DeprecationWarning`` (for test/CI visibility) and a logger
+    warning (for operators reading deployment logs).
+    """
+    present = [name for name in DEPRECATED_SIMULATION_ENV_VARS if name in os.environ]
+    if not present:
+        return
+    # Lazy import: this runs during `Settings()` construction, which can happen
+    # at import time before logging is configured -- `log_event` degrades
+    # gracefully, and the import must not create a cycle with app.config.
+    from .v1.observability.logging import get_logger, log_event
+
+    logger = get_logger("app.config")
+    for name in present:
+        message = (
+            f"{name} is a deprecated paper-simulation setting; it is ignored and "
+            "activates no behavior. Remove it from the environment."
+        )
+        warnings.warn(message, DeprecationWarning, stacklevel=2)
+        log_event(
+            logger,
+            "WARNING",
+            "config.deprecated_simulation_env",
+            message,
+            variable=name,
+        )
 
 
 def resolve_seed_path(raw: str, here: Path) -> Path:
@@ -99,12 +191,6 @@ class Settings(BaseSettings):
     # HTTP client settings for collectors.
     http_timeout_seconds: float = 30.0
 
-    # Trust guard: when a venue returns no live data we must NEVER fabricate
-    # prices for traders. By default a failed venue is skipped (its stale rows
-    # age out / are flagged downstream). Synthetic fallback data is dev-only and
-    # must be opted into explicitly; it should never be enabled in production.
-    allow_mock_fallback: bool = False
-
     # Abuse guard for the collection endpoints. The blocking /jobs/collect-once is
     # admin-only (requires this token via X-Admin-Token; unset = endpoint disabled).
     # The public background /jobs/collect (UI "Refresh data") can't be hammered:
@@ -112,12 +198,69 @@ class Settings(BaseSettings):
     admin_token: str = ""
     manual_collect_cooldown_seconds: int = 60
 
-    # Live execution is an explicit deployment opt-in. Keys are never persisted;
-    # trading accounts store only the name of a PURP_EXECUTION_KEY_* environment
-    # variable containing a pre-approved venue agent key.
-    execution_enabled: bool = False
-    execution_network: str = "testnet"  # testnet | mainnet
-    execution_sync_interval_seconds: int = 15
+    # Live-trading Plan 2: the Robinhood Chain Lighter environment selector.
+    # Chooses the venue base URL only; never holds or references a credential.
+    # Signing/read-auth live behind the Plan 3 signer ports.
+    lighter_environment: str = "testnet"  # testnet | mainnet
+
+    # Live-trading Plan 6A: the private (Railway internal-network) URL of the
+    # isolated purp-lighter-signer service and the shared internal token the API
+    # presents on every request (header `x-internal-token`). Both default EMPTY
+    # so the dispatch client fails CLOSED (returns a DISABLED state, never
+    # simulates) until an operator wires the private signer. The token is a
+    # `SecretStr` so it never appears in repr, logs, or health output. Env:
+    # PURP_SIGNER_BASE_URL / PURP_SIGNER_INTERNAL_TOKEN / PURP_SIGNER_REQUEST_TTL_MS.
+    signer_base_url: str = ""
+    signer_internal_token: SecretStr = SecretStr("")
+    # Short per-request expiry sent as `expires_at_ms = now + ttl`. Kept small so
+    # a captured request cannot be replayed after a brief window; the signer also
+    # rejects an expired request (400).
+    signer_request_ttl_ms: int = 15000
+
+    # ------------------------------------------------------------------
+    # Live-trading Plan 7 (mainnet pivot) — PRODUCTION configuration contract.
+    #
+    # These are NAMES-ONLY additions: every field defaults to an empty/inert
+    # value so existing development/staging/testnet flows and the 3000+ tests are
+    # completely unaffected. They only become required (and are cross-validated)
+    # when `environment == "production"`, which is enforced fail-closed by
+    # `validate_production_config` (called from app.main, NOT here, so `Settings()`
+    # construction stays lenient for tests — mirroring validate_database_config).
+    #
+    # No field here ever holds a real secret in the repo; secrets are supplied by
+    # the operator at deploy time via the env vars named below. The two Privy
+    # secret-bearing values are wrapped in SecretStr so they never appear in
+    # repr/logs/health output.
+    #   PURP_MAINNET_API_URL / PURP_MAINNET_WS_URL — the verified RH-Lighter
+    #     mainnet REST + WS endpoints (https://api.rh.lighter.xyz /
+    #     wss://api.rh.lighter.xyz/stream). Blank in non-production.
+    #   PURP_MAINNET_ACCOUNT_INDEX / PURP_MAINNET_API_KEY_INDEX — resolved after
+    #     mainnet account discovery + api-key slot discovery (Phase 5). -1 == the
+    #     honest "unresolved" sentinel; readiness reports UNKNOWN, never guesses.
+    mainnet_api_url: str = ""
+    mainnet_ws_url: str = ""
+    mainnet_account_index: int = -1
+    mainnet_api_key_index: int = -1
+
+    # Production Privy application (separate from the staging app). Public app id
+    # is safe; the app secret is a SecretStr. The authorization private key and
+    # its key id, plus the server-wallet id/address, live in the signer/privy
+    # boundary — named here for the config contract + production validation only.
+    #   PURP_PROD_PRIVY_APP_ID / PURP_PROD_PRIVY_APP_SECRET /
+    #   PURP_PROD_PRIVY_WALLET_ID / PURP_PROD_PRIVY_WALLET_ADDRESS
+    prod_privy_app_id: str = ""
+    prod_privy_app_secret: SecretStr = SecretStr("")
+    prod_privy_wallet_id: str = ""
+    prod_privy_wallet_address: str = ""
+
+    # Global submission + emergency-stop switches. Submission is DISABLED BY
+    # DEFAULT (fail closed); Phase 1 keeps it false and the production-readiness
+    # command asserts it. The emergency stop, when true, blocks new order
+    # submission and stops autonomous evaluation from emitting executable
+    # commands while preserving reconciliation + read-only data.
+    #   PURP_LIVE_SUBMISSION_ENABLED / PURP_EMERGENCY_STOP_ENABLED
+    live_submission_enabled: bool = False
+    emergency_stop_enabled: bool = False
 
     # Wallet-signature sessions. Nonces and opaque session-token hashes live in
     # the database; raw tokens are only returned once. The public mutation rate
@@ -251,8 +394,9 @@ class Settings(BaseSettings):
     # across 169 coins outvotes a focused trader 169 to 2, at ~1% of equity per
     # leg. Capping the footprint makes a wallet speak with its real views.
     wallet_max_votes: int = 3
-    # Paper vault slots. Coins are chosen by feed potential among those the cohort
-    # covers, and slots fill as coverage appears rather than all at once.
+    # Marketplace cohort vault slots. Coins are chosen by feed potential among
+    # those the cohort covers, and slots fill as coverage appears rather than all
+    # at once.
     vault_max_count: int = 10
 
     # Keep the screener pre-populated without a manual "Refresh data": run the
@@ -354,14 +498,7 @@ class Settings(BaseSettings):
     agent_creation_enabled: bool = True
     custom_agents_enabled: bool = True
     template_agents_enabled: bool = True
-    paper_trading_enabled: bool = True
-    shadow_mode_enabled: bool = True
-    paper_deposits_enabled: bool = False
-    paper_withdrawals_enabled: bool = False
     developer_fees_enabled: bool = False
-    # Phase 4 paper-investor accounting. The initial balance is a decimal
-    # string because floats never enter a financial path, even in settings.
-    v1_paper_initial_balance: str = "10000"
     v1_nav_max_mark_age_seconds: int = 300
     v1_nav_snapshot_interval_seconds: int = 3600
     v1_deposit_quote_tolerance_bps: int = 50
@@ -380,8 +517,9 @@ class Settings(BaseSettings):
     # is what a deployment that only wants the read APIs should set.
     agent_worker_enabled: bool = True
     agent_worker_interval_seconds: int = 60
-    # Live agent execution is a separate, later opt-in from `execution_enabled`:
-    # a venue key being present must not by itself let an agent trade with it.
+    # Legacy live-agent gate (System B was removed in Plan 2). Retained only as
+    # a safety-audit flag: `v1/recovery/integrity.py` asserts it stays False so a
+    # stray live flag is surfaced. No code path enables live trading in Plan 2.
     agent_live_trading_enabled: bool = False
     # Ceiling on concurrently running deployments per owner, so one account
     # cannot saturate the worker.
@@ -492,6 +630,13 @@ class Settings(BaseSettings):
     # must not send it, so this defaults off and is an explicit deployment
     # opt-in (set once the host is served exclusively over HTTPS).
     security_hsts_enabled: bool = False
+
+    def model_post_init(self, __context: object) -> None:
+        # Fail closed if any deprecated paper-simulation var is set to an
+        # ENABLING value (an attempt to select paper/simulation is rejected).
+        reject_enabled_simulation_env()
+        # Otherwise surface (but never activate) an inert legacy leftover.
+        warn_deprecated_simulation_env()
 
     @model_validator(mode="after")
     def _validate_environment(self) -> "Settings":
@@ -740,6 +885,128 @@ def validate_privy_config(settings: "Settings") -> None:
                 + " and ".join(missing)
                 + " to be set (setting names shown; secret values are never logged)."
             )
+
+
+# Public (non-secret) staging identifiers that must NEVER appear in a production
+# deployment. These are IDs/addresses, not credentials — safe to pin so the
+# production validator can fail closed if a staging Privy wallet is reused. The
+# staging server wallet was created in Plan 6A (see the session log).
+_STAGING_PRIVY_WALLET_ID = "vbiny9l26yv62moct73vsxe6"
+_STAGING_WALLET_ADDRESS = "0xd32b2aef6c3e61e28f91cc4d75140542607d7b35"  # lowercased
+# Substrings that mark a NON-mainnet (testnet/staging) endpoint or confirmation
+# phrase. Any of these in a production URL/phrase is a fail-closed misconfig.
+_TESTNET_URL_MARKERS = ("rh-testnet", "testnet", "staging")
+_TESTNET_PHRASE_MARKERS = ("TESTNET", "STAGING")
+# The verified RH-Lighter mainnet signing-domain chain id (Plan 7 facts).
+_MAINNET_SIGNING_CHAIN_ID = 466324
+
+
+def validate_production_config(settings: "Settings") -> None:
+    """Fail startup (Plan 7) if a PRODUCTION deployment is misconfigured.
+
+    Fail closed on the production/mainnet boundary. This runs only when the
+    deployment is production OR the venue is mainnet; development/staging/testnet
+    are completely unaffected (returns immediately). It lives here (called from
+    app.main) rather than in a model-validator so ``Settings()`` stays lenient
+    for tests — mirroring ``validate_database_config`` / ``validate_privy_config``.
+
+    Enforced when ``environment == 'production'`` and/or
+    ``lighter_environment == 'mainnet'``:
+
+    * **Binding** — production ⇔ mainnet. A production deployment must select the
+      mainnet venue, and the mainnet venue must only run in production. This
+      prevents production silently pointing at testnet, or mainnet leaking into
+      staging.
+    * **No testnet fallback** — the mainnet REST/WS URLs, the signer URL, and the
+      lighter base URL must not contain a testnet/staging marker.
+    * **No testnet confirmation phrase** — no ``PURP_*CONFIRM*`` env var may carry
+      a TESTNET/STAGING phrase in production.
+    * **No reused staging identity** — the production Privy wallet id/address must
+      not equal the known staging server wallet.
+    * **Required production variables present** — the mainnet REST + WS URLs and
+      the production Privy app id must be set (submission stays disabled; account
+      / api-key indices may still be the ``-1`` unresolved sentinel and are
+      reported UNKNOWN by production-readiness rather than blocking startup).
+    * **Submission disabled by default** — Phase 1 asserts submission is off; a
+      production deployment must not enable order submission implicitly.
+    """
+    is_production = settings.environment == "production"
+    is_mainnet = settings.lighter_environment == "mainnet"
+    if not (is_production or is_mainnet):
+        return
+
+    errors: list[str] = []
+
+    # Binding: production ⇔ mainnet.
+    if is_production and not is_mainnet:
+        errors.append(
+            "environment='production' requires lighter_environment='mainnet' "
+            "(set PURP_LIGHTER_ENVIRONMENT=mainnet)."
+        )
+    if is_mainnet and not is_production:
+        errors.append(
+            "lighter_environment='mainnet' is only permitted when "
+            "environment='production' (set PURP_ENVIRONMENT=production)."
+        )
+
+    # No testnet/staging markers in any live URL.
+    def _has_testnet_marker(value: str) -> bool:
+        low = (value or "").lower()
+        return any(m in low for m in _TESTNET_URL_MARKERS)
+
+    for field_name, url in (
+        ("PURP_MAINNET_API_URL", settings.mainnet_api_url),
+        ("PURP_MAINNET_WS_URL", settings.mainnet_ws_url),
+        ("PURP_SIGNER_BASE_URL", settings.signer_base_url),
+    ):
+        if url and _has_testnet_marker(url):
+            errors.append(
+                f"{field_name} contains a testnet/staging marker ({url!r}); a "
+                "production deployment must use mainnet endpoints only."
+            )
+
+    # No testnet confirmation phrase anywhere in the environment.
+    for env_name, env_val in os.environ.items():
+        if "CONFIRM" in env_name.upper() and any(
+            marker in (env_val or "").upper() for marker in _TESTNET_PHRASE_MARKERS
+        ):
+            errors.append(
+                f"{env_name} carries a TESTNET/STAGING confirmation phrase; "
+                "production must not reuse testnet confirmation phrases."
+            )
+
+    # No reused staging Privy identity.
+    if settings.prod_privy_wallet_id == _STAGING_PRIVY_WALLET_ID:
+        errors.append(
+            "prod_privy_wallet_id reuses the known STAGING server wallet id; "
+            "a distinct production Privy wallet is required."
+        )
+    if (settings.prod_privy_wallet_address or "").lower() == _STAGING_WALLET_ADDRESS:
+        errors.append(
+            "prod_privy_wallet_address reuses the known STAGING wallet address; "
+            "a distinct production Privy wallet is required."
+        )
+
+    # Required production variables (structure, not secret values).
+    if not settings.mainnet_api_url:
+        errors.append("PURP_MAINNET_API_URL is required in production.")
+    if not settings.mainnet_ws_url:
+        errors.append("PURP_MAINNET_WS_URL is required in production.")
+    if not settings.prod_privy_app_id:
+        errors.append("PURP_PROD_PRIVY_APP_ID is required in production.")
+
+    # Submission disabled by default (Phase 1 invariant).
+    if settings.live_submission_enabled:
+        errors.append(
+            "live_submission_enabled must be false in Phase 1; order submission "
+            "is enabled only behind a separate, explicit production approval."
+        )
+
+    if errors:
+        raise RuntimeError(
+            "production configuration is invalid (fail closed):\n  - "
+            + "\n  - ".join(errors)
+        )
 
 
 settings = Settings()

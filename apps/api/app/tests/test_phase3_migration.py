@@ -200,27 +200,17 @@ def test_a_shadow_order_may_name_the_real_venue_it_shadows(migrated):
         order = Order(
             trade_intent_id=1, vault_id=1, agent_id=1, market="BTC-PERP",
             side="long", order_type="market",
-            execution_mode="shadow", venue="binance",
+            execution_mode="restricted_live", venue="binance",
         )
         session.add(order)
         session.commit()
         assert order.id is not None
 
 
-def test_a_shadow_order_without_a_venue_is_rejected(migrated):
-    with session_for(migrated) as session:
-        session.add(
-            Order(
-                trade_intent_id=1, vault_id=1, agent_id=1, market="BTC-PERP",
-                side="long", order_type="market",
-                execution_mode="shadow", venue="",
-            )
-        )
-        with pytest.raises(IntegrityError, match="ck_order_shadow_names_its_venue"):
-            session.commit()
-
-
-def test_a_paper_order_needs_no_venue(migrated):
+def test_a_restricted_live_order_needs_no_venue(migrated):
+    # After the v1_vault_live_mode contract, the only accepted execution mode is
+    # restricted_live and the shadow-names-its-venue rule is gone: an order needs
+    # no venue string to be valid.
     with session_for(migrated) as session:
         order = Order(
             trade_intent_id=1, vault_id=1, agent_id=1, market="BTC-PERP",
@@ -228,8 +218,20 @@ def test_a_paper_order_needs_no_venue(migrated):
         )
         session.add(order)
         session.commit()
-        assert order.execution_mode == "paper"
+        assert order.execution_mode == "restricted_live"
         assert order.venue == ""
+
+
+def test_an_active_paper_order_is_rejected_by_the_live_contract(migrated):
+    with session_for(migrated) as session:
+        session.add(
+            Order(
+                trade_intent_id=1, vault_id=1, agent_id=1, market="BTC-PERP",
+                side="long", order_type="market", execution_mode="paper",
+            )
+        )
+        with pytest.raises(IntegrityError, match="ck_order_execution_mode_simulated"):
+            session.commit()
 
 
 # --- constraint coverage --------------------------------------------------
@@ -401,7 +403,7 @@ def test_downgrade_maps_the_widened_status_back_to_cancelled(tmp_path):
     insert_row(database, "trade_intents", side="long", action="open", status="expired")
     insert_row(
         database, "orders", side="long", action="open", status="expired",
-        time_in_force="gtc", execution_mode="paper", order_type="limit",
+        time_in_force="gtc", execution_mode="restricted_live", order_type="limit",
     )
     # Downgrading a populated database below Phase 4 crosses the exact-decimal
     # conversion, which is lossy by design and requires the explicit opt-in.

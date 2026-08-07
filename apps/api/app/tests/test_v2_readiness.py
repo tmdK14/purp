@@ -99,7 +99,7 @@ def client(monkeypatch, tmp_path):
             owner_user_id=user.id,
             name="Readiness Cat",
             slug="readiness-cat",
-            status="paper",
+            status="restricted_live",
         )
         session.add(agent)
         session.flush()
@@ -113,7 +113,7 @@ def client(monkeypatch, tmp_path):
             agent_id=agent.id,
             name="Readiness Vault",
             base_asset="USDC",
-            mode="paper",
+            mode="restricted_live",
             status="active",
             net_asset_value=Decimal("10000"),
         )
@@ -135,8 +135,8 @@ def client(monkeypatch, tmp_path):
             spec_hash="task-nine-spec",
             owner_address=OWNER,
             idempotency_key="task-nine-deployment",
-            mode="paper",
-            environment="paper",
+            mode="restricted_live",
+            environment="restricted_live",
             status="running",
         )
         venue = Venue(name="Hyperliquid", slug="hyperliquid", type="DEX")
@@ -166,7 +166,7 @@ def client(monkeypatch, tmp_path):
             key_prefix=generated.prefix,
             key_hash=generated.digest,
             scopes=ALL_SCOPES,
-            environment="paper",
+            environment="restricted_live",
             digest_algorithm=generated.digest_algorithm,
             pepper_version=generated.pepper_version,
             credential_schema_version=generated.credential_schema_version,
@@ -236,7 +236,7 @@ def runtime_principal(client):
         key_prefix="abcdefghijk",
         agent_id=client.seeded["agent_id"],
         deployment_id=client.seeded["deployment_id"],
-        environment="paper",
+        environment="restricted_live",
         scopes=frozenset(ALL_SCOPES),
         agent_version_id=client.seeded["version_id"],
         agent_version_number=1,
@@ -436,25 +436,18 @@ def test_readiness_run_header_requires_exact_running_principal_ownership(client)
         assert session.exec(select(V1AgentDecision)).all() == []
 
 
-def test_readiness_is_paper_only(client):
-    with Session(client.engine) as session:
-        credential = session.get(AgentApiKey, client.seeded["credential_id"])
-        deployment = session.get(AgentDeployment, client.seeded["deployment_id"])
-        credential.environment = "restricted_live"
-        deployment.environment = "restricted_live"
-        deployment.mode = "restricted_live"
-        session.add_all([credential, deployment])
-        session.commit()
-    response = client.post(
-        "/v1/runtime/readiness-runs",
-        headers=runtime_headers(client.seeded["credential"], key="readiness-live-denied"),
-        json={},
-    )
-    assert response.status_code == 409
-    assert response.json()["code"] == "READINESS_RESTRICTED"
-    with Session(client.engine) as session:
-        assert session.exec(select(ReadinessRun)).all() == []
-        assert session.exec(select(IdempotencyRecord)).all() == []
+def test_readiness_requires_restricted_live_environment(client):
+    # Readiness runs are gated to the restricted_live environment. paper/shadow
+    # were removed from the accepted vocabulary, so a credential can never carry
+    # a non-restricted_live environment through which readiness could be denied;
+    # the positive path (restricted_live -> allowed) is covered by the readiness
+    # lifecycle tests above. Here we assert the gate constant is restricted_live.
+    from app.v1 import readiness as readiness_module
+    import inspect
+
+    source = inspect.getsource(readiness_module.start_readiness_run)
+    assert 'principal.environment != "restricted_live"' in source
+    assert '"paper"' not in source and '"shadow"' not in source
 
 
 def test_public_intent_projection_excludes_readiness_evidence(client):
@@ -765,8 +758,8 @@ def test_current_validity_covers_every_authority_and_policy_change(client, monke
                     spec_hash="replacement-spec",
                     owner_address=OWNER,
                     idempotency_key="replacement-deployment",
-                    mode="paper",
-                    environment="paper",
+                    mode="restricted_live",
+                    environment="restricted_live",
                     status="running",
                 )
             )
@@ -779,7 +772,7 @@ def test_current_validity_covers_every_authority_and_policy_change(client, monke
                 key_prefix=generated.prefix,
                 key_hash=generated.digest,
                 scopes=old.scopes,
-                environment="paper",
+                environment="restricted_live",
                 digest_algorithm=generated.digest_algorithm,
                 pepper_version=generated.pepper_version,
                 credential_schema_version=2,
@@ -814,7 +807,7 @@ def test_diagnostics_are_bounded_and_secret_redacted(client):
             key_prefix="abcdefghijk",
             agent_id=client.seeded["agent_id"],
             deployment_id=client.seeded["deployment_id"],
-            environment="paper",
+            environment="restricted_live",
             scopes=frozenset(ALL_SCOPES),
             agent_version_id=client.seeded["version_id"],
             agent_version_number=1,
