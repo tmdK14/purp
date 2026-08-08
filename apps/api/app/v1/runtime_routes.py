@@ -37,11 +37,13 @@ from .runtime_context import (
 )
 from .runtime_market_data import read_runtime_market_data
 from . import runtime_proposals as RP
+from . import runtime_reads as RR
 from .runtime_proposal_schemas import (
     RuntimeProposalCreateRequest,
     RuntimeProposalCreateResultOut,
     RuntimeProposalRiskOut,
 )
+from .runtime_read_schemas import RuntimeActivityOut, RuntimeReconciliationOut
 from .live.proposal_schemas import PreparedPreviewOut, ProposalListOut, ProposalOut
 from .redaction import contains_secret
 from .risk.rules import _RISK_INCREASING_ACTIONS
@@ -688,6 +690,38 @@ def runtime_get_proposal_preview(
     principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
 ) -> PreparedPreviewOut:
     return RP.get_runtime_proposal_preview(session, principal, proposal_id)
+
+
+# --------------------------------------------------------------------------- #
+# Observability reads: the agent watches the outcome of its own work. Read-only,
+# own-agent scoped; the runtime never controls reconciliation.
+# --------------------------------------------------------------------------- #
+@router.get(
+    "/activity",
+    response_model=RuntimeActivityOut,
+    description=(
+        "Recent-first feed of the agent's own decisions, proposals, risk "
+        "verdicts, and reconciliation runs."
+    ),
+)
+def runtime_activity(
+    limit: int = Query(default=50, ge=1, le=100),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("risk:read")),
+) -> RuntimeActivityOut:
+    return RR.read_runtime_activity(session, principal, limit=limit)
+
+
+@router.get(
+    "/reconciliation",
+    response_model=RuntimeReconciliationOut,
+    description="Latest reconciliation health for the agent's own live account.",
+)
+def runtime_reconciliation(
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("risk:read")),
+) -> RuntimeReconciliationOut:
+    return RR.read_runtime_reconciliation(session, principal)
 
 
 @router.post(

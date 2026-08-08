@@ -13252,6 +13252,93 @@
         "title": "RunOut",
         "type": "object"
       },
+      "RuntimeActivityItem": {
+        "additionalProperties": false,
+        "description": "One entry in the agent's own activity feed.\n\n``kind`` is one of ``decision`` / ``proposal`` / ``risk`` / ``reconciliation``.\n``status`` carries the entry's salient state (a decision_type, a proposal\nlifecycle state, a risk verdict, or a reconciliation health). ``reference_id``\nis the durable business id of the referenced resource.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "timestamp"
+        ],
+        "title": "RuntimeActivityItem",
+        "type": "object"
+      },
+      "RuntimeActivityOut": {
+        "additionalProperties": false,
+        "properties": {
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generated_at",
+          "items",
+          "limit"
+        ],
+        "title": "RuntimeActivityOut",
+        "type": "object"
+      },
       "RuntimeCandle": {
         "properties": {
           "close": {
@@ -13999,6 +14086,86 @@
           "proposal_id"
         ],
         "title": "RuntimeProposalRiskOut",
+        "type": "object"
+      },
+      "RuntimeReconciliationOut": {
+        "additionalProperties": false,
+        "description": "The reconciliation health for the agent's own live account. Read-only: the\nruntime observes reconciliation but never controls it.",
+        "properties": {
+          "health": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health"
+          },
+          "last_reconciliation_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reconciliation At"
+          },
+          "mismatches_count": {
+            "default": 0,
+            "title": "Mismatches Count",
+            "type": "integer"
+          },
+          "orders_checked": {
+            "default": 0,
+            "title": "Orders Checked",
+            "type": "integer"
+          },
+          "unknown_count": {
+            "default": 0,
+            "title": "Unknown Count",
+            "type": "integer"
+          },
+          "worker_heartbeat_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Heartbeat Age Seconds"
+          },
+          "worker_last_beat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Last Beat At"
+          },
+          "worker_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Status"
+          }
+        },
+        "title": "RuntimeReconciliationOut",
         "type": "object"
       },
       "RuntimeRiskLimitsOut": {
@@ -37750,6 +37917,152 @@
         ]
       }
     },
+    "/v1/runtime/activity": {
+      "get": {
+        "description": "Recent-first feed of the agent's own decisions, proposals, risk verdicts, and reconciliation runs.",
+        "operationId": "runtime_activity_v1_runtime_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Activity",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
     "/v1/runtime/capabilities": {
       "get": {
         "description": "Authenticated paper-only runtime compatibility and scope metadata.",
@@ -40179,6 +40492,140 @@
           }
         },
         "summary": "Runtime Readiness Finalize",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
+    "/v1/runtime/reconciliation": {
+      "get": {
+        "description": "Latest reconciliation health for the agent's own live account.",
+        "operationId": "runtime_reconciliation_v1_runtime_reconciliation_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Protocol-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Protocol-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-SDK-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Sdk-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Runtime-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Runtime-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Purp-Agent-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Purp-Agent-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeReconciliationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation failed."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stable V1 error envelope."
+          }
+        },
+        "summary": "Runtime Reconciliation",
         "tags": [
           "runtime"
         ]

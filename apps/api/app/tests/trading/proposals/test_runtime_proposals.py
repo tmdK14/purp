@@ -28,7 +28,7 @@ from app.v1.credentials import generate_agent_key
 from app.v1.models import AgentApiKey, AgentVersion, User, V1AgentDecision
 from app.venues.lighter.types import MarketMeta
 
-PROPOSE_SCOPES = ["decision:write", "logs:write", "trade:propose"]
+PROPOSE_SCOPES = ["decision:write", "logs:write", "trade:propose", "risk:read"]
 
 _META = MarketMeta(
     market_id=1,
@@ -353,6 +353,61 @@ def test_decision_link_must_belong_to_agent(client):
     )
     assert r.status_code == 422
     assert r.json()["code"] == "VALIDATION_ERROR"
+
+
+# --------------------------------------------------------------------------- #
+# Activity + reconciliation reads
+# --------------------------------------------------------------------------- #
+def test_activity_feed_reflects_own_decisions_proposals_and_risk(client):
+    client.post(
+        "/v1/runtime/decisions",
+        headers=client.seeded["a"].headers("dec-a-0000001"),
+        json={
+            "decision_type": "market_assessment",
+            "summary": "a decision",
+            "reasoning": "because",
+            "evidence": [],
+            "confidence": "0.5",
+        },
+    )
+    pid = _create(client, "a", key="rt-activity-1").json()["proposal"]["proposal_id"]
+
+    r = client.get("/v1/runtime/activity", headers=client.seeded["a"].headers("act" + "0" * 9))
+    assert r.status_code == 200, r.text
+    items = r.json()["items"]
+    kinds = {i["kind"] for i in items}
+    assert "decision" in kinds
+    assert "proposal" in kinds
+    assert "risk" in kinds  # risk is evaluated + persisted at proposal creation
+    assert any(i["reference_id"] == pid for i in items if i["kind"] == "proposal")
+
+
+def test_activity_is_agent_scoped(client):
+    pid = _create(client, "a", key="rt-activity-iso-1").json()["proposal"]["proposal_id"]
+    r = client.get("/v1/runtime/activity", headers=client.seeded["b"].headers("act" + "1" * 9))
+    assert r.status_code == 200
+    assert all(i["reference_id"] != pid for i in r.json()["items"])
+
+
+def test_activity_requires_risk_read_scope(client):
+    r = client.get("/v1/runtime/activity", headers=client.seeded["e"].headers("act" + "2" * 9))
+    assert r.status_code == 403
+    assert r.json()["code"] == "SCOPE_DENIED"
+
+
+def test_reconciliation_health_is_readable_and_empty_by_default(client):
+    r = client.get("/v1/runtime/reconciliation", headers=client.seeded["a"].headers("rec" + "0" * 9))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["health"] is None
+    assert body["orders_checked"] == 0
+    assert body["mismatches_count"] == 0
+
+
+def test_reconciliation_requires_provisioned_agent(client):
+    r = client.get("/v1/runtime/reconciliation", headers=client.seeded["c"].headers("rec" + "1" * 9))
+    assert r.status_code == 409
+    assert r.json()["code"] == "DEPLOYMENT_UNAVAILABLE"
 
 
 def test_no_execution_or_submit_route_exists(client):
