@@ -148,8 +148,11 @@ def require_runtime_proposal_principal(
     session: Session = Depends(get_session),
 ) -> RuntimePrincipal:
     """Authorize a proposal *mutation*: ``trade:propose`` scope + an unpaused
-    deployment. A paused runtime may still read its proposals but may not create
-    new ones, mirroring the owner pause invariant."""
+    deployment. Note ``require_runtime_scope`` already refuses every scope except
+    ``heartbeat:write`` while the deployment is paused, so a paused runtime can
+    neither create nor read proposals (nor read activity/reconciliation); this
+    extra dependency keeps the create route's pause failure explicit. Mirrors the
+    owner pause invariant."""
     deployment = session.get(AgentDeployment, principal.deployment_id)
     if deployment is None or deployment.status == "paused":
         raise V1Error(
