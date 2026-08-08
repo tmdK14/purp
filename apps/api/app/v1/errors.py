@@ -51,6 +51,8 @@ class ErrorCode(StrEnum):
     DEVELOPER_NOT_FOUND = "DEVELOPER_NOT_FOUND"
     # Phase 6 WS2 admin controls.
     MARKET_DISABLED = "MARKET_DISABLED"
+    # Plan 7 runtime -> proposal bridge.
+    PROPOSAL_NOT_FOUND = "PROPOSAL_NOT_FOUND"
 
 
 class V1Error(Exception):

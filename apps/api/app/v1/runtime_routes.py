@@ -1,8 +1,11 @@
 """Versioned custom-runtime contract."""
-from typing import Annotated, Literal
+from typing import Annotated, Callable, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlmodel import Session, select
+
+from app.api.routes_live_execution import provide_market_meta_resolver
+from app.venues.lighter.types import MarketMeta
 
 from ..config import settings
 from ..database import get_session
@@ -33,6 +36,13 @@ from .runtime_context import (
     read_runtime_risk_limits,
 )
 from .runtime_market_data import read_runtime_market_data
+from . import runtime_proposals as RP
+from .runtime_proposal_schemas import (
+    RuntimeProposalCreateRequest,
+    RuntimeProposalCreateResultOut,
+    RuntimeProposalRiskOut,
+)
+from .live.proposal_schemas import PreparedPreviewOut, ProposalListOut, ProposalOut
 from .redaction import contains_secret
 from .risk.rules import _RISK_INCREASING_ACTIONS
 from .runtime_telemetry import submit_structural_intent, write_decision, write_log_batch
@@ -128,6 +138,25 @@ def require_runtime_context_principal(
                 ErrorCode.SCOPE_DENIED,
                 f"Runtime scope is required: {scope}",
             )
+    return principal
+
+
+def require_runtime_proposal_principal(
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+    session: Session = Depends(get_session),
+) -> RuntimePrincipal:
+    """Authorize a proposal *mutation*: ``trade:propose`` scope + an unpaused
+    deployment. A paused runtime may still read its proposals but may not create
+    new ones, mirroring the owner pause invariant."""
+    deployment = session.get(AgentDeployment, principal.deployment_id)
+    if deployment is None or deployment.status == "paused":
+        raise V1Error(
+            409,
+            ErrorCode.DEPLOYMENT_UNAVAILABLE,
+            "Runtime authority is paused by the owner"
+            if deployment is not None
+            else "Credential deployment is unavailable",
+        )
     return principal
 
 
@@ -567,6 +596,98 @@ def runtime_get_order(
     principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
 ) -> OrderOut:
     return get_order(session, principal, order_id)
+
+
+# --------------------------------------------------------------------------- #
+# Proposals: the runtime -> proposal lifecycle bridge (Plan 7). Every route is
+# scoped to the credential's own agent. Non-submitting: the terminal artifact is
+# a stored ``submission_disabled=True`` prepared preview -- there is no approve /
+# submit / sign route here.
+# --------------------------------------------------------------------------- #
+@router.post(
+    "/proposals",
+    response_model=RuntimeProposalCreateResultOut,
+    status_code=status.HTTP_201_CREATED,
+    description=(
+        "Creates a non-submitting trade proposal from a runtime strategy action "
+        "and returns the authoritative server-side risk verdict. Idempotent on "
+        "the Idempotency-Key; never signs or submits an order."
+    ),
+)
+def runtime_create_proposal(
+    request: RuntimeProposalCreateRequest,
+    idempotency_key: str = Depends(require_idempotency_key),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_proposal_principal),
+    market_meta_resolver: Callable[[int, str], MarketMeta] = Depends(
+        provide_market_meta_resolver
+    ),
+) -> RuntimeProposalCreateResultOut:
+    return RP.create_runtime_proposal(
+        session, principal, request, idempotency_key, market_meta_resolver
+    )
+
+
+@router.get(
+    "/proposals",
+    response_model=ProposalListOut,
+    description="Lists proposals owned by the authenticated runtime's agent.",
+)
+def runtime_list_proposals(
+    state: str | None = Query(default=None),
+    include_expired: bool = Query(default=False),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> ProposalListOut:
+    return RP.list_runtime_proposals(
+        session,
+        principal,
+        state=state,
+        include_expired=include_expired,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/proposals/{proposal_id}",
+    response_model=ProposalOut,
+    description="Reads one proposal scoped to the authenticated runtime's agent.",
+)
+def runtime_get_proposal(
+    proposal_id: str,
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> ProposalOut:
+    return RP.get_runtime_proposal(session, principal, proposal_id)
+
+
+@router.get(
+    "/proposals/{proposal_id}/risk",
+    response_model=RuntimeProposalRiskOut,
+    description="Reads the authoritative risk verdict for one owned proposal.",
+)
+def runtime_get_proposal_risk(
+    proposal_id: str,
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> RuntimeProposalRiskOut:
+    return RP.get_runtime_proposal_risk(session, principal, proposal_id)
+
+
+@router.get(
+    "/proposals/{proposal_id}/preview",
+    response_model=PreparedPreviewOut,
+    description="Reads the non-submitting prepared-order preview for one proposal.",
+)
+def runtime_get_proposal_preview(
+    proposal_id: str,
+    session: Session = Depends(get_session),
+    principal: RuntimePrincipal = Depends(require_runtime_scope("trade:propose")),
+) -> PreparedPreviewOut:
+    return RP.get_runtime_proposal_preview(session, principal, proposal_id)
 
 
 @router.post(
