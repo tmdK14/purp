@@ -117,6 +117,12 @@ RUNTIME_OPERATIONS = {
     "/v1/runtime/trade-intents": {"post"},
     "/v1/runtime/trade-intents/{intent_id}": {"get"},
     "/v1/runtime/orders/{order_id}": {"get"},
+    "/v1/runtime/proposals": {"get", "post"},
+    "/v1/runtime/proposals/{proposal_id}": {"get"},
+    "/v1/runtime/proposals/{proposal_id}/risk": {"get"},
+    "/v1/runtime/proposals/{proposal_id}/preview": {"get"},
+    "/v1/runtime/activity": {"get"},
+    "/v1/runtime/reconciliation": {"get"},
     "/v1/runtime/readiness-runs": {"post"},
     "/v1/runtime/readiness-runs/{run_id}/finalize": {"post"},
 }
