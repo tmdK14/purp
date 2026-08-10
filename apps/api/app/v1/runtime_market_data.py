@@ -51,9 +51,17 @@ def _requested_markets(raw: str) -> list[str]:
     return list(dict.fromkeys(requested))
 
 
-def _load_allowed_markets(
+def load_allowed_markets(
     session: Session, principal: RuntimePrincipal
 ) -> set[str]:
+    """Vault-configured market allow-list for a runtime principal (fail-closed).
+
+    This is the single source of truth for market eligibility shared by the
+    market-data path and the non-submitting proposal path: an empty vault
+    allow-list is **deny-all** (not "unconfigured"), and a missing
+    ``VaultRiskLimits`` row fails closed with ``DEPLOYMENT_UNAVAILABLE``. Both
+    paths call this exact function so they can never disagree.
+    """
     limits = session.exec(
         select(VaultRiskLimits)
         .join(Vault, VaultRiskLimits.vault_id == Vault.id)
@@ -147,7 +155,7 @@ def read_runtime_market_data(
     query: RuntimeMarketDataQuery,
 ) -> list[RuntimeMarketDataOut]:
     requested = _requested_markets(query.markets)
-    allowed = _load_allowed_markets(session, principal)
+    allowed = load_allowed_markets(session, principal)
     for market in requested:
         if market not in allowed:
             raise V1Error(
