@@ -42,6 +42,7 @@ from app.venues.lighter.types import MarketMeta
 from .errors import ErrorCode, V1Error
 from .models import V1AgentDecision
 from .runtime_auth import RuntimePrincipal
+from .runtime_market_data import load_allowed_markets
 from .runtime_proposal_schemas import (
     RuntimeProposalCreateRequest,
     RuntimeProposalCreateResultOut,
@@ -171,6 +172,27 @@ def create_runtime_proposal(
     risk, all within the runtime credential's own agent scope."""
     now = _now()
     live_agent = resolve_live_agent(session, principal)
+
+    # Market eligibility is governed by the vault allow-list -- the SAME
+    # fail-closed source of truth the runtime market-data/context paths enforce
+    # (empty allow-list => deny-all; a missing VaultRiskLimits row =>
+    # DEPLOYMENT_UNAVAILABLE). Calling the identical loader guarantees the
+    # non-submitting proposal path is never more permissive than the market-data
+    # path reading the same configuration, and that a missing/empty explicit
+    # permission can never broaden authority. This gate runs before metadata
+    # resolution and before authoritative risk, so a disallowed market fails
+    # closed without any external read or risk evaluation. The mandate's
+    # permitted_markets (if any) remains an additional, narrowing restriction
+    # applied later inside the risk engine.
+    allowed_markets = load_allowed_markets(session, principal)
+    requested_market = (request.market or "").strip().upper()
+    if requested_market not in allowed_markets:
+        raise V1Error(
+            422,
+            ErrorCode.UNSUPPORTED_MARKET,
+            "Market is not allowed for this runtime",
+            {"market": request.market},
+        )
 
     quantity = _parse_decimal("quantity", request.quantity)
     if quantity is None or quantity <= 0:

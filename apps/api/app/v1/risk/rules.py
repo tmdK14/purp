@@ -347,7 +347,7 @@ def rule_market_allowed(context: RiskContext, plan: IntentPlan) -> RuleResult:
 
     Unlike the other allow-list/limit rules in this module, an empty
     ``allowed_markets`` is **deny-all, not unconfigured**: this deliberately
-    matches ``runtime_market_data``'s ``_load_allowed_markets`` /
+    matches ``runtime_market_data``'s ``load_allowed_markets`` /
     ``read_runtime_market_data``, which treat the same ``VaultRiskLimits`` field
     as fail-closed. The trade path must not be more permissive than the market
     data path reading the identical configuration. Both the plan's market and

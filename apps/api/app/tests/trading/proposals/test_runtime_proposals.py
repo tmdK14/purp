@@ -26,8 +26,16 @@ from app.main import app
 from app.models import AgentDeployment, StrategyAgent, Venue
 from app.trading.models.live_agent import LiveAgent
 from app.trading.models.proposals import TradeProposal
+from app.trading.models.risk import RiskDecision
 from app.v1.credentials import generate_agent_key
-from app.v1.models import AgentApiKey, AgentVersion, User, V1AgentDecision
+from app.v1.models import (
+    AgentApiKey,
+    AgentVersion,
+    User,
+    V1AgentDecision,
+    Vault,
+    VaultRiskLimits,
+)
 from app.venues.lighter.types import MarketMeta
 
 PROPOSE_SCOPES = ["decision:write", "logs:write", "trade:propose", "risk:read"]
@@ -90,6 +98,7 @@ def _seed_runtime_agent(
     subaccount: int,
     environment: str = "mainnet",
     status: str = "running",
+    allowed_markets: list[str] | None = None,
 ) -> Seeded:
     now = datetime.now(timezone.utc)
     user = User(wallet_address=owner)
@@ -104,6 +113,20 @@ def _seed_runtime_agent(
         status="restricted_live",
     )
     session.add(agent)
+    session.flush()
+    # Every production agent has a Vault + VaultRiskLimits (created atomically by
+    # the aggregate). The vault allow-list is the fail-closed source of truth for
+    # market eligibility; default it to the proposed market so positive tests can
+    # create proposals, and pass [] / a different market to exercise deny-all.
+    vault = Vault(agent_id=agent.id, name=f"vault-{owner}")
+    session.add(vault)
+    session.flush()
+    session.add(
+        VaultRiskLimits(
+            vault_id=vault.id,
+            allowed_markets=(["BTC-PERP"] if allowed_markets is None else allowed_markets),
+        )
+    )
     session.flush()
     version = AgentVersion(
         agent_id=agent.id,
@@ -195,8 +218,20 @@ def client(monkeypatch):
             session, owner="0x" + "e" * 40, scopes=["decision:write"],
             with_live_agent=True, subaccount=5,
         )
+        # Empty vault allow-list -> deny-all market eligibility.
+        f = _seed_runtime_agent(
+            session, owner="0x" + "f" * 40, scopes=PROPOSE_SCOPES,
+            with_live_agent=True, subaccount=6, allowed_markets=[],
+        )
+        # Vault allow-list permits a DIFFERENT market only. Include market:read
+        # so the same agent can be asked over BOTH the market-data and proposal
+        # paths to prove they agree on the identical VaultRiskLimits field.
+        g = _seed_runtime_agent(
+            session, owner="0x" + "9" * 40, scopes=PROPOSE_SCOPES + ["market:read"],
+            with_live_agent=True, subaccount=7, allowed_markets=["ETH-PERP"],
+        )
         session.commit()
-        seeded = {"a": a, "b": b, "c": c, "d": d, "e": e}
+        seeded = {"a": a, "b": b, "c": c, "d": d, "e": e, "f": f, "g": g}
 
     def override():
         with Session(engine) as session:
@@ -423,3 +458,63 @@ def test_no_execution_or_submit_route_exists(client):
         for p in paths
         for seg in ("/approve", "/submit", "/sign", "/execute")
     )
+
+
+# --------------------------------------------------------------------------- #
+# Market eligibility: vault allow-list is the fail-closed source of truth and
+# agrees with the market-data path (missing permission never grants authority).
+# --------------------------------------------------------------------------- #
+def _proposal_and_risk_counts(client) -> tuple[int, int]:
+    with Session(client.engine) as session:
+        proposals = len(session.exec(select(TradeProposal)).all())
+        risks = len(session.exec(select(RiskDecision)).all())
+    return proposals, risks
+
+
+def test_proposal_denied_when_vault_allowlist_empty(client):
+    """An empty explicit market allow-list cannot produce proposals (deny-all)."""
+    before = _proposal_and_risk_counts(client)
+    r = _create(client, "f", key="rt-empty-allow-1")
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "UNSUPPORTED_MARKET"
+    # Failed before risk: no proposal and no risk decision were persisted.
+    assert _proposal_and_risk_counts(client) == before
+
+
+def test_proposal_denied_when_market_not_permitted(client):
+    """A disallowed market fails closed BEFORE authoritative risk runs."""
+    before = _proposal_and_risk_counts(client)
+    r = _create(client, "g", key="rt-wrong-market-1")  # allows ETH-PERP, we send BTC-PERP
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "UNSUPPORTED_MARKET"
+    assert r.json()["details"]["market"] == "BTC-PERP"
+    assert _proposal_and_risk_counts(client) == before
+
+
+def test_permitted_market_reaches_authoritative_risk(client):
+    """A market on the vault allow-list produces a proposal and invokes risk."""
+    r = _create(client, "a", key="rt-permitted-market-1")
+    assert r.status_code == 201, r.text
+    data = r.json()
+    assert data["created"] is True
+    assert data["proposal"]["market"] == "BTC-PERP"
+    assert data["risk"]["risk_decision_id"]  # authoritative risk was invoked
+    assert data["proposal"]["submission_disabled"] is True  # never submitting
+
+
+def test_proposal_eligibility_matches_market_data(client):
+    """Proposal and market-data agree on the identical VaultRiskLimits field.
+
+    Same agent + same disallowed market -> both reject with UNSUPPORTED_MARKET,
+    so the trade path is never more permissive than the market-data path.
+    """
+    md = client.get(
+        "/v1/runtime/market-data?markets=BTC-PERP",
+        headers=client.seeded["g"].headers("md" * 6),
+    )
+    assert md.status_code == 422
+    assert md.json()["code"] == "UNSUPPORTED_MARKET"
+
+    prop = _create(client, "g", key="rt-agreement-1")
+    assert prop.status_code == 422
+    assert prop.json()["code"] == "UNSUPPORTED_MARKET"
