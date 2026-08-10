@@ -17,7 +17,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.api.routes_live_execution import provide_market_meta_resolver
+from app.venues.lighter.market_meta_provider import (
+    provide_runtime_market_meta_resolver,
+)
 from app.config import settings
 from app.database import get_session
 from app.main import app
@@ -205,7 +207,7 @@ def client(monkeypatch):
     main_module._mutation_windows.clear()
     main_module.runtime_rate_limiter._local.clear()
     app.dependency_overrides[get_session] = override
-    app.dependency_overrides[provide_market_meta_resolver] = lambda: (
+    app.dependency_overrides[provide_runtime_market_meta_resolver] = lambda: (
         lambda mid, sym: _META
     )
     value = TestClient(app)
