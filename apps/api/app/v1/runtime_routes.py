@@ -4,7 +4,9 @@ from typing import Annotated, Callable, Literal
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlmodel import Session, select
 
-from app.api.routes_live_execution import provide_market_meta_resolver
+from app.venues.lighter.market_meta_provider import (
+    provide_runtime_market_meta_resolver,
+)
 from app.venues.lighter.types import MarketMeta
 
 from ..config import settings
@@ -625,7 +627,7 @@ def runtime_create_proposal(
     session: Session = Depends(get_session),
     principal: RuntimePrincipal = Depends(require_runtime_proposal_principal),
     market_meta_resolver: Callable[[int, str], MarketMeta] = Depends(
-        provide_market_meta_resolver
+        provide_runtime_market_meta_resolver
     ),
 ) -> RuntimeProposalCreateResultOut:
     return RP.create_runtime_proposal(
