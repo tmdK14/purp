@@ -1069,6 +1069,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "live_agent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Agent Id"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -9153,6 +9164,213 @@
           "trade_url"
         ],
         "title": "OrderPreviewResponse",
+        "type": "object"
+      },
+      "OwnerActivityItemOut": {
+        "description": "One durable runtime event in the owner-facing activity history.\n\nMirrors the persisted ``runtime_events`` row the SSE stream also emits, so a\nlive frame and its later historical copy share an ``id`` and dedupe cleanly.\nThe raw event ``payload`` is deliberately omitted; only stable presentation\ninputs are exposed and the frontend owns the human-readable copy.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "integer"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "readiness_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Run Id"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "state_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Version"
+          },
+          "transition_from": {
+            "title": "Transition From",
+            "type": "string"
+          },
+          "transition_to": {
+            "title": "Transition To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "severity",
+          "message",
+          "deployment_id",
+          "transition_from",
+          "transition_to",
+          "created_at"
+        ],
+        "title": "OwnerActivityItemOut",
+        "type": "object"
+      },
+      "OwnerActivityPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerActivityItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` to fetch the next (older) page; null when oldest reached.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OwnerActivityPageOut",
+        "type": "object"
+      },
+      "OwnerAgentDecisionOut": {
+        "description": "A single persisted runtime decision the agent recorded for itself.\n\nThis is the agent's OWN reasoning narrative (\"what the agent thought\"),\ndistinct from a risk decision (\"what Purp allowed or rejected\"). Every field\nis a stored value -- reasoning is never synthesized. ``trade_intent_id`` links\nthe decision to the StrategyAgent trade intent it produced, when one exists.",
+        "properties": {
+          "agent_version_id": {
+            "title": "Agent Version Id",
+            "type": "integer"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed-precision decimal string when recorded.",
+            "title": "Confidence"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decision_type": {
+            "title": "Decision Type",
+            "type": "string"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "integer"
+          },
+          "evidence": {
+            "description": "Persisted structured evidence entries as recorded by the runtime; may be empty.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "reasoning": {
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "trade_intent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Linked StrategyAgent trade intent id, when this decision produced one.",
+            "title": "Trade Intent Id"
+          }
+        },
+        "required": [
+          "id",
+          "decision_type",
+          "summary",
+          "reasoning",
+          "evidence",
+          "agent_version_id",
+          "deployment_id",
+          "created_at"
+        ],
+        "title": "OwnerAgentDecisionOut",
+        "type": "object"
+      },
+      "OwnerAgentDecisionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerAgentDecisionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` to fetch the next page; null on the last page.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OwnerAgentDecisionPageOut",
         "type": "object"
       },
       "OwnerCloseRequest": {
@@ -26259,6 +26477,111 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/activity": {
+      "get": {
+        "description": "Durable runtime activity for the agent, drawn from the same persisted runtime events the live stream emits. Newest first; page with `cursor`.",
+        "operationId": "list_owner_activity_endpoint_v1_agents__agent_id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerActivityPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's persisted runtime activity history (owner workspace)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/api-keys": {
       "post": {
         "deprecated": true,
@@ -26651,6 +26974,111 @@
           }
         },
         "summary": "Rotate a runtime API key (deprecated)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/decisions": {
+      "get": {
+        "description": "The agent's own recorded decision/reasoning log -- what the agent thought -- distinct from risk decisions (what Purp allowed or rejected). Readiness-test decisions are excluded. Newest first.",
+        "operationId": "list_owner_agent_decisions_endpoint_v1_agents__agent_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerAgentDecisionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation failed. Either shape, depending on the failing check."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": "Unhandled server error. Never the envelope; correlate with `x-request-id`."
+          }
+        },
+        "summary": "List an agent's recorded runtime decisions (owner workspace)",
         "tags": [
           "v1"
         ]
