@@ -1009,4 +1009,33 @@ def validate_production_config(settings: "Settings") -> None:
         )
 
 
+def runtime_credential_config_status(settings: "Settings") -> tuple[bool, str]:
+    """Report whether the Agent Kit runtime-credential (pepper) configuration is
+    usable for credential issuance, without revealing any secret material.
+
+    Validates only configuration invariants:
+
+    * the previous-pepper map parses and is bounded (via ``pepper_registry``);
+    * a non-empty *current* pepper exists for the configured version;
+    * every configured pepper version carries a non-empty secret.
+
+    Returns ``(ok, reason)`` where ``reason`` is a fixed operator-facing phrase
+    that never contains a secret, its length, or hash-derived material. This is
+    the invariant behind ``/health/credentials``: it exists so a missing or
+    inconsistent pepper config is caught at readiness time rather than only when
+    ``POST /v1/agents/{id}/keys`` returns 503 to a developer.
+    """
+    try:
+        registry = settings.pepper_registry
+    except ValueError:
+        return False, "previous credential pepper map is malformed"
+    if settings.agent_key_pepper_version < 1:
+        return False, "credential pepper version is invalid"
+    if not registry.secrets.get(registry.current_version):
+        return False, "current credential pepper is unavailable"
+    if any(not secret for secret in registry.secrets.values()):
+        return False, "a configured credential pepper version has an empty secret"
+    return True, "ok"
+
+
 settings = Settings()

@@ -27,6 +27,7 @@ from .api import (
     routes_wallets,
 )
 from .config import (
+    runtime_credential_config_status,
     settings,
     validate_database_config,
     validate_metrics_config,
@@ -140,6 +141,14 @@ async def lifespan(app: FastAPI):
     # testnet confirmation phrase, not reuse the staging Privy wallet, and keep
     # order submission disabled. No-op for development/staging/testnet.
     validate_production_config(settings)
+    # Agent Kit runtime-credential readiness: surface a missing/inconsistent
+    # credential pepper at startup (fast operator signal) rather than only when a
+    # developer hits POST /v1/agents/{id}/keys and gets a 503. This does NOT abort
+    # startup -- read-only market data and the rest of the API stay up; the
+    # fail-closed gate is /health/credentials. The reason is sanitized (no secret).
+    _cred_ok, _cred_reason = runtime_credential_config_status(settings)
+    if not _cred_ok:
+        _log.warning("runtime credential configuration unavailable: %s", _cred_reason)
     assert_single_process()
     # A multi-process runtime deployment must never silently fall back to
     # per-process limits. Local development remains usable without Redis unless
@@ -976,6 +985,24 @@ def metrics_endpoint(_: None = Depends(require_metrics_access)) -> Response:
 @app.get("/health", tags=["meta"])
 def health():
     return {"status": "ok", "service": "purp.win", "venues": settings.venue_list}
+
+
+@app.get("/health/credentials", tags=["meta"])
+def credential_config_health():
+    """Agent Kit runtime-credential configuration readiness (fail-closed).
+
+    Refuses (``503``) when the credential *pepper* configuration is missing or
+    internally inconsistent, so a readiness gate can deny credential issuance
+    before a developer ever hits ``POST /v1/agents/{id}/keys`` and receives a
+    surprise 503. Sanitized: it never surfaces the pepper value, its length, or
+    any secret-derived material -- only a fixed operator-facing reason. This is
+    component-level: read-only market data and the rest of the API stay up; only
+    credential-config readiness is denied.
+    """
+    ok, reason = runtime_credential_config_status(settings)
+    if ok:
+        return {"status": "ok"}
+    return JSONResponse(status_code=503, content={"status": "unavailable", "reason": reason})
 
 
 @app.get("/health/venues", tags=["meta"])

@@ -18178,6 +18178,26 @@
         ]
       }
     },
+    "/health/credentials": {
+      "get": {
+        "description": "Agent Kit runtime-credential configuration readiness (fail-closed).\n\nRefuses (``503``) when the credential *pepper* configuration is missing or\ninternally inconsistent, so a readiness gate can deny credential issuance\nbefore a developer ever hits ``POST /v1/agents/{id}/keys`` and receives a\nsurprise 503. Sanitized: it never surfaces the pepper value, its length, or\nany secret-derived material -- only a fixed operator-facing reason. This is\ncomponent-level: read-only market data and the rest of the API stay up; only\ncredential-config readiness is denied.",
+        "operationId": "credential_config_health_health_credentials_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Credential Config Health",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
     "/health/execution": {
       "get": {
         "description": "Read-only live-execution safety counts (fail-closed).\n\nSurfaces only non-negative counts — active halts, unknown-state orders,\npending key registrations, submitted-but-unreconciled orders — so a\nreadiness gate can block trading on any of them without exposing order\ndetails or error text. Any database error fails closed to ``503``: a query\nthat cannot run must never be read as \"all clear\" (see\n``app.ops.execution_health``).",
