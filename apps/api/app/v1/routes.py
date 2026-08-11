@@ -46,13 +46,16 @@ from .models import (
     Order,
     Position,
     RiskDecision,
+    RuntimeEvent,
     TradeIntent,
     User,
+    V1AgentDecision,
     Vault,
     VaultRiskLimits,
     VaultRiskState,
 )
 from .models import ReadinessRun
+from ..trading.models.live_agent import LiveAgent
 from .money import parse_money, qs
 from .readiness import readiness_run_out
 from .redaction import contains_secret
@@ -102,6 +105,10 @@ from .schemas import (
     OwnerOrderOut,
     OwnerOrderPageOut,
     OwnerPositionOut,
+    OwnerActivityItemOut,
+    OwnerActivityPageOut,
+    OwnerAgentDecisionOut,
+    OwnerAgentDecisionPageOut,
     OwnerRiskDecisionOut,
     OwnerRiskDecisionPageOut,
     OwnerRiskStateOut,
@@ -350,6 +357,43 @@ def _owner_risk_decision_out(decision: RiskDecision) -> OwnerRiskDecisionOut:
     )
 
 
+def _owner_agent_decision_out(decision: V1AgentDecision) -> OwnerAgentDecisionOut:
+    return OwnerAgentDecisionOut(
+        id=decision.id,
+        decision_type=decision.decision_type,
+        summary=decision.summary,
+        reasoning=decision.reasoning,
+        evidence=decision.evidence,
+        confidence=qs(decision.confidence) if decision.confidence is not None else None,
+        trade_intent_id=decision.trade_intent_id,
+        agent_version_id=decision.agent_version_id,
+        deployment_id=decision.deployment_id,
+        created_at=decision.created_at,
+    )
+
+
+def _owner_activity_item_out(event: RuntimeEvent) -> OwnerActivityItemOut:
+    # ``payload`` is intentionally never surfaced -- only stable presentation
+    # inputs cross the owner boundary; the frontend owns the human copy.
+    return OwnerActivityItemOut(
+        id=event.id,
+        event_type=event.event_type,
+        severity=event.severity,
+        message=event.message,
+        deployment_id=event.deployment_id,
+        readiness_run_id=event.readiness_run_id,
+        transition_from=event.transition_from,
+        transition_to=event.transition_to,
+        state_version=event.state_version,
+        created_at=event.created_at,
+    )
+
+
+def _live_agent_id_for(session: Session, agent: StrategyAgent) -> int | None:
+    # One-to-one: ``live_agents.agent_id`` is a UNIQUE FK to strategy_agents.id.
+    return session.exec(select(LiveAgent.id).where(LiveAgent.agent_id == agent.id)).first()
+
+
 def _owner_order_out(order: Order) -> OwnerOrderOut:
     return OwnerOrderOut(
         id=order.id,
@@ -532,7 +576,11 @@ def get_agent_endpoint(
     )
     if not manages and not (agent.visibility == "public" and agent.published_at is not None):
         raise HTTPException(status_code=404, detail="agent not found")
-    return agent
+    out = AgentOut.model_validate(agent)
+    # The StrategyAgent -> LiveAgent forward pointer is owner-only: a public
+    # viewer of a published agent must never learn its LiveAgent id.
+    out.live_agent_id = _live_agent_id_for(session, agent) if manages else None
+    return out
 
 
 @router.patch("/agents/{agent_id}", response_model=AgentOut, summary="Edit a V1 agent identity")
@@ -835,6 +883,80 @@ def list_owner_risk_decisions_endpoint(
     next_cursor = rows[limit - 1].id if len(rows) > limit else None
     return OwnerRiskDecisionPageOut(
         items=[_owner_risk_decision_out(row) for row in rows[:limit]],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/decisions",
+    response_model=OwnerAgentDecisionPageOut,
+    summary="List an agent's recorded runtime decisions (owner workspace)",
+    description=(
+        "The agent's own recorded decision/reasoning log -- what the agent "
+        "thought -- distinct from risk decisions (what Purp allowed or "
+        "rejected). Readiness-test decisions are excluded. Newest first."
+    ),
+)
+def list_owner_agent_decisions_endpoint(
+    agent_id: int,
+    limit: int = Query(default=50, ge=1, le=_OWNER_PAGE_MAX_LIMIT),
+    cursor: int | None = Query(default=None, ge=1),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    # LEFT JOIN so decisions with no linked intent are kept; only decisions
+    # whose linked intent is a readiness test are excluded.
+    statement = (
+        select(V1AgentDecision)
+        .join(
+            TradeIntent,
+            TradeIntent.id == V1AgentDecision.trade_intent_id,
+            isouter=True,
+        )
+        .where(
+            V1AgentDecision.agent_id == agent.id,
+            (TradeIntent.id.is_(None)) | (TradeIntent.is_readiness_test.is_(False)),
+        )
+    )
+    if cursor is not None:
+        statement = statement.where(V1AgentDecision.id < cursor)
+    statement = statement.order_by(V1AgentDecision.id.desc()).limit(limit + 1)
+    rows = list(session.exec(statement).all())
+    next_cursor = rows[limit - 1].id if len(rows) > limit else None
+    return OwnerAgentDecisionPageOut(
+        items=[_owner_agent_decision_out(row) for row in rows[:limit]],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/activity",
+    response_model=OwnerActivityPageOut,
+    summary="List an agent's persisted runtime activity history (owner workspace)",
+    description=(
+        "Durable runtime activity for the agent, drawn from the same persisted "
+        "runtime events the live stream emits. Newest first; page with `cursor`."
+    ),
+)
+def list_owner_activity_endpoint(
+    agent_id: int,
+    limit: int = Query(default=50, ge=1, le=_OWNER_PAGE_MAX_LIMIT),
+    cursor: int | None = Query(default=None, ge=1),
+    principal: Principal = Depends(require_principal),
+    session: Session = Depends(get_session),
+):
+    require_scope(principal, "account:read")
+    agent = _owned_agent(session, agent_id, principal)
+    statement = select(RuntimeEvent).where(RuntimeEvent.agent_id == agent.id)
+    if cursor is not None:
+        statement = statement.where(RuntimeEvent.id < cursor)
+    statement = statement.order_by(RuntimeEvent.id.desc()).limit(limit + 1)
+    rows = list(session.exec(statement).all())
+    next_cursor = rows[limit - 1].id if len(rows) > limit else None
+    return OwnerActivityPageOut(
+        items=[_owner_activity_item_out(row) for row in rows[:limit]],
         next_cursor=next_cursor,
     )
 
