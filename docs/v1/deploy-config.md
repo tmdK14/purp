@@ -131,6 +131,32 @@ Two of these invariants are enforced at startup rather than left to convention:
 - `validate_database_config(settings)` -- fails the boot if staging/production
   resolves to an ephemeral/local database.
 
+### Runtime-credential (Agent Kit key) configuration
+
+Issuing and verifying Agent Kit runtime credentials requires a versioned
+credential pepper. Variables (names only; never commit values):
+
+- `PURP_AGENT_KEY_PEPPER` -- the **current** pepper. Required for credential
+  issuance; when it is blank, `POST /v1/agents/{id}/keys` fails closed with
+  `503 "Credential pepper is unavailable"`.
+- `PURP_AGENT_KEY_PEPPER_VERSION` -- integer identifying the current credential
+  hashing generation (default `1`). Stored on every issued key so verification
+  selects the matching pepper.
+- `PURP_AGENT_KEY_PREVIOUS_PEPPERS_JSON` -- a bounded (`<= 8`) JSON object of
+  `{"<version>": "<secret>"}` supporting controlled rotation, so keys hashed
+  under a prior version keep verifying after the current pepper is rotated.
+
+Services that share a credential database MUST share the same active pepper
+version and value; a service missing it can neither issue nor verify those keys.
+
+This configuration is guarded at readiness by `runtime_credential_config_status`
+and the fail-closed **`GET /health/credentials`** endpoint (see section 4): a
+missing current pepper, a malformed previous-pepper map, or a configured version
+with an empty secret reports `503 {"status": "unavailable", "reason": ...}`. The
+reason is a fixed operator phrase and never contains a secret, its length, or any
+hash-derived material. Startup also logs a sanitized warning without aborting, so
+read-only market data stays available while credential issuance is denied.
+
 ---
 
 ## 4. Startup fail-closed behavior
