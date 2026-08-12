@@ -56,6 +56,11 @@ class AgentOut(BaseModel):
     updated_at: datetime
     published_at: datetime | None
     archived_at: datetime | None
+    # Optional forward pointer to the agent's restricted-live counterpart, when a
+    # LiveAgent is bound to this StrategyAgent. Populated only for the managing
+    # owner (never for public viewers) so it cannot be used to enumerate the
+    # LiveAgent id space. ``null`` when this agent has no live binding.
+    live_agent_id: int | None = None
 
 
 class AgentVersionCreateRequest(BaseModel):
@@ -956,6 +961,69 @@ class OwnerOrderPageOut(BaseModel):
 class OwnerFillPageOut(BaseModel):
     items: list[OwnerFillOut]
     next_cursor: int | None = None
+
+
+class OwnerAgentDecisionOut(BaseModel):
+    """A single persisted runtime decision the agent recorded for itself.
+
+    This is the agent's OWN reasoning narrative ("what the agent thought"),
+    distinct from a risk decision ("what Purp allowed or rejected"). Every field
+    is a stored value -- reasoning is never synthesized. ``trade_intent_id`` links
+    the decision to the StrategyAgent trade intent it produced, when one exists.
+    """
+
+    id: int
+    decision_type: str
+    summary: str
+    reasoning: str
+    evidence: list[dict] = Field(
+        description="Persisted structured evidence entries as recorded by the runtime; may be empty."
+    )
+    confidence: str | None = Field(
+        default=None, description="Fixed-precision decimal string when recorded."
+    )
+    trade_intent_id: int | None = Field(
+        default=None,
+        description="Linked StrategyAgent trade intent id, when this decision produced one.",
+    )
+    agent_version_id: int
+    deployment_id: int
+    created_at: datetime
+
+
+class OwnerAgentDecisionPageOut(BaseModel):
+    items: list[OwnerAgentDecisionOut]
+    next_cursor: int | None = Field(
+        default=None, description="Pass as `cursor` to fetch the next page; null on the last page."
+    )
+
+
+class OwnerActivityItemOut(BaseModel):
+    """One durable runtime event in the owner-facing activity history.
+
+    Mirrors the persisted ``runtime_events`` row the SSE stream also emits, so a
+    live frame and its later historical copy share an ``id`` and dedupe cleanly.
+    The raw event ``payload`` is deliberately omitted; only stable presentation
+    inputs are exposed and the frontend owns the human-readable copy.
+    """
+
+    id: int
+    event_type: str
+    severity: str
+    message: str
+    deployment_id: int
+    readiness_run_id: int | None = None
+    transition_from: str
+    transition_to: str
+    state_version: int | None = None
+    created_at: datetime
+
+
+class OwnerActivityPageOut(BaseModel):
+    items: list[OwnerActivityItemOut]
+    next_cursor: int | None = Field(
+        default=None, description="Pass as `cursor` to fetch the next (older) page; null when oldest reached."
+    )
 
 
 class ReadinessResultOut(BaseModel):
