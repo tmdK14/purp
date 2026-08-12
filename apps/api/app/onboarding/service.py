@@ -1303,9 +1303,46 @@ def submit_registration(
                 "reconciled"
             )
 
+    # A missing venue account index must NEVER be coerced to 0: signing a
+    # ChangePubKey against account 0 would target someone else's account. Fail
+    # closed and make the operator provision the live agent first.
+    if registration_service is None and venue_account_index is None:
+        raise OnboardingError(
+            "venue account index is unresolved for this agent/environment; "
+            "provision the live agent before registering an api key"
+        )
+
+    # Durable in-flight marker written and COMMITTED BEFORE the irreversible
+    # venue submission. A crash/timeout between sendTx and the terminal record
+    # would otherwise leave the venue with an applied ChangePubKey and no dedup
+    # row, so a retry could submit a SECOND ChangePubKey and orphan the key
+    # slot. With the marker, any retry under this key short-circuits above and a
+    # different key is blocked by the pending guard.
+    _assert_no_pending_submission(session, agent_id, environment, api_key_index)
+    record_audit_event(
+        session,
+        actor_id=_ACTOR_ID,
+        actor_type="operator",
+        action="onboarding.registration.submit",
+        resource_type="lighter_api_key_binding",
+        resource_id=agent_id,
+        after={
+            "agent_id": agent_id,
+            "environment": environment,
+            "api_key_index": api_key_index,
+            "account_index": venue_account_index,
+            "owner_address_masked": mask_address(owner_address),
+            "state": _SUBMISSION_IN_FLIGHT,
+            "submission_enabled": False,
+        },
+        outcome="pending",
+        metadata_json=json.dumps({"submission_ref": idempotency_key}),
+    )
+    session.commit()
+
     service = registration_service or build_registration_service(
         session,
-        account_index=venue_account_index or 0,
+        account_index=venue_account_index,
         api_key_index=api_key_index,
         environment=environment,
     )
@@ -1357,6 +1394,56 @@ def submit_registration(
     }
 
 
+#: Marker state for a registration submission that has been started but whose
+#: outcome is not yet recorded. Written + committed BEFORE the venue submission.
+_SUBMISSION_IN_FLIGHT = "SUBMISSION_IN_FLIGHT"
+
+
+def _assert_no_pending_submission(
+    session: Session, agent_id: int, environment: str, api_key_index: int
+) -> None:
+    """Refuse a new submission while an earlier one for this slot is unresolved.
+
+    An in-flight marker means a prior ``submit`` reached (or may have reached)
+    the venue without recording a terminal outcome — its ChangePubKey may have
+    landed. Submitting again could register a SECOND key and orphan the slot, so
+    the operator must reconcile the venue state first.
+    """
+    events = session.exec(
+        select(AuditEvent).where(
+            AuditEvent.action == "onboarding.registration.submit"
+        )
+    ).all()
+
+    def _ref(event: Any) -> Optional[str]:
+        try:
+            return json.loads(event.metadata_json or "{}").get("submission_ref")
+        except (TypeError, ValueError):
+            return None
+
+    # Refs that already carry a TERMINAL outcome are resolved; audit rows are
+    # immutable, so resolution is derived rather than by mutating the marker.
+    resolved_refs = {
+        _ref(e)
+        for e in events
+        if str((e.after or {}).get("state")) != _SUBMISSION_IN_FLIGHT
+    }
+    for event in events:
+        after = event.after or {}
+        if (
+            str(after.get("state")) == _SUBMISSION_IN_FLIGHT
+            and _ref(event) not in resolved_refs
+            and after.get("agent_id") == agent_id
+            and after.get("environment") == environment
+            and after.get("api_key_index") == api_key_index
+        ):
+            raise OnboardingError(
+                "a prior registration submission for this slot is unresolved "
+                "(SUBMISSION_IN_FLIGHT); reconcile the venue state before "
+                "submitting again"
+            )
+
+
 def _find_prior_submission(session: Session, idempotency_key: str) -> Optional[str]:
     """Return the state of a prior submit recorded under ``idempotency_key``."""
     events = session.exec(
@@ -1364,6 +1451,7 @@ def _find_prior_submission(session: Session, idempotency_key: str) -> Optional[s
             AuditEvent.action == "onboarding.registration.submit"
         )
     ).all()
+    states: list[str] = []
     for event in events:
         try:
             metadata = json.loads(event.metadata_json or "{}")
@@ -1371,8 +1459,15 @@ def _find_prior_submission(session: Session, idempotency_key: str) -> Optional[s
             continue
         if metadata.get("submission_ref") == idempotency_key:
             after = event.after or {}
-            return str(after.get("state", "UNKNOWN"))
-    return None
+            states.append(str(after.get("state", "UNKNOWN")))
+    if not states:
+        return None
+    # Prefer a TERMINAL state over the pre-submit in-flight marker: a resolved
+    # submission reports its real outcome, not "in flight".
+    for state in states:
+        if state != _SUBMISSION_IN_FLIGHT:
+            return state
+    return states[0]
 
 
 # --------------------------------------------------------------------------- #
