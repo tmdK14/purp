@@ -29,6 +29,7 @@ client can never loosen them.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, AsyncIterator, Callable, Optional
 
@@ -40,6 +41,14 @@ from sqlmodel import Session, select
 from app.config import settings as app_settings
 from app.database import get_session
 from app.services.auth import Principal, require_wallet_principal
+from app.trading.coordination import (
+    LockUnavailable,
+    StaleFencingToken,
+    WorkflowPriority,
+)
+from app.trading.coordination import acquire as acquire_agent_lease
+from app.trading.coordination import release as release_agent_lease
+from app.trading.coordination import validate as validate_agent_lease
 from app.trading.execution.environment_gate import (
     EnvironmentNotDispatchable,
     assert_environment_dispatchable,
@@ -322,43 +331,98 @@ async def submit_live_order(
             market_id=body.market_index,
             market_symbol=body.market,
         )
-        dispatch_client = SignerDispatchClient(
-            http_client=http_client,
-            binding=binding,
-            # A real deployment threads the per-agent fencing lease token here; the
-            # isolated signer independently re-reads and compare-and-sets the
-            # fencing generation as the authoritative pre-send check.
-            fencing_token_provider=lambda: 1,
-            settings=signer_settings,
-        )
-
-        # Thread the same injected settings into the coordinator so all three
-        # layers (route, coordinator, dispatch client) share one gate decision.
-        coordinator = LiveSubmissionCoordinator(settings=signer_settings)
+        # Acquire the per-agent fenced workflow lease BEFORE any dispatch. This
+        # serializes the submission against every other workflow for the same live
+        # agent (a concurrent or stale worker is fenced out) and yields the
+        # monotonic fencing token the isolated signer independently
+        # compare-and-sets as its authoritative pre-send check. Fail closed: if the
+        # lock is held by an equal/higher-priority operation, or the coordination
+        # backend is unavailable, refuse and dispatch NOTHING -- never fall back to
+        # a constant token.
+        now = datetime.now(timezone.utc)
         try:
-            result = await coordinator.submit(
+            lease = acquire_agent_lease(
                 session,
-                request,
-                market_meta=market_meta,
-                dispatch_client=dispatch_client,
+                live_agent_id=agent.id,
+                holder=f"live-exec:{idempotency_key}",
+                priority=WorkflowPriority.NORMAL_STRATEGY,
+                now=now,
             )
-        except EnvironmentNotPermittedError as exc:
+        except LockUnavailable:
             raise LiveApiError(
-                LiveErrorCode.ENVIRONMENT_MISMATCH,
-                "environment is not dispatchable: " + "; ".join(exc.reasons),
+                LiveErrorCode.EXTERNAL_GATE_BLOCKED,
+                "agent workflow is locked by another operation",
             )
-        except SignerRequestRejected:
-            # The signer rejected the request itself (bad expiry/fencing/token); no
-            # order was placed. Surface a typed validation failure, not an ack.
+        except Exception:
+            # Any other failure to obtain the lease (backend unavailable, etc.)
+            # fails closed: refuse rather than dispatch with an unfenced token.
             raise LiveApiError(
-                LiveErrorCode.VALIDATION_ERROR, "signer rejected the request"
+                LiveErrorCode.EXTERNAL_GATE_BLOCKED,
+                "could not obtain the agent workflow lease",
             )
-        except SignerDispatchError:
-            # Any other local pre-transport refusal (operation not allowed,
-            # environment gate) fails closed.
-            raise LiveApiError(
-                LiveErrorCode.EXTERNAL_GATE_BLOCKED, "signer refused the request"
+
+        try:
+
+            def _fencing_token() -> int:
+                # Read FRESH on every dispatch: re-validate the lease against the
+                # authoritative lock row so a generation that has advanced
+                # (preemption / expiry) fails closed via StaleFencingToken rather
+                # than submitting a stale token. Always positive + monotonic.
+                validate_agent_lease(session, lease, datetime.now(timezone.utc))
+                return lease.fencing_token
+
+            dispatch_client = SignerDispatchClient(
+                http_client=http_client,
+                binding=binding,
+                fencing_token_provider=_fencing_token,
+                settings=signer_settings,
             )
+
+            # Thread the same injected settings into the coordinator so all three
+            # layers (route, coordinator, dispatch client) share one gate decision.
+            coordinator = LiveSubmissionCoordinator(settings=signer_settings)
+            try:
+                result = await coordinator.submit(
+                    session,
+                    request,
+                    market_meta=market_meta,
+                    dispatch_client=dispatch_client,
+                    lease=lease,
+                    now=now,
+                )
+            except EnvironmentNotPermittedError as exc:
+                raise LiveApiError(
+                    LiveErrorCode.ENVIRONMENT_MISMATCH,
+                    "environment is not dispatchable: " + "; ".join(exc.reasons),
+                )
+            except StaleFencingToken:
+                # The lease was superseded mid-flight (a higher-priority workflow
+                # preempted us). Nothing was dispatched under a stale token.
+                raise LiveApiError(
+                    LiveErrorCode.EXTERNAL_GATE_BLOCKED,
+                    "agent workflow lease was superseded",
+                )
+            except SignerRequestRejected:
+                # The signer rejected the request itself (bad expiry/fencing/token);
+                # no order was placed. Surface a typed validation failure, not an ack.
+                raise LiveApiError(
+                    LiveErrorCode.VALIDATION_ERROR, "signer rejected the request"
+                )
+            except SignerDispatchError:
+                # Any other local pre-transport refusal (operation not allowed,
+                # environment gate) fails closed.
+                raise LiveApiError(
+                    LiveErrorCode.EXTERNAL_GATE_BLOCKED, "signer refused the request"
+                )
+        finally:
+            # Release on EVERY path so the agent is not blocked for the full lease
+            # window. The coordinator commits mid-submit, so the release must be
+            # committed too. A supersession here means the lease is already gone.
+            try:
+                release_agent_lease(session, lease, datetime.now(timezone.utc))
+                session.commit()
+            except StaleFencingToken:
+                pass
     except LiveApiError as err:
         raise to_http_exception(err)
 

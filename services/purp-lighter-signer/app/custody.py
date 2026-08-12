@@ -33,6 +33,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -431,6 +432,144 @@ def custody_status() -> CustodyStatus:
         encrypted_key_present=bool(fingerprints),
         key_fingerprints=fingerprints,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Durable replay / idempotency guard (same signer-only volume as key custody)
+# --------------------------------------------------------------------------- #
+# Sub-directory under the custody volume that holds idempotency markers. Kept
+# separate from the key records so a directory scan for keys never sees them and
+# vice-versa.
+REPLAY_SUBDIR = "idempotency"
+# Prune markers older than this. Chosen >= the maximum plausible request expiry
+# window (short-lived signing requests) so a still-valid retry always finds its
+# marker, while the volume can never grow without bound. 24h is comfortably above
+# any request TTL the caller sets.
+REPLAY_TTL_SECONDS = 24 * 60 * 60
+
+
+class DurableReplayGuard:
+    """Exactly-once idempotency guard persisted on the signer-only volume.
+
+    Survives a process restart / a second replica: each idempotency key maps to a
+    single marker file whose name is the key's SHA-256, created atomically and
+    EXCLUSIVELY via the same fsync + ``os.link`` pattern :class:`EnvelopeKeyStore`
+    uses. The first writer wins; any concurrent or later attempt for the same key
+    observes the existing marker and is rejected (the caller returns 409).
+
+    The stored artifact contains NO order payload, signature, or key material — a
+    hashed key + creation timestamp only. Markers older than ``ttl_seconds`` are
+    pruned on each reservation so the volume footprint stays bounded.
+    """
+
+    __slots__ = ("_dir", "_ttl")
+
+    def __init__(
+        self,
+        base_dir: str | os.PathLike[str],
+        ttl_seconds: int = REPLAY_TTL_SECONDS,
+    ) -> None:
+        base = Path(base_dir)
+        if not base.is_dir():
+            raise CustodyError("custody volume directory is not present")
+        directory = base / REPLAY_SUBDIR
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise CustodyError("cannot create idempotency directory") from exc
+        self._dir = directory
+        self._ttl = int(ttl_seconds)
+
+    def _path_for(self, key: str) -> tuple[Path, str]:
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        return self._dir / f"idem-{digest}.json", digest
+
+    def check_and_reserve(self, key: str) -> bool:
+        """Reserve ``key`` exactly once.
+
+        Returns ``True`` when this is the FIRST reservation of ``key`` (the marker
+        was created now) and ``False`` when a marker already exists (a replay — the
+        caller maps this to 409). Concurrency-safe: two simultaneous reservations of
+        the same key resolve to exactly one ``True`` via the atomic ``os.link``.
+        """
+        self._prune()
+        path, digest = self._path_for(key)
+        if path.exists():
+            return False
+        record = {
+            # A one-way hash of the idempotency key ONLY — never the raw key, the
+            # order payload, a signature, or any key material.
+            "key_sha256": digest,
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "created_at_epoch": int(time.time()),
+        }
+        data = (
+            json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n"
+        ).encode("utf-8")
+        fd, tmp_name = tempfile.mkstemp(prefix=".tmp-idem-", dir=str(self._dir))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            _chmod_600(tmp_path)
+            try:
+                os.link(tmp_path, path)  # atomic + exclusive (fails if path exists)
+            except FileExistsError:
+                # Lost the create race -> another request already reserved this key.
+                return False
+        finally:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        _fsync_dir(self._dir)
+        return True
+
+    def _prune(self) -> None:
+        """Delete markers older than the TTL so the volume footprint stays bounded.
+
+        Best-effort and never raises: a marker whose age can't be determined is left
+        in place (fail-safe toward KEEPING replay protection). Age is taken from the
+        stored epoch when readable, else the file mtime.
+        """
+        cutoff = time.time() - self._ttl
+        try:
+            markers = list(self._dir.glob("idem-*.json"))
+        except OSError:
+            return
+        for marker in markers:
+            ts = self._marker_epoch(marker)
+            if ts is not None and ts < cutoff:
+                try:
+                    marker.unlink()
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _marker_epoch(marker: Path) -> float | None:
+        try:
+            rec = json.loads(marker.read_text(encoding="utf-8"))
+            if isinstance(rec, dict) and isinstance(rec.get("created_at_epoch"), int):
+                return float(rec["created_at_epoch"])
+        except (ValueError, OSError):
+            pass
+        try:
+            return marker.stat().st_mtime
+        except OSError:
+            return None
+
+
+def build_replay_guard(ttl_seconds: int = REPLAY_TTL_SECONDS) -> DurableReplayGuard:
+    """Construct the volume-backed replay guard from THIS service's env, or fail
+    closed. Reuses ``PURP_SIGNER_CUSTODY_DIR`` (the SAME signer-only volume custody
+    uses — no new env var). Raises :class:`CustodyError` when the volume is absent.
+    """
+    custody_dir = os.environ.get(ENV_CUSTODY_DIR, "").strip()
+    if not custody_dir:
+        raise CustodyError("custody volume directory is not configured")
+    return DurableReplayGuard(custody_dir, ttl_seconds=ttl_seconds)
 
 
 def _read_fingerprints(directory: Path) -> tuple[str, ...]:

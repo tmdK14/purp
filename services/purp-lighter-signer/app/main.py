@@ -173,6 +173,72 @@ def _api_private_key() -> str:
     return os.environ.get("LIGHTER_API_PRIVATE_KEY", "").strip()
 
 
+def _custody_signing_key_present(account_index: int, api_key_index: int) -> bool:
+    """True when a durable custody record for this slot is present AND readable.
+
+    Best-effort + fail-safe (never raises, never decrypts): durable custody
+    disabled, an unconfigured/missing volume, a wrong KEK, or a corrupt/absent
+    record all yield ``False`` so the caller fails closed. Reads ONLY public
+    material (``load_public``) — the private key is never materialized here.
+    """
+    if not custody.durable_custody_enabled():
+        return False
+    try:
+        store = custody.build_key_store()
+        slot = custody.Slot(account_index=account_index, api_key_index=api_key_index)
+        return store.load_public(slot) is not None
+    except custody.CustodyError:
+        return False
+
+
+def _signing_key_available(account_index: int, api_key_index: int) -> bool:
+    """Whether a signing key can be resolved for a slot WITHOUT materializing it.
+
+    Precedence mirrors :func:`_resolve_signing_key`: the env key wins, else a
+    durable custody record for the slot. Used by the fail-closed gate + readiness;
+    the secret itself is only ever read transiently inside :func:`_submit_via_sdk`.
+    """
+    if _api_private_key():
+        return True
+    return _custody_signing_key_present(account_index, api_key_index)
+
+
+def _resolve_signing_key(resolved: "_ResolvedOrder") -> str:
+    """Resolve the Lighter API private key for a CLEARED order, fail-closed.
+
+    Precedence:
+      1. env ``LIGHTER_API_PRIVATE_KEY`` when non-empty (existing behaviour);
+      2. else, when durable custody is enabled, the envelope-decrypted key for the
+         RESOLVED slot (``account_index`` / ``api_key_index`` — already fenced);
+      3. else fail closed (503 "no api key configured").
+
+    Any custody failure (missing volume, wrong KEK, corruption, missing/mismatched
+    slot) fails closed with a sanitized 503 — NEVER a plaintext-key path or any key
+    material. The returned key is transient: the caller passes it straight to the
+    SDK constructor and drops it. NEVER logged, returned, or embedded in an error.
+    """
+    env_key = _api_private_key()
+    if env_key:
+        return env_key
+    if custody.durable_custody_enabled():
+        try:
+            store = custody.build_key_store()
+            slot = custody.Slot(
+                account_index=resolved.account_index,
+                api_key_index=resolved.api_key_index,
+            )
+            secret = store.load_secret(slot)
+        except custody.CustodyError as exc:
+            # Sanitized reason only; the CustodyError message is itself sanitized
+            # and is never serialized into the HTTP response body by FastAPI.
+            raise HTTPException(
+                status_code=503, detail="signing key unavailable"
+            ) from exc
+        if secret:
+            return secret
+    raise HTTPException(status_code=503, detail="no api key configured")
+
+
 @dataclass(frozen=True, slots=True)
 class _Fence:
     """The venue-account coordinates this signer instance is bound to.
@@ -186,6 +252,20 @@ class _Fence:
     account_index: int | None
     api_key_index: int | None
     market_index: int | None
+
+
+def _api_key_configured(fence: "_Fence") -> bool:
+    """Readiness boolean: is a signing key present? (env key, or a durable custody
+    key for the CONFIGURED slot). Never exposes any key material — a boolean only.
+
+    When the fence does not pin both account + api-key indices we cannot name a
+    single custody slot, so we keep the prior behaviour (the env-key boolean).
+    """
+    if _api_private_key():
+        return True
+    if fence.account_index is None or fence.api_key_index is None:
+        return False
+    return _custody_signing_key_present(fence.account_index, fence.api_key_index)
 
 
 def _fence() -> _Fence:
@@ -495,8 +575,11 @@ def readiness() -> dict[str, Any]:
         "reason": reason,
         "submission_enabled": submission_enabled,
         "venue_facts_verified": venue_facts_verified,
-        # Booleans only — the key/token themselves are NEVER exposed.
-        "api_key_configured": bool(_api_private_key()),
+        # Booleans only — the key/token themselves are NEVER exposed. Reflects the
+        # env key OR a durable custody key for the CONFIGURED slot; when the fence
+        # leaves the slot unset we cannot name a custody slot, so this keeps the
+        # prior env-key behaviour rather than guessing.
+        "api_key_configured": _api_key_configured(fence),
         "account_index_configured": fence.account_index is not None,
         "api_key_index_configured": fence.api_key_index is not None,
         "sdk_distribution": sdk_distribution,
@@ -515,8 +598,60 @@ def readiness() -> dict[str, Any]:
     }
 
 
-# In-memory idempotency/replay guard (a persistent store is injected in production).
+# Idempotency/replay guard. Durable on the signer-only volume when custody is
+# enabled (survives a restart / a second replica); otherwise the in-memory set
+# below (a testnet signer without a volume still gets per-process protection).
 _SEEN_KEYS: set[str] = set()
+
+# Cached durable guard, rebuilt when the custody dir env changes (tests point it
+# at fresh tmp volumes). ``None`` means no durable volume -> in-memory fallback.
+_REPLAY_GUARD: "custody.DurableReplayGuard | None" = None
+_REPLAY_GUARD_DIR: str | None = None
+
+
+def _durable_replay_guard() -> "custody.DurableReplayGuard | None":
+    """The durable replay guard on the custody volume, or ``None`` when durable
+    custody is not enabled / the volume is absent (caller falls back to memory).
+
+    Rebuilt if ``PURP_SIGNER_CUSTODY_DIR`` changes. Any construction failure
+    degrades to ``None`` (in-memory) rather than dropping replay protection.
+    """
+    global _REPLAY_GUARD, _REPLAY_GUARD_DIR
+    if not custody.durable_custody_enabled():
+        return None
+    base = os.environ.get(custody.ENV_CUSTODY_DIR, "").strip()
+    if not base or not Path(base).is_dir():
+        return None
+    if _REPLAY_GUARD is None or _REPLAY_GUARD_DIR != base:
+        try:
+            _REPLAY_GUARD = custody.build_replay_guard()
+            _REPLAY_GUARD_DIR = base
+        except custody.CustodyError:
+            _REPLAY_GUARD = None
+            _REPLAY_GUARD_DIR = None
+            return None
+    return _REPLAY_GUARD
+
+
+def _reserve_idempotency_key(key: str) -> bool:
+    """Reserve an idempotency key exactly once.
+
+    Returns ``True`` on the FIRST reservation (proceed) and ``False`` on a replay
+    (caller -> 409). Uses the durable volume-backed guard when available; otherwise
+    the in-memory set. A durable-store hiccup degrades to the in-memory guard rather
+    than dropping replay protection for this process.
+    """
+    guard = _durable_replay_guard()
+    if guard is not None:
+        try:
+            return guard.check_and_reserve(key)
+        except Exception:
+            # Fall through to the in-memory guard on any unexpected durable error.
+            pass
+    if key in _SEEN_KEYS:
+        return False
+    _SEEN_KEYS.add(key)
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -584,15 +719,18 @@ def sign_order_logic(req: "OrderRequest", now_ms: int) -> _ResolvedOrder:
         raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
     if fence.market_index is not None and req.market_id != fence.market_index:
         raise HTTPException(status_code=403, detail="market_index outside signer fence")
-    # (6) idempotency / replay
-    if req.idempotency_key in _SEEN_KEYS:
+    # (6) idempotency / replay — durable on the signer volume when custody is
+    # enabled (survives a restart / a second replica), else in-memory. Reserved
+    # HERE, before the arming/key gates, so a retry never double-submits.
+    if not _reserve_idempotency_key(req.idempotency_key):
         raise HTTPException(status_code=409, detail="replayed idempotency_key")
-    _SEEN_KEYS.add(req.idempotency_key)
     # (7) fail closed until venue facts verified + submission explicitly enabled.
     if not (_venue_facts_verified() and _submission_enabled()):
         raise HTTPException(status_code=503, detail=VENUE_FACTS_UNVERIFIED)
-    # (8) fail closed until the API private key is provisioned into THIS service.
-    if not _api_private_key():
+    # (8) fail closed until a signing key is available for THIS slot — the env key,
+    # or a durable custody record. The secret itself is materialized transiently in
+    # _submit_via_sdk; here we only assert availability (never read the private key).
+    if not _signing_key_available(req.lighter_account_index, req.api_key_index):
         raise HTTPException(status_code=503, detail="no api key configured")
     # Cleared: hand the public coordinates to the SDK adapter.
     return _ResolvedOrder(
@@ -656,8 +794,10 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
     carries ONLY public transaction data (a tx hash + status), never a key,
     signature-secret, or a synthesized venue order index.
     """
-    # Lazy import so no fail-closed path ever depends on the SDK being importable.
-    from lighter.signer_client import SignerClient
+    # Resolve the signing key FIRST (env key wins; else durable custody for the
+    # resolved slot), fail-closed BEFORE the SDK is even imported. Held only
+    # transiently and passed straight to the SDK constructor below.
+    api_key = _resolve_signing_key(resolved)  # never stored / returned / logged
 
     # Endpoint profile + signing-domain chain id from the SINGLE source of truth the
     # readiness probe also uses (no duplicated chain-id literals). Only a fully
@@ -667,8 +807,10 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
     if not api_url or chain_id is None:
         raise HTTPException(status_code=503, detail="environment profile unavailable")
 
-    api_key = _api_private_key()  # transient; never stored / returned / logged
     try:
+        # Lazy import so no fail-closed path ever depends on the SDK being importable.
+        from lighter.signer_client import SignerClient
+
         client = SignerClient(
             url=api_url,
             account_index=resolved.account_index,
