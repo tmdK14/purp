@@ -73,7 +73,34 @@ def test_staging_gate_exits_3(cli, capsys, monkeypatch):
         ["status", "--operator-token", _TOKEN, "--agent-id", "1"]
     )
     assert rc == 3
-    assert "staging-only" in capsys.readouterr().out
+    assert "requires staging" in capsys.readouterr().out
+
+
+def test_unarmed_production_is_refused(cli, capsys, monkeypatch):
+    """Production alone is NOT enough: without full mainnet-registration arming
+    the CLI refuses exactly as a development deployment does."""
+    monkeypatch.setattr(cli.settings, "environment", "production")
+    monkeypatch.setattr(cli.settings, "lighter_environment", "testnet")
+    monkeypatch.setattr(cli.settings, "mainnet_registration_enabled", False)
+    rc = cli.main(["status", "--operator-token", _TOKEN, "--agent-id", "1"])
+    assert rc == 3
+    out = capsys.readouterr().out
+    assert "requires staging" in out
+    # The refusal explains WHY, using arming state only (no secrets).
+    assert "mainnet_registration_enabled" in out or "lighter_environment" in out
+
+
+def test_armed_production_passes_the_deployment_gate(cli, capsys, monkeypatch):
+    """A fully armed production/mainnet deployment gets past gate A.
+
+    It must NOT exit 3; the command then proceeds to its own guards (the
+    operator token, confirm phrases, and the service-layer arming checks).
+    """
+    monkeypatch.setattr(cli.settings, "environment", "production")
+    monkeypatch.setattr(cli.settings, "lighter_environment", "mainnet")
+    monkeypatch.setattr(cli.settings, "mainnet_registration_enabled", True)
+    rc = cli.main(["status", "--operator-token", _TOKEN, "--agent-id", "1"])
+    assert rc != 3
 
 
 def test_private_key_shaped_arg_refused(cli, capsys):

@@ -44,6 +44,9 @@ from sqlmodel import Session  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.database import engine  # noqa: E402
 from app.onboarding import plans, service  # noqa: E402
+from app.signer.lighter_registration import (  # noqa: E402
+    mainnet_registration_unmet_reasons,
+)
 from app.onboarding.service import OnboardingError  # noqa: E402
 
 # Subcommands that mutate state and therefore require an explicit --confirm.
@@ -431,10 +434,25 @@ def main(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)  # SystemExit(2) on a usage error
 
-    # Gate A: staging-only deployment.
+    # Gate A: deployment scope. Staging is always permitted (unchanged). A
+    # PRODUCTION deployment is permitted ONLY when it is fully armed for mainnet
+    # registration (production env + mainnet venue binding +
+    # PURP_MAINNET_REGISTRATION_ENABLED + verified signing chain) -- the same
+    # arming contract the service layer enforces independently. Every other
+    # deployment is refused exactly as before.
     if settings.environment != "staging":
-        _print({"error": "onboarding CLI is staging-only", "code": 3})
-        return 3
+        unmet = mainnet_registration_unmet_reasons(settings)
+        if settings.environment != "production" or unmet:
+            _print(
+                {
+                    "error": "onboarding CLI requires staging, or a fully armed "
+                    "production/mainnet deployment",
+                    # Sanitized: environment names and boolean arming state only.
+                    "unmet": unmet,
+                    "code": 3,
+                }
+            )
+            return 3
 
     # Gate B: operator authentication (constant-time; token never echoed).
     if not _authenticate(args.operator_token):
