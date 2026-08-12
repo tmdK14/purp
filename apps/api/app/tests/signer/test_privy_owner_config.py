@@ -7,9 +7,17 @@ never a secret VALUE.
 """
 from __future__ import annotations
 
+import base64
+from dataclasses import dataclass
+from typing import Optional
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from app.signer.privy.config import (
     PrivyConfig,
     PrivyOwnerWalletConfig,
+    load_privy_config,
     load_privy_owner_wallet_config,
     privy_owner_diagnostic,
 )
@@ -167,3 +175,216 @@ def test_diagnostic_flags_false_when_configs_missing():
     assert diag["server_authorization_configured"] is False
     assert diag["wallet_id_configured"] is False
     assert diag["public_address_configured"] is False
+
+
+# --------------------------------------------------------------------------- #
+# Production-scoped credential loading (fail-closed, no staging cross-use).
+# --------------------------------------------------------------------------- #
+
+
+def _wallet_auth_key() -> str:
+    """Return a VALID ``wallet-auth:`` secp256r1 P-256 key string for tests."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    der = key.private_bytes(
+        serialization.Encoding.DER,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    return "wallet-auth:" + base64.b64encode(der).decode("ascii")
+
+
+class _FakeSecret:
+    """Duck-typed SecretStr: exposes ``get_secret_value`` without echoing."""
+
+    def __init__(self, value: str = "") -> None:
+        self._value = value
+
+    def get_secret_value(self) -> str:
+        return self._value
+
+
+@dataclass
+class _FakeSettings:
+    environment: str = "production"
+    prod_privy_app_id: str = ""
+    prod_privy_app_secret: Optional[_FakeSecret] = None
+    prod_privy_wallet_id: str = ""
+    prod_privy_wallet_address: str = ""
+
+
+def _clear_all_env(monkeypatch):
+    for name in (
+        "PRIVY_APP_ID",
+        "PRIVY_APP_SECRET",
+        "PRIVY_AUTHORIZATION_PRIVATE_KEY",
+        "PRIVY_AUTHORIZATION_KEY_ID",
+        "PRIVY_WEBHOOK_SECRET",
+        "PRIVY_WALLET_ID",
+        "PRIVY_WALLET_ADDRESS",
+        "PURP_PROD_PRIVY_APP_ID",
+        "PURP_PROD_PRIVY_APP_SECRET",
+        "PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY",
+        "PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID",
+        "PURP_PROD_PRIVY_WEBHOOK_SECRET",
+        "PURP_PROD_PRIVY_WALLET_ID",
+        "PURP_PROD_PRIVY_WALLET_ADDRESS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_production_loads_full_prod_privy_set(monkeypatch):
+    _clear_all_env(monkeypatch)
+    auth_key = _wallet_auth_key()
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_ID", "prod-app-id")
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_SECRET", "prod-app-secret")
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY", auth_key)
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID", "prod-key-id")
+    monkeypatch.setenv("PURP_PROD_PRIVY_WEBHOOK_SECRET", "prod-webhook")
+
+    settings = _FakeSettings()
+    cfg = load_privy_config(settings=settings)
+
+    assert cfg is not None
+    assert cfg.app_id == "prod-app-id"
+    assert cfg.app_secret == "prod-app-secret"
+    assert cfg.authorization_private_key == auth_key
+    assert cfg.authorization_key_id == "prod-key-id"
+    assert cfg.webhook_secret == "prod-webhook"
+
+
+def test_production_prefers_settings_identifiers_and_secret(monkeypatch):
+    _clear_all_env(monkeypatch)
+    auth_key = _wallet_auth_key()
+    # Env values present but settings should win for id + secret.
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_ID", "env-app-id")
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_SECRET", "env-app-secret")
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY", auth_key)
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID", "prod-key-id")
+
+    settings = _FakeSettings(
+        prod_privy_app_id="settings-app-id",
+        prod_privy_app_secret=_FakeSecret("settings-app-secret"),
+    )
+    cfg = load_privy_config(settings=settings)
+
+    assert cfg is not None
+    assert cfg.app_id == "settings-app-id"
+    assert cfg.app_secret == "settings-app-secret"
+
+
+def test_production_ignores_unprefixed_privy_vars(monkeypatch):
+    """Security invariant: no fallback to staging (unprefixed) credentials."""
+    _clear_all_env(monkeypatch)
+    auth_key = _wallet_auth_key()
+    # A fully-populated unprefixed (staging) credential set.
+    monkeypatch.setenv("PRIVY_APP_ID", "staging-app-id")
+    monkeypatch.setenv("PRIVY_APP_SECRET", "staging-app-secret")
+    monkeypatch.setenv("PRIVY_AUTHORIZATION_PRIVATE_KEY", auth_key)
+    monkeypatch.setenv("PRIVY_AUTHORIZATION_KEY_ID", "staging-key-id")
+
+    settings = _FakeSettings()
+    assert load_privy_config(settings=settings) is None
+
+
+def test_production_malformed_authorization_key_returns_none(monkeypatch):
+    _clear_all_env(monkeypatch)
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_ID", "prod-app-id")
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_SECRET", "prod-app-secret")
+    monkeypatch.setenv(
+        "PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY", "wallet-auth:not-a-valid-key"
+    )
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID", "prod-key-id")
+
+    settings = _FakeSettings()
+    assert load_privy_config(settings=settings) is None
+
+
+def test_production_config_repr_never_echoes_secrets(monkeypatch):
+    _clear_all_env(monkeypatch)
+    auth_key = _wallet_auth_key()
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_SECRET", "prod-app-secret")
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY", auth_key)
+    monkeypatch.setenv("PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID", "prod-key-id")
+    monkeypatch.setenv("PURP_PROD_PRIVY_WEBHOOK_SECRET", "prod-webhook")
+
+    settings = _FakeSettings(prod_privy_app_id="prod-app-id")
+    cfg = load_privy_config(settings=settings)
+    assert cfg is not None
+
+    for rendered in (repr(cfg), str(cfg)):
+        assert "prod-app-secret" not in rendered
+        assert auth_key not in rendered
+        assert "prod-webhook" not in rendered
+
+
+def test_non_production_settings_uses_unprefixed_and_ignores_prod(monkeypatch):
+    _clear_all_env(monkeypatch)
+    auth_key = _wallet_auth_key()
+    monkeypatch.setenv("PRIVY_APP_ID", "dev-app-id")
+    monkeypatch.setenv("PRIVY_APP_SECRET", "dev-app-secret")
+    monkeypatch.setenv("PRIVY_AUTHORIZATION_PRIVATE_KEY", auth_key)
+    monkeypatch.setenv("PRIVY_AUTHORIZATION_KEY_ID", "dev-key-id")
+    # Prod vars present but must be ignored outside production.
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_ID", "prod-app-id")
+    monkeypatch.setenv("PURP_PROD_PRIVY_APP_SECRET", "prod-app-secret")
+
+    settings = _FakeSettings(environment="staging", prod_privy_app_id="prod-app-id")
+    cfg = load_privy_config(settings=settings)
+
+    assert cfg is not None
+    assert cfg.app_id == "dev-app-id"
+    assert cfg.app_secret == "dev-app-secret"
+    assert cfg.authorization_key_id == "dev-key-id"
+
+
+def test_production_owner_wallet_loads_from_prod_scope(monkeypatch):
+    _clear_all_env(monkeypatch)
+    settings = _FakeSettings(
+        prod_privy_wallet_id="prod-wallet-id",
+        prod_privy_wallet_address=_VALID_ADDR,
+    )
+    cfg = load_privy_owner_wallet_config(settings=settings)
+
+    assert cfg is not None
+    assert cfg.wallet_id == "prod-wallet-id"
+    assert cfg.public_address == _VALID_ADDR
+
+
+def test_production_owner_wallet_falls_back_to_prod_env(monkeypatch):
+    _clear_all_env(monkeypatch)
+    monkeypatch.setenv("PURP_PROD_PRIVY_WALLET_ID", "prod-env-wallet")
+    monkeypatch.setenv("PURP_PROD_PRIVY_WALLET_ADDRESS", _VALID_ADDR)
+
+    settings = _FakeSettings()
+    cfg = load_privy_owner_wallet_config(settings=settings)
+
+    assert cfg is not None
+    assert cfg.wallet_id == "prod-env-wallet"
+    assert cfg.public_address == _VALID_ADDR
+
+
+def test_production_owner_wallet_ignores_unprefixed(monkeypatch):
+    _clear_all_env(monkeypatch)
+    monkeypatch.setenv("PRIVY_WALLET_ID", "staging-wallet")
+    monkeypatch.setenv("PRIVY_WALLET_ADDRESS", _VALID_ADDR)
+
+    settings = _FakeSettings()
+    assert load_privy_owner_wallet_config(settings=settings) is None
+
+
+def test_production_owner_wallet_rejects_secret_material(monkeypatch):
+    _clear_all_env(monkeypatch)
+    settings = _FakeSettings(
+        prod_privy_wallet_id="prod-wallet-id",
+        prod_privy_wallet_address="0x" + "b" * 64,
+    )
+    assert load_privy_owner_wallet_config(settings=settings) is None
+
+
+def test_production_owner_wallet_rejects_non_evm_address(monkeypatch):
+    _clear_all_env(monkeypatch)
+    settings = _FakeSettings(
+        prod_privy_wallet_id="prod-wallet-id",
+        prod_privy_wallet_address="0x" + "a1" * 19,
+    )
+    assert load_privy_owner_wallet_config(settings=settings) is None

@@ -41,6 +41,7 @@ from app.signer.lighter_registration import (
     RegistrationResult,
     RegistrationState,
     UnavailableKeygen,
+    mainnet_registration_unmet_reasons,
 )
 from app.signer.lighter_registration_adapters import (
     HttpRegistrationReadAdapter,
@@ -49,6 +50,7 @@ from app.signer.lighter_registration_adapters import (
 )
 from app.signer.registration_http_backends import (
     DisabledRegistrationSubmitBackend,
+    LighterRegistrationSubmitBackend,
     SignerKeygenHttpBackend,
 )
 from app.trading.models.execution import VenueOrder
@@ -78,6 +80,29 @@ TESTNET_SIGNING_CHAIN_ID = 300
 ROBINHOOD_L1_TESTNET_CHAIN_ID = 46630
 #: Official Lighter Robinhood-testnet API base (verified reachable; profile-pinned).
 LIGHTER_TESTNET_API_BASE = "https://api.rh-testnet.lighter.xyz"
+MAINNET = "mainnet"
+#: Robinhood-Chain Lighter MAINNET signing-domain chain id (Plan 7 verified facts).
+MAINNET_SIGNING_CHAIN_ID = 466324
+#: Robinhood-Chain L1 chain id the owner-wallet tx is pinned to (mainnet).
+ROBINHOOD_L1_MAINNET_CHAIN_ID = 4663
+#: Official Lighter Robinhood-mainnet API base (profile-pinned).
+LIGHTER_MAINNET_API_BASE = "https://api.rh.lighter.xyz"
+#: Per-environment verified chain facts: (signing_chain_id, l1_chain_id, api_base,
+#: network_label). Never widened; an unknown environment resolves to nothing.
+_ENVIRONMENT_CHAIN_FACTS: dict[str, tuple[int, int, str, str]] = {
+    TESTNET: (
+        TESTNET_SIGNING_CHAIN_ID,
+        ROBINHOOD_L1_TESTNET_CHAIN_ID,
+        LIGHTER_TESTNET_API_BASE,
+        "lighter-robinhood-testnet",
+    ),
+    MAINNET: (
+        MAINNET_SIGNING_CHAIN_ID,
+        ROBINHOOD_L1_MAINNET_CHAIN_ID,
+        LIGHTER_MAINNET_API_BASE,
+        "lighter-robinhood-mainnet",
+    ),
+}
 #: Read-api-key index used by ``read_api_key`` reads (2 == account-scoped reads).
 _READ_API_KEY_INDEX = 2
 #: The single liquid testnet market the default mandate allowlists.
@@ -266,16 +291,54 @@ def _require_confirm_phrase(environment: str, confirm_phrase: object) -> None:
         )
 
 
-def _assert_testnet(environment: str) -> None:
-    if environment != TESTNET:
+def _environment_chain_facts(environment: str) -> tuple[int, int, str, str]:
+    """Return ``(signing_chain_id, l1_chain_id, api_base, network_label)``.
+
+    Verified per-environment constants. Raises :class:`OnboardingError` for any
+    environment outside the known set, so an unknown label can never resolve to
+    a chain.
+    """
+    facts = _ENVIRONMENT_CHAIN_FACTS.get(environment)
+    if facts is None:
         raise OnboardingError(
-            f"onboarding is testnet-only; refused environment {environment!r} "
-            "(mainnet is blocked)"
+            f"onboarding refused unknown environment {environment!r} "
+            "(expected 'testnet' or 'mainnet')"
         )
-    # Cross-check the pinned signing-domain chain id so a testnet label can never
-    # resolve to an unexpected chain.
-    if endpoint_profile(environment).chain_id != TESTNET_SIGNING_CHAIN_ID:
-        raise OnboardingError("refusing non-testnet signing-domain chain id")
+    return facts
+
+
+def _assert_environment_allowed(environment: str) -> None:
+    """Refuse unless onboarding may run for ``environment`` on this deployment.
+
+    * ``testnet`` — permitted as before, with the pinned signing-domain chain id
+      cross-checked so a testnet label can never resolve to an unexpected chain.
+    * ``mainnet`` — permitted ONLY when every arming condition in
+      :func:`mainnet_registration_unmet_reasons` is met (production deployment,
+      mainnet venue binding, ``PURP_MAINNET_REGISTRATION_ENABLED``, verified
+      signing chain). A default/staging deployment is NOT armed, so mainnet is
+      refused exactly as it was before this became parameterized.
+    * anything else — refused outright.
+
+    Reasons carry only environment names, chain ids, and boolean arming state.
+    """
+    signing_chain_id, _l1, _api, _label = _environment_chain_facts(environment)
+    if environment == MAINNET:
+        reasons = mainnet_registration_unmet_reasons(settings)
+        if reasons:
+            raise OnboardingError(
+                "mainnet onboarding is not armed: " + "; ".join(reasons)
+            )
+    if endpoint_profile(environment).chain_id != signing_chain_id:
+        raise OnboardingError(
+            f"refusing unexpected {environment} signing-domain chain id "
+            f"{endpoint_profile(environment).chain_id} (expected {signing_chain_id})"
+        )
+
+
+#: Deprecated alias retained so existing importers/callers keep working. The
+#: environment decision is no longer testnet-only — it is the armed-environment
+#: guard above (an unarmed deployment still refuses mainnet).
+_assert_testnet = _assert_environment_allowed
 
 
 def _now() -> datetime:
@@ -926,7 +989,7 @@ def build_registration_service(
     otherwise a fail-closed keygen is used so construction never requires a
     live signer.
     """
-    _assert_testnet(environment)
+    _assert_environment_allowed(environment)
     # Fail closed (AWAITING_LIGHTER_ACCOUNT) — durable API-key generation must not
     # run for a server wallet with no Lighter account.
     _assert_account_present_app_controlled(session, environment)
@@ -934,16 +997,94 @@ def build_registration_service(
         reads = _build_reads(environment)
     if keygen is None:
         keygen = _build_keygen(account_index=account_index, api_key_index=api_key_index)
+    # Owner-signing + venue submission are REAL only for an armed mainnet
+    # deployment (``_assert_environment_allowed`` has already proven the arming
+    # conditions above). Every other environment keeps the fail-closed ports, so
+    # testnet/staging behaviour is unchanged and nothing can be transmitted.
+    live_registration = environment == MAINNET
     if owner_signer is None:
-        owner_signer = FailClosedOwnerSigner()
+        owner_signer = (
+            _build_owner_signer(
+                account_index=account_index, api_key_index=api_key_index
+            )
+            if live_registration
+            else FailClosedOwnerSigner()
+        )
     if submitter is None:
-        submitter = SignerSubmitAdapter(backend=DisabledRegistrationSubmitBackend())
+        submitter = SignerSubmitAdapter(
+            backend=(
+                _build_submit_backend(environment)
+                if live_registration
+                else DisabledRegistrationSubmitBackend()
+            )
+        )
     return LighterRegistrationService(
         reads=reads,
         keygen=keygen,
         owner_signer=owner_signer,
         submitter=submitter,
     )
+
+
+def _build_submit_backend(environment: str) -> Any:
+    """Real venue-submission backend for an ARMED environment.
+
+    A short-lived ``httpx.Client`` is created per request by the factory so this
+    sync service holds no long-lived connection. Only reached for an armed
+    mainnet deployment (the caller has already run the environment guard).
+    """
+    import httpx  # local: keeps import cost off module load
+
+    return LighterRegistrationSubmitBackend(
+        environment=environment,
+        client_factory=lambda: httpx.Client(timeout=10.0),
+    )
+
+
+def _build_owner_signer(*, account_index: int, api_key_index: int) -> Any:
+    """Real Privy owner-signing port, or a fail-closed one when unconfigured.
+
+    Owner-signs the ChangePubKey with the PRODUCTION Privy server wallet. The
+    wallet private key is never exported: only the EIP-191 digest is signed
+    remotely (``sign_hash``) and only the serialized owner-signed tx crosses back.
+
+    Fails closed to :class:`FailClosedOwnerSigner` whenever the Privy client or
+    the owner-wallet identity is unavailable, so a missing credential yields a
+    typed ``OWNER_SIGNING_UNAVAILABLE`` rather than an unsigned//partial attempt.
+
+    The venue nonce is resolved live and bound at construction; a resolution
+    failure fails closed (never silently signs with a guessed nonce).
+    """
+    from app.signer.lighter_registration_adapters import (
+        PrivyChangePubKeyOwnerWallet,
+        PrivyOwnerSigningAdapter,
+    )
+    from app.signer.privy.client import client_from_env
+    from app.signer.privy.config import load_privy_owner_wallet_config
+
+    wallet_config = load_privy_owner_wallet_config()
+    if wallet_config is None:
+        return FailClosedOwnerSigner()
+    privy_client = client_from_env()
+    try:
+        if not privy_client.is_available():
+            return FailClosedOwnerSigner()
+    except Exception:  # noqa: BLE001 - a broken client is treated as unavailable
+        return FailClosedOwnerSigner()
+
+    # Live venue nonce for this (account, api-key) slot. Fail closed on error.
+    nonce = _build_submit_backend(MAINNET).resolve_next_nonce(
+        account_index=account_index, api_key_index=api_key_index
+    )
+    owner_wallet = PrivyChangePubKeyOwnerWallet(
+        privy_client=privy_client,
+        wallet_id=wallet_config.wallet_id,
+        owner_address=wallet_config.public_address,
+        account_index=account_index,
+        api_key_index=api_key_index,
+        nonce=nonce,
+    )
+    return PrivyOwnerSigningAdapter(owner_wallet=owner_wallet)
 
 
 def _build_keygen(*, account_index: int, api_key_index: int) -> Any:
@@ -978,14 +1119,19 @@ def _registration_command_hash(
     l1_chain_id}``. It contains no secret/address, only the intent, so a
     submission can prove it matches the prepared command.
     """
+    signing_chain_id, l1_chain_id, _api_base, _label = _environment_chain_facts(
+        environment
+    )
     payload = {
         "action": _REGISTRATION_ACTION,
         "environment": environment,
         "account_index": account_index,
         "api_key_index": api_key_index,
-        "chain_id": TESTNET_SIGNING_CHAIN_ID,
+        # Per-environment verified chain ids (testnet values are unchanged, so a
+        # previously prepared testnet hash still matches).
+        "chain_id": signing_chain_id,
         "destination": _REGISTRATION_DESTINATION,
-        "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
+        "l1_chain_id": l1_chain_id,
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -1027,13 +1173,16 @@ def prepare_registration(
         wallet_config=load_privy_owner_wallet_config(),
     )
     expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
+    signing_chain_id, l1_chain_id, api_base, network_label = _environment_chain_facts(
+        environment
+    )
     return {
-        "network": "lighter-robinhood-testnet",
+        "network": network_label,
         "environment": environment,
-        "api_endpoint": LIGHTER_TESTNET_API_BASE,
-        "chain_id": TESTNET_SIGNING_CHAIN_ID,
-        "signing_domain": TESTNET_SIGNING_CHAIN_ID,
-        "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
+        "api_endpoint": api_base,
+        "chain_id": signing_chain_id,
+        "signing_domain": signing_chain_id,
+        "l1_chain_id": l1_chain_id,
         "action": _REGISTRATION_ACTION,
         "destination": _REGISTRATION_DESTINATION,
         "owner_address_masked": mask_address(wallet.wallet_address)
