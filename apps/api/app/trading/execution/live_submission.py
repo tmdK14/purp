@@ -20,10 +20,14 @@ the durable :class:`~app.trading.models.execution.OrderIntent` /
 Safety posture (the isolated signer independently enforces the venue-facing half
 of every one of these too):
 
-* **Testnet only.** A ``request.environment`` other than ``"testnet"`` is refused
-  BEFORE anything is persisted or dispatched. The bound
-  :class:`SignerDispatchClient` additionally refuses a non-testnet
-  ``lighter_environment`` before a byte leaves the process.
+* **Environment gate.** The shared
+  :func:`~app.trading.execution.environment_gate.assert_environment_dispatchable`
+  decides whether ``request.environment`` may be dispatched to from this
+  deployment (testnet always is for a testnet-bound deployment; mainnet only when
+  the deployment is explicitly + completely armed). A non-dispatchable environment
+  is refused BEFORE anything is persisted or dispatched. The bound
+  :class:`SignerDispatchClient` additionally re-checks the gate before a byte
+  leaves the process.
 * **Durable command first.** The immutable ``OrderIntent`` + operational
   ``VenueOrder`` are persisted (at ``POLICY_APPROVED``) and committed BEFORE the
   signer is contacted, so a command is never lost to a crash mid-dispatch and a
@@ -53,6 +57,10 @@ from sqlmodel import Session, select
 from app.trading.coordination.agent_lock import FencedLease
 from app.trading.coordination.agent_lock import validate as validate_lease
 from app.trading.domain.states import OrderState, assert_order_transition
+from app.trading.execution.environment_gate import (
+    EnvironmentNotDispatchable,
+    assert_environment_dispatchable,
+)
 from app.trading.execution.preparation import (
     OrderPreparationGateway,
     OrderPreparationRequest,
@@ -70,6 +78,7 @@ __all__ = [
     "LiveSubmissionCoordinator",
     "LiveSubmissionResult",
     "LiveSubmissionError",
+    "EnvironmentNotPermittedError",
     "NonTestnetEnvironmentError",
 ]
 
@@ -82,11 +91,33 @@ class LiveSubmissionError(Exception):
     """Base for coordinator refusals raised before any durable write / dispatch."""
 
 
-class NonTestnetEnvironmentError(LiveSubmissionError):
-    """Refused: the durable command is not for the ``testnet`` environment.
+class EnvironmentNotPermittedError(LiveSubmissionError):
+    """Refused: the durable command's environment may not be dispatched to from
+    this deployment.
 
-    Live submission is testnet-only in Plan 6A; a non-testnet command is refused
-    BEFORE anything is persisted or dispatched (mainnet is never reached).
+    Wraps the shared environment gate's sanitized ``reasons`` (environment names
+    and boolean arming state only -- never a credential, token, or payload). The
+    command is refused BEFORE anything is persisted or dispatched. Testnet is
+    permitted for a testnet-bound deployment; mainnet only when the deployment is
+    explicitly + completely armed.
+    """
+
+    def __init__(self, environment: str, reasons: tuple[str, ...]) -> None:
+        self.environment = environment
+        self.reasons = tuple(reasons)
+        super().__init__(
+            f"refusing live submission for environment={environment!r}: "
+            + "; ".join(reasons)
+        )
+
+
+class NonTestnetEnvironmentError(EnvironmentNotPermittedError):
+    """Deprecated alias of :class:`EnvironmentNotPermittedError`.
+
+    Retained ONLY so existing importers keep working. The environment decision is
+    no longer a hard testnet-only check -- it is the shared environment gate -- so
+    prefer :class:`EnvironmentNotPermittedError`. Kept a subclass so any code that
+    still catches this name continues to catch the historical (non-testnet) case.
     """
 
 
@@ -122,9 +153,20 @@ class LiveSubmissionCoordinator:
     """
 
     def __init__(
-        self, *, preparation_gateway: OrderPreparationGateway | None = None
+        self,
+        *,
+        preparation_gateway: OrderPreparationGateway | None = None,
+        settings: object | None = None,
     ) -> None:
         self._prep = preparation_gateway or OrderPreparationGateway()
+        # DI mirrors SignerDispatchClient: default to the app settings singleton so
+        # the environment gate reads the deployment's real arming state, but tests
+        # (and the route) can inject a duck-typed settings object.
+        if settings is None:
+            from app.config import settings as app_settings
+
+            settings = app_settings
+        self._settings = settings
 
     async def submit(
         self,
@@ -140,7 +182,8 @@ class LiveSubmissionCoordinator:
 
         Ordering is load-bearing:
 
-        1. **Testnet guard** -- refuse a non-testnet command before any write.
+        1. **Environment gate** -- refuse a non-dispatchable environment before
+           any write (shared with the route and the signer dispatch client).
         2. **Idempotency** -- an existing command for this ``idempotency_key`` is
            returned as-is; NO second dispatch happens.
         3. **Gate + persist** -- the risk/preparation gate validates and persists
@@ -154,13 +197,13 @@ class LiveSubmissionCoordinator:
         """
         now = now or _now()
 
-        # (1) Testnet only -- defense in depth (the dispatch client also refuses a
-        # non-testnet lighter_environment before transmitting).
-        if request.environment != "testnet":
-            raise NonTestnetEnvironmentError(
-                f"refusing live submission: environment={request.environment!r} "
-                "is not 'testnet' (live submission is testnet-only)"
-            )
+        # (1) Environment gate -- one authoritative decision shared with the route
+        # and the signer dispatch client (defense in depth; the dispatch client
+        # re-checks the gate before transmitting). Refused before any durable write.
+        try:
+            assert_environment_dispatchable(request.environment, self._settings)
+        except EnvironmentNotDispatchable as exc:
+            raise EnvironmentNotPermittedError(exc.environment, exc.reasons) from exc
 
         # (2) Idempotency: a duplicate key returns the EXISTING durable command and
         # never dispatches a second time. Placement is exactly-once.

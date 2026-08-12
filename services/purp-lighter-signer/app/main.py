@@ -1,4 +1,4 @@
-"""purp-lighter-signer — isolated Lighter order signer (Plan 6, testnet-only).
+"""purp-lighter-signer — isolated Lighter order signer (Plan 6).
 
 Security posture (fail-closed):
 - PRIVATE networking only; no public domain (see railway.toml).
@@ -7,18 +7,24 @@ Security posture (fail-closed):
   and it is NEVER returned in a response, logged, or embedded in an error message.
 - Accepts ONLY the typed Purp order operation union. No generic sign-bytes, no generic
   SDK invocation, no withdrawal / transfer / api-key / account / subaccount / staking.
+- Bound to EXACTLY ONE environment via ``PURP_LIGHTER_ENVIRONMENT`` (default
+  ``testnet``; only ``testnet`` / ``mainnet`` are valid). A ``mainnet`` binding is
+  inert until additionally armed with ``PURP_LIGHTER_MAINNET_ENABLED=true``; while
+  unarmed (or if the binding is invalid) the signer REFUSES every order request and
+  never falls back to a different venue's endpoints.
 - Reports readiness=false with reason LIGHTER_ROBINHOOD_VENUE_FACTS_UNVERIFIED and keeps
   submission disabled (PURP_LIGHTER_SUBMISSION_ENABLED must be explicitly true AND facts
   verified) until the Robinhood-Lighter deployment facts are confirmed.
 - Requires an internal shared-secret token on every request.
 
-When — AND ONLY WHEN — venue facts are verified, submission is explicitly enabled,
-and an API private key is present in THIS service's own secret env, ``/v1/order``
-invokes the OFFICIAL ``lighter.signer_client.SignerClient`` (pinned to the
-``ROBINHOOD_TESTNET`` endpoint profile and signing-domain ``chain_id=300``), calls
-the official ``sign_create_order`` / ``sign_cancel_order`` and submits the signed
-transaction via the SDK. The DEFAULT is fully fail-closed (503): the SDK is never
-imported nor a key materialized on any fail-closed path.
+When — AND ONLY WHEN — the environment binding is armed, venue facts are verified,
+submission is explicitly enabled, and an API private key is present in THIS service's
+own secret env, ``/v1/order`` invokes the OFFICIAL ``lighter.signer_client.SignerClient``
+(pinned to the bound endpoint profile — ``ROBINHOOD_TESTNET`` / signing-domain
+``chain_id=300`` or ``ROBINHOOD_MAINNET`` / ``chain_id=466324``), calls the official
+``sign_create_order`` / ``sign_cancel_order`` and submits the signed transaction via the
+SDK. The DEFAULT is fully fail-closed (503): the SDK is never imported nor a key
+materialized on any fail-closed path.
 """
 from __future__ import annotations
 
@@ -110,6 +116,49 @@ def _internal_token() -> str:
 
 def _submission_enabled() -> bool:
     return _env_bool("PURP_LIGHTER_SUBMISSION_ENABLED")
+
+
+# --------------------------------------------------------------------------- #
+# Environment binding — this signer instance is bound to EXACTLY ONE Lighter
+# environment, read live from its own env. ``mainnet`` additionally requires an
+# explicit arming flag; until armed (or if the binding is invalid) the signer
+# refuses every order request and never falls back to a different venue.
+# --------------------------------------------------------------------------- #
+_VALID_ENVIRONMENTS: tuple[str, ...] = ("testnet", "mainnet")
+
+# Sanitized readiness/refusal reason for a binding that is not usable (mainnet
+# configured but not armed, or an invalid PURP_LIGHTER_ENVIRONMENT value). It is a
+# constant label only — never a secret, an env value, or a venue URL.
+ENVIRONMENT_BINDING_UNARMED = "LIGHTER_ENVIRONMENT_BINDING_UNARMED"
+
+
+def _configured_environment() -> str:
+    """The environment this signer instance is bound to (default ``testnet``).
+
+    Only ``testnet`` / ``mainnet`` are valid; anything else fails closed to an
+    ``unbound`` sentinel that matches no request and resolves no live profile.
+    """
+    raw = os.environ.get("PURP_LIGHTER_ENVIRONMENT", "testnet").strip().lower()
+    return raw if raw in _VALID_ENVIRONMENTS else "unbound"
+
+
+def _mainnet_armed() -> bool:
+    """Explicit mainnet arming flag (same truthy parsing as _submission_enabled)."""
+    return _env_bool("PURP_LIGHTER_MAINNET_ENABLED")
+
+
+def _environment_bound_and_armed() -> bool:
+    """True only when the binding is usable: ``testnet``, or ``mainnet`` AND armed.
+
+    An invalid binding, or ``mainnet`` without the arming flag, is NOT usable — the
+    signer must refuse every order request rather than fall back to a live venue.
+    """
+    env = _configured_environment()
+    if env == "testnet":
+        return True
+    if env == "mainnet":
+        return _mainnet_armed()
+    return False
 
 
 def _venue_facts_verified() -> bool:
@@ -329,22 +378,64 @@ def _sdk_distribution() -> tuple[str | None, str | None]:
         return (None, None)
 
 
-@functools.lru_cache(maxsize=1)
-def _environment_profile() -> tuple[str | None, int | None]:
-    """The pinned endpoint profile + signing-domain chain id, or ``(None, None)``.
+@functools.lru_cache(maxsize=4)
+def _endpoint_binding(environment: str) -> tuple[str | None, int | None, str | None]:
+    """SINGLE source of truth for the endpoint profile bound to ``environment``.
 
-    Reports ``robinhood_testnet`` / ``300`` only when the official profile imports
-    and carries a truthy ``api_url`` — the SAME signing constant used in
-    ``_submit_via_sdk``. Any import/attribute failure fails closed to nulls.
+    Returns ``(profile_name, signing_domain_chain_id, api_url)`` — the SAME constants
+    used by BOTH the readiness probe and ``_submit_via_sdk`` (no duplicated chain-id
+    literals). ``testnet`` -> ``("robinhood_testnet", 300)``; ``mainnet`` ->
+    ``("robinhood_mainnet", 466324)``. Any invalid environment, or any
+    import/attribute failure, fails closed to ``(None, None, None)``.
+
+    Cached by the ``environment`` argument (not by live env-var reads), so a test
+    that varies ``PURP_LIGHTER_ENVIRONMENT`` selects a distinct cache entry; call
+    ``_endpoint_binding.cache_clear()`` when stubbing the SDK profile module.
     """
     try:
-        from lighter.endpoint_profiles import ROBINHOOD_TESTNET
+        if environment == "testnet":
+            from lighter.endpoint_profiles import ROBINHOOD_TESTNET as profile
 
-        if getattr(ROBINHOOD_TESTNET, "api_url", None):
-            return ("robinhood_testnet", 300)
-        return (None, None)
+            name, chain_id = "robinhood_testnet", 300
+        elif environment == "mainnet":
+            # The official SDK (verified against lighter-sdk 1.1.x) exports the
+            # Robinhood MAINNET profile as ``ROBINHOOD`` (name="robinhood",
+            # chain_id=466324). Prefer an explicit ``ROBINHOOD_MAINNET`` if a
+            # future SDK adds one; fall back to ``ROBINHOOD``. The pinned
+            # signing-domain chain id below is verified against the profile
+            # either way, so a wrong/renamed profile still fails closed.
+            try:
+                from lighter.endpoint_profiles import ROBINHOOD_MAINNET as profile
+            except ImportError:
+                from lighter.endpoint_profiles import ROBINHOOD as profile
+
+            name, chain_id = "robinhood_mainnet", 466324
+        else:
+            return (None, None, None)
+        api_url = getattr(profile, "api_url", None)
+        if not api_url:
+            return (None, None, None)
+        # Defense in depth: the SDK profile's own signing-domain chain id must
+        # equal the verified constant for this binding; a mismatched/renamed
+        # profile fails closed rather than signing on an unexpected domain.
+        profile_chain_id = getattr(profile, "chain_id", None)
+        if profile_chain_id is not None and int(profile_chain_id) != chain_id:
+            return (None, None, None)
+        return (name, chain_id, api_url)
     except Exception:
-        return (None, None)
+        return (None, None, None)
+
+
+def _environment_profile() -> tuple[str | None, int | None]:
+    """The bound endpoint profile + signing-domain chain id, or ``(None, None)``.
+
+    Reflects ``PURP_LIGHTER_ENVIRONMENT`` truthfully (``robinhood_testnet`` / ``300``
+    or ``robinhood_mainnet`` / ``466324``) when the matching official profile imports
+    and carries a truthy ``api_url`` — the SAME signing constants ``_submit_via_sdk``
+    passes to the SDK. Any invalid binding or import/attribute failure -> nulls.
+    """
+    name, chain_id, _api_url = _endpoint_binding(_configured_environment())
+    return (name, chain_id)
 
 
 @app.get("/readiness")
@@ -357,7 +448,17 @@ def readiness() -> dict[str, Any]:
     """
     submission_enabled = _submission_enabled()
     venue_facts_verified = _venue_facts_verified()
-    ready = venue_facts_verified and submission_enabled
+    # The environment binding must be usable (testnet, or armed mainnet) before the
+    # signer can ever be ready — an unarmed mainnet / invalid binding is NOT ready.
+    environment_armed = _environment_bound_and_armed()
+    ready = venue_facts_verified and submission_enabled and environment_armed
+    if ready:
+        reason = None
+    elif not environment_armed:
+        # Sanitized label only — never the env value or a venue URL.
+        reason = ENVIRONMENT_BINDING_UNARMED
+    else:
+        reason = VENUE_FACTS_UNVERIFIED
 
     fence = _fence()
     sdk_distribution, sdk_version = _sdk_distribution()
@@ -391,7 +492,7 @@ def readiness() -> dict[str, Any]:
         "schema_version": 2,
         "service": SERVICE_ID,
         "ready": ready,
-        "reason": None if ready else VENUE_FACTS_UNVERIFIED,
+        "reason": reason,
         "submission_enabled": submission_enabled,
         "venue_facts_verified": venue_facts_verified,
         # Booleans only — the key/token themselves are NEVER exposed.
@@ -437,7 +538,10 @@ def sign_order_logic(req: "OrderRequest", now_ms: int) -> _ResolvedOrder:
     Gate ordering is load-bearing (every gate runs BEFORE the SDK is touched):
 
       1. operation allowlist   -> 403 (deny withdraw/transfer/generic-sign/etc.)
-      2. environment binding    -> 403 (testnet only; mainnet never reaches submit)
+      2. environment binding    -> 503 (binding unusable: unarmed mainnet / invalid)
+                                    then 403 (request env must equal the signer's
+                                    bound env; a request for any other venue never
+                                    reaches submit)
       3. request expiry          -> 400 (short-lived requests only)
       4. fencing token present   -> 400
       5. index fencing           -> 403 (account/api-key/market must match the
@@ -454,9 +558,18 @@ def sign_order_logic(req: "OrderRequest", now_ms: int) -> _ResolvedOrder:
         assert_allowed_operation(req.operation)
     except SignerBoundaryError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    # (2) environment binding (testnet-only)
-    if req.environment != "testnet":
-        raise HTTPException(status_code=403, detail="environment must be testnet")
+    # (2) environment binding: this signer instance is bound to EXACTLY ONE
+    # environment. If that binding is not usable (mainnet configured but not armed,
+    # or an invalid PURP_LIGHTER_ENVIRONMENT), refuse EVERY request (503) — never a
+    # silent fallback to another venue's endpoints. Otherwise the request's declared
+    # environment must exactly equal the signer's bound environment, else 403.
+    bound_environment = _configured_environment()
+    if not _environment_bound_and_armed():
+        raise HTTPException(status_code=503, detail=ENVIRONMENT_BINDING_UNARMED)
+    if req.environment != bound_environment:
+        raise HTTPException(
+            status_code=403, detail=f"environment must be {bound_environment}"
+        )
     # (3) short request expiry
     if req.expires_at_ms <= 0 or now_ms > req.expires_at_ms:
         raise HTTPException(status_code=400, detail="request expired or missing expiry")
@@ -544,16 +657,23 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
     signature-secret, or a synthesized venue order index.
     """
     # Lazy import so no fail-closed path ever depends on the SDK being importable.
-    from lighter.endpoint_profiles import ROBINHOOD_TESTNET
     from lighter.signer_client import SignerClient
+
+    # Endpoint profile + signing-domain chain id from the SINGLE source of truth the
+    # readiness probe also uses (no duplicated chain-id literals). Only a fully
+    # cleared request reaches here, but defend in depth: an unresolved binding fails
+    # closed (503) rather than signing against an unknown venue/chain.
+    _profile_name, chain_id, api_url = _endpoint_binding(_configured_environment())
+    if not api_url or chain_id is None:
+        raise HTTPException(status_code=503, detail="environment profile unavailable")
 
     api_key = _api_private_key()  # transient; never stored / returned / logged
     try:
         client = SignerClient(
-            url=ROBINHOOD_TESTNET.api_url,
+            url=api_url,
             account_index=resolved.account_index,
             api_private_keys={resolved.api_key_index: api_key},
-            chain_id=300,
+            chain_id=chain_id,
         )
     finally:
         api_key = ""  # drop the reference promptly

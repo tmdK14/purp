@@ -135,11 +135,63 @@ def test_required_production_var_missing_rejected(monkeypatch, field, name):
         validate_production_config(_valid_production_settings(**{field: ""}))
 
 
-# --- submission disabled by default ------------------------------------------
+# --- submission disabled unless explicitly + completely armed ----------------
 
-def test_submission_enabled_rejected_in_phase1(monkeypatch):
+def test_submission_enabled_without_confirm_or_indices_rejected(monkeypatch):
+    """Enabling submission without the confirm phrase AND resolved indices fails.
+
+    Each missing condition is surfaced as its own fail-closed reason.
+    """
     _clear_confirm_phrases(monkeypatch)
-    with pytest.raises(RuntimeError, match="live_submission_enabled must be false"):
+    with pytest.raises(RuntimeError) as exc:
         validate_production_config(
             _valid_production_settings(live_submission_enabled=True)
         )
+    message = str(exc.value)
+    assert "PURP_LIVE_SUBMISSION_CONFIRM" in message
+    assert "PURP_MAINNET_ACCOUNT_INDEX" in message
+    assert "PURP_MAINNET_API_KEY_INDEX" in message
+
+
+def test_submission_enabled_missing_confirm_phrase_rejected(monkeypatch):
+    """Resolved indices but no confirmation phrase still fails closed."""
+    _clear_confirm_phrases(monkeypatch)
+    with pytest.raises(RuntimeError, match="PURP_LIVE_SUBMISSION_CONFIRM"):
+        validate_production_config(
+            _valid_production_settings(
+                live_submission_enabled=True,
+                mainnet_account_index=0,
+                mainnet_api_key_index=0,
+            )
+        )
+
+
+@pytest.mark.parametrize("field", ["mainnet_account_index", "mainnet_api_key_index"])
+def test_submission_enabled_unresolved_index_rejected(monkeypatch, field):
+    """The confirmation phrase alone is not enough: an unresolved (-1) index fails."""
+    _clear_confirm_phrases(monkeypatch)
+    monkeypatch.setenv(
+        "PURP_LIVE_SUBMISSION_CONFIRM", "ENABLE-REAL-MONEY-MAINNET-ORDERS"
+    )
+    resolved = {"mainnet_account_index": 0, "mainnet_api_key_index": 0}
+    resolved[field] = -1
+    with pytest.raises(RuntimeError, match="resolved"):
+        validate_production_config(
+            _valid_production_settings(live_submission_enabled=True, **resolved)
+        )
+
+
+def test_submission_enabled_with_confirm_and_indices_accepted(monkeypatch):
+    """Submission enables ONLY with the exact confirm phrase AND resolved indices."""
+    _clear_confirm_phrases(monkeypatch)
+    monkeypatch.setenv(
+        "PURP_LIVE_SUBMISSION_CONFIRM", "ENABLE-REAL-MONEY-MAINNET-ORDERS"
+    )
+    # Must not raise.
+    validate_production_config(
+        _valid_production_settings(
+            live_submission_enabled=True,
+            mainnet_account_index=0,
+            mainnet_api_key_index=3,
+        )
+    )

@@ -50,20 +50,34 @@ _SKIP_NONCE_OFF = 0
 _EIP191_PREFIX = b"\x19Ethereum Signed Message:\n"
 
 
-def _import_sdk():
-    """Lazily import the native SDK signer seam; fail closed when absent."""
+def _import_sdk(environment: str = "testnet"):
+    """Lazily import the native SDK signer seam + the ``environment`` profile.
+
+    The endpoint profile pins the signing-domain ``chain_id`` (and api_url) the native
+    message is built for: ``ROBINHOOD_TESTNET`` (300) for testnet, ``ROBINHOOD`` (466324)
+    for mainnet. Fail closed for an unknown environment or when the SDK is absent.
+    """
+    if environment not in ("testnet", "mainnet"):
+        raise SignerBoundaryError(
+            f"ChangePubKey signing refused unknown environment {environment!r} "
+            "(expected 'testnet' or 'mainnet')"
+        )
     try:
         from lighter.signer_client import (  # noqa: WPS433 - lazy on purpose
             create_api_key,
             decode_and_free,
             get_signer,
         )
-        from lighter.endpoint_profiles import ROBINHOOD_TESTNET
+
+        if environment == "mainnet":
+            from lighter.endpoint_profiles import ROBINHOOD as profile
+        else:
+            from lighter.endpoint_profiles import ROBINHOOD_TESTNET as profile
     except Exception as exc:  # noqa: BLE001 - any import failure is fail-closed
         raise SignerBoundaryError(
             f"lighter native SDK unavailable for ChangePubKey signing: {exc}"
         ) from exc
-    return get_signer, create_api_key, decode_and_free, ROBINHOOD_TESTNET
+    return get_signer, create_api_key, decode_and_free, profile
 
 
 def eip191_digest(message: str) -> bytes:
@@ -112,14 +126,16 @@ def build_change_pub_key_message(
     nonce: int,
     *,
     skip_nonce: int = _SKIP_NONCE_OFF,
+    environment: str = "testnet",
 ) -> Tuple[int, str, str]:
     """Build the native ``SignChangePubKey`` payload via the direct FFI.
 
     Returns ``(tx_type, tx_info_json_str, message_to_sign)``. No L1 owner private key
     is involved: the message is fully determined by the PUBLIC key, indices, nonce, and
-    the pinned testnet signing domain. A throwaway local Lighter-native api key is
-    generated solely to satisfy the offline FFI client bind (``CreateClient``); it is
-    never returned, logged, or persisted, and does not affect the message bytes.
+    the pinned ``environment`` signing domain (testnet 300 / mainnet 466324). A throwaway
+    local Lighter-native api key is generated solely to satisfy the offline FFI client
+    bind (``CreateClient``); it is never returned, logged, or persisted, and does not
+    affect the message bytes.
 
     Mirrors the SDK KAT decode pattern (``decode_and_free`` on every pointer so the
     native runtime frees its own allocations, with fail-closed error handling).
@@ -127,7 +143,7 @@ def build_change_pub_key_message(
     if not isinstance(new_public_key, str) or not new_public_key:
         raise SignerBoundaryError("change_pub_key requires the new PUBLIC key string")
 
-    get_signer, create_api_key, decode_and_free, profile = _import_sdk()
+    get_signer, create_api_key, decode_and_free, profile = _import_sdk(environment)
     signer = get_signer()
 
     # Throwaway local api key ONLY to bind the offline FFI client. Never returned.
@@ -173,12 +189,14 @@ def external_sign_change_pub_key(
     sign_digest: Callable[[bytes], bytes],
     *,
     skip_nonce: int = _SKIP_NONCE_OFF,
+    environment: str = "testnet",
 ) -> str:
     """Owner-sign a ChangePubKey registration with an EXTERNAL raw-hash signer.
 
-    Builds the native message, computes its EIP-191 digest, delegates the L1 signature
-    to ``sign_digest`` (Privy's ``secp256k1_sign`` in production; eth_keys in the KAT),
-    normalises ``v``, reinserts ``L1Sig``, and returns the serialized ``tx_info`` JSON.
+    Builds the native message for ``environment`` (testnet/mainnet signing domain),
+    computes its EIP-191 digest, delegates the L1 signature to ``sign_digest`` (Privy's
+    ``secp256k1_sign`` in production; eth_keys in the KAT), normalises ``v``, reinserts
+    ``L1Sig``, and returns the serialized ``tx_info`` JSON.
 
     ``sign_digest`` receives the raw 32-byte digest and MUST return a 65-byte
     ``r||s||v`` signature. The L1 private key never enters this process. This returns
@@ -190,6 +208,7 @@ def external_sign_change_pub_key(
         account_index,
         nonce,
         skip_nonce=skip_nonce,
+        environment=environment,
     )
 
     digest = eip191_digest(message_to_sign)

@@ -82,12 +82,28 @@ def test_reused_staging_wallet_address_rejected(monkeypatch):
         )
 
 
-def test_submission_enabled_rejected(monkeypatch):
+def test_submission_enabled_without_arming_rejected(monkeypatch):
+    # Enabling submission without the confirm phrase + resolved indices fails closed.
     _clear_confirm_phrases(monkeypatch)
-    with pytest.raises(RuntimeError, match="live_submission_enabled must be false"):
+    with pytest.raises(RuntimeError, match="PURP_LIVE_SUBMISSION_CONFIRM"):
         validate_production_config(
             _valid_production_settings(live_submission_enabled=True)
         )
+
+
+def test_submission_enabled_with_confirm_and_indices_accepted(monkeypatch):
+    # ...and enables ONLY with the exact confirm phrase AND resolved indices.
+    _clear_confirm_phrases(monkeypatch)
+    monkeypatch.setenv(
+        "PURP_LIVE_SUBMISSION_CONFIRM", "ENABLE-REAL-MONEY-MAINNET-ORDERS"
+    )
+    validate_production_config(
+        _valid_production_settings(
+            live_submission_enabled=True,
+            mainnet_account_index=0,
+            mainnet_api_key_index=0,
+        )
+    )
 
 
 def test_signing_domain_chain_id_is_pinned():

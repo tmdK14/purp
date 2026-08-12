@@ -10,8 +10,10 @@ real submission through the private signer. It is the HTTP edge of the
 
 Safety posture:
 
-* **Testnet only.** A non-testnet request is refused before anything is persisted
-  or dispatched; the coordinator and the bound signer client each refuse it again.
+* **Environment gate.** A request whose environment is not dispatchable from this
+  deployment is refused (via the shared environment gate) before anything is
+  persisted or dispatched; the coordinator and the bound signer client each
+  re-check the same gate.
 * **Never a synthetic success.** The response reports the DISTINCT typed dispatch
   state truthfully (``ACKNOWLEDGED`` / ``UNAVAILABLE`` / ``BLOCKED`` / ``DISABLED``
   / ``DENIED`` / ``UNKNOWN``). A signer refusal or an unconfigured signer is a
@@ -38,9 +40,13 @@ from sqlmodel import Session, select
 from app.config import settings as app_settings
 from app.database import get_session
 from app.services.auth import Principal, require_wallet_principal
+from app.trading.execution.environment_gate import (
+    EnvironmentNotDispatchable,
+    assert_environment_dispatchable,
+)
 from app.trading.execution.live_submission import (
+    EnvironmentNotPermittedError,
     LiveSubmissionCoordinator,
-    NonTestnetEnvironmentError,
 )
 from app.trading.execution.preparation import OrderPreparationRequest
 from app.trading.execution.signer_dispatch import (
@@ -261,18 +267,24 @@ async def submit_live_order(
         provide_market_meta_resolver
     ),
 ) -> LiveOrderSubmitOut:
-    """Submit one approved order to the private signer, testnet-only.
+    """Submit one approved order to the private signer, gated by environment.
 
     Fails closed with a typed state; never returns a synthetic success. The
     durable command is persisted before the signer is contacted, and only a
     signer-returned venue acknowledgement advances the order to acknowledged.
     """
     try:
-        # Testnet only -- refuse before any resolution / persistence / dispatch.
-        if body.environment != "testnet":
+        # Environment gate -- one authoritative decision (shared with the
+        # coordinator + the signer dispatch client). Refuse a non-dispatchable
+        # environment before any resolution / persistence / dispatch. The gate
+        # reads the injected settings so a mainnet deployment must be explicitly +
+        # completely armed; testnet is permitted for a testnet-bound deployment.
+        try:
+            assert_environment_dispatchable(body.environment, signer_settings)
+        except EnvironmentNotDispatchable as exc:
             raise LiveApiError(
                 LiveErrorCode.ENVIRONMENT_MISMATCH,
-                "live submission is testnet-only",
+                "environment is not dispatchable: " + "; ".join(exc.reasons),
             )
 
         user_id = resolve_user_id(session, principal.address)
@@ -320,7 +332,9 @@ async def submit_live_order(
             settings=signer_settings,
         )
 
-        coordinator = LiveSubmissionCoordinator()
+        # Thread the same injected settings into the coordinator so all three
+        # layers (route, coordinator, dispatch client) share one gate decision.
+        coordinator = LiveSubmissionCoordinator(settings=signer_settings)
         try:
             result = await coordinator.submit(
                 session,
@@ -328,10 +342,10 @@ async def submit_live_order(
                 market_meta=market_meta,
                 dispatch_client=dispatch_client,
             )
-        except NonTestnetEnvironmentError:
+        except EnvironmentNotPermittedError as exc:
             raise LiveApiError(
                 LiveErrorCode.ENVIRONMENT_MISMATCH,
-                "live submission is testnet-only",
+                "environment is not dispatchable: " + "; ".join(exc.reasons),
             )
         except SignerRequestRejected:
             # The signer rejected the request itself (bad expiry/fencing/token); no
@@ -340,8 +354,8 @@ async def submit_live_order(
                 LiveErrorCode.VALIDATION_ERROR, "signer rejected the request"
             )
         except SignerDispatchError:
-            # Any other local pre-transport refusal (operation not allowed, testnet
-            # guard) fails closed.
+            # Any other local pre-transport refusal (operation not allowed,
+            # environment gate) fails closed.
             raise LiveApiError(
                 LiveErrorCode.EXTERNAL_GATE_BLOCKED, "signer refused the request"
             )

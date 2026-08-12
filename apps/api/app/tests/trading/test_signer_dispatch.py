@@ -38,7 +38,12 @@ _TOKEN = "s3cr3t-internal-token-value"
 # --------------------------------------------------------------------------- #
 class _Settings:
     """Minimal duck-typed settings object (avoids constructing the full app
-    Settings, and lets each test choose environment / url / token)."""
+    Settings, and lets each test choose environment / url / token).
+
+    The mainnet-arming attributes default to the UNARMED sentinels so an
+    unqualified ``lighter_environment='mainnet'`` is refused by the shared
+    environment gate; a fully-armed mainnet deployment sets all four explicitly.
+    """
 
     def __init__(
         self,
@@ -47,11 +52,33 @@ class _Settings:
         signer_base_url: str = "http://signer.internal:8000",
         signer_internal_token: str = _TOKEN,
         signer_request_ttl_ms: int = 15000,
+        environment: str = "development",
+        live_submission_enabled: bool = False,
+        mainnet_account_index: int = -1,
+        mainnet_api_key_index: int = -1,
     ) -> None:
         self.lighter_environment = lighter_environment
         self.signer_base_url = signer_base_url
         self.signer_internal_token = SecretStr(signer_internal_token)
         self.signer_request_ttl_ms = signer_request_ttl_ms
+        self.environment = environment
+        self.live_submission_enabled = live_submission_enabled
+        self.mainnet_account_index = mainnet_account_index
+        self.mainnet_api_key_index = mainnet_api_key_index
+
+
+def _armed_mainnet_settings(**overrides) -> "_Settings":
+    """A fully-armed production/mainnet deployment: production identity, mainnet
+    venue, live switch on, and both indices resolved (>= 0)."""
+    params = dict(
+        lighter_environment="mainnet",
+        environment="production",
+        live_submission_enabled=True,
+        mainnet_account_index=0,
+        mainnet_api_key_index=3,
+    )
+    params.update(overrides)
+    return _Settings(**params)
 
 
 def _binding(**overrides) -> SignerAccountBinding:
@@ -150,6 +177,45 @@ def test_unknown_environment_is_refused() -> None:
     with pytest.raises(SignerTestnetGuardError):
         asyncio.run(_run_submit(client, http_client, _intent()))
     assert requests == []
+
+
+def test_partially_armed_mainnet_is_refused_before_any_request() -> None:
+    """Every arming condition is necessary: dropping any single one refuses the
+    dispatch (and never contacts the signer)."""
+    for override in (
+        {"environment": "development"},
+        {"live_submission_enabled": False},
+        {"mainnet_account_index": -1},
+        {"mainnet_api_key_index": -1},
+    ):
+        def _handler(request):  # pragma: no cover - must never be called
+            raise AssertionError("partially-armed mainnet must not contact the signer")
+
+        client, http_client, requests = _make_client(
+            _handler, settings=_armed_mainnet_settings(**override)
+        )
+        with pytest.raises(SignerTestnetGuardError):
+            asyncio.run(_run_submit(client, http_client, _intent()))
+        assert requests == []
+
+
+def test_fully_armed_mainnet_dispatches_with_mainnet_environment_body() -> None:
+    """A completely-armed production/mainnet deployment IS dispatchable: the gate
+    permits it and the wire body carries environment='mainnet'. No real network --
+    the signer is a MockTransport."""
+    captured: dict = {}
+
+    def _handler(request):
+        import json
+
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"venue_order_id": "V-MAIN"})
+
+    result, requests = _submit(_handler, settings=_armed_mainnet_settings())
+    assert result.state is SignerDispatchState.ACKNOWLEDGED
+    assert result.venue_order_id == "V-MAIN"
+    assert len(requests) == 1
+    assert captured["environment"] == "mainnet"
 
 
 # --------------------------------------------------------------------------- #

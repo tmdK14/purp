@@ -56,21 +56,45 @@ ETH = MarketMeta(
 
 
 class _Settings:
-    """Duck-typed signer settings (mirrors the dispatch client's needs)."""
+    """Duck-typed signer settings (mirrors the dispatch client's + gate's needs).
+
+    Mainnet-arming attrs default to the UNARMED sentinels so an unqualified mainnet
+    is refused; a fully-armed mainnet deployment sets all four explicitly.
+    """
 
     def __init__(
         self, *, lighter_environment="testnet",
         signer_base_url="http://signer.internal:8000", signer_internal_token=TOKEN,
-        signer_request_ttl_ms=15000,
+        signer_request_ttl_ms=15000, environment="development",
+        live_submission_enabled=False, mainnet_account_index=-1,
+        mainnet_api_key_index=-1,
     ) -> None:
         self.lighter_environment = lighter_environment
         self.signer_base_url = signer_base_url
         self.signer_internal_token = SecretStr(signer_internal_token)
         self.signer_request_ttl_ms = signer_request_ttl_ms
+        self.environment = environment
+        self.live_submission_enabled = live_submission_enabled
+        self.mainnet_account_index = mainnet_account_index
+        self.mainnet_api_key_index = mainnet_api_key_index
 
 
-def _seed(session: Session) -> None:
-    """Seed an owner, agent, active versions, mandate, and risk authorization."""
+def _armed_mainnet_settings(**overrides) -> _Settings:
+    params = dict(
+        lighter_environment="mainnet", environment="production",
+        live_submission_enabled=True, mainnet_account_index=0,
+        mainnet_api_key_index=3,
+    )
+    params.update(overrides)
+    return _Settings(**params)
+
+
+def _seed(session: Session, *, environment: str = "testnet") -> None:
+    """Seed an owner, agent, active versions, mandate, and risk authorization.
+
+    ``environment`` lets a test seed a testnet OR a mainnet agent so the route can
+    be exercised for either venue binding.
+    """
     user = User(wallet_address=OWNER.lower(), display_name="t")
     session.add(user)
     session.commit()
@@ -82,7 +106,7 @@ def _seed(session: Session) -> None:
     session.refresh(sa)
 
     agent = LiveAgent(
-        agent_id=sa.id, environment="testnet", state="ACTIVE",
+        agent_id=sa.id, environment=environment, state="ACTIVE",
         venue_account_index=ACCOUNT_INDEX, venue_api_key_index=1,
     )
     session.add(agent)
@@ -116,20 +140,21 @@ def _seed(session: Session) -> None:
 
     bind_owner(session, live_agent_id=agent.id, owner_user_id=user.id,
                evidence="test", now=NOW)
-    bind_subaccount(session, live_agent_id=agent.id, environment="testnet",
+    bind_subaccount(session, live_agent_id=agent.id, environment=environment,
                     subaccount_index=ACCOUNT_INDEX, evidence="test", now=NOW)
 
 
 class Harness:
     """Builds the app with the route mounted and all edges injected/overridden."""
 
-    def __init__(self, handler, *, settings: _Settings | None = None):
+    def __init__(self, handler, *, settings: _Settings | None = None,
+                 environment: str = "testnet"):
         self.engine = create_engine(
             "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
         )
         SQLModel.metadata.create_all(self.engine)
         self.session = Session(self.engine)
-        _seed(self.session)
+        _seed(self.session, environment=environment)
         self.settings = settings or _Settings()
         self.requests: list[httpx.Request] = []
 
@@ -350,3 +375,45 @@ def test_non_testnet_environment_is_rejected_before_any_persist_or_dispatch() ->
     assert h.requests == []
     assert h.intents() == []
     assert h.order_row() is None
+
+
+def test_unarmed_mainnet_is_rejected_with_environment_mismatch() -> None:
+    # A mainnet request against a testnet-bound (unarmed) deployment is refused by
+    # the shared environment gate with a typed ENVIRONMENT_MISMATCH (409) and never
+    # reaches the signer or the durable ledger.
+    def _handler(request):  # pragma: no cover - must never be called
+        raise AssertionError("unarmed mainnet must not reach the signer")
+
+    h = Harness(_handler)
+    resp = h.submit(environment="mainnet")
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["code"] == "ENVIRONMENT_MISMATCH"
+    assert h.requests == []
+    assert h.intents() == []
+
+
+def test_fully_armed_mainnet_reaches_signer_with_mainnet_body() -> None:
+    # A completely-armed production/mainnet deployment IS dispatchable end to end:
+    # the route + coordinator gates permit it, the durable command persists, and
+    # the signer is contacted with environment='mainnet'. No real network.
+    captured: dict = {}
+
+    def _handler(request):
+        import json
+
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"venue_order_id": "M-1"})
+
+    h = Harness(
+        _handler,
+        settings=_armed_mainnet_settings(),
+        environment="mainnet",
+    )
+    resp = h.submit(environment="mainnet")
+    assert resp.status_code == 200, resp.text
+    assert len(h.requests) == 1
+    assert captured["body"]["environment"] == "mainnet"
+    data = resp.json()
+    assert data["dispatch_state"] == "ACKNOWLEDGED"
+    assert data["venue_order_id_external"] == "M-1"
+    assert h.order_row().state == OrderState.ACKNOWLEDGED.value

@@ -36139,7 +36139,7 @@
     },
     "/v1/live/execution/orders": {
       "post": {
-        "description": "Submit one approved order to the private signer, testnet-only.\n\nFails closed with a typed state; never returns a synthetic success. The\ndurable command is persisted before the signer is contacted, and only a\nsigner-returned venue acknowledgement advances the order to acknowledged.",
+        "description": "Submit one approved order to the private signer, gated by environment.\n\nFails closed with a typed state; never returns a synthetic success. The\ndurable command is persisted before the signer is contacted, and only a\nsigner-returned venue acknowledgement advances the order to acknowledged.",
         "operationId": "submit_live_order_v1_live_execution_orders_post",
         "parameters": [
           {
