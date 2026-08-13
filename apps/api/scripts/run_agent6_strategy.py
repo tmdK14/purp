@@ -73,7 +73,30 @@ async def _get(client: httpx.AsyncClient, path: str, params: dict) -> dict:
     return body
 
 
+#: One hourly bar, in seconds. Used to decide whether a bar has CLOSED.
+_BAR_SECONDS = 3600
+
+
 async def _closes(client: httpx.AsyncClient, bars: int) -> list[Decimal]:
+    """Closes of COMPLETED hourly bars, most recent last.
+
+    The venue returns the bar currently being formed as the last element. Left
+    in, it silently breaks the strategy: the rule is defined on "the last
+    COMPLETED hourly bar", but ``evaluate_entry`` reads ``closes[-1]``, so it
+    measured how far price had moved *so far this hour* against a sigma built
+    from whole-hour returns -- two different quantities.
+
+    The practical effect was that the strategy never fired. A spike only becomes
+    a completed bar at the top of the hour, and by the next cycle a fresh,
+    nearly-flat in-progress bar had already pushed it to ``closes[-2]``, so the
+    move the strategy exists to fade was never the one it tested. Agent 6 ran
+    for hours logging "flat | no signal" straight through a -62bps 2-sigma bar
+    for exactly this reason.
+
+    Bars are filtered by their own start timestamp rather than by dropping the
+    last element: on an exact hour boundary the final bar may legitimately be
+    complete, and dropping by position would discard a real one.
+    """
     now = int(time.time())
     body = await _get(
         client,
@@ -87,7 +110,17 @@ async def _closes(client: httpx.AsyncClient, bars: int) -> list[Decimal]:
             "set_timestamp_to_end": "false",
         },
     )
-    return [Decimal(str(c["c"])) for c in body.get("c", []) if c.get("c") is not None]
+    out: list[Decimal] = []
+    for candle in body.get("c", []):
+        if candle.get("c") is None:
+            continue
+        start = candle.get("t")
+        if start is not None:
+            start_s = int(start) / 1000 if int(start) > 1_000_000_000_000 else int(start)
+            if start_s + _BAR_SECONDS > now:
+                continue  # still forming; not a completed bar
+        out.append(Decimal(str(candle["c"])))
+    return out
 
 
 async def _position(client: httpx.AsyncClient) -> tuple[Decimal, Decimal]:
