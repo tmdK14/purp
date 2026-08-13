@@ -293,18 +293,51 @@ class VenueFill:
                 raise ValueError(f"{name} must be >= 0")
 
     @classmethod
-    def from_wire(cls, d: Mapping[str, Any]) -> "VenueFill":
+    def from_wire(
+        cls,
+        d: Mapping[str, Any],
+        *,
+        account_index: int,
+        price_decimals: int,
+        size_decimals: int,
+    ) -> "VenueFill":
+        """Parse one row of the ``trades`` feed from OUR account's perspective.
+
+        A trade has TWO sides, so the wire row carries ``ask_*`` and ``bid_*``
+        pairs rather than a single ``order_index`` / ``client_order_index`` /
+        ``is_ask``. Which one is ours is decided by matching ``account_index``.
+        Parsing it as a flat single-sided shape failed with
+        ``missing required field 'order_index'`` and prevented any fill from
+        ever being ingested.
+
+        ``price`` and ``size`` arrive as exact decimal STRINGS, not ticks, so
+        they are scaled with the market's own decimals. Fees are absent from the
+        payload because both venue fees are zero; recording 0 is therefore
+        accurate rather than an assumption about missing data.
+        """
         err = MalformedVenuePayload
+        ask_account = _wire_int(d, "ask_account_id", err)
+        bid_account = _wire_int(d, "bid_account_id", err)
+        if ask_account == account_index:
+            is_ask, order_key, client_key = True, "ask_id", "ask_client_id"
+        elif bid_account == account_index:
+            is_ask, order_key, client_key = False, "bid_id", "bid_client_id"
+        else:
+            raise err(
+                "trade row belongs to neither side of the requested account"
+            )
+        price = _wire_decimal(d, "price", err)
+        size = _wire_decimal(d, "size", err)
         return cls(
             trade_id=_wire_int(d, "trade_id", err),
-            order_index=_wire_int(d, "order_index", err),
-            client_order_index=_wire_int(d, "client_order_index", err),
+            order_index=_wire_int(d, order_key, err),
+            client_order_index=_wire_int(d, client_key, err),
             market_id=_wire_int(d, "market_id", err),
-            is_ask=bool(_wire_int(d, "is_ask", err)),
-            price_ticks=_wire_int(d, "price", err),
-            size_ticks=_wire_int(d, "size", err),
-            taker_fee=_wire_int(d, "taker_fee", err),
-            maker_fee=_wire_int(d, "maker_fee", err),
+            is_ask=is_ask,
+            price_ticks=int(price.scaleb(price_decimals).to_integral_value()),
+            size_ticks=int(size.scaleb(size_decimals).to_integral_value()),
+            taker_fee=0,
+            maker_fee=0,
             timestamp_ms=_wire_int(d, "timestamp", err),
         )
 

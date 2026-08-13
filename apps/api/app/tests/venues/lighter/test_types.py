@@ -166,17 +166,29 @@ def test_venue_order_view_rejects_negative_ticks():
 
 
 def test_venue_fill_from_wire():
+    """A trade is two-sided: our side is chosen by matching account_index."""
     trades = _load("trades.json")["trades"]
-    fill = VenueFill.from_wire(trades[0])
+    fill = VenueFill.from_wire(
+        trades[0], account_index=900001, price_decimals=2, size_decimals=4
+    )
     assert fill.trade_id == 700001
-    assert fill.order_index == 500003
+    assert fill.order_index == 500003          # ask_id, because we are the ask
+    assert fill.client_order_index == 100003   # ask_client_id
     assert fill.market_id == 0
-    assert fill.is_ask is False
-    assert fill.price_ticks == 200450
-    assert fill.size_ticks == 2000
-    assert fill.taker_fee == 100
-    assert fill.maker_fee == 0
+    assert fill.is_ask is True
+    assert fill.price_ticks == 200450          # "2004.50" scaled by 2 decimals
+    assert fill.size_ticks == 200              # "0.0200" scaled by 4 decimals
+    # Both venue fees are zero, so recording 0 is accurate, not an assumption.
+    assert fill.taker_fee == 0 and fill.maker_fee == 0
     assert fill.timestamp_ms == 1784301100000
+
+
+def test_venue_fill_rejects_a_trade_from_another_account():
+    trades = _load("trades.json")["trades"]
+    with pytest.raises(MalformedVenuePayload):
+        VenueFill.from_wire(
+            trades[0], account_index=424242, price_decimals=2, size_decimals=4
+        )
 
 
 def test_venue_fill_rejects_float():
@@ -270,4 +282,6 @@ def test_venue_balance_rejects_float():
 
 def test_malformed_venue_payload_missing_key_raises():
     with pytest.raises(MalformedVenuePayload):
-        VenueFill.from_wire({"trade_id": 1})
+        VenueFill.from_wire(
+            {"trade_id": 1}, account_index=900001, price_decimals=2, size_decimals=4
+        )

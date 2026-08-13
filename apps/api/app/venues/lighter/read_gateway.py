@@ -112,8 +112,20 @@ class LighterReadGateway:
             },
             auth_token=token,
         )
+        # Decimals come from the venue's own market metadata so price/size are
+        # scaled exactly rather than assumed.
+        markets = await self.get_market_snapshot()
+        by_id = {m.market_id: m for m in markets.values()}
         seen: dict[int, VenueFill] = {}
         for row in body.get("trades", []):
-            fill = VenueFill.from_wire(row)
+            meta = by_id.get(row.get("market_id")) if isinstance(row, dict) else None
+            if meta is None:
+                continue  # unknown market -> omit rather than guess its precision
+            fill = VenueFill.from_wire(
+                row,
+                account_index=account_index,
+                price_decimals=meta.price_decimals,
+                size_decimals=meta.size_decimals,
+            )
             seen.setdefault(fill.trade_id, fill)
         return list(seen.values())
