@@ -112,6 +112,30 @@ class LighterReadGateway:
                     return view
         return None
 
+    async def list_open_orders(self, *, account_index: int) -> list[VenueOrderView]:
+        """Authenticated read: the venue's OPEN order set for this account."""
+        token = self._auth(account_index)
+        markets = await self.get_market_snapshot()
+        by_id = {m.market_id: m for m in markets.values()}
+        body = await self._client.get(
+            "accountActiveOrders",
+            params={"account_index": account_index},
+            auth_token=token,
+        )
+        out: list[VenueOrderView] = []
+        for row in body.get("orders", []):
+            meta = by_id.get(row.get("market_index", row.get("market_id")))
+            if meta is None:
+                continue
+            out.append(
+                VenueOrderView.from_wire(
+                    row,
+                    price_decimals=meta.price_decimals,
+                    size_decimals=meta.size_decimals,
+                )
+            )
+        return out
+
     async def list_recent_fills(self, *, account_index: int) -> list[VenueFill]:
         """Authenticated read: recent fills, de-duplicated by venue trade_id."""
         token = self._auth(account_index)

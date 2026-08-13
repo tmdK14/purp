@@ -306,15 +306,13 @@ class Reconciler:
         return set(rows)
 
     async def _venue_open_orders(self, account_index):
-        # Active orders are the venue's open set.
-        body = await self._reads._client.get(  # noqa: SLF001 (gateway internal reuse)
-            "accountActiveOrders",
-            params={"by": "index", "value": account_index},
-            auth_token=self._reads._auth(account_index),  # noqa: SLF001
-        )
-        from app.venues.lighter.types import VenueOrderView
+        """The venue's open order set.
 
-        return [VenueOrderView.from_wire(o) for o in body.get("orders", [])]
+        Delegates to the gateway rather than reaching into its client/auth
+        internals: the inlined version used the /account by/value parameter pair
+        (HTTP 400 here) and skipped the decimal scaling that price/size need.
+        """
+        return await self._reads.list_open_orders(account_index=account_index)
 
     # -- persistence ------------------------------------------------------ #
 
