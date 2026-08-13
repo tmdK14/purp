@@ -26,11 +26,17 @@ serialized ``L1Sig`` is byte-identical to the SDK's. A deterministic known-answe
 (``app/tests/trading/test_changepubkey_external_signing.py``) proves this equality
 against the real native SDK.
 
-The native message-building uses the direct FFI (mirroring the SDK KAT): only the
-PUBLIC key, indices, and nonce cross the boundary. No private key — L1 owner key or
-Lighter-native api key — is required to build the message; a throwaway local api key is
-generated purely to satisfy the offline FFI client bind and is never returned, logged,
-or persisted. Submission stays DISABLED; this module only produces the serialized tx.
+SECURITY — where the payload is built:
+The native ``SignChangePubKey`` signs the transaction's L2 ``Sig`` field with WHATEVER
+private key the FFI client is bound to. Building the payload here with a locally
+generated THROWAWAY api key therefore produces a tx that proves possession of a
+discarded random key, and the venue rejects it (``21120 invalid signature``). The
+production payload MUST be built inside the isolated signer, bound to the REAL
+custodied key it is registering. Accordingly ``external_sign_change_pub_key`` takes an
+INJECTED ``payload_source`` (the signer's ``/v1/change-pub-key-payload`` endpoint) and
+NEVER builds the payload locally. The throwaway-key FFI builder survives ONLY as
+``inspect_change_pub_key_message`` — an OFFLINE message-INSPECTION / known-answer-test
+helper whose L2 ``Sig`` is unsubmittable; no production path may call it.
 """
 from __future__ import annotations
 
@@ -119,7 +125,7 @@ def _normalize_l1_sig(raw: bytes) -> str:
     return "0x" + (r + s + bytes([v])).hex()
 
 
-def build_change_pub_key_message(
+def inspect_change_pub_key_message(
     new_public_key: str,
     api_key_index: int,
     account_index: int,
@@ -128,14 +134,20 @@ def build_change_pub_key_message(
     skip_nonce: int = _SKIP_NONCE_OFF,
     environment: str = "testnet",
 ) -> Tuple[int, str, str]:
-    """Build the native ``SignChangePubKey`` payload via the direct FFI.
+    """OFFLINE message-INSPECTION / known-answer-test helper — NOT a submittable payload.
 
-    Returns ``(tx_type, tx_info_json_str, message_to_sign)``. No L1 owner private key
-    is involved: the message is fully determined by the PUBLIC key, indices, nonce, and
-    the pinned ``environment`` signing domain (testnet 300 / mainnet 466324). A throwaway
-    local Lighter-native api key is generated solely to satisfy the offline FFI client
-    bind (``CreateClient``); it is never returned, logged, or persisted, and does not
-    affect the message bytes.
+    Returns ``(tx_type, tx_info_json_str, message_to_sign)`` built via the direct FFI
+    with a THROWAWAY local Lighter-native api key generated solely to satisfy the
+    ``CreateClient`` bind. The ``message_to_sign`` is fully determined by the PUBLIC key,
+    indices, nonce, and the pinned ``environment`` signing domain (testnet 300 / mainnet
+    466324) and is INDEPENDENT of that throwaway key — so this helper is safe for
+    deterministic message inspection and the EIP-191 / v-normalisation KAT.
+
+    DANGER: the resulting ``tx_info`` carries an L2 ``Sig`` signed by the DISCARDED
+    throwaway key, so it must NEVER be submitted (the venue rejects it with 21120
+    invalid signature). Production payloads are built inside the isolated signer bound
+    to the REAL custodied key; see :func:`external_sign_change_pub_key`. No production
+    path may call this function.
 
     Mirrors the SDK KAT decode pattern (``decode_and_free`` on every pointer so the
     native runtime frees its own allocations, with fail-closed error handling).
@@ -181,35 +193,38 @@ def build_change_pub_key_message(
     return int(result.txType), tx_info_str, message_to_sign
 
 
+# A payload source yields ``(tx_type, tx_info_json_str, message_to_sign)`` built inside
+# the isolated signer, bound to its OWN custodied key. It takes no public key — the
+# signer registers only its own key — so a caller can never inject someone else's key.
+PayloadSource = Callable[[], Tuple[int, str, str]]
+
+
 def external_sign_change_pub_key(
-    new_public_key: str,
-    api_key_index: int,
-    account_index: int,
-    nonce: int,
+    payload_source: PayloadSource,
     sign_digest: Callable[[bytes], bytes],
-    *,
-    skip_nonce: int = _SKIP_NONCE_OFF,
-    environment: str = "testnet",
 ) -> str:
     """Owner-sign a ChangePubKey registration with an EXTERNAL raw-hash signer.
 
-    Builds the native message for ``environment`` (testnet/mainnet signing domain),
-    computes its EIP-191 digest, delegates the L1 signature to ``sign_digest`` (Privy's
-    ``secp256k1_sign`` in production; eth_keys in the KAT), normalises ``v``, reinserts
-    ``L1Sig``, and returns the serialized ``tx_info`` JSON.
+    The registration payload is obtained from ``payload_source`` — the isolated
+    signer's ``/v1/change-pub-key-payload`` endpoint, which builds it bound to the REAL
+    custodied key being registered. This function NEVER builds the payload from a
+    locally generated throwaway key (that would sign the L2 ``Sig`` with a discarded key
+    and be rejected by the venue). It computes the EIP-191 digest of the returned
+    ``message_to_sign``, delegates the L1 signature to ``sign_digest`` (Privy's
+    ``secp256k1_sign`` in production; eth_keys in the KAT), normalises ``v``, injects
+    ``L1Sig`` into ``tx_info``, and returns the serialized ``tx_info`` JSON.
 
     ``sign_digest`` receives the raw 32-byte digest and MUST return a 65-byte
-    ``r||s||v`` signature. The L1 private key never enters this process. This returns
-    the serialized tx for the (disabled) submit port; nothing is submitted here.
+    ``r||s||v`` signature. The L1 owner private key never enters this process. This
+    returns the serialized owner-signed tx for the submit port; nothing is submitted
+    here. Split custody: the signer alone cannot supply the owner's L1 signature, and
+    this function alone cannot build the L2-signed payload.
     """
-    _tx_type, tx_info_str, message_to_sign = build_change_pub_key_message(
-        new_public_key,
-        api_key_index,
-        account_index,
-        nonce,
-        skip_nonce=skip_nonce,
-        environment=environment,
-    )
+    _tx_type, tx_info_str, message_to_sign = payload_source()
+    if not isinstance(message_to_sign, str) or not message_to_sign:
+        raise SignerBoundaryError("payload source returned no message_to_sign")
+    if not isinstance(tx_info_str, str) or not tx_info_str:
+        raise SignerBoundaryError("payload source returned no tx_info")
 
     digest = eip191_digest(message_to_sign)
     raw_sig = sign_digest(digest)
@@ -224,7 +239,8 @@ def external_sign_change_pub_key(
 
 __all__ = [
     "CHANGE_PUB_KEY_TX_TYPE",
+    "PayloadSource",
     "eip191_digest",
-    "build_change_pub_key_message",
+    "inspect_change_pub_key_message",
     "external_sign_change_pub_key",
 ]

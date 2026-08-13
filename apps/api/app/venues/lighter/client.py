@@ -10,6 +10,8 @@ The underlying ``httpx.AsyncClient`` is injected so tests drive it with
 """
 from __future__ import annotations
 
+import asyncio
+
 from typing import Any
 
 import httpx
@@ -25,11 +27,53 @@ from .errors import (
 class LighterReadClient:
     """GET-only client returning decoded JSON or raising a typed error."""
 
-    def __init__(self, *, base_url: str, http: httpx.AsyncClient) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        http: httpx.AsyncClient,
+        rate_limit_retries: int = 0,
+        sleep: Any = None,
+    ) -> None:
+        """``rate_limit_retries`` bounds how many times a rate-limited READ is
+        retried before giving up.
+
+        Defaults to 0 (raise immediately), preserving the behaviour every hot
+        path and existing test relies on. One-shot operator flows -- onboarding
+        and registration, which issue several reads in quick succession and are
+        painful to restart -- opt in to a small number of retries. Only GETs are
+        retried, so this can never re-send a state-changing request.
+        """
         self._base_url = base_url.rstrip("/")
         self._http = http
+        self._rate_limit_retries = max(0, int(rate_limit_retries))
+        self._sleep = sleep or asyncio.sleep
 
     async def get(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        auth_token: str | None = None,
+        api_prefix: bool = True,
+    ) -> dict:
+        """Read ``path``, retrying a rate-limited response up to
+        ``rate_limit_retries`` times (honouring ``Retry-After`` when the venue
+        supplies it, else exponential backoff)."""
+        attempt = 0
+        while True:
+            try:
+                return await self._get_once(
+                    path, params=params, auth_token=auth_token, api_prefix=api_prefix
+                )
+            except LighterRateLimited as exc:
+                if attempt >= self._rate_limit_retries:
+                    raise
+                delay = exc.retry_after if getattr(exc, "retry_after", None) else None
+                await self._sleep(float(delay) if delay else min(30.0, 2.0 * (2**attempt)))
+                attempt += 1
+
+    async def _get_once(
         self,
         path: str,
         *,

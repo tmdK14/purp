@@ -65,9 +65,17 @@ def test_next_delay_is_floored_at_min_interval():
     assert _next_delay_ms(outcomes, min_interval_ms=500) == 500
 
 
-def test_next_delay_defaults_to_min_interval_when_no_positive():
-    assert _next_delay_ms([_outcome(0)], min_interval_ms=500) == 500
-    assert _next_delay_ms([], min_interval_ms=500) == 500
+def test_next_delay_uses_idle_interval_when_no_retry_requested():
+    """A healthy sweep must back off to the idle cadence, not the floor.
+
+    The floor paces an ACTIVE incident. Using it while idle polls the venue
+    several times a second forever, which exhausts the per-IP rate budget and
+    starves the reads a real incident depends on.
+    """
+    assert _next_delay_ms([_outcome(0)], min_interval_ms=500, idle_interval_ms=15000) == 15000
+    assert _next_delay_ms([], min_interval_ms=500, idle_interval_ms=15000) == 15000
+    # The floor still wins if it is somehow larger than the idle cadence.
+    assert _next_delay_ms([], min_interval_ms=20000, idle_interval_ms=15000) == 20000
 
 
 # ----------------------------------------------------------------- run_forever

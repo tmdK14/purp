@@ -50,6 +50,7 @@ from app.signer.lighter_registration_adapters import (
 )
 from app.signer.registration_http_backends import (
     DisabledRegistrationSubmitBackend,
+    SignerChangePubKeyHttpBackend,
     LighterRegistrationSubmitBackend,
     SignerKeygenHttpBackend,
 )
@@ -963,7 +964,14 @@ def _build_reads(environment: str) -> HttpRegistrationReadAdapter:
     import httpx  # local: no new dep, and keeps import cost off module load
 
     profile = endpoint_profile(environment)
-    client = LighterReadClient(base_url=profile.api_url, http=httpx.AsyncClient())
+    # Registration/onboarding issues several reads in quick succession and is
+    # painful to restart midway, so it opts into bounded rate-limit retries.
+    # Reads only -- this can never re-send a state-changing request.
+    client = LighterReadClient(
+        base_url=profile.api_url,
+        http=httpx.AsyncClient(),
+        rate_limit_retries=5,
+    )
     return HttpRegistrationReadAdapter(
         client=client, read_api_key_index=_READ_API_KEY_INDEX
     )
@@ -1076,6 +1084,22 @@ def _build_owner_signer(*, account_index: int, api_key_index: int) -> Any:
     nonce = _build_submit_backend(MAINNET).resolve_next_nonce(
         account_index=account_index, api_key_index=api_key_index
     )
+    # The registration payload MUST be built inside the signer, bound to the
+    # key it actually custodies for this slot. Building it here would sign the
+    # L2 `Sig` with a throwaway key, producing a tx the venue rejects with
+    # `21120 invalid signature` -- observed in production. Without this backend
+    # the owner wallet refuses outright rather than falling back.
+    base_url = settings.signer_base_url
+    token = settings.signer_internal_token.get_secret_value()
+    if not base_url or not token:
+        return FailClosedOwnerSigner()
+    payload_backend = SignerChangePubKeyHttpBackend(
+        base_url=base_url,
+        internal_token=token,
+        account_index=account_index,
+        api_key_index=api_key_index,
+        nonce=nonce,
+    )
     owner_wallet = PrivyChangePubKeyOwnerWallet(
         privy_client=privy_client,
         wallet_id=wallet_config.wallet_id,
@@ -1083,6 +1107,7 @@ def _build_owner_signer(*, account_index: int, api_key_index: int) -> Any:
         account_index=account_index,
         api_key_index=api_key_index,
         nonce=nonce,
+        payload_backend=payload_backend,
     )
     return PrivyOwnerSigningAdapter(owner_wallet=owner_wallet)
 

@@ -13,6 +13,7 @@ import pytest
 from app.signer.lighter_boundary import SignerBoundaryError
 from app.signer.registration_http_backends import (
     DisabledRegistrationSubmitBackend,
+    SignerChangePubKeyHttpBackend,
     SignerKeygenHttpBackend,
 )
 
@@ -129,6 +130,111 @@ def test_empty_token_refused_at_construction():
         SignerKeygenHttpBackend(
             base_url=BASE_URL, internal_token="", account_index=1, api_key_index=0
         )
+
+
+# --------------------------------------------------------------------------- #
+# ChangePubKey payload backend — the registration payload MUST come from the signer
+# (built against its OWN custodied key), never from a locally generated throwaway key.
+# --------------------------------------------------------------------------- #
+def _cpk_backend(post, *, account_index=1221, api_key_index=2, nonce=7, skip_nonce=0):
+    return SignerChangePubKeyHttpBackend(
+        base_url=BASE_URL,
+        internal_token=TOKEN,
+        account_index=account_index,
+        api_key_index=api_key_index,
+        nonce=nonce,
+        skip_nonce=skip_nonce,
+        http_post=post,
+    )
+
+
+def test_change_pub_key_payload_returns_tuple_and_sends_no_public_key():
+    post, calls = _recording_post(
+        200,
+        {
+            "tx_type": 8,
+            "tx_info": '{"AccountIndex": 1221, "ApiKeyIndex": 2, "L1Sig": ""}',
+            "message_to_sign": "Register Lighter Account",
+            "account_index": 1221,
+            "api_key_index": 2,
+        },
+    )
+    tx_type, tx_info, message = _cpk_backend(post).fetch_payload()
+    assert tx_type == 8
+    assert '"AccountIndex": 1221' in tx_info
+    assert message == "Register Lighter Account"
+
+    assert len(calls) == 1
+    call = calls[0]
+    # It targets the signer's private change-pub-key-payload endpoint with auth.
+    assert call["url"] == BASE_URL + "/v1/change-pub-key-payload"
+    assert call["headers"]["X-Internal-Token"] == TOKEN
+    # CRITICAL: the request carries the slot + nonce, but NO public key — the signer
+    # registers only its OWN custodied key, so a caller cannot inject another key.
+    assert call["body"] == {
+        "account_index": 1221,
+        "api_key_index": 2,
+        "nonce": 7,
+        "skip_nonce": 0,
+    }
+    assert not any("public" in k.lower() or "key" == k.lower() for k in call["body"])
+
+
+def test_change_pub_key_payload_non_200_raises():
+    post, _ = _recording_post(503, {"detail": "no custody key for slot"})
+    with pytest.raises(SignerBoundaryError):
+        _cpk_backend(post).fetch_payload()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tx_info": "{}", "message_to_sign": "m"},  # missing tx_type
+        {"tx_type": 8, "message_to_sign": "m"},  # missing tx_info
+        {"tx_type": 8, "tx_info": "{}"},  # missing message_to_sign
+        {"tx_type": True, "tx_info": "{}", "message_to_sign": "m"},  # bool tx_type
+        {"tx_type": 8, "tx_info": "", "message_to_sign": "m"},  # empty tx_info
+    ],
+)
+def test_change_pub_key_payload_malformed_raises(payload):
+    post, _ = _recording_post(200, payload)
+    with pytest.raises(SignerBoundaryError):
+        _cpk_backend(post).fetch_payload()
+
+
+def test_change_pub_key_payload_private_material_refused():
+    post, _ = _recording_post(
+        200,
+        {
+            "tx_type": 8,
+            "tx_info": "{}",
+            "message_to_sign": "m",
+            "private_key": "0xLEAKED",
+        },
+    )
+    with pytest.raises(SignerBoundaryError):
+        _cpk_backend(post).fetch_payload()
+
+
+def test_change_pub_key_backend_construction_guards():
+    with pytest.raises(SignerBoundaryError):
+        SignerChangePubKeyHttpBackend(
+            base_url="", internal_token=TOKEN, account_index=1, api_key_index=0, nonce=0
+        )
+    with pytest.raises(SignerBoundaryError):
+        SignerChangePubKeyHttpBackend(
+            base_url=BASE_URL, internal_token="", account_index=1, api_key_index=0, nonce=0
+        )
+
+
+def test_change_pub_key_transport_error_sanitized():
+    def _raise(url, body, headers, timeout):
+        raise SignerBoundaryError("signer keygen transport error: URLError")
+
+    with pytest.raises(SignerBoundaryError) as exc:
+        _cpk_backend(_raise).fetch_payload()
+    # No token or payload material leaks into the sanitized message.
+    assert TOKEN not in str(exc.value)
 
 
 # --------------------------------------------------------------------------- #

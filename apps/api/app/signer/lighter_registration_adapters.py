@@ -454,15 +454,50 @@ def _privy_sig_to_bytes(signature: str) -> bytes:
     return raw
 
 
+@runtime_checkable
+class ChangePubKeyPayloadSource(Protocol):
+    """Source of the ChangePubKey registration payload, built INSIDE the signer.
+
+    ``fetch_payload`` returns ``(tx_type, tx_info_json_str, message_to_sign)`` built by
+    the isolated signer bound to its OWN custodied key. It takes no public key, so a
+    caller can never inject someone else's key for registration.
+    """
+
+    def fetch_payload(self) -> tuple[int, str, str]: ...
+
+
+class _RefusingChangePubKeyPayloadSource:
+    """Fail-closed default payload source: refuses to build a payload locally.
+
+    The registration payload MUST originate from the isolated signer (bound to the real
+    custodied key). With no payload source injected, this refuses rather than silently
+    building from a locally generated throwaway key (which the venue rejects and which
+    breaks the split-custody property).
+    """
+
+    def fetch_payload(self) -> tuple[int, str, str]:
+        raise SignerBoundaryError(
+            "no ChangePubKey payload source configured; the registration payload must "
+            "be built inside the isolated signer against its own custodied key "
+            "(fail closed)"
+        )
+
+
 class PrivyChangePubKeyOwnerWallet(PrivyOwnerWalletPort):
     """REAL :class:`PrivyOwnerWalletPort` that owner-signs ChangePubKey externally.
 
     The L1 owner signature is delegated to :class:`PrivyClientPort.sign_hash` — a RAW
     secp256k1 signature over the EIP-191 digest we compute ourselves via
-    :func:`~app.signer.lighter_changepubkey.external_sign_change_pub_key`. The wallet
-    private key is NEVER exported: only the public key crosses in, and only the
-    serialized owner-signed tx (with ``L1Sig``) crosses out. Submission stays disabled;
-    ``register_api_key`` returns the serialized tx for the (disabled) submit port.
+    :func:`~app.signer.lighter_changepubkey.external_sign_change_pub_key`. The
+    registration PAYLOAD (tx_type, tx_info, message_to_sign) is NOT built here: it is
+    fetched from the injected ``payload_backend`` — the isolated signer's
+    ``/v1/change-pub-key-payload`` endpoint, bound to the REAL custodied key being
+    registered. The wallet private key is NEVER exported and only the serialized
+    owner-signed tx (with ``L1Sig``) crosses out.
+
+    Split custody: the signer alone cannot supply the owner's L1 signature, and this
+    wallet alone cannot build the L2-signed payload. With no ``payload_backend`` a
+    fail-closed default REFUSES rather than building locally from a throwaway key.
 
     Fail-closed: ``is_available()`` is true only when a REAL, available Privy client is
     present AND a wallet id + owner address are configured. The ``(account_index,
@@ -479,6 +514,7 @@ class PrivyChangePubKeyOwnerWallet(PrivyOwnerWalletPort):
         account_index: int,
         api_key_index: int,
         nonce: int = 0,
+        payload_backend: Optional[ChangePubKeyPayloadSource] = None,
     ) -> None:
         self._privy = privy_client
         self._wallet_id = wallet_id or ""
@@ -486,6 +522,10 @@ class PrivyChangePubKeyOwnerWallet(PrivyOwnerWalletPort):
         self._account_index = int(account_index)
         self._api_key_index = int(api_key_index)
         self._nonce = int(nonce)
+        # Fail-closed default: refuse to build the payload locally (no throwaway key).
+        self._payload_backend: ChangePubKeyPayloadSource = (
+            payload_backend or _RefusingChangePubKeyPayloadSource()
+        )
 
     def is_available(self) -> bool:
         if not self._wallet_id or not self._owner_address:
@@ -516,13 +556,12 @@ class PrivyChangePubKeyOwnerWallet(PrivyOwnerWalletPort):
             )
             return _privy_sig_to_bytes(signature)
 
+        # The payload is built INSIDE the isolated signer, bound to the real custodied
+        # key being registered — never locally from a throwaway key. This adapter only
+        # adds the owner's L1 signature over the signer-built message.
         serialized = external_sign_change_pub_key(
-            new_public_key=public_key,
-            api_key_index=self._api_key_index,
-            account_index=self._account_index,
-            nonce=self._nonce,
+            payload_source=self._payload_backend.fetch_payload,
             sign_digest=sign_digest,
-            environment=environment,
         )
         # Self-audit: the serialized owner-signed tx must carry no private material.
         _assert_no_private_material(
@@ -651,6 +690,7 @@ __all__ = [
     "HttpRegistrationReadAdapter",
     "PrivyOwnerSigningAdapter",
     "PrivyChangePubKeyOwnerWallet",
+    "ChangePubKeyPayloadSource",
     "SignerKeygenAdapter",
     "SignerSubmitAdapter",
     "KeygenBackend",
