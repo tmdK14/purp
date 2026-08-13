@@ -249,7 +249,7 @@ class LiveSubmissionCoordinator:
         # before this side effect so a worker that lost its lease cannot submit.
         if lease is not None:
             validate_lease(session, lease, now)
-        intent = self._build_intent(request)
+        intent = self._build_intent(request, prepared)
         result = await dispatch_client.submit(intent)
 
         # (5) Resolve the durable order from the typed dispatch result.
@@ -271,7 +271,9 @@ class LiveSubmissionCoordinator:
     # Helpers
     # ------------------------------------------------------------------ #
     @staticmethod
-    def _build_intent(request: OrderPreparationRequest) -> ProtectedOrderIntent:
+    def _build_intent(
+        request: OrderPreparationRequest, prepared: "PreparedOrder | None" = None
+    ) -> ProtectedOrderIntent:
         """Build the protective, self-validating intent handed to the signer.
 
         Reuses the frozen Plan 1 contract so the protective invariants (marketable
@@ -300,6 +302,13 @@ class LiveSubmissionCoordinator:
             expires_at=expires_at,
             idempotency_key=request.idempotency_key,
             correlation_id=request.correlation_id,
+            # Carry the allocated venue-facing id through to the signer so the
+            # venue records the same client_order_index we persisted.
+            client_order_index=(
+                prepared.canonical_payload.client_order_index
+                if prepared is not None
+                else None
+            ),
         )
 
     def _apply_result(

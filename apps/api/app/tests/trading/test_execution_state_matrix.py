@@ -452,7 +452,11 @@ def test_reconciliation_resolves_unknown_to_filled(rsession):
 # 11) Partial fill: authoritative fills accrue while the order stays open.
 # --------------------------------------------------------------------------- #
 def test_partial_fill_accrues_without_terminal(rsession):
-    ctx = seed_live_agent(rsession, venue_account_index=ACCOUNT_INDEX)
+    # trades.json is captured from account 900001, and a trade row identifies our
+    # side by matching account_index against ask_account_id/bid_account_id. Seed
+    # to match the capture (as the reconciliation tests do) rather than the
+    # module-wide ACCOUNT_INDEX, which appears on neither side of those rows.
+    ctx = seed_live_agent(rsession, venue_account_index=900001)
     order = _rorder(rsession, ctx, coid=100003, state=OrderState.ACKNOWLEDGED.value)
     rsession.commit()
     rec = _reconciler({
