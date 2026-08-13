@@ -41,6 +41,10 @@ _LOG = logging.getLogger("emergency_controller.loop")
 # zero) retry delay, we never spin faster than this, so the loop cannot become a
 # busy-loop against the venue/signer.
 _DEFAULT_MIN_INTERVAL_MS = 500
+#: Idle cadence when no agent requested a retry. Sampling health every few
+#: seconds is ample against a 45s grace window, and leaves the venue's per-IP
+#: rate budget available for the reads an actual incident depends on.
+_DEFAULT_IDLE_INTERVAL_MS = 15000
 
 
 def run_once(
@@ -69,15 +73,27 @@ def run_once(
     return outcomes
 
 
-def _next_delay_ms(outcomes: Sequence[StepOutcome], min_interval_ms: int) -> int:
+def _next_delay_ms(
+    outcomes: Sequence[StepOutcome],
+    min_interval_ms: int,
+    idle_interval_ms: int = _DEFAULT_IDLE_INTERVAL_MS,
+) -> int:
     """Sleep by the SHORTEST positive retry delay, floored at ``min_interval_ms``.
 
     A shorter requested delay means an agent wants a prompt retry, so we honor the
     most urgent request across all agents -- but never dip below the floor.
+
+    When NO agent asked for a retry -- i.e. the quorum is healthy and nothing is
+    being flattened -- we fall back to ``idle_interval_ms`` rather than the floor.
+    The floor exists to pace an ACTIVE incident; using it while idle would poll
+    the venue several times a second forever, which exhausts the venue's per-IP
+    rate budget and starves the very calls an incident would need. Health still
+    gets sampled far more often than the 45s grace window requires.
     """
     positives = [o.retry_delay_ms for o in outcomes if o.retry_delay_ms > 0]
-    base = min(positives) if positives else min_interval_ms
-    return max(min_interval_ms, base)
+    if not positives:
+        return max(min_interval_ms, idle_interval_ms)
+    return max(min_interval_ms, min(positives))
 
 
 def run_forever(
@@ -88,6 +104,7 @@ def run_forever(
     sleep: Callable[[float], None] = time.sleep,
     stop: Callable[[], bool] | None = None,
     min_interval_ms: int = _DEFAULT_MIN_INTERVAL_MS,
+    idle_interval_ms: int = _DEFAULT_IDLE_INTERVAL_MS,
 ) -> None:
     """Drive :func:`run_once` until ``stop`` requests graceful shutdown.
 
@@ -104,7 +121,13 @@ def run_forever(
         try:
             now = clock()
             outcomes = run_once(controller, agent_ids, now)
-            delay_ms = _next_delay_ms(outcomes, min_interval_ms)
+            if len(outcomes) < len(agent_ids):
+                # At least one agent faulted (run_once drops it from the sweep).
+                # That is NOT an idle cycle -- retry promptly at the floor rather
+                # than backing off as if everything were healthy.
+                delay_ms = min_interval_ms
+            else:
+                delay_ms = _next_delay_ms(outcomes, min_interval_ms, idle_interval_ms)
         except Exception:  # noqa: BLE001 -- the safety loop must never crash out.
             _LOG.exception("emergency loop cycle failed; continuing")
             delay_ms = min_interval_ms
