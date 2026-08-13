@@ -754,18 +754,29 @@ def _to_int_scaled(raw: Any, decimals: int) -> int:
         raise HTTPException(status_code=400, detail="unparseable numeric field") from exc
 
 
+#: The venue's hard ceiling for ClientOrderIndex (2**48 - 1). Signing fails with
+#: "ClientOrderIndex should not be larger than 281474976710655" above it.
+MAX_CLIENT_ORDER_INDEX = 281474976710655
+
+
 def _client_order_index(payload: dict[str, Any]) -> int:
-    """Deterministic non-negative int64 client-order index.
+    """Deterministic client-order index within the venue's 48-bit ceiling.
 
     Prefers an explicit integer supplied by the caller; otherwise derives a stable
     value from the client order id so a retry maps to the SAME index (idempotent).
+
+    The derivation previously took SEVEN bytes of the digest (up to 2**56-1),
+    which overflows the venue's 2**48-1 limit roughly 99.6% of the time -- every
+    dispatched order failed to sign. Six bytes fit the ceiling exactly while
+    keeping the value deterministic; an explicit caller value is clamped rather
+    than silently rejected downstream.
     """
     explicit = payload.get("client_order_index")
-    if isinstance(explicit, int):
-        return explicit
+    if isinstance(explicit, int) and not isinstance(explicit, bool):
+        return max(0, min(int(explicit), MAX_CLIENT_ORDER_INDEX))
     ref = str(payload.get("client_order_id") or payload.get("correlation_id") or "")
-    digest = hashlib.sha256(ref.encode("utf-8")).digest()[:7]
-    return int.from_bytes(digest, "big")
+    digest = hashlib.sha256(ref.encode("utf-8")).digest()[:6]
+    return int.from_bytes(digest, "big") & MAX_CLIENT_ORDER_INDEX
 
 
 #: Every order this signer emits is a marketable limit with IMMEDIATE_OR_CANCEL
