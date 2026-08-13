@@ -454,7 +454,19 @@ def diagnose_migration_state(target_engine=None) -> dict:
                 if entry["fully_applied"]:
                     later_evidence = True
             else:
-                entry["fully_applied"] = later_evidence or _full_model_schema_present(existing)
+                # A create-less revision (a pure ALTER / constraint / data
+                # migration) is treated as applied ONLY on the create_all-ahead
+                # trail, i.e. when a LATER revision's tables are all present.
+                #
+                # It must NOT fall back to "the full model schema exists":
+                # that is true of every healthy database, so the fallback marked
+                # every terminal ALTER-only revision as vacuously applied and
+                # stamped past it WITHOUT RUNNING IT. Observed in production --
+                # a column-widening migration was stamped to head while the
+                # column kept its old type, silently diverging the schema from
+                # the models. Re-running an already-applied ALTER is far
+                # cheaper than never applying it at all.
+                entry["fully_applied"] = later_evidence
 
     return {
         "current_revision": current,
