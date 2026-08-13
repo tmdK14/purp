@@ -87,8 +87,10 @@ class LighterReadGateway:
         """
         token = self._auth(account_index)
         for path in ("accountActiveOrders", "accountInactiveOrders"):
+            # These endpoints take account_index, NOT the /account by/value
+            # pair; sending by/value returns HTTP 400. Verified live.
             body = await self._client.get(
-                path, params={"by": "index", "value": account_index}, auth_token=token
+                path, params={"account_index": account_index}, auth_token=token
             )
             for row in body.get("orders", []):
                 view = VenueOrderView.from_wire(row)
