@@ -42,6 +42,10 @@ settings take a ``PURP_EMERGENCY_*`` name.
   basis points (the hard cap re-enforced by the controller and signer).
 * ``PURP_EMERGENCY_SIZE_DECIMALS`` -- venue size decimals (>= 0).
 * ``PURP_EMERGENCY_PRICE_DECIMALS`` -- venue price decimals (>= 0).
+* ``PURP_MAINNET_API_KEY_INDEX`` -- resolved api-key slot the emergency exit is
+  signed for (>= 0; the -1 sentinel is refused). Reused from the API contract.
+* ``PURP_LIGHTER_ENVIRONMENT`` -- venue environment the signer is bound to
+  (``testnet`` / ``mainnet``); a mismatch is refused by the signer's own fence.
 
 No secret value is ever printed or logged; only variable *names* appear in
 diagnostics.
@@ -82,6 +86,10 @@ _ENV_NORMAL_SLIPPAGE = "PURP_EMERGENCY_NORMAL_SLIPPAGE_BPS"
 _ENV_MAX_SLIPPAGE = "PURP_EMERGENCY_MAX_SLIPPAGE_BPS"
 _ENV_SIZE_DECIMALS = "PURP_EMERGENCY_SIZE_DECIMALS"
 _ENV_PRICE_DECIMALS = "PURP_EMERGENCY_PRICE_DECIMALS"
+# The signer envelope is bound to a specific api-key slot and venue environment;
+# both must match the isolated signer's own fence or it refuses the request.
+_ENV_API_KEY_INDEX = "PURP_MAINNET_API_KEY_INDEX"
+_ENV_LIGHTER_ENVIRONMENT = "PURP_LIGHTER_ENVIRONMENT"
 
 _REQUIRED_ENV = (
     _ENV_DSN,
@@ -95,6 +103,8 @@ _REQUIRED_ENV = (
     _ENV_MAX_SLIPPAGE,
     _ENV_SIZE_DECIMALS,
     _ENV_PRICE_DECIMALS,
+    _ENV_API_KEY_INDEX,
+    _ENV_LIGHTER_ENVIRONMENT,
 )
 
 # Health paths grouped by INDEPENDENT provider so a single provider outage cannot
@@ -200,6 +210,9 @@ def _parse_config(env: Mapping[str, str]) -> tuple[dict | None, list[str]]:
     max_slippage = _dec(_ENV_MAX_SLIPPAGE, positive=True)
     size_decimals = _int(_ENV_SIZE_DECIMALS, minimum=0)
     price_decimals = _int(_ENV_PRICE_DECIMALS, minimum=0)
+    # -1 is the documented "unresolved" sentinel; an emergency exit signed for an
+    # unresolved slot would be refused by the signer, so refuse it here instead.
+    api_key_index = _int(_ENV_API_KEY_INDEX, minimum=0)
 
     if invalid:
         return None, invalid
@@ -216,6 +229,8 @@ def _parse_config(env: Mapping[str, str]) -> tuple[dict | None, list[str]]:
         "max_emergency_slippage_bps": max_slippage,
         "size_decimals": size_decimals,
         "price_decimals": price_decimals,
+        "api_key_index": api_key_index,
+        "environment": env[_ENV_LIGHTER_ENVIRONMENT],
     }
     return config, invalid
 
@@ -289,6 +304,8 @@ def main() -> int:
         probe: HealthProbePort = adapters.build_health_probe(
             signer_base_url=config["signer_base_url"],
             venue_base_url=config["venue_base_url"],
+            market_index=config["market_index"],
+            signer_internal_token=config["signer_internal_token"],
             monitoring_path=_MONITORING_PATH,
         )
         venue: VenueReadPort = adapters.build_venue_reads(
@@ -301,7 +318,14 @@ def main() -> int:
             internal_token=config["signer_internal_token"],
             account_index=config["account_index"],
             market_index=config["market_index"],
+            api_key_index=config["api_key_index"],
+            environment=config["environment"],
         )
+        # The quorum must know EVERY path the probe can report, plus the
+        # controller's probe-failure fallback path. Deriving them from the
+        # adapter (rather than a hardcoded map) means an unknown path can never
+        # reach the quorum, which would otherwise raise KeyError mid-incident.
+        path_groups = adapters.quorum_path_groups(_MONITORING_PATH)
     except Exception:  # noqa: BLE001 -- missing/incomplete adapters must fail closed.
         return _refuse(
             "concrete signer/venue/health adapters are not wired into this build "
@@ -319,7 +343,7 @@ def main() -> int:
             4,
         )
 
-    quorum = build_quorum(dict(_PATH_GROUPS))
+    quorum = build_quorum(path_groups)
     controller = build_controller(
         probe=probe,
         venue=venue,

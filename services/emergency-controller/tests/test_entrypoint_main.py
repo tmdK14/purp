@@ -36,6 +36,8 @@ _VALUES = {
     "PURP_EMERGENCY_MAX_SLIPPAGE_BPS": "150",
     "PURP_EMERGENCY_SIZE_DECIMALS": "4",
     "PURP_EMERGENCY_PRICE_DECIMALS": "2",
+    "PURP_MAINNET_API_KEY_INDEX": "2",
+    "PURP_LIGHTER_ENVIRONMENT": "mainnet",
 }
 
 
@@ -72,8 +74,15 @@ def test_main_still_refuses_when_config_present_but_adapters_unwired(
     monkeypatch, capsys
 ):
     _set_full_env(monkeypatch)
-    # Ensure no adapters module is importable in this build.
-    monkeypatch.delitem(sys.modules, "app.adapters", raising=False)
+    # Ensure no adapters module is importable in this build. Both are needed:
+    # `from app import adapters` first reads the ATTRIBUTE off the imported
+    # package (set by any sibling test that imported the real module), and only
+    # then falls back to the import system -- where a None entry forces
+    # ImportError.
+    import app as _app_pkg
+
+    monkeypatch.delattr(_app_pkg, "adapters", raising=False)
+    monkeypatch.setitem(sys.modules, "app.adapters", None)
     rc = ep.main()
     assert rc != 0
     err = capsys.readouterr().err
@@ -91,7 +100,19 @@ def test_main_refuses_on_nonproduction_ports(monkeypatch, capsys):
     fake.build_health_probe = lambda **_: UnavailableHealthProbe()
     fake.build_venue_reads = lambda **_: UnavailableVenueReads()
     fake.build_signer_control = lambda **_: UnavailableSigner()
+    # The fake must satisfy the whole adapters contract, including the quorum
+    # path-group source; a missing name would fail closed one step earlier and
+    # mask what this test is actually asserting.
+    fake.quorum_path_groups = lambda monitoring_path="monitor": {
+        monitoring_path: "monitor"
+    }
     monkeypatch.setitem(sys.modules, "app.adapters", fake)
+    # `from app import adapters` reads the attribute off the imported package,
+    # so patch that too -- otherwise a sibling test that imported the REAL
+    # adapters module makes this fake invisible.
+    import app as _app_pkg
+
+    monkeypatch.setattr(_app_pkg, "adapters", fake, raising=False)
 
     rc = ep.main()
     assert rc != 0
