@@ -1339,8 +1339,14 @@ def _clamp_auth_deadline(deadline_seconds: int | None) -> int:
     return min(int(deadline_seconds), _MAX_AUTH_DEADLINE_SECONDS)
 
 
-def _build_auth_token(req: "AuthTokenRequest") -> dict[str, Any]:
+async def _build_auth_token(req: "AuthTokenRequest") -> dict[str, Any]:
     """Mint a short-lived Lighter auth token for THIS signer's fenced slot.
+
+    ASYNC because ``SignerClient.__init__`` constructs an aiohttp connector,
+    which requires a RUNNING event loop. A sync FastAPI route is executed in a
+    worker thread with no loop, so constructing the client there raises
+    ``RuntimeError: no running event loop`` -- observed in production as a 500
+    from this endpoint. ``/v1/order`` is async for the same reason.
 
     Reached only after every fail-closed gate has passed. Mirrors ``_submit_via_sdk``:
     the private key is read transiently (env key OR durable custody for the slot via
@@ -1400,7 +1406,7 @@ def _build_auth_token(req: "AuthTokenRequest") -> dict[str, Any]:
 
 
 @app.post("/v1/auth-token")
-def auth_token(
+async def auth_token(
     req: AuthTokenRequest, x_internal_token: str | None = Header(default=None)
 ) -> dict[str, Any]:
     """Mint a short-lived Lighter READ auth token for THIS signer's fenced slot.
@@ -1432,7 +1438,7 @@ def auth_token(
     # (4) a signing key must be resolvable for this slot (env key OR durable custody).
     if not _signing_key_available(req.account_index, req.api_key_index):
         raise HTTPException(status_code=503, detail="no api key configured")
-    return _build_auth_token(req)
+    return await _build_auth_token(req)
 
 
 # There is deliberately NO /sign_bytes and NO generic SDK endpoint.
