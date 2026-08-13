@@ -41,6 +41,7 @@ isolation and must not depend on the ``apps/api`` package.
 from __future__ import annotations
 
 import hashlib
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
