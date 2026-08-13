@@ -96,7 +96,7 @@ runtime_rate_limiter = RuntimeRateLimiter(
 _JOB_CATALOG: frozenset[str] = frozenset(
     {
         "collect", "janitor", "wallet_intelligence", "wallet_discovery",
-        "agent_worker", "source_refresh",
+        "agent_worker", "source_refresh", "vault_accounting",
     }
 )
 
@@ -218,6 +218,17 @@ async def lifespan(app: FastAPI):
         and settings.agent_source_refresh_interval_seconds > 0
         else None
     )
+    # The public marketplace (`/v1/explore/agents`) INNER JOINs
+    # `vault_marketplace_metrics`, so that table must be kept populated or the
+    # explore surface is permanently empty. Gated + default-off because two API
+    # instances share one database and only one deployment should schedule the
+    # (idempotent) cycle -- see `v1_vault_accounting_enabled` in config.
+    vault_accounting_task = (
+        asyncio.create_task(_vault_accounting_loop())
+        if settings.v1_vault_accounting_enabled
+        and settings.v1_vault_accounting_interval_seconds > 0
+        else None
+    )
     # Live-trading Plan 2: the System B position-reconciliation loop is retired.
     # Authoritative reconciliation moves to the new Lighter reconciler
     # (app/trading/reconciliation); no startup hook reaches the frozen donor code.
@@ -234,6 +245,8 @@ async def lifespan(app: FastAPI):
             agent_task.cancel()
         if source_task:
             source_task.cancel()
+        if vault_accounting_task:
+            vault_accounting_task.cancel()
         if janitor_task:
             janitor_task.cancel()
         if task:
@@ -1580,6 +1593,62 @@ async def _source_refresh_loop() -> None:
                 duration_seconds=time.perf_counter() - job_started,
             )
         await asyncio.sleep(settings.agent_source_refresh_interval_seconds)
+
+
+async def _vault_accounting_loop() -> None:
+    """Keep the public marketplace-metrics snapshot from going empty.
+
+    `/v1/explore/agents` INNER JOINs `vault_marketplace_metrics`; a row that is
+    never written makes the whole explore surface disappear rather than merely
+    show stale numbers. `run_vault_accounting_cycle` is the only writer, and
+    nothing else in the process schedules it, so this loop is what stands
+    between "the marketplace exists" and "the marketplace is permanently
+    empty". The cycle is an idempotent upsert, so a failed pass loses nothing
+    but a single interval; the loop therefore swallows every error, records the
+    outcome, and always sleeps before retrying rather than dying and taking the
+    marketplace down until the next deploy.
+    """
+    from datetime import datetime, timezone
+
+    from sqlmodel import Session
+
+    from .database import engine
+    from .jobs.vault_accounting import run_vault_accounting_cycle
+
+    while True:
+        job_started = time.perf_counter()
+        job_result = "failure"
+        try:
+            # `run_vault_accounting_cycle` is synchronous and commits its own
+            # transaction, so it runs directly (no await) and the loop does not
+            # commit again -- doing so would be a redundant no-op commit.
+            with Session(engine) as session:
+                report = run_vault_accounting_cycle(
+                    session, now=datetime.now(timezone.utc)
+                )
+            log_event(
+                _log, "INFO", "job.vault_accounting.cycle_completed",
+                "vault accounting cycle completed",
+                job="vault_accounting", result="success",
+                marketplace_metrics=report["marketplace_metrics"],
+                snapshot_interval=report["snapshot_interval"],
+                snapshot_daily=report["snapshot_daily"],
+                fee_settlement=report["fee_settlement"],
+                invariant_checks=report["invariant_checks"],
+            )
+            job_result = "success"
+        except Exception as exc:  # noqa: BLE001
+            log_event(
+                _log, "ERROR", "job.vault_accounting.loop_warning", str(exc),
+                job="vault_accounting", result="failure",
+                error_code=type(exc).__name__,
+            )
+        finally:
+            _record_job_result(
+                "vault_accounting", result=job_result,
+                duration_seconds=time.perf_counter() - job_started,
+            )
+        await asyncio.sleep(settings.v1_vault_accounting_interval_seconds)
 
 
 @app.post("/jobs/collect", tags=["jobs"])

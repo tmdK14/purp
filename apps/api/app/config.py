@@ -517,6 +517,16 @@ class Settings(BaseSettings):
     v1_fee_period_days: int = 30
     v1_fee_settlement_enabled: bool = False
     v1_max_performance_fee_bps: int = 3000
+    # Vault-accounting cycle scheduling. `run_vault_accounting_cycle` is an
+    # idempotent upsert (each step re-runs safely against the same `now`, and is
+    # safe under a second concurrent worker), so correctness does not depend on
+    # exactly-once execution. The gate exists because two API instances share
+    # one database: without it every instance would schedule the same cycle,
+    # duplicating the write load for no benefit. Default OFF so the loop never
+    # silently starts in an environment (or in tests) that did not opt in --
+    # exactly one deployment should be configured to run it.
+    v1_vault_accounting_enabled: bool = False
+    v1_vault_accounting_interval_seconds: int = 300
     restricted_live_enabled: bool = False
     public_live_enabled: bool = False
     # JSON maps from flag name to subject IDs. Allowlists can enable a subject
