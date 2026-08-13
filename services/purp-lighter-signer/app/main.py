@@ -768,21 +768,23 @@ def _client_order_index(payload: dict[str, Any]) -> int:
     return int.from_bytes(digest, "big")
 
 
-def _order_expiry_ms(payload: dict[str, Any]) -> int:
-    """Order expiry as epoch ms, or the SDK default (-1) when unset/unparseable."""
-    explicit = payload.get("order_expiry")
-    if isinstance(explicit, int):
-        return explicit
-    raw = payload.get("expires_at")
-    if isinstance(raw, str) and raw:
-        try:
-            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return int(dt.timestamp() * 1000)
-        except ValueError:
-            return -1
-    return -1
+#: Every order this signer emits is a marketable limit with IMMEDIATE_OR_CANCEL
+#: time-in-force, and the venue requires IOC orders to carry expiry 0 -- the
+#: SDK's own ``DEFAULT_IOC_EXPIRY``, which it passes for every IOC order it
+#: builds. An epoch-millisecond expiry is rejected outright by the native
+#: signer with "OrderExpiry is invalid", so no order could ever be signed.
+_IOC_ORDER_EXPIRY = 0
+
+
+def _order_expiry_for_ioc() -> int:
+    """The venue-required order expiry for an IOC order.
+
+    Deliberately NOT derived from the request's ``expires_at`` / ``order_expiry``:
+    that value bounds how long the SIGNER REQUEST is valid (gate 3), which is a
+    different thing from the venue's order-expiry field. Conflating them is what
+    made every create_order fail to sign.
+    """
+    return _IOC_ORDER_EXPIRY
 
 
 async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
@@ -841,7 +843,7 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
             order_type=SignerClient.ORDER_TYPE_LIMIT,
             time_in_force=SignerClient.ORDER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
             reduce_only=bool(payload.get("reduce_only", False)),
-            order_expiry=_order_expiry_ms(payload),
+            order_expiry=_order_expiry_for_ioc(),
             nonce=nonce if isinstance(nonce, int) else -1,
             api_key_index=resolved.api_key_index,
         )
