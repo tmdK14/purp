@@ -5,10 +5,17 @@ These are the REAL read/sign/keygen/submit adapters that connect the already-tes
 concrete transports. Every network / signer capability is still an injected port, so
 the offline tests drive them with mocked httpx / fake owner-wallet + signer backends.
 
-Boundary invariants enforced here (fail-closed, testnet-only):
+Boundary invariants enforced here (fail-closed, environment-gated):
 
-* Owner-signing is refused unless the Robinhood-Chain **L1 chain id is 46630** and the
-  Lighter **signing-domain chain id is 300** (mainnet is refused outright).
+* Owner-signing pins the Robinhood-Chain **L1 chain id** and the Lighter
+  **signing-domain chain id** for the environment: testnet 46630 / 300, mainnet
+  4663 / 466324 (``robinhood_chain`` / ``endpoint_profile`` authoritative).
+* Testnet is refused unless the environment resolves cleanly; **mainnet is refused
+  unless the deployment is FULLY armed** — the same arming as the registration
+  service (``environment == 'production'`` AND ``lighter_environment == 'mainnet'``
+  AND ``mainnet_registration_enabled`` AND the verified mainnet signing chain id)
+  PLUS an operator-supplied mainnet L1 RPC URL (``robinhood_chain('mainnet')`` fails
+  closed when it is blank).
 * Only the ``change_pub_key`` / ``revoke_api_key`` owner operations are signable — any
   arbitrary / denied SDK operation is rejected before the owner wallet is touched.
 * The wallet private key is NEVER exported (the Privy owner-wallet port has no export
@@ -36,14 +43,17 @@ from .lighter_registration import (
     OwnerSigningPort,
     RegistrationReadPort,
     RegistrationSubmitPort,
+    mainnet_registration_unmet_reasons,
 )
 from .privy.client import PrivyClientPort
 
-# Robinhood-Chain L1 chain id the owner-wallet transaction MUST be pinned to (testnet).
-_RH_L1_TESTNET_CHAIN_ID = 46630
-# Lighter signing-domain chain id (testnet); endpoint_profile is authoritative.
-_LIGHTER_TESTNET_SIGNING_CHAIN_ID = 300
-_TESTNET = "testnet"
+# Verified Robinhood-Chain L1 chain id the owner-wallet transaction MUST be pinned to,
+# per environment (robinhood_chain is authoritative; these PIN the verified facts so a
+# drift fails closed). testnet 46630 / mainnet 4663.
+_EXPECTED_L1_CHAIN_ID = {"testnet": 46630, "mainnet": 4663}
+# Verified Lighter signing-domain chain id per environment (endpoint_profile is
+# authoritative). testnet 300 / mainnet 466324.
+_EXPECTED_SIGNING_CHAIN_ID = {"testnet": 300, "mainnet": 466324}
 
 # The only owner-signed api-key lifecycle operations this boundary will ever sign.
 _CHANGE_PUB_KEY = "change_pub_key"
@@ -228,15 +238,25 @@ def _parse_registered_public_key(body: dict, *, api_key_index: int) -> Optional[
 class PrivyOwnerSigningAdapter(OwnerSigningPort):
     """Real :class:`OwnerSigningPort` over the Privy owner-wallet port.
 
-    Fail-closed: owner-signing is refused unless the underlying wallet is available AND
-    the L1 chain id is 46630 AND the Lighter signing-domain chain id is 300 (mainnet is
-    rejected). Only the ``change_pub_key`` / ``revoke_api_key`` operations are signable;
-    any arbitrary/denied operation is rejected before the wallet is touched. The wallet
-    private key is never exported and the returned intent is sanitized (masked).
+    Fail-closed and environment-gated. Testnet owner-signing pins the L1 chain id 46630
+    and signing-domain chain id 300. Mainnet owner-signing pins 4663 / 466324 but is
+    refused unless the deployment is FULLY armed (same arming as the registration
+    service) AND an operator-supplied mainnet L1 RPC URL is configured. Only the
+    ``change_pub_key`` / ``revoke_api_key`` operations are signable; any arbitrary/denied
+    operation is rejected before the wallet is touched. The wallet private key is never
+    exported and the returned intent is sanitized (masked).
     """
 
-    def __init__(self, *, owner_wallet: PrivyOwnerWalletPort) -> None:
+    def __init__(
+        self,
+        *,
+        owner_wallet: PrivyOwnerWalletPort,
+        settings: Optional[Any] = None,
+    ) -> None:
         self._owner = owner_wallet
+        # Deployment settings gate mainnet arming + the operator-supplied L1 RPC URL.
+        # None defers to the app config singleton (resolved lazily, only when needed).
+        self._settings = settings
 
     def is_available(self) -> bool:
         try:
@@ -244,30 +264,60 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
         except Exception:  # noqa: BLE001 - a broken port is treated as unavailable
             return False
 
-    def _guard_chain(self, environment: str, *, signing_chain_id: int) -> None:
-        if environment != _TESTNET:
+    def _resolve_settings(self) -> Any:
+        if self._settings is not None:
+            return self._settings
+        from app.config import settings
+
+        return settings
+
+    def _guard_chain(
+        self, environment: str, *, signing_chain_id: Optional[int]
+    ) -> int:
+        """Pin the L1 + signing-domain chain ids for ``environment``; return the L1 id.
+
+        Mainnet additionally requires the full registration arming (see
+        :func:`mainnet_registration_unmet_reasons`) plus an operator-supplied mainnet
+        L1 RPC URL — ``robinhood_chain('mainnet')`` fails closed when it is blank.
+        ``signing_chain_id`` is the request's pinned signing-domain chain id to match
+        (``None`` for revoke, which carries no signing-domain payload). Raises
+        :class:`SignerBoundaryError` with a sanitized reason on any mismatch.
+        """
+        if environment not in _EXPECTED_L1_CHAIN_ID:
             raise SignerBoundaryError(
-                f"owner-signing is testnet-only; refused environment {environment!r}"
+                f"owner-signing refused unknown environment {environment!r} "
+                "(expected 'testnet' or 'mainnet')"
             )
+        if environment == "mainnet":
+            reasons = mainnet_registration_unmet_reasons(self._resolve_settings())
+            if reasons:
+                raise SignerBoundaryError(
+                    "owner-signing refused for environment 'mainnet': "
+                    + "; ".join(reasons)
+                )
         try:
-            l1 = robinhood_chain(environment)  # raises for anything but testnet
+            # testnet ignores settings; mainnet requires settings.mainnet_l1_rpc_url.
+            l1 = robinhood_chain(environment, settings=self._resolve_settings())
         except ValueError as exc:
             raise SignerBoundaryError(str(exc)) from exc
-        if l1.chain_id != _RH_L1_TESTNET_CHAIN_ID:
+        expected_l1 = _EXPECTED_L1_CHAIN_ID[environment]
+        if l1.chain_id != expected_l1:
             raise SignerBoundaryError(
                 f"refusing owner-signing on L1 chain id {l1.chain_id}; "
-                f"expected Robinhood-Chain testnet {_RH_L1_TESTNET_CHAIN_ID}"
+                f"expected Robinhood-Chain {environment} {expected_l1}"
             )
         expected_signing = endpoint_profile(environment).chain_id
-        if expected_signing != _LIGHTER_TESTNET_SIGNING_CHAIN_ID:
+        if expected_signing != _EXPECTED_SIGNING_CHAIN_ID[environment]:
             raise SignerBoundaryError(
-                f"refusing non-testnet signing-domain chain id {expected_signing}"
+                f"refusing unexpected signing-domain chain id {expected_signing} "
+                f"for environment {environment!r}"
             )
-        if signing_chain_id != expected_signing:
+        if signing_chain_id is not None and signing_chain_id != expected_signing:
             raise SignerBoundaryError(
                 f"change_pub_key chain id {signing_chain_id} does not match the "
                 f"verified signing-domain chain id {expected_signing}"
             )
+        return l1.chain_id
 
     def _guard_available(self) -> None:
         if not self.is_available():
@@ -289,7 +339,9 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
                 f"operation {request.operation!r} is not owner-signable "
                 "(only change_pub_key)"
             )
-        self._guard_chain(environment, signing_chain_id=request.chain_id)
+        l1_chain_id = self._guard_chain(
+            environment, signing_chain_id=request.chain_id
+        )
 
         owner_ref = self._owner.register_api_key(
             agent_id=agent_id,
@@ -302,6 +354,8 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
             account_index=request.account_index,
             api_key_index=request.api_key_index,
             new_public_key=request.new_public_key,
+            l1_chain_id=l1_chain_id,
+            signing_domain_chain_id=request.chain_id,
         )
         signed_tx = {
             "operation": _CHANGE_PUB_KEY,
@@ -310,7 +364,7 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
             "api_key_index": request.api_key_index,
             "new_public_key": request.new_public_key,
             "signing_domain_chain_id": request.chain_id,
-            "l1_chain_id": _RH_L1_TESTNET_CHAIN_ID,
+            "l1_chain_id": l1_chain_id,
             "intent_preview": preview,
         }
         _assert_no_private_material(signed_tx, label="owner-signed-change-pub-key")
@@ -320,10 +374,9 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
         self, *, agent_id: int, environment: str, account_index: int, api_key_index: int
     ) -> dict:
         self._guard_available()
-        # Revoke has no signing-domain payload; still pin the L1 chain / testnet.
-        self._guard_chain(
-            environment, signing_chain_id=_LIGHTER_TESTNET_SIGNING_CHAIN_ID
-        )
+        # Revoke has no signing-domain payload; still pin the L1 + signing chain for env.
+        l1_chain_id = self._guard_chain(environment, signing_chain_id=None)
+        signing_domain_chain_id = endpoint_profile(environment).chain_id
         owner_ref = self._owner.revoke_api_key(
             agent_id=agent_id, environment=environment, api_key_index=api_key_index
         )
@@ -333,13 +386,15 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
             account_index=account_index,
             api_key_index=api_key_index,
             new_public_key=None,
+            l1_chain_id=l1_chain_id,
+            signing_domain_chain_id=signing_domain_chain_id,
         )
         signed_tx = {
             "operation": _REVOKE_API_KEY,
             "owner_ref": owner_ref,
             "account_index": account_index,
             "api_key_index": api_key_index,
-            "l1_chain_id": _RH_L1_TESTNET_CHAIN_ID,
+            "l1_chain_id": l1_chain_id,
             "intent_preview": preview,
         }
         _assert_no_private_material(signed_tx, label="owner-signed-revoke")
@@ -353,6 +408,8 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
         account_index: int,
         api_key_index: int,
         new_public_key: Optional[str],
+        l1_chain_id: int,
+        signing_domain_chain_id: int,
     ) -> dict:
         """A SANITIZED transaction-intent preview (masked addresses, no key material)."""
         try:
@@ -364,8 +421,8 @@ class PrivyOwnerSigningAdapter(OwnerSigningPort):
         preview = {
             "environment": environment,
             "operation": operation,
-            "l1_chain_id": _RH_L1_TESTNET_CHAIN_ID,
-            "signing_domain_chain_id": _LIGHTER_TESTNET_SIGNING_CHAIN_ID,
+            "l1_chain_id": l1_chain_id,
+            "signing_domain_chain_id": signing_domain_chain_id,
             "account_index": account_index,
             "api_key_index": api_key_index,
             "owner_address_masked": mask_address(owner_address) if owner_address else "…",
@@ -465,6 +522,7 @@ class PrivyChangePubKeyOwnerWallet(PrivyOwnerWalletPort):
             account_index=self._account_index,
             nonce=self._nonce,
             sign_digest=sign_digest,
+            environment=environment,
         )
         # Self-audit: the serialized owner-signed tx must carry no private material.
         _assert_no_private_material(

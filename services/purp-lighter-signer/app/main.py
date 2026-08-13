@@ -1,4 +1,4 @@
-"""purp-lighter-signer — isolated Lighter order signer (Plan 6, testnet-only).
+"""purp-lighter-signer — isolated Lighter order signer (Plan 6).
 
 Security posture (fail-closed):
 - PRIVATE networking only; no public domain (see railway.toml).
@@ -7,18 +7,24 @@ Security posture (fail-closed):
   and it is NEVER returned in a response, logged, or embedded in an error message.
 - Accepts ONLY the typed Purp order operation union. No generic sign-bytes, no generic
   SDK invocation, no withdrawal / transfer / api-key / account / subaccount / staking.
+- Bound to EXACTLY ONE environment via ``PURP_LIGHTER_ENVIRONMENT`` (default
+  ``testnet``; only ``testnet`` / ``mainnet`` are valid). A ``mainnet`` binding is
+  inert until additionally armed with ``PURP_LIGHTER_MAINNET_ENABLED=true``; while
+  unarmed (or if the binding is invalid) the signer REFUSES every order request and
+  never falls back to a different venue's endpoints.
 - Reports readiness=false with reason LIGHTER_ROBINHOOD_VENUE_FACTS_UNVERIFIED and keeps
   submission disabled (PURP_LIGHTER_SUBMISSION_ENABLED must be explicitly true AND facts
   verified) until the Robinhood-Lighter deployment facts are confirmed.
 - Requires an internal shared-secret token on every request.
 
-When — AND ONLY WHEN — venue facts are verified, submission is explicitly enabled,
-and an API private key is present in THIS service's own secret env, ``/v1/order``
-invokes the OFFICIAL ``lighter.signer_client.SignerClient`` (pinned to the
-``ROBINHOOD_TESTNET`` endpoint profile and signing-domain ``chain_id=300``), calls
-the official ``sign_create_order`` / ``sign_cancel_order`` and submits the signed
-transaction via the SDK. The DEFAULT is fully fail-closed (503): the SDK is never
-imported nor a key materialized on any fail-closed path.
+When — AND ONLY WHEN — the environment binding is armed, venue facts are verified,
+submission is explicitly enabled, and an API private key is present in THIS service's
+own secret env, ``/v1/order`` invokes the OFFICIAL ``lighter.signer_client.SignerClient``
+(pinned to the bound endpoint profile — ``ROBINHOOD_TESTNET`` / signing-domain
+``chain_id=300`` or ``ROBINHOOD_MAINNET`` / ``chain_id=466324``), calls the official
+``sign_create_order`` / ``sign_cancel_order`` and submits the signed transaction via the
+SDK. The DEFAULT is fully fail-closed (503): the SDK is never imported nor a key
+materialized on any fail-closed path.
 """
 from __future__ import annotations
 
@@ -112,6 +118,49 @@ def _submission_enabled() -> bool:
     return _env_bool("PURP_LIGHTER_SUBMISSION_ENABLED")
 
 
+# --------------------------------------------------------------------------- #
+# Environment binding — this signer instance is bound to EXACTLY ONE Lighter
+# environment, read live from its own env. ``mainnet`` additionally requires an
+# explicit arming flag; until armed (or if the binding is invalid) the signer
+# refuses every order request and never falls back to a different venue.
+# --------------------------------------------------------------------------- #
+_VALID_ENVIRONMENTS: tuple[str, ...] = ("testnet", "mainnet")
+
+# Sanitized readiness/refusal reason for a binding that is not usable (mainnet
+# configured but not armed, or an invalid PURP_LIGHTER_ENVIRONMENT value). It is a
+# constant label only — never a secret, an env value, or a venue URL.
+ENVIRONMENT_BINDING_UNARMED = "LIGHTER_ENVIRONMENT_BINDING_UNARMED"
+
+
+def _configured_environment() -> str:
+    """The environment this signer instance is bound to (default ``testnet``).
+
+    Only ``testnet`` / ``mainnet`` are valid; anything else fails closed to an
+    ``unbound`` sentinel that matches no request and resolves no live profile.
+    """
+    raw = os.environ.get("PURP_LIGHTER_ENVIRONMENT", "testnet").strip().lower()
+    return raw if raw in _VALID_ENVIRONMENTS else "unbound"
+
+
+def _mainnet_armed() -> bool:
+    """Explicit mainnet arming flag (same truthy parsing as _submission_enabled)."""
+    return _env_bool("PURP_LIGHTER_MAINNET_ENABLED")
+
+
+def _environment_bound_and_armed() -> bool:
+    """True only when the binding is usable: ``testnet``, or ``mainnet`` AND armed.
+
+    An invalid binding, or ``mainnet`` without the arming flag, is NOT usable — the
+    signer must refuse every order request rather than fall back to a live venue.
+    """
+    env = _configured_environment()
+    if env == "testnet":
+        return True
+    if env == "mainnet":
+        return _mainnet_armed()
+    return False
+
+
 def _venue_facts_verified() -> bool:
     return _env_bool("PURP_LIGHTER_VENUE_FACTS_VERIFIED")
 
@@ -122,6 +171,72 @@ def _api_private_key() -> str:
     NEVER returned in a response, logged, or embedded in an exception message.
     """
     return os.environ.get("LIGHTER_API_PRIVATE_KEY", "").strip()
+
+
+def _custody_signing_key_present(account_index: int, api_key_index: int) -> bool:
+    """True when a durable custody record for this slot is present AND readable.
+
+    Best-effort + fail-safe (never raises, never decrypts): durable custody
+    disabled, an unconfigured/missing volume, a wrong KEK, or a corrupt/absent
+    record all yield ``False`` so the caller fails closed. Reads ONLY public
+    material (``load_public``) — the private key is never materialized here.
+    """
+    if not custody.durable_custody_enabled():
+        return False
+    try:
+        store = custody.build_key_store()
+        slot = custody.Slot(account_index=account_index, api_key_index=api_key_index)
+        return store.load_public(slot) is not None
+    except custody.CustodyError:
+        return False
+
+
+def _signing_key_available(account_index: int, api_key_index: int) -> bool:
+    """Whether a signing key can be resolved for a slot WITHOUT materializing it.
+
+    Precedence mirrors :func:`_resolve_signing_key`: the env key wins, else a
+    durable custody record for the slot. Used by the fail-closed gate + readiness;
+    the secret itself is only ever read transiently inside :func:`_submit_via_sdk`.
+    """
+    if _api_private_key():
+        return True
+    return _custody_signing_key_present(account_index, api_key_index)
+
+
+def _resolve_signing_key(resolved: "_ResolvedOrder") -> str:
+    """Resolve the Lighter API private key for a CLEARED order, fail-closed.
+
+    Precedence:
+      1. env ``LIGHTER_API_PRIVATE_KEY`` when non-empty (existing behaviour);
+      2. else, when durable custody is enabled, the envelope-decrypted key for the
+         RESOLVED slot (``account_index`` / ``api_key_index`` — already fenced);
+      3. else fail closed (503 "no api key configured").
+
+    Any custody failure (missing volume, wrong KEK, corruption, missing/mismatched
+    slot) fails closed with a sanitized 503 — NEVER a plaintext-key path or any key
+    material. The returned key is transient: the caller passes it straight to the
+    SDK constructor and drops it. NEVER logged, returned, or embedded in an error.
+    """
+    env_key = _api_private_key()
+    if env_key:
+        return env_key
+    if custody.durable_custody_enabled():
+        try:
+            store = custody.build_key_store()
+            slot = custody.Slot(
+                account_index=resolved.account_index,
+                api_key_index=resolved.api_key_index,
+            )
+            secret = store.load_secret(slot)
+        except custody.CustodyError as exc:
+            # Sanitized reason only; the CustodyError message is itself sanitized
+            # and is never serialized into the HTTP response body by FastAPI.
+            raise HTTPException(
+                status_code=503, detail="signing key unavailable"
+            ) from exc
+        if secret:
+            return secret
+    raise HTTPException(status_code=503, detail="no api key configured")
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +252,20 @@ class _Fence:
     account_index: int | None
     api_key_index: int | None
     market_index: int | None
+
+
+def _api_key_configured(fence: "_Fence") -> bool:
+    """Readiness boolean: is a signing key present? (env key, or a durable custody
+    key for the CONFIGURED slot). Never exposes any key material — a boolean only.
+
+    When the fence does not pin both account + api-key indices we cannot name a
+    single custody slot, so we keep the prior behaviour (the env-key boolean).
+    """
+    if _api_private_key():
+        return True
+    if fence.account_index is None or fence.api_key_index is None:
+        return False
+    return _custody_signing_key_present(fence.account_index, fence.api_key_index)
 
 
 def _fence() -> _Fence:
@@ -329,22 +458,64 @@ def _sdk_distribution() -> tuple[str | None, str | None]:
         return (None, None)
 
 
-@functools.lru_cache(maxsize=1)
-def _environment_profile() -> tuple[str | None, int | None]:
-    """The pinned endpoint profile + signing-domain chain id, or ``(None, None)``.
+@functools.lru_cache(maxsize=4)
+def _endpoint_binding(environment: str) -> tuple[str | None, int | None, str | None]:
+    """SINGLE source of truth for the endpoint profile bound to ``environment``.
 
-    Reports ``robinhood_testnet`` / ``300`` only when the official profile imports
-    and carries a truthy ``api_url`` — the SAME signing constant used in
-    ``_submit_via_sdk``. Any import/attribute failure fails closed to nulls.
+    Returns ``(profile_name, signing_domain_chain_id, api_url)`` — the SAME constants
+    used by BOTH the readiness probe and ``_submit_via_sdk`` (no duplicated chain-id
+    literals). ``testnet`` -> ``("robinhood_testnet", 300)``; ``mainnet`` ->
+    ``("robinhood_mainnet", 466324)``. Any invalid environment, or any
+    import/attribute failure, fails closed to ``(None, None, None)``.
+
+    Cached by the ``environment`` argument (not by live env-var reads), so a test
+    that varies ``PURP_LIGHTER_ENVIRONMENT`` selects a distinct cache entry; call
+    ``_endpoint_binding.cache_clear()`` when stubbing the SDK profile module.
     """
     try:
-        from lighter.endpoint_profiles import ROBINHOOD_TESTNET
+        if environment == "testnet":
+            from lighter.endpoint_profiles import ROBINHOOD_TESTNET as profile
 
-        if getattr(ROBINHOOD_TESTNET, "api_url", None):
-            return ("robinhood_testnet", 300)
-        return (None, None)
+            name, chain_id = "robinhood_testnet", 300
+        elif environment == "mainnet":
+            # The official SDK (verified against lighter-sdk 1.1.x) exports the
+            # Robinhood MAINNET profile as ``ROBINHOOD`` (name="robinhood",
+            # chain_id=466324). Prefer an explicit ``ROBINHOOD_MAINNET`` if a
+            # future SDK adds one; fall back to ``ROBINHOOD``. The pinned
+            # signing-domain chain id below is verified against the profile
+            # either way, so a wrong/renamed profile still fails closed.
+            try:
+                from lighter.endpoint_profiles import ROBINHOOD_MAINNET as profile
+            except ImportError:
+                from lighter.endpoint_profiles import ROBINHOOD as profile
+
+            name, chain_id = "robinhood_mainnet", 466324
+        else:
+            return (None, None, None)
+        api_url = getattr(profile, "api_url", None)
+        if not api_url:
+            return (None, None, None)
+        # Defense in depth: the SDK profile's own signing-domain chain id must
+        # equal the verified constant for this binding; a mismatched/renamed
+        # profile fails closed rather than signing on an unexpected domain.
+        profile_chain_id = getattr(profile, "chain_id", None)
+        if profile_chain_id is not None and int(profile_chain_id) != chain_id:
+            return (None, None, None)
+        return (name, chain_id, api_url)
     except Exception:
-        return (None, None)
+        return (None, None, None)
+
+
+def _environment_profile() -> tuple[str | None, int | None]:
+    """The bound endpoint profile + signing-domain chain id, or ``(None, None)``.
+
+    Reflects ``PURP_LIGHTER_ENVIRONMENT`` truthfully (``robinhood_testnet`` / ``300``
+    or ``robinhood_mainnet`` / ``466324``) when the matching official profile imports
+    and carries a truthy ``api_url`` — the SAME signing constants ``_submit_via_sdk``
+    passes to the SDK. Any invalid binding or import/attribute failure -> nulls.
+    """
+    name, chain_id, _api_url = _endpoint_binding(_configured_environment())
+    return (name, chain_id)
 
 
 @app.get("/readiness")
@@ -357,7 +528,17 @@ def readiness() -> dict[str, Any]:
     """
     submission_enabled = _submission_enabled()
     venue_facts_verified = _venue_facts_verified()
-    ready = venue_facts_verified and submission_enabled
+    # The environment binding must be usable (testnet, or armed mainnet) before the
+    # signer can ever be ready — an unarmed mainnet / invalid binding is NOT ready.
+    environment_armed = _environment_bound_and_armed()
+    ready = venue_facts_verified and submission_enabled and environment_armed
+    if ready:
+        reason = None
+    elif not environment_armed:
+        # Sanitized label only — never the env value or a venue URL.
+        reason = ENVIRONMENT_BINDING_UNARMED
+    else:
+        reason = VENUE_FACTS_UNVERIFIED
 
     fence = _fence()
     sdk_distribution, sdk_version = _sdk_distribution()
@@ -391,11 +572,14 @@ def readiness() -> dict[str, Any]:
         "schema_version": 2,
         "service": SERVICE_ID,
         "ready": ready,
-        "reason": None if ready else VENUE_FACTS_UNVERIFIED,
+        "reason": reason,
         "submission_enabled": submission_enabled,
         "venue_facts_verified": venue_facts_verified,
-        # Booleans only — the key/token themselves are NEVER exposed.
-        "api_key_configured": bool(_api_private_key()),
+        # Booleans only — the key/token themselves are NEVER exposed. Reflects the
+        # env key OR a durable custody key for the CONFIGURED slot; when the fence
+        # leaves the slot unset we cannot name a custody slot, so this keeps the
+        # prior env-key behaviour rather than guessing.
+        "api_key_configured": _api_key_configured(fence),
         "account_index_configured": fence.account_index is not None,
         "api_key_index_configured": fence.api_key_index is not None,
         "sdk_distribution": sdk_distribution,
@@ -414,8 +598,60 @@ def readiness() -> dict[str, Any]:
     }
 
 
-# In-memory idempotency/replay guard (a persistent store is injected in production).
+# Idempotency/replay guard. Durable on the signer-only volume when custody is
+# enabled (survives a restart / a second replica); otherwise the in-memory set
+# below (a testnet signer without a volume still gets per-process protection).
 _SEEN_KEYS: set[str] = set()
+
+# Cached durable guard, rebuilt when the custody dir env changes (tests point it
+# at fresh tmp volumes). ``None`` means no durable volume -> in-memory fallback.
+_REPLAY_GUARD: "custody.DurableReplayGuard | None" = None
+_REPLAY_GUARD_DIR: str | None = None
+
+
+def _durable_replay_guard() -> "custody.DurableReplayGuard | None":
+    """The durable replay guard on the custody volume, or ``None`` when durable
+    custody is not enabled / the volume is absent (caller falls back to memory).
+
+    Rebuilt if ``PURP_SIGNER_CUSTODY_DIR`` changes. Any construction failure
+    degrades to ``None`` (in-memory) rather than dropping replay protection.
+    """
+    global _REPLAY_GUARD, _REPLAY_GUARD_DIR
+    if not custody.durable_custody_enabled():
+        return None
+    base = os.environ.get(custody.ENV_CUSTODY_DIR, "").strip()
+    if not base or not Path(base).is_dir():
+        return None
+    if _REPLAY_GUARD is None or _REPLAY_GUARD_DIR != base:
+        try:
+            _REPLAY_GUARD = custody.build_replay_guard()
+            _REPLAY_GUARD_DIR = base
+        except custody.CustodyError:
+            _REPLAY_GUARD = None
+            _REPLAY_GUARD_DIR = None
+            return None
+    return _REPLAY_GUARD
+
+
+def _reserve_idempotency_key(key: str) -> bool:
+    """Reserve an idempotency key exactly once.
+
+    Returns ``True`` on the FIRST reservation (proceed) and ``False`` on a replay
+    (caller -> 409). Uses the durable volume-backed guard when available; otherwise
+    the in-memory set. A durable-store hiccup degrades to the in-memory guard rather
+    than dropping replay protection for this process.
+    """
+    guard = _durable_replay_guard()
+    if guard is not None:
+        try:
+            return guard.check_and_reserve(key)
+        except Exception:
+            # Fall through to the in-memory guard on any unexpected durable error.
+            pass
+    if key in _SEEN_KEYS:
+        return False
+    _SEEN_KEYS.add(key)
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,7 +673,10 @@ def sign_order_logic(req: "OrderRequest", now_ms: int) -> _ResolvedOrder:
     Gate ordering is load-bearing (every gate runs BEFORE the SDK is touched):
 
       1. operation allowlist   -> 403 (deny withdraw/transfer/generic-sign/etc.)
-      2. environment binding    -> 403 (testnet only; mainnet never reaches submit)
+      2. environment binding    -> 503 (binding unusable: unarmed mainnet / invalid)
+                                    then 403 (request env must equal the signer's
+                                    bound env; a request for any other venue never
+                                    reaches submit)
       3. request expiry          -> 400 (short-lived requests only)
       4. fencing token present   -> 400
       5. index fencing           -> 403 (account/api-key/market must match the
@@ -454,9 +693,18 @@ def sign_order_logic(req: "OrderRequest", now_ms: int) -> _ResolvedOrder:
         assert_allowed_operation(req.operation)
     except SignerBoundaryError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    # (2) environment binding (testnet-only)
-    if req.environment != "testnet":
-        raise HTTPException(status_code=403, detail="environment must be testnet")
+    # (2) environment binding: this signer instance is bound to EXACTLY ONE
+    # environment. If that binding is not usable (mainnet configured but not armed,
+    # or an invalid PURP_LIGHTER_ENVIRONMENT), refuse EVERY request (503) — never a
+    # silent fallback to another venue's endpoints. Otherwise the request's declared
+    # environment must exactly equal the signer's bound environment, else 403.
+    bound_environment = _configured_environment()
+    if not _environment_bound_and_armed():
+        raise HTTPException(status_code=503, detail=ENVIRONMENT_BINDING_UNARMED)
+    if req.environment != bound_environment:
+        raise HTTPException(
+            status_code=403, detail=f"environment must be {bound_environment}"
+        )
     # (3) short request expiry
     if req.expires_at_ms <= 0 or now_ms > req.expires_at_ms:
         raise HTTPException(status_code=400, detail="request expired or missing expiry")
@@ -471,15 +719,18 @@ def sign_order_logic(req: "OrderRequest", now_ms: int) -> _ResolvedOrder:
         raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
     if fence.market_index is not None and req.market_id != fence.market_index:
         raise HTTPException(status_code=403, detail="market_index outside signer fence")
-    # (6) idempotency / replay
-    if req.idempotency_key in _SEEN_KEYS:
+    # (6) idempotency / replay — durable on the signer volume when custody is
+    # enabled (survives a restart / a second replica), else in-memory. Reserved
+    # HERE, before the arming/key gates, so a retry never double-submits.
+    if not _reserve_idempotency_key(req.idempotency_key):
         raise HTTPException(status_code=409, detail="replayed idempotency_key")
-    _SEEN_KEYS.add(req.idempotency_key)
     # (7) fail closed until venue facts verified + submission explicitly enabled.
     if not (_venue_facts_verified() and _submission_enabled()):
         raise HTTPException(status_code=503, detail=VENUE_FACTS_UNVERIFIED)
-    # (8) fail closed until the API private key is provisioned into THIS service.
-    if not _api_private_key():
+    # (8) fail closed until a signing key is available for THIS slot — the env key,
+    # or a durable custody record. The secret itself is materialized transiently in
+    # _submit_via_sdk; here we only assert availability (never read the private key).
+    if not _signing_key_available(req.lighter_account_index, req.api_key_index):
         raise HTTPException(status_code=503, detail="no api key configured")
     # Cleared: hand the public coordinates to the SDK adapter.
     return _ResolvedOrder(
@@ -543,17 +794,28 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
     carries ONLY public transaction data (a tx hash + status), never a key,
     signature-secret, or a synthesized venue order index.
     """
-    # Lazy import so no fail-closed path ever depends on the SDK being importable.
-    from lighter.endpoint_profiles import ROBINHOOD_TESTNET
-    from lighter.signer_client import SignerClient
+    # Resolve the signing key FIRST (env key wins; else durable custody for the
+    # resolved slot), fail-closed BEFORE the SDK is even imported. Held only
+    # transiently and passed straight to the SDK constructor below.
+    api_key = _resolve_signing_key(resolved)  # never stored / returned / logged
 
-    api_key = _api_private_key()  # transient; never stored / returned / logged
+    # Endpoint profile + signing-domain chain id from the SINGLE source of truth the
+    # readiness probe also uses (no duplicated chain-id literals). Only a fully
+    # cleared request reaches here, but defend in depth: an unresolved binding fails
+    # closed (503) rather than signing against an unknown venue/chain.
+    _profile_name, chain_id, api_url = _endpoint_binding(_configured_environment())
+    if not api_url or chain_id is None:
+        raise HTTPException(status_code=503, detail="environment profile unavailable")
+
     try:
+        # Lazy import so no fail-closed path ever depends on the SDK being importable.
+        from lighter.signer_client import SignerClient
+
         client = SignerClient(
-            url=ROBINHOOD_TESTNET.api_url,
+            url=api_url,
             account_index=resolved.account_index,
             api_private_keys={resolved.api_key_index: api_key},
-            chain_id=300,
+            chain_id=chain_id,
         )
     finally:
         api_key = ""  # drop the reference promptly

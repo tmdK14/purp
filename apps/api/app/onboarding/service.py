@@ -41,6 +41,7 @@ from app.signer.lighter_registration import (
     RegistrationResult,
     RegistrationState,
     UnavailableKeygen,
+    mainnet_registration_unmet_reasons,
 )
 from app.signer.lighter_registration_adapters import (
     HttpRegistrationReadAdapter,
@@ -49,6 +50,7 @@ from app.signer.lighter_registration_adapters import (
 )
 from app.signer.registration_http_backends import (
     DisabledRegistrationSubmitBackend,
+    LighterRegistrationSubmitBackend,
     SignerKeygenHttpBackend,
 )
 from app.trading.models.execution import VenueOrder
@@ -78,6 +80,29 @@ TESTNET_SIGNING_CHAIN_ID = 300
 ROBINHOOD_L1_TESTNET_CHAIN_ID = 46630
 #: Official Lighter Robinhood-testnet API base (verified reachable; profile-pinned).
 LIGHTER_TESTNET_API_BASE = "https://api.rh-testnet.lighter.xyz"
+MAINNET = "mainnet"
+#: Robinhood-Chain Lighter MAINNET signing-domain chain id (Plan 7 verified facts).
+MAINNET_SIGNING_CHAIN_ID = 466324
+#: Robinhood-Chain L1 chain id the owner-wallet tx is pinned to (mainnet).
+ROBINHOOD_L1_MAINNET_CHAIN_ID = 4663
+#: Official Lighter Robinhood-mainnet API base (profile-pinned).
+LIGHTER_MAINNET_API_BASE = "https://api.rh.lighter.xyz"
+#: Per-environment verified chain facts: (signing_chain_id, l1_chain_id, api_base,
+#: network_label). Never widened; an unknown environment resolves to nothing.
+_ENVIRONMENT_CHAIN_FACTS: dict[str, tuple[int, int, str, str]] = {
+    TESTNET: (
+        TESTNET_SIGNING_CHAIN_ID,
+        ROBINHOOD_L1_TESTNET_CHAIN_ID,
+        LIGHTER_TESTNET_API_BASE,
+        "lighter-robinhood-testnet",
+    ),
+    MAINNET: (
+        MAINNET_SIGNING_CHAIN_ID,
+        ROBINHOOD_L1_MAINNET_CHAIN_ID,
+        LIGHTER_MAINNET_API_BASE,
+        "lighter-robinhood-mainnet",
+    ),
+}
 #: Read-api-key index used by ``read_api_key`` reads (2 == account-scoped reads).
 _READ_API_KEY_INDEX = 2
 #: The single liquid testnet market the default mandate allowlists.
@@ -266,16 +291,54 @@ def _require_confirm_phrase(environment: str, confirm_phrase: object) -> None:
         )
 
 
-def _assert_testnet(environment: str) -> None:
-    if environment != TESTNET:
+def _environment_chain_facts(environment: str) -> tuple[int, int, str, str]:
+    """Return ``(signing_chain_id, l1_chain_id, api_base, network_label)``.
+
+    Verified per-environment constants. Raises :class:`OnboardingError` for any
+    environment outside the known set, so an unknown label can never resolve to
+    a chain.
+    """
+    facts = _ENVIRONMENT_CHAIN_FACTS.get(environment)
+    if facts is None:
         raise OnboardingError(
-            f"onboarding is testnet-only; refused environment {environment!r} "
-            "(mainnet is blocked)"
+            f"onboarding refused unknown environment {environment!r} "
+            "(expected 'testnet' or 'mainnet')"
         )
-    # Cross-check the pinned signing-domain chain id so a testnet label can never
-    # resolve to an unexpected chain.
-    if endpoint_profile(environment).chain_id != TESTNET_SIGNING_CHAIN_ID:
-        raise OnboardingError("refusing non-testnet signing-domain chain id")
+    return facts
+
+
+def _assert_environment_allowed(environment: str) -> None:
+    """Refuse unless onboarding may run for ``environment`` on this deployment.
+
+    * ``testnet`` — permitted as before, with the pinned signing-domain chain id
+      cross-checked so a testnet label can never resolve to an unexpected chain.
+    * ``mainnet`` — permitted ONLY when every arming condition in
+      :func:`mainnet_registration_unmet_reasons` is met (production deployment,
+      mainnet venue binding, ``PURP_MAINNET_REGISTRATION_ENABLED``, verified
+      signing chain). A default/staging deployment is NOT armed, so mainnet is
+      refused exactly as it was before this became parameterized.
+    * anything else — refused outright.
+
+    Reasons carry only environment names, chain ids, and boolean arming state.
+    """
+    signing_chain_id, _l1, _api, _label = _environment_chain_facts(environment)
+    if environment == MAINNET:
+        reasons = mainnet_registration_unmet_reasons(settings)
+        if reasons:
+            raise OnboardingError(
+                "mainnet onboarding is not armed: " + "; ".join(reasons)
+            )
+    if endpoint_profile(environment).chain_id != signing_chain_id:
+        raise OnboardingError(
+            f"refusing unexpected {environment} signing-domain chain id "
+            f"{endpoint_profile(environment).chain_id} (expected {signing_chain_id})"
+        )
+
+
+#: Deprecated alias retained so existing importers/callers keep working. The
+#: environment decision is no longer testnet-only — it is the armed-environment
+#: guard above (an unarmed deployment still refuses mainnet).
+_assert_testnet = _assert_environment_allowed
 
 
 def _now() -> datetime:
@@ -926,7 +989,7 @@ def build_registration_service(
     otherwise a fail-closed keygen is used so construction never requires a
     live signer.
     """
-    _assert_testnet(environment)
+    _assert_environment_allowed(environment)
     # Fail closed (AWAITING_LIGHTER_ACCOUNT) — durable API-key generation must not
     # run for a server wallet with no Lighter account.
     _assert_account_present_app_controlled(session, environment)
@@ -934,16 +997,94 @@ def build_registration_service(
         reads = _build_reads(environment)
     if keygen is None:
         keygen = _build_keygen(account_index=account_index, api_key_index=api_key_index)
+    # Owner-signing + venue submission are REAL only for an armed mainnet
+    # deployment (``_assert_environment_allowed`` has already proven the arming
+    # conditions above). Every other environment keeps the fail-closed ports, so
+    # testnet/staging behaviour is unchanged and nothing can be transmitted.
+    live_registration = environment == MAINNET
     if owner_signer is None:
-        owner_signer = FailClosedOwnerSigner()
+        owner_signer = (
+            _build_owner_signer(
+                account_index=account_index, api_key_index=api_key_index
+            )
+            if live_registration
+            else FailClosedOwnerSigner()
+        )
     if submitter is None:
-        submitter = SignerSubmitAdapter(backend=DisabledRegistrationSubmitBackend())
+        submitter = SignerSubmitAdapter(
+            backend=(
+                _build_submit_backend(environment)
+                if live_registration
+                else DisabledRegistrationSubmitBackend()
+            )
+        )
     return LighterRegistrationService(
         reads=reads,
         keygen=keygen,
         owner_signer=owner_signer,
         submitter=submitter,
     )
+
+
+def _build_submit_backend(environment: str) -> Any:
+    """Real venue-submission backend for an ARMED environment.
+
+    A short-lived ``httpx.Client`` is created per request by the factory so this
+    sync service holds no long-lived connection. Only reached for an armed
+    mainnet deployment (the caller has already run the environment guard).
+    """
+    import httpx  # local: keeps import cost off module load
+
+    return LighterRegistrationSubmitBackend(
+        environment=environment,
+        client_factory=lambda: httpx.Client(timeout=10.0),
+    )
+
+
+def _build_owner_signer(*, account_index: int, api_key_index: int) -> Any:
+    """Real Privy owner-signing port, or a fail-closed one when unconfigured.
+
+    Owner-signs the ChangePubKey with the PRODUCTION Privy server wallet. The
+    wallet private key is never exported: only the EIP-191 digest is signed
+    remotely (``sign_hash``) and only the serialized owner-signed tx crosses back.
+
+    Fails closed to :class:`FailClosedOwnerSigner` whenever the Privy client or
+    the owner-wallet identity is unavailable, so a missing credential yields a
+    typed ``OWNER_SIGNING_UNAVAILABLE`` rather than an unsigned//partial attempt.
+
+    The venue nonce is resolved live and bound at construction; a resolution
+    failure fails closed (never silently signs with a guessed nonce).
+    """
+    from app.signer.lighter_registration_adapters import (
+        PrivyChangePubKeyOwnerWallet,
+        PrivyOwnerSigningAdapter,
+    )
+    from app.signer.privy.client import client_from_env
+    from app.signer.privy.config import load_privy_owner_wallet_config
+
+    wallet_config = load_privy_owner_wallet_config()
+    if wallet_config is None:
+        return FailClosedOwnerSigner()
+    privy_client = client_from_env()
+    try:
+        if not privy_client.is_available():
+            return FailClosedOwnerSigner()
+    except Exception:  # noqa: BLE001 - a broken client is treated as unavailable
+        return FailClosedOwnerSigner()
+
+    # Live venue nonce for this (account, api-key) slot. Fail closed on error.
+    nonce = _build_submit_backend(MAINNET).resolve_next_nonce(
+        account_index=account_index, api_key_index=api_key_index
+    )
+    owner_wallet = PrivyChangePubKeyOwnerWallet(
+        privy_client=privy_client,
+        wallet_id=wallet_config.wallet_id,
+        owner_address=wallet_config.public_address,
+        account_index=account_index,
+        api_key_index=api_key_index,
+        nonce=nonce,
+    )
+    return PrivyOwnerSigningAdapter(owner_wallet=owner_wallet)
 
 
 def _build_keygen(*, account_index: int, api_key_index: int) -> Any:
@@ -978,14 +1119,19 @@ def _registration_command_hash(
     l1_chain_id}``. It contains no secret/address, only the intent, so a
     submission can prove it matches the prepared command.
     """
+    signing_chain_id, l1_chain_id, _api_base, _label = _environment_chain_facts(
+        environment
+    )
     payload = {
         "action": _REGISTRATION_ACTION,
         "environment": environment,
         "account_index": account_index,
         "api_key_index": api_key_index,
-        "chain_id": TESTNET_SIGNING_CHAIN_ID,
+        # Per-environment verified chain ids (testnet values are unchanged, so a
+        # previously prepared testnet hash still matches).
+        "chain_id": signing_chain_id,
         "destination": _REGISTRATION_DESTINATION,
-        "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
+        "l1_chain_id": l1_chain_id,
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -1027,13 +1173,16 @@ def prepare_registration(
         wallet_config=load_privy_owner_wallet_config(),
     )
     expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
+    signing_chain_id, l1_chain_id, api_base, network_label = _environment_chain_facts(
+        environment
+    )
     return {
-        "network": "lighter-robinhood-testnet",
+        "network": network_label,
         "environment": environment,
-        "api_endpoint": LIGHTER_TESTNET_API_BASE,
-        "chain_id": TESTNET_SIGNING_CHAIN_ID,
-        "signing_domain": TESTNET_SIGNING_CHAIN_ID,
-        "l1_chain_id": ROBINHOOD_L1_TESTNET_CHAIN_ID,
+        "api_endpoint": api_base,
+        "chain_id": signing_chain_id,
+        "signing_domain": signing_chain_id,
+        "l1_chain_id": l1_chain_id,
         "action": _REGISTRATION_ACTION,
         "destination": _REGISTRATION_DESTINATION,
         "owner_address_masked": mask_address(wallet.wallet_address)
@@ -1154,9 +1303,46 @@ def submit_registration(
                 "reconciled"
             )
 
+    # A missing venue account index must NEVER be coerced to 0: signing a
+    # ChangePubKey against account 0 would target someone else's account. Fail
+    # closed and make the operator provision the live agent first.
+    if registration_service is None and venue_account_index is None:
+        raise OnboardingError(
+            "venue account index is unresolved for this agent/environment; "
+            "provision the live agent before registering an api key"
+        )
+
+    # Durable in-flight marker written and COMMITTED BEFORE the irreversible
+    # venue submission. A crash/timeout between sendTx and the terminal record
+    # would otherwise leave the venue with an applied ChangePubKey and no dedup
+    # row, so a retry could submit a SECOND ChangePubKey and orphan the key
+    # slot. With the marker, any retry under this key short-circuits above and a
+    # different key is blocked by the pending guard.
+    _assert_no_pending_submission(session, agent_id, environment, api_key_index)
+    record_audit_event(
+        session,
+        actor_id=_ACTOR_ID,
+        actor_type="operator",
+        action="onboarding.registration.submit",
+        resource_type="lighter_api_key_binding",
+        resource_id=agent_id,
+        after={
+            "agent_id": agent_id,
+            "environment": environment,
+            "api_key_index": api_key_index,
+            "account_index": venue_account_index,
+            "owner_address_masked": mask_address(owner_address),
+            "state": _SUBMISSION_IN_FLIGHT,
+            "submission_enabled": False,
+        },
+        outcome="pending",
+        metadata_json=json.dumps({"submission_ref": idempotency_key}),
+    )
+    session.commit()
+
     service = registration_service or build_registration_service(
         session,
-        account_index=venue_account_index or 0,
+        account_index=venue_account_index,
         api_key_index=api_key_index,
         environment=environment,
     )
@@ -1208,6 +1394,56 @@ def submit_registration(
     }
 
 
+#: Marker state for a registration submission that has been started but whose
+#: outcome is not yet recorded. Written + committed BEFORE the venue submission.
+_SUBMISSION_IN_FLIGHT = "SUBMISSION_IN_FLIGHT"
+
+
+def _assert_no_pending_submission(
+    session: Session, agent_id: int, environment: str, api_key_index: int
+) -> None:
+    """Refuse a new submission while an earlier one for this slot is unresolved.
+
+    An in-flight marker means a prior ``submit`` reached (or may have reached)
+    the venue without recording a terminal outcome — its ChangePubKey may have
+    landed. Submitting again could register a SECOND key and orphan the slot, so
+    the operator must reconcile the venue state first.
+    """
+    events = session.exec(
+        select(AuditEvent).where(
+            AuditEvent.action == "onboarding.registration.submit"
+        )
+    ).all()
+
+    def _ref(event: Any) -> Optional[str]:
+        try:
+            return json.loads(event.metadata_json or "{}").get("submission_ref")
+        except (TypeError, ValueError):
+            return None
+
+    # Refs that already carry a TERMINAL outcome are resolved; audit rows are
+    # immutable, so resolution is derived rather than by mutating the marker.
+    resolved_refs = {
+        _ref(e)
+        for e in events
+        if str((e.after or {}).get("state")) != _SUBMISSION_IN_FLIGHT
+    }
+    for event in events:
+        after = event.after or {}
+        if (
+            str(after.get("state")) == _SUBMISSION_IN_FLIGHT
+            and _ref(event) not in resolved_refs
+            and after.get("agent_id") == agent_id
+            and after.get("environment") == environment
+            and after.get("api_key_index") == api_key_index
+        ):
+            raise OnboardingError(
+                "a prior registration submission for this slot is unresolved "
+                "(SUBMISSION_IN_FLIGHT); reconcile the venue state before "
+                "submitting again"
+            )
+
+
 def _find_prior_submission(session: Session, idempotency_key: str) -> Optional[str]:
     """Return the state of a prior submit recorded under ``idempotency_key``."""
     events = session.exec(
@@ -1215,6 +1451,7 @@ def _find_prior_submission(session: Session, idempotency_key: str) -> Optional[s
             AuditEvent.action == "onboarding.registration.submit"
         )
     ).all()
+    states: list[str] = []
     for event in events:
         try:
             metadata = json.loads(event.metadata_json or "{}")
@@ -1222,8 +1459,15 @@ def _find_prior_submission(session: Session, idempotency_key: str) -> Optional[s
             continue
         if metadata.get("submission_ref") == idempotency_key:
             after = event.after or {}
-            return str(after.get("state", "UNKNOWN"))
-    return None
+            states.append(str(after.get("state", "UNKNOWN")))
+    if not states:
+        return None
+    # Prefer a TERMINAL state over the pre-submit in-flight marker: a resolved
+    # submission reports its real outcome, not "in flight".
+    for state in states:
+        if state != _SUBMISSION_IN_FLIGHT:
+            return state
+    return states[0]
 
 
 # --------------------------------------------------------------------------- #

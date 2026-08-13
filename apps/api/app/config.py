@@ -242,6 +242,17 @@ class Settings(BaseSettings):
     mainnet_account_index: int = -1
     mainnet_api_key_index: int = -1
 
+    # Mainnet API-KEY REGISTRATION arming (owner-signed ChangePubKey). Deliberately
+    # SEPARATE from live_submission_enabled: registration must be possible BEFORE
+    # submission is enabled (submission requires the resolved api-key index that
+    # registration produces). Fail closed by default. The L1 RPC URL for the
+    # Robinhood Chain mainnet has no verified in-repo default and MUST be supplied
+    # by the operator; blank means the mainnet L1 chain config is unavailable and
+    # every owner-signing path refuses.
+    #   PURP_MAINNET_REGISTRATION_ENABLED / PURP_MAINNET_L1_RPC_URL
+    mainnet_registration_enabled: bool = False
+    mainnet_l1_rpc_url: str = ""
+
     # Production Privy application (separate from the staging app). Public app id
     # is safe; the app secret is a SecretStr. The authorization private key and
     # its key id, plus the server-wallet id/address, live in the signer/privy
@@ -900,6 +911,12 @@ _TESTNET_PHRASE_MARKERS = ("TESTNET", "STAGING")
 # The verified RH-Lighter mainnet signing-domain chain id (Plan 7 facts).
 _MAINNET_SIGNING_CHAIN_ID = 466324
 
+# Exact operator acknowledgement phrase required (in addition to
+# PURP_LIVE_SUBMISSION_ENABLED=true) before live mainnet order submission is
+# permitted. Deliberately explicit about the consequence; contains no
+# testnet/staging marker so it cannot trip the confirmation-phrase screen.
+_LIVE_SUBMISSION_CONFIRM_PHRASE = "ENABLE-REAL-MONEY-MAINNET-ORDERS"
+
 
 def validate_production_config(settings: "Settings") -> None:
     """Fail startup (Plan 7) if a PRODUCTION deployment is misconfigured.
@@ -927,8 +944,9 @@ def validate_production_config(settings: "Settings") -> None:
       the production Privy app id must be set (submission stays disabled; account
       / api-key indices may still be the ``-1`` unresolved sentinel and are
       reported UNKNOWN by production-readiness rather than blocking startup).
-    * **Submission disabled by default** — Phase 1 asserts submission is off; a
-      production deployment must not enable order submission implicitly.
+    * **Submission disabled by default** — enabling it requires the explicit
+      operator confirmation phrase AND resolved mainnet account/api-key indices;
+      a production deployment must not enable order submission implicitly.
     """
     is_production = settings.environment == "production"
     is_mainnet = settings.lighter_environment == "mainnet"
@@ -995,12 +1013,45 @@ def validate_production_config(settings: "Settings") -> None:
     if not settings.prod_privy_app_id:
         errors.append("PURP_PROD_PRIVY_APP_ID is required in production.")
 
-    # Submission disabled by default (Phase 1 invariant).
+    # Submission disabled by default. Enabling live mainnet submission is an
+    # explicit, multi-condition production approval (supersedes the Phase 1
+    # hard-off invariant): the operator must ALSO set the exact confirmation
+    # phrase AND have resolved real (non-sentinel) mainnet indices. Any missing
+    # condition fails startup -- submission is never enabled implicitly.
     if settings.live_submission_enabled:
-        errors.append(
-            "live_submission_enabled must be false in Phase 1; order submission "
-            "is enabled only behind a separate, explicit production approval."
-        )
+        confirm = os.environ.get("PURP_LIVE_SUBMISSION_CONFIRM", "")
+        if confirm != _LIVE_SUBMISSION_CONFIRM_PHRASE:
+            errors.append(
+                "live_submission_enabled requires PURP_LIVE_SUBMISSION_CONFIRM="
+                f"{_LIVE_SUBMISSION_CONFIRM_PHRASE!r} (explicit operator "
+                "acknowledgement that real mainnet orders will be placed)."
+            )
+        if settings.mainnet_account_index < 0:
+            errors.append(
+                "live_submission_enabled requires a resolved "
+                "PURP_MAINNET_ACCOUNT_INDEX (>= 0); the -1 sentinel means "
+                "account discovery has not completed."
+            )
+        if settings.mainnet_api_key_index < 0:
+            errors.append(
+                "live_submission_enabled requires a resolved "
+                "PURP_MAINNET_API_KEY_INDEX (>= 0); the -1 sentinel means "
+                "api-key slot discovery has not completed."
+            )
+
+    # Mainnet key registration arming: requires an operator-supplied L1 RPC URL
+    # (no verified in-repo default exists) that carries no testnet/staging marker.
+    if settings.mainnet_registration_enabled:
+        if not settings.mainnet_l1_rpc_url:
+            errors.append(
+                "mainnet_registration_enabled requires PURP_MAINNET_L1_RPC_URL "
+                "(the verified Robinhood Chain mainnet L1 RPC endpoint)."
+            )
+        elif _has_testnet_marker(settings.mainnet_l1_rpc_url):
+            errors.append(
+                "PURP_MAINNET_L1_RPC_URL contains a testnet/staging marker; "
+                "mainnet registration must use the mainnet L1 endpoint only."
+            )
 
     if errors:
         raise RuntimeError(

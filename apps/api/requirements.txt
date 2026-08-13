@@ -21,6 +21,14 @@ redis>=5.0,<6
 keyring>=25.0
 prometheus_client>=0.20
 
+# Official Lighter SDK. The API uses it ONLY to build/serialize the native
+# ChangePubKey registration message (the owner signature itself is produced
+# remotely by Privy, and ORDER signing happens exclusively inside the isolated
+# signer). Pinned to the SAME version as services/purp-lighter-signer so the
+# ChangePubKey known-answer test and the signing domain stay byte-identical
+# across both processes.
+lighter-sdk==1.1.2
+
 # Shared deterministic trading-core (canonical contracts, risk rules,
 # mandate/effective-limit, precision) used identically by API and signer.
 -e ../../packages/purp_trading_core

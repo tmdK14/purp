@@ -1,4 +1,4 @@
-"""Official Lighter API-key REGISTRATION orchestration (Plan 6A, testnet-only).
+"""Official Lighter API-key REGISTRATION orchestration (Plan 6A / Plan 7).
 
 This module wires the split-custody registration flow described in Plan 6:
 
@@ -9,7 +9,8 @@ This module wires the split-custody registration flow described in Plan 6:
      the signer and is never received, stored, logged, or persisted here.
   3. Build the ``SignChangePubKey`` (change-pub-key) registration payload binding the
      chosen ``api_key_index`` to the new public key, pinned to the venue signing-domain
-     ``chain_id`` (300 on the Robinhood testnet).
+     ``chain_id`` for the environment (testnet 300 / mainnet 466324, endpoint_profile
+     authoritative).
   4. Owner-sign the payload via the Privy owner-wallet port (SignChangePubKey needs the
      L1 key). The default owner-signer is fail-closed: without credentials the flow
      returns a typed ``OWNER_SIGNING_UNAVAILABLE`` state and NEVER submits.
@@ -25,12 +26,19 @@ Rotation registers a NEW ``api_key_index`` for the same account and transitions 
 binding off ACTIVE. Revocation transitions a binding to REVOKED (owner-signed) and
 verifies the key's absence from ``apikeys``.
 
-Fail-closed and testnet-only: a non-testnet environment is refused
-(``ENVIRONMENT_BLOCKED``); missing credentials yield typed unavailable states, never a
-fake success. The service exposes NO withdrawal / transfer / generic-sign capability;
-the only operations it will ever declare for a registered key are create / cancel /
-close (see :data:`REGISTRATION_ALLOWED_OPERATIONS`). Transport is injected via ports;
-nothing is hardcoded and the environment is never read directly.
+Fail-closed and environment-gated. Testnet registration is permitted only when the
+deployment is bound to ``lighter_environment == 'testnet'`` and the signing-domain
+chain id resolves to 300. Mainnet registration is refused unless the deployment is
+FULLY armed — ``environment == 'production'`` AND ``lighter_environment == 'mainnet'``
+AND ``mainnet_registration_enabled`` AND the mainnet signing-domain chain id resolves
+to 466324. This arming is deliberately SEPARATE from ``live_submission_enabled`` (the
+order-execution switch), so a key can be registered before order submission is enabled.
+Any unmet condition yields ``ENVIRONMENT_BLOCKED`` with a sanitized reason (environment
+names + boolean arming state only). Missing credentials yield typed unavailable states,
+never a fake success. The service exposes NO withdrawal / transfer / generic-sign
+capability; the only operations it will ever declare for a registered key are create /
+cancel / close (see :data:`REGISTRATION_ALLOWED_OPERATIONS`). Transport is injected via
+ports; no chain id is hardcoded (endpoint_profile is authoritative).
 """
 from __future__ import annotations
 
@@ -38,7 +46,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Optional, Protocol, runtime_checkable
+from typing import Any, Optional, Protocol, runtime_checkable
 
 from sqlmodel import Session
 
@@ -49,10 +57,48 @@ from .lighter_boundary import DENIED_OPERATIONS, SignerBoundaryError
 
 logger = logging.getLogger(__name__)
 
-# Only the testnet environment is selectable for live registration in Plan 6A.
-_TESTNET = "testnet"
-# Verified Robinhood-testnet signing-domain chain id (endpoint_profile authoritative).
-_TESTNET_CHAIN_ID = 300
+# Verified signing-domain chain id per selectable environment (endpoint_profile is
+# authoritative; these literals PIN the verified facts so a profile drift fails
+# closed rather than silently changing which chain a key is registered on).
+#   testnet 300 / mainnet 466324
+_EXPECTED_SIGNING_CHAIN_ID = {"testnet": 300, "mainnet": 466324}
+
+
+def _resolve_settings(settings: Optional[Any]) -> Any:
+    """The injected settings, or the app config singleton (injectable for tests)."""
+    if settings is not None:
+        return settings
+    from app.config import settings as app_settings
+
+    return app_settings
+
+
+def mainnet_registration_unmet_reasons(settings: Any) -> list[str]:
+    """Return the list of UNMET mainnet-registration arming conditions (empty == armed).
+
+    Registration arming is deliberately SEPARATE from ``live_submission_enabled`` so a
+    key can be registered before order submission is enabled. Fail closed: any missing
+    or odd settings attribute counts as unmet. Reasons carry only environment names,
+    chain ids, and boolean arming state — never a credential.
+    """
+    reasons: list[str] = []
+    if getattr(settings, "environment", "") != "production":
+        reasons.append("deployment environment is not 'production'")
+    if getattr(settings, "lighter_environment", "") != "mainnet":
+        reasons.append("lighter_environment is not 'mainnet'")
+    if not bool(getattr(settings, "mainnet_registration_enabled", False)):
+        reasons.append("mainnet_registration_enabled is false")
+    try:
+        chain_id = endpoint_profile("mainnet").chain_id
+    except ValueError as exc:
+        reasons.append(str(exc))
+    else:
+        expected = _EXPECTED_SIGNING_CHAIN_ID["mainnet"]
+        if chain_id != expected:
+            reasons.append(
+                f"mainnet signing-domain chain id {chain_id} is not the verified {expected}"
+            )
+    return reasons
 
 # Venue AppErr code meaning "api key not (yet) registered for this slot".
 API_KEY_NOT_REGISTERED_CODE = 21109
@@ -274,6 +320,7 @@ class LighterRegistrationService:
         submitter: RegistrationSubmitPort,
         signer_service_id: str = "purp-lighter-signer",
         verify_attempts: int = 5,
+        settings: Optional[Any] = None,
     ) -> None:
         self._reads = reads
         self._keygen = keygen
@@ -281,27 +328,62 @@ class LighterRegistrationService:
         self._submit = submitter
         self._signer_service_id = signer_service_id
         self._verify_attempts = max(1, int(verify_attempts))
+        # Deployment settings gate the environment guard (testnet binding / mainnet
+        # arming). Default: the app config singleton; injectable for tests. The
+        # attribute name carries no private-material token so it passes the audit.
+        self._settings = _resolve_settings(settings)
         # Self-audit: the service must never hold an attribute that names private
         # key material. Any such field is a boundary violation and fails closed.
         _assert_public_only(self.__dict__, label="registration-service")
 
     # -- guards ------------------------------------------------------------- #
     def _guard_env(self, environment: str) -> Optional[RegistrationResult]:
-        if environment != _TESTNET:
-            return RegistrationResult(
-                RegistrationState.ENVIRONMENT_BLOCKED,
-                detail=f"registration is testnet-only; refused environment {environment!r}",
-            )
-        try:
-            profile = endpoint_profile(environment)
-        except ValueError as exc:
-            return RegistrationResult(RegistrationState.ENVIRONMENT_BLOCKED, detail=str(exc))
-        if profile.chain_id != _TESTNET_CHAIN_ID:
-            return RegistrationResult(
-                RegistrationState.ENVIRONMENT_BLOCKED,
-                detail=f"refusing non-testnet signing-domain chain id {profile.chain_id}",
-            )
-        return None
+        """Return a ``ENVIRONMENT_BLOCKED`` result if registration is refused, else None.
+
+        Testnet is permitted only when the deployment is bound to
+        ``lighter_environment == 'testnet'`` and the signing-domain chain id resolves
+        to 300. Mainnet is permitted ONLY when every arming condition in
+        :func:`mainnet_registration_unmet_reasons` is met. Any other environment string
+        is refused. Reasons carry only environment names, chain ids, and boolean arming
+        state.
+        """
+        if environment == "testnet":
+            reasons: list[str] = []
+            if getattr(self._settings, "lighter_environment", "") != "testnet":
+                reasons.append("deployment lighter_environment is not 'testnet'")
+            try:
+                profile = endpoint_profile(environment)
+            except ValueError as exc:
+                return RegistrationResult(
+                    RegistrationState.ENVIRONMENT_BLOCKED, detail=str(exc)
+                )
+            expected = _EXPECTED_SIGNING_CHAIN_ID["testnet"]
+            if profile.chain_id != expected:
+                reasons.append(
+                    f"testnet signing-domain chain id {profile.chain_id} is not the "
+                    f"verified {expected}"
+                )
+            if reasons:
+                return RegistrationResult(
+                    RegistrationState.ENVIRONMENT_BLOCKED,
+                    detail="registration refused for environment 'testnet': "
+                    + "; ".join(reasons),
+                )
+            return None
+        if environment == "mainnet":
+            reasons = mainnet_registration_unmet_reasons(self._settings)
+            if reasons:
+                return RegistrationResult(
+                    RegistrationState.ENVIRONMENT_BLOCKED,
+                    detail="registration refused for environment 'mainnet': "
+                    + "; ".join(reasons),
+                )
+            return None
+        return RegistrationResult(
+            RegistrationState.ENVIRONMENT_BLOCKED,
+            detail=f"registration refused unknown environment {environment!r} "
+            "(expected 'testnet' or 'mainnet')",
+        )
 
     # -- public API --------------------------------------------------------- #
     async def register(
@@ -518,7 +600,7 @@ class LighterRegistrationService:
         api_key_index: int,
         user_id: Optional[int],
     ) -> RegistrationResult:
-        profile = endpoint_profile(environment)  # chain_id pinned; testnet == 300
+        profile = endpoint_profile(environment)  # chain_id pinned per environment
 
         # 2) Generate the keypair inside the signer; only (public_key, fingerprint)
         #    cross the boundary. The private key never reaches this process.
@@ -708,6 +790,7 @@ def _utcnow() -> datetime:
 __all__ = [
     "API_KEY_NOT_REGISTERED_CODE",
     "REGISTRATION_ALLOWED_OPERATIONS",
+    "mainnet_registration_unmet_reasons",
     "assert_registration_operation",
     "RegistrationState",
     "RegistrationResult",

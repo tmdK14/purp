@@ -160,11 +160,31 @@ def test_default_settings_submission_disabled():
     assert settings.live_submission_enabled is False
 
 
-def test_validate_production_config_rejects_submission_enabled(monkeypatch):
+def _clear_confirm(monkeypatch) -> None:
     for key in list(__import__("os").environ):
         if "CONFIRM" in key.upper():
             monkeypatch.delenv(key, raising=False)
-    with pytest.raises(RuntimeError, match="live_submission_enabled must be false"):
+
+
+def test_validate_production_config_rejects_submission_enabled_without_arming(monkeypatch):
+    # Enabling submission without the confirm phrase + resolved indices fails closed.
+    _clear_confirm(monkeypatch)
+    with pytest.raises(RuntimeError, match="PURP_LIVE_SUBMISSION_CONFIRM"):
         validate_production_config(
             _valid_production_settings(live_submission_enabled=True)
         )
+
+
+def test_validate_production_config_accepts_submission_when_fully_armed(monkeypatch):
+    # Submission enables ONLY with the exact confirm phrase AND resolved indices.
+    _clear_confirm(monkeypatch)
+    monkeypatch.setenv(
+        "PURP_LIVE_SUBMISSION_CONFIRM", "ENABLE-REAL-MONEY-MAINNET-ORDERS"
+    )
+    validate_production_config(
+        _valid_production_settings(
+            live_submission_enabled=True,
+            mainnet_account_index=0,
+            mainnet_api_key_index=0,
+        )
+    )

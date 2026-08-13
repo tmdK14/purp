@@ -47,18 +47,61 @@ class PrivyConfig:
     __str__ = __repr__
 
 
-def load_privy_config() -> PrivyConfig | None:
+def _resolve_settings(settings):
+    """Return the injected settings or the app.config singleton (lazy import)."""
+    if settings is not None:
+        return settings
+    from app.config import settings as _settings  # lazy: avoid import cycle
+
+    return _settings
+
+
+def load_privy_config(*, settings=None) -> PrivyConfig | None:
     """Return a validated ``PrivyConfig`` or ``None`` (fail closed).
 
-    Required env: ``PRIVY_APP_ID``, ``PRIVY_APP_SECRET``,
-    ``PRIVY_AUTHORIZATION_PRIVATE_KEY``, ``PRIVY_AUTHORIZATION_KEY_ID``.
-    Optional: ``PRIVY_WEBHOOK_SECRET``.
+    In every environment EXCEPT production this reads the unprefixed backend
+    vars: ``PRIVY_APP_ID``, ``PRIVY_APP_SECRET``,
+    ``PRIVY_AUTHORIZATION_PRIVATE_KEY``, ``PRIVY_AUTHORIZATION_KEY_ID`` and the
+    optional ``PRIVY_WEBHOOK_SECRET``.
+
+    When ``settings.environment == "production"`` this reads ONLY the
+    production-scoped names and NEVER falls back to the unprefixed ones, so a
+    production deployment can never silently pick up a staging credential:
+    ``PURP_PROD_PRIVY_APP_ID`` (or ``settings.prod_privy_app_id`` when non-blank),
+    ``PURP_PROD_PRIVY_APP_SECRET`` (or ``settings.prod_privy_app_secret``),
+    ``PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY``,
+    ``PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID`` and the optional
+    ``PURP_PROD_PRIVY_WEBHOOK_SECRET``. A missing production var fails closed to
+    ``None`` — it is never backfilled from an unprefixed value.
+
+    ``settings`` is injectable for tests; it defaults to the ``app.config``
+    settings singleton so existing callers are unchanged.
     """
-    app_id = os.environ.get("PRIVY_APP_ID", "")
-    app_secret = os.environ.get("PRIVY_APP_SECRET", "")
-    auth_key = os.environ.get("PRIVY_AUTHORIZATION_PRIVATE_KEY", "")
-    auth_key_id = os.environ.get("PRIVY_AUTHORIZATION_KEY_ID", "")
-    webhook_secret = os.environ.get("PRIVY_WEBHOOK_SECRET") or None
+    resolved = _resolve_settings(settings)
+
+    if getattr(resolved, "environment", None) == "production":
+        # Identifiers may come from validated settings fields; secret-bearing
+        # values are read from os.environ (and settings SecretStr when set). No
+        # fallback to the unprefixed PRIVY_* names is permitted here.
+        settings_app_id = (getattr(resolved, "prod_privy_app_id", "") or "").strip()
+        app_id = settings_app_id or os.environ.get("PURP_PROD_PRIVY_APP_ID", "")
+
+        app_secret = ""
+        settings_secret = getattr(resolved, "prod_privy_app_secret", None)
+        if settings_secret is not None and hasattr(settings_secret, "get_secret_value"):
+            app_secret = settings_secret.get_secret_value() or ""
+        if not app_secret:
+            app_secret = os.environ.get("PURP_PROD_PRIVY_APP_SECRET", "")
+
+        auth_key = os.environ.get("PURP_PROD_PRIVY_AUTHORIZATION_PRIVATE_KEY", "")
+        auth_key_id = os.environ.get("PURP_PROD_PRIVY_AUTHORIZATION_KEY_ID", "")
+        webhook_secret = os.environ.get("PURP_PROD_PRIVY_WEBHOOK_SECRET") or None
+    else:
+        app_id = os.environ.get("PRIVY_APP_ID", "")
+        app_secret = os.environ.get("PRIVY_APP_SECRET", "")
+        auth_key = os.environ.get("PRIVY_AUTHORIZATION_PRIVATE_KEY", "")
+        auth_key_id = os.environ.get("PRIVY_AUTHORIZATION_KEY_ID", "")
+        webhook_secret = os.environ.get("PRIVY_WEBHOOK_SECRET") or None
 
     if not (app_id and app_secret and auth_key and auth_key_id):
         return None
@@ -120,16 +163,42 @@ def _looks_like_secret_material(value: str) -> bool:
     return False
 
 
-def load_privy_owner_wallet_config() -> Optional[PrivyOwnerWalletConfig]:
+def load_privy_owner_wallet_config(*, settings=None) -> Optional[PrivyOwnerWalletConfig]:
     """Load the owner server-wallet's PUBLIC identity from the environment.
 
-    Reads ``PRIVY_WALLET_ID`` and ``PRIVY_WALLET_ADDRESS``. Fails closed
-    (``None``) when either is blank. ``PRIVY_WALLET_ADDRESS`` must be an EVM
-    address (``0x`` + 40 hex); anything resembling private-key/seed/mnemonic
+    In every environment EXCEPT production this reads ``PRIVY_WALLET_ID`` and
+    ``PRIVY_WALLET_ADDRESS``.
+
+    When ``settings.environment == "production"`` it reads ONLY the
+    production-scoped identity and NEVER falls back to the unprefixed names:
+    the wallet id from ``settings.prod_privy_wallet_id`` (or
+    ``PURP_PROD_PRIVY_WALLET_ID`` when the setting is blank) and the address
+    from ``settings.prod_privy_wallet_address`` (or
+    ``PURP_PROD_PRIVY_WALLET_ADDRESS`` when the setting is blank). A missing
+    production value fails closed to ``None`` — never backfilled from an
+    unprefixed value.
+
+    Fails closed (``None``) when either value is blank. The address must be an
+    EVM address (``0x`` + 40 hex); anything resembling private-key/seed/mnemonic
     material is HARD-REJECTED (``None``) and never stored.
+
+    ``settings`` is injectable for tests; it defaults to the ``app.config``
+    settings singleton so existing callers are unchanged.
     """
-    wallet_id = (os.environ.get("PRIVY_WALLET_ID") or "").strip()
-    public_address = (os.environ.get("PRIVY_WALLET_ADDRESS") or "").strip()
+    resolved = _resolve_settings(settings)
+
+    if getattr(resolved, "environment", None) == "production":
+        wallet_id = (getattr(resolved, "prod_privy_wallet_id", "") or "").strip()
+        if not wallet_id:
+            wallet_id = (os.environ.get("PURP_PROD_PRIVY_WALLET_ID") or "").strip()
+        public_address = (getattr(resolved, "prod_privy_wallet_address", "") or "").strip()
+        if not public_address:
+            public_address = (
+                os.environ.get("PURP_PROD_PRIVY_WALLET_ADDRESS") or ""
+            ).strip()
+    else:
+        wallet_id = (os.environ.get("PRIVY_WALLET_ID") or "").strip()
+        public_address = (os.environ.get("PRIVY_WALLET_ADDRESS") or "").strip()
     if not wallet_id or not public_address:
         return None
     if _looks_like_secret_material(public_address):

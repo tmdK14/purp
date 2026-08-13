@@ -92,6 +92,8 @@ def test_readiness_v2_bare_environment_schema(monkeypatch):
         "PURP_SIGNER_DURABLE_CUSTODY",
         "PURP_SIGNER_CUSTODY_DIR",
         "PURP_SIGNER_MASTER_KEK",
+        "PURP_LIGHTER_ENVIRONMENT",
+        "PURP_LIGHTER_MAINNET_ENABLED",
     ):
         monkeypatch.delenv(env, raising=False)
 

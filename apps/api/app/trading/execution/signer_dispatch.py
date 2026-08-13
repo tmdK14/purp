@@ -9,9 +9,12 @@ reconciler.
 Safety posture (defense in depth -- the isolated signer independently enforces
 every one of these too):
 
-* **Testnet only.** Any ``lighter_environment`` other than ``"testnet"`` raises
-  :class:`SignerTestnetGuardError` *before* any request is built. Mainnet is never
-  contacted from this client.
+* **Environment gate.** The shared
+  :func:`~app.trading.execution.environment_gate.assert_environment_dispatchable`
+  is the single authoritative decision: ``lighter_environment`` must be dispatchable
+  (testnet always is for a testnet-bound deployment; mainnet only when the
+  deployment is explicitly and completely armed) or :class:`SignerTestnetGuardError`
+  is raised *before* any request is built. An unarmed mainnet is never contacted.
 * **Operation allowlist.** Only ``create_order`` and ``cancel_order`` (the two
   operations this client emits) are permitted. Anything else -- ``withdraw``,
   ``transfer``, ``sign_bytes``, ``generic_sdk_call``, ``modify_order``,
@@ -46,6 +49,10 @@ from app.signer.lighter_boundary import (
     OrderOperation,
     SignerBoundaryError,
     assert_allowed_operation,
+)
+from app.trading.execution.environment_gate import (
+    EnvironmentNotDispatchable,
+    assert_environment_dispatchable,
 )
 from app.trading.domain.states import OrderState
 from app.trading.ports.execution import OrderIntent
@@ -168,8 +175,13 @@ class SignerDispatchError(Exception):
 
 
 class SignerTestnetGuardError(SignerDispatchError):
-    """Refused: ``lighter_environment`` is not ``"testnet"``. Mainnet is never
-    contacted from this client."""
+    """Refused: ``lighter_environment`` is not dispatchable from this deployment.
+
+    Conceptually an *environment* guard now (it wraps the shared environment gate's
+    sanitized reasons): testnet is dispatchable for a testnet-bound deployment, and
+    mainnet only when the deployment is explicitly + completely armed. The symbol
+    keeps its historical name for backward compatibility with existing importers.
+    An unarmed mainnet is never contacted from this client."""
 
 
 class SignerOperationNotAllowed(SignerDispatchError):
@@ -343,7 +355,7 @@ class SignerDispatchClient:
         The three fail-closed guards run in this order, ALL before any byte is sent:
 
         1. operation allowlist  -> raises :class:`SignerOperationNotAllowed`;
-        2. testnet-only guard    -> raises :class:`SignerTestnetGuardError`;
+        2. environment gate      -> raises :class:`SignerTestnetGuardError`;
         3. configured (url+token) -> returns ``DISABLED`` (fail closed).
         """
         # (0) Production emergency stop (Plan 7). When PURP_EMERGENCY_STOP_ENABLED
@@ -365,13 +377,19 @@ class SignerDispatchClient:
         #     touching the transport. Defense in depth.
         assert_operation_allowed(operation)
 
-        # (2) Testnet only. Never contact mainnet.
+        # (2) Environment gate -- one authoritative decision shared with the route
+        #     and the submission coordinator. Testnet is dispatchable for a
+        #     testnet-bound deployment; mainnet ONLY when the deployment is
+        #     explicitly + completely armed. An unarmed mainnet never contacts the
+        #     signer. The wire body keeps sending environment = lighter_environment.
         environment = self._settings.lighter_environment
-        if environment != "testnet":
+        try:
+            assert_environment_dispatchable(environment, self._settings)
+        except EnvironmentNotDispatchable as exc:
             raise SignerTestnetGuardError(
                 f"refusing to dispatch: lighter_environment={environment!r} is not "
-                "'testnet' (mainnet dispatch is not permitted)"
-            )
+                "dispatchable (" + "; ".join(exc.reasons) + ")"
+            ) from exc
 
         # (3) Fail closed when unconfigured -- never simulate.
         base_url = (self._settings.signer_base_url or "").strip()
