@@ -776,6 +776,29 @@ def _client_order_index(payload: dict[str, Any]) -> int:
 _IOC_ORDER_EXPIRY = 0
 
 
+#: SDK sentinel meaning "resolve the account's current nonce from the venue".
+_AUTO_NONCE = -1
+
+
+def _venue_nonce(payload: dict[str, Any]) -> int:
+    """The nonce to sign with, defaulting to venue auto-resolution.
+
+    A caller-supplied ``0`` is indistinguishable from an unset field, and
+    sending a stale nonce gets the transaction rejected -- which is exactly what
+    happened in production: the venue was at nonce 3 while every dispatch
+    carried 0, so submission failed with a 502 and the order state went UNKNOWN.
+
+    Only a POSITIVE explicit nonce is honoured. Anything else auto-resolves,
+    which is both safe and correct: the signer is the venue-facing component and
+    the only one that can know the current value, and auto-resolution yields 0
+    naturally for a brand-new account.
+    """
+    nonce = payload.get("nonce")
+    if isinstance(nonce, int) and not isinstance(nonce, bool) and nonce > 0:
+        return nonce
+    return _AUTO_NONCE
+
+
 def _order_expiry_for_ioc() -> int:
     """The venue-required order expiry for an IOC order.
 
@@ -832,7 +855,7 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
         price = _to_int_scaled(
             payload.get("limit_price", "0"), _scale_decimals("PURP_LIGHTER_PRICE_DECIMALS")
         )
-        nonce = payload.get("nonce")
+        nonce = _venue_nonce(payload)
         signed = client.sign_create_order(
             market_index=resolved.market_index,
             client_order_index=_client_order_index(payload),
@@ -844,7 +867,7 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
             time_in_force=SignerClient.ORDER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
             reduce_only=bool(payload.get("reduce_only", False)),
             order_expiry=_order_expiry_for_ioc(),
-            nonce=nonce if isinstance(nonce, int) else -1,
+            nonce=nonce,
             api_key_index=resolved.api_key_index,
         )
     else:  # cancel_order — allowlist guarantees only create/cancel reach here
@@ -855,11 +878,11 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
             raise HTTPException(
                 status_code=400, detail="cancel requires a numeric venue_order_id"
             ) from exc
-        nonce = payload.get("nonce")
+        nonce = _venue_nonce(payload)
         signed = client.sign_cancel_order(
             market_index=resolved.market_index,
             order_index=order_index,
-            nonce=nonce if isinstance(nonce, int) else -1,
+            nonce=nonce,
             api_key_index=resolved.api_key_index,
         )
 
