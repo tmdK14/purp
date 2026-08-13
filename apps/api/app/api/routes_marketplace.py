@@ -22,14 +22,31 @@ from sqlmodel import Session, select
 
 from ..database import get_session
 from ..trading.models.execution import VenueFill, VenueOrder
+from ..config import settings
 from ..v1.models import LighterApiKeyBinding
 
 router = APIRouter(prefix="/marketplace", tags=["marketplace"])
 
-ENVIRONMENT = "testnet"
+def _environment() -> str:
+    """The venue environment this deployment surfaces.
+
+    Read from settings rather than pinned to "testnet": the constant predates
+    the mainnet pivot, and on a mainnet deployment it filtered out every real
+    binding, so the marketplace reported "not configured" while a genuinely
+    registered live account existed.
+    """
+    return settings.lighter_environment
+
+
 DATA_SOURCE = "lighter"
-STATUS_CONFIGURED = "LIVE_TESTNET"
-STATUS_NOT_CONFIGURED = "LIVE_TESTNET_NOT_CONFIGURED"
+
+
+def _status_configured() -> str:
+    return f"LIVE_{_environment().upper()}"
+
+
+def _status_not_configured() -> str:
+    return f"LIVE_{_environment().upper()}_NOT_CONFIGURED"
 
 # Order states that still represent live exposure / an unresolved command. Kept
 # local + defensive so a change to the state machine never silently mis-derives.
@@ -77,7 +94,7 @@ def _active_testnet_bindings(session: Session) -> list[LighterApiKeyBinding]:
     return list(
         session.exec(
             select(LighterApiKeyBinding).where(
-                LighterApiKeyBinding.environment == ENVIRONMENT,
+                LighterApiKeyBinding.environment == _environment(),
                 LighterApiKeyBinding.status == "ACTIVE",
             )
         ).all()
@@ -107,7 +124,7 @@ def _account_view(session: Session, binding: LighterApiKeyBinding) -> LiveAgentA
     registration = getattr(binding, "registration_status", "UNREGISTERED")
     return LiveAgentAccount(
         agent_id=binding.agent_id,
-        environment=ENVIRONMENT,
+        environment=_environment(),
         data_source=DATA_SOURCE,
         lighter_account_index=acct,
         api_key_index=binding.api_key_index,
@@ -130,14 +147,14 @@ def list_live_accounts(session: Session = Depends(get_session)) -> LiveMarketpla
     bindings = _active_testnet_bindings(session)
     if not bindings:
         return LiveMarketplaceOut(
-            status=STATUS_NOT_CONFIGURED,
-            environment=ENVIRONMENT,
+            status=_status_not_configured(),
+            environment=_environment(),
             data_source=DATA_SOURCE,
             agents=[],
         )
     return LiveMarketplaceOut(
-        status=STATUS_CONFIGURED,
-        environment=ENVIRONMENT,
+        status=_status_configured(),
+        environment=_environment(),
         data_source=DATA_SOURCE,
         agents=[_account_view(session, b) for b in bindings],
     )
@@ -148,7 +165,7 @@ def live_account_detail(agent_id: int, session: Session = Depends(get_session)) 
     """Venue-derived detail for one configured live-testnet account, or 404."""
     binding = session.exec(
         select(LighterApiKeyBinding).where(
-            LighterApiKeyBinding.environment == ENVIRONMENT,
+            LighterApiKeyBinding.environment == _environment(),
             LighterApiKeyBinding.status == "ACTIVE",
             LighterApiKeyBinding.agent_id == agent_id,
         )
