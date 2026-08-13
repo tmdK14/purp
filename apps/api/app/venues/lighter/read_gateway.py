@@ -99,8 +99,18 @@ class LighterReadGateway:
     async def list_recent_fills(self, *, account_index: int) -> list[VenueFill]:
         """Authenticated read: recent fills, de-duplicated by venue trade_id."""
         token = self._auth(account_index)
+        # `trades` does NOT take the account endpoint's by/value pair: it needs
+        # account_index plus an explicit sort, and omitting the sort returns
+        # `20001 invalid param`. Verified live against the mainnet venue.
         body = await self._client.get(
-            "trades", params={"by": "index", "value": account_index}, auth_token=token
+            "trades",
+            params={
+                "account_index": account_index,
+                "sort_by": "timestamp",
+                "sort_dir": "desc",
+                "limit": 100,
+            },
+            auth_token=token,
         )
         seen: dict[int, VenueFill] = {}
         for row in body.get("trades", []):
