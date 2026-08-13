@@ -1297,4 +1297,142 @@ def change_pub_key_payload(
     return _build_change_pub_key_payload(req)
 
 
+# --------------------------------------------------------------------------- #
+# AUTH-TOKEN minting — short-lived READ credential for authenticated venue GETs.
+#
+# The Lighter REST read endpoints that expose account-private data (e.g.
+# ``GET /api/v1/accountActiveOrders``) require an auth token: without it the venue
+# returns ``20001 invalid param : auth query param and Authorization header are
+# empty``. That token is produced ONLY by the SDK's
+# ``SignerClient.create_auth_token_with_expiry``, which needs the API PRIVATE KEY —
+# which lives ONLY in this isolated signer. So a read-only consumer (the emergency
+# controller) asks THIS endpoint to mint a short-lived token; the private key never
+# leaves the signer.
+#
+# The token is a short-lived READ credential, NOT key material, but the same
+# fail-closed posture as ``/v1/change-pub-key-payload`` still applies: internal-token
+# auth, index fencing, environment-binding armed, and a resolvable signing key — and
+# the outgoing body still passes the public-only secret-hygiene audit. The token is
+# never logged. Nothing is submitted to the venue.
+# --------------------------------------------------------------------------- #
+
+#: Default token lifetime (matches the SDK's own DEFAULT_10_MIN_AUTH_EXPIRY intent)
+#: and a sane hard ceiling so a caller can never request a long-lived credential.
+_DEFAULT_AUTH_DEADLINE_SECONDS = 600
+_MAX_AUTH_DEADLINE_SECONDS = 3600
+
+
+class AuthTokenRequest(BaseModel):
+    account_index: int
+    api_key_index: int
+    deadline_seconds: int | None = None
+
+
+def _clamp_auth_deadline(deadline_seconds: int | None) -> int:
+    """Clamp the requested token lifetime into ``[1, _MAX_AUTH_DEADLINE_SECONDS]``.
+
+    ``None`` / non-positive falls back to the default; anything above the ceiling is
+    capped so a caller can never mint a long-lived read credential.
+    """
+    if deadline_seconds is None or deadline_seconds <= 0:
+        return _DEFAULT_AUTH_DEADLINE_SECONDS
+    return min(int(deadline_seconds), _MAX_AUTH_DEADLINE_SECONDS)
+
+
+def _build_auth_token(req: "AuthTokenRequest") -> dict[str, Any]:
+    """Mint a short-lived Lighter auth token for THIS signer's fenced slot.
+
+    Reached only after every fail-closed gate has passed. Mirrors ``_submit_via_sdk``:
+    the private key is read transiently (env key OR durable custody for the slot via
+    :func:`_resolve_signing_key`), passed only into the SDK constructor, then dropped.
+    The returned token is a READ credential only; NOTHING is submitted to the venue.
+    """
+    # Endpoint profile + signing-domain chain id from the SINGLE source of truth the
+    # readiness probe and _submit_via_sdk also use (no duplicated chain-id literals).
+    _profile_name, chain_id, api_url = _endpoint_binding(_configured_environment())
+    if not api_url or chain_id is None:
+        raise HTTPException(status_code=503, detail="environment profile unavailable")
+
+    deadline = _clamp_auth_deadline(req.deadline_seconds)
+    # Reuse the shared resolve path (env key wins, else durable custody for the slot);
+    # a _ResolvedOrder is the shape it expects — only its indices are read.
+    resolved = _ResolvedOrder(
+        operation="auth_token",
+        account_index=req.account_index,
+        api_key_index=req.api_key_index,
+        market_index=0,
+        payload={},
+    )
+    api_key = _resolve_signing_key(resolved)  # transient; never returned / logged
+
+    now_s = int(time.time())
+    try:
+        # Lazy import so no fail-closed path ever depends on the SDK being importable.
+        from lighter.signer_client import SignerClient
+
+        client = SignerClient(
+            url=api_url,
+            account_index=req.account_index,
+            api_private_keys={req.api_key_index: api_key},
+            chain_id=chain_id,
+        )
+    finally:
+        api_key = ""  # drop the private key reference promptly
+
+    auth_token, err = client.create_auth_token_with_expiry(
+        deadline, timestamp=now_s, api_key_index=req.api_key_index
+    )
+    if err or not auth_token or not isinstance(auth_token, str):
+        # A sanitized reason only — never the underlying key/native error detail.
+        raise HTTPException(status_code=502, detail="auth token generation failed")
+
+    body = {
+        # The short-lived READ credential. Never logged; scanned below.
+        "auth_token": auth_token,
+        "expires_at_ms": (now_s + deadline) * 1000,
+        "account_index": req.account_index,
+        "api_key_index": req.api_key_index,
+    }
+    # Fail-closed secret-hygiene scan on the OUTGOING body (same audit as keygen):
+    # the token is a read credential, but no PRIVATE key material may ever escape.
+    _assert_response_public_only(body)
+    return body
+
+
+@app.post("/v1/auth-token")
+def auth_token(
+    req: AuthTokenRequest, x_internal_token: str | None = Header(default=None)
+) -> dict[str, Any]:
+    """Mint a short-lived Lighter READ auth token for THIS signer's fenced slot.
+
+    Fail-closed gate ordering (identical posture to /v1/change-pub-key-payload):
+
+      1. auth                    -> 401 (same internal-token posture)
+      2. index fencing            -> 403 (account/api-key must match this signer's OWN
+                                    configured fence; a misrouted request can never
+                                    mint a token for a different slot)
+      3. environment binding armed -> 503 (unarmed mainnet / invalid binding)
+      4. signing key resolvable    -> 503 (env key, or a durable custody key for the
+                                    slot; the secret itself is read transiently below)
+
+    Returns ONLY ``{auth_token, expires_at_ms, account_index, api_key_index}``. The
+    token is never logged. Never submits anything to the venue.
+    """
+    # (1) auth FIRST — identical posture to /v1/order (missing/wrong token -> 401).
+    _auth(x_internal_token)
+    # (2) index fencing: a misrouted request can never mint a token for another slot.
+    fence = _fence()
+    if fence.account_index is not None and req.account_index != fence.account_index:
+        raise HTTPException(status_code=403, detail="account_index outside signer fence")
+    if fence.api_key_index is not None and req.api_key_index != fence.api_key_index:
+        raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
+    # (3) environment binding must be usable (testnet, or armed mainnet).
+    if not _environment_bound_and_armed():
+        raise HTTPException(status_code=503, detail=ENVIRONMENT_BINDING_UNARMED)
+    # (4) a signing key must be resolvable for this slot (env key OR durable custody).
+    if not _signing_key_available(req.account_index, req.api_key_index):
+        raise HTTPException(status_code=503, detail="no api key configured")
+    return _build_auth_token(req)
+
+
 # There is deliberately NO /sign_bytes and NO generic SDK endpoint.

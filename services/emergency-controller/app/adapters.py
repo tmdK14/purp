@@ -53,10 +53,12 @@ from app.ports import ControllerPortUnavailable, HealthObservation
 
 __all__ = [
     "SignerControlAdapter",
+    "SignerAuthTokenProvider",
     "VenueReadAdapter",
     "HealthProbeAdapter",
     "RECOMMENDED_PATH_GROUPS",
     "build_signer_control",
+    "build_signer_auth_token_provider",
     "build_venue_reads",
     "build_health_probe",
     "quorum_path_groups",
@@ -74,7 +76,24 @@ _PATH_ORDER_BOOKS = "/api/v1/orderBooks"             # REST reachability probe
 #: The isolated signer's order endpoint + auth header (matches apps/api dispatch).
 _SIGNER_ORDER_PATH = "/v1/order"
 _SIGNER_READINESS_PATH = "/readiness"
+#: The isolated signer's short-lived READ auth-token minting endpoint (see
+#: ``services/purp-lighter-signer/app/main.py`` ``/v1/auth-token``). The controller
+#: holds no API private key, so the venue read credential is minted there.
+_SIGNER_AUTH_TOKEN_PATH = "/v1/auth-token"
 _TOKEN_HEADER = "x-internal-token"
+
+#: The HTTP header the Lighter REST API expects the read auth token in. Verified
+#: against the vendored official SDK ``lighter/api/order_api.py``
+#: ``_account_active_orders_serialize`` — it sets ``_header_params['authorization']``
+#: from the ``authorization`` (required) parameter (no ``auth`` query param is added
+#: by the SDK). The observed mainnet rejection is ``20001 invalid param : auth query
+#: param and Authorization header are empty``; supplying this header clears it.
+_VENUE_AUTH_HEADER = "authorization"
+
+#: Lighter business-error code(s) that specifically denote a missing/expired/invalid
+#: read auth token (``20001 invalid param : auth ... empty``). Distinguished from an
+#: ordinary error so the read path can force ONE token refresh + retry.
+_VENUE_AUTH_ERROR_CODES: frozenset[int] = frozenset({20001})
 
 #: Order statuses that mean "submitted but not yet resolved" — i.e. an order whose
 #: fate is UNKNOWN. Their presence blocks submitting another reduce-only exit.
@@ -400,6 +419,149 @@ def _agent_id_int(agent_id: str) -> int:
 
 
 # --------------------------------------------------------------------------- #
+# Signer auth-token provider — mints + caches short-lived READ credentials.    #
+# --------------------------------------------------------------------------- #
+class _VenueAuthRequired(ValueError):
+    """The venue rejected the request for a missing/expired/invalid read token.
+
+    A :class:`ValueError` subclass so any generic ``except Exception`` on a read
+    path still fails closed, while the authenticated read path can catch THIS
+    specifically to force a single token refresh + retry.
+    """
+
+
+class SignerAuthTokenProvider:
+    """Mints + caches a short-lived Lighter READ auth token via the isolated signer.
+
+    The controller holds no API private key, so it cannot mint a Lighter read token
+    itself. It POSTs the signer's ``/v1/auth-token`` (authenticated with the shared
+    ``x-internal-token`` over Railway private networking, exactly like the order
+    dispatch path) and caches the returned token in memory until shortly before it
+    expires (``refresh_margin_seconds``). :meth:`invalidate` drops the cache so the
+    next :meth:`token` re-mints — used when the venue rejects a token as expired.
+
+    Fail-closed: any transport error, non-2xx, or malformed ack raises
+    :class:`ControllerPortUnavailable` (sanitized — never the token or the internal
+    secret). The token is NEVER logged, put in an exception, or in a repr.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        internal_token: str,
+        account_index: int,
+        api_key_index: int,
+        client: httpx.Client | None = None,
+        client_factory: Callable[[], httpx.Client] | None = None,
+        deadline_seconds: int = 600,
+        refresh_margin_seconds: float = 60.0,
+        now: Callable[[], float] | None = None,
+    ) -> None:
+        self._base_url = (base_url or "").strip().rstrip("/")
+        self._internal_token = internal_token or ""
+        self._account_index = int(account_index)
+        self._api_key_index = int(api_key_index)
+        self._client = client
+        self._client_factory = client_factory
+        self._deadline_seconds = int(deadline_seconds)
+        self._refresh_margin_ms = int(float(refresh_margin_seconds) * 1000)
+        if now is None:
+            import time
+
+            now = time.time
+        self._now = now
+        # In-memory cache only; never persisted, never logged.
+        self._cached_token: str | None = None
+        self._expires_at_ms: int | None = None
+
+    def __repr__(self) -> str:  # pragma: no cover - trivial
+        # NEVER leak the token or the internal secret in a repr.
+        return (
+            f"SignerAuthTokenProvider(account_index={self._account_index}, "
+            f"api_key_index={self._api_key_index})"
+        )
+
+    def token(self) -> str:
+        """A valid read token, minting a fresh one only when needed.
+
+        Returns the cached token while it is still comfortably in-life (more than
+        ``refresh_margin_seconds`` before expiry); otherwise mints a new one. Raises
+        :class:`ControllerPortUnavailable` on any mint failure.
+        """
+        now_ms = int(float(self._now()) * 1000)
+        if self._cached_token is not None and self._expires_at_ms is not None:
+            if now_ms < self._expires_at_ms - self._refresh_margin_ms:
+                return self._cached_token
+        return self._fetch()
+
+    def invalidate(self) -> None:
+        """Drop the cached token so the next :meth:`token` re-mints (e.g. after the
+        venue rejects it as expired)."""
+        self._cached_token = None
+        self._expires_at_ms = None
+
+    # -------------------------------------------------------------- internals
+    def _fetch(self) -> str:
+        if not self._base_url or not self._internal_token:
+            raise ControllerPortUnavailable("signer auth-token not configured")
+        body = {
+            "account_index": self._account_index,
+            "api_key_index": self._api_key_index,
+            "deadline_seconds": self._deadline_seconds,
+        }
+        url = self._base_url + _SIGNER_AUTH_TOKEN_PATH
+        headers = {_TOKEN_HEADER: self._internal_token}
+        try:
+            with self._http() as client:
+                response = client.post(url, json=body, headers=headers)
+        except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPError) as exc:
+            # Never surface the internal secret or the exception body.
+            raise ControllerPortUnavailable("signer auth-token transport error") from exc
+
+        status = response.status_code
+        if not (200 <= status < 300):
+            reason = _detail(response)
+            raise ControllerPortUnavailable(
+                _sanitize(f"signer auth-token rejected: status={status} reason={reason}")
+            )
+        try:
+            data = response.json()
+        except Exception as exc:
+            raise ControllerPortUnavailable(
+                "signer returned a non-JSON auth-token ack"
+            ) from exc
+        if not isinstance(data, dict):
+            raise ControllerPortUnavailable("signer auth-token ack malformed")
+        token = data.get("auth_token")
+        if not isinstance(token, str) or not token:
+            raise ControllerPortUnavailable("signer auth-token ack missing token")
+        expires_at_ms = data.get("expires_at_ms")
+        try:
+            expires_int = int(expires_at_ms)
+        except (TypeError, ValueError):
+            # Fall back to a conservative local expiry so caching still refreshes.
+            expires_int = int(float(self._now()) * 1000) + self._deadline_seconds * 1000
+        self._cached_token = token
+        self._expires_at_ms = expires_int
+        return token
+
+    @contextmanager
+    def _http(self) -> Iterator[httpx.Client]:
+        if self._client is not None:
+            yield self._client
+            return
+        if self._client_factory is not None:
+            client = self._client_factory()
+            try:
+                yield client
+            finally:
+                client.close()
+            return
+        raise ControllerPortUnavailable("signer auth-token transport not configured")
+
+
+# --------------------------------------------------------------------------- #
 # Venue read adapter.                                                          #
 # --------------------------------------------------------------------------- #
 class VenueReadAdapter:
@@ -428,6 +590,7 @@ class VenueReadAdapter:
         client: httpx.Client | None = None,
         client_factory: Callable[[], httpx.Client] | None = None,
         book_staleness_seconds: float = 10.0,
+        auth_token_provider: "SignerAuthTokenProvider | None" = None,
         now: Callable[[], float] | None = None,
     ) -> None:
         self._base_url = (base_url or "").strip().rstrip("/")
@@ -436,6 +599,11 @@ class VenueReadAdapter:
         self._client = client
         self._client_factory = client_factory
         self._book_staleness_seconds = float(book_staleness_seconds)
+        # Optional: mints the short-lived READ token that the venue requires for
+        # account-private endpoints (e.g. accountActiveOrders). When absent, those
+        # endpoints are called unauthenticated (unchanged behaviour) — the venue
+        # rejects them, which fails closed exactly as before.
+        self._auth_token_provider = auth_token_provider
         if now is None:
             import time
 
@@ -562,14 +730,38 @@ class VenueReadAdapter:
 
     # -------------------------------------------------------------- internals
     def _active_orders(self) -> list[dict[str, Any]]:
-        body = self._get(
-            _PATH_ACTIVE_ORDERS,
-            params={"account_index": self._account_index, "market_id": self._market_id},
-        )
+        params = {"account_index": self._account_index, "market_id": self._market_id}
+        body = self._get_authenticated(_PATH_ACTIVE_ORDERS, params=params)
         orders = body.get("orders")
         if not isinstance(orders, list):
             raise ValueError("active-orders response missing 'orders' list")
         return [o for o in orders if isinstance(o, dict)]
+
+    def _get_authenticated(
+        self, path: str, *, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """GET an account-private endpoint, sending the venue read token when a
+        provider is configured, with ONE refresh + retry on an auth rejection.
+
+        Without a provider the request is sent unauthenticated (unchanged behaviour;
+        the venue will reject an account-private read, which fails closed). A
+        token-fetch failure propagates (never a silent empty read).
+        """
+        if self._auth_token_provider is None:
+            return self._get(path, params=params)
+        token = self._auth_token_provider.token()  # may raise -> fail closed
+        try:
+            return self._get(
+                path, params=params, headers={_VENUE_AUTH_HEADER: token}
+            )
+        except _VenueAuthRequired:
+            # The venue rejected THIS token as missing/expired/invalid — force a
+            # single re-mint and retry once. A second rejection propagates.
+            self._auth_token_provider.invalidate()
+            token = self._auth_token_provider.token()  # may raise -> fail closed
+            return self._get(
+                path, params=params, headers={_VENUE_AUTH_HEADER: token}
+            )
 
     @staticmethod
     def _positions(body: dict[str, Any]) -> list[dict[str, Any]]:
@@ -592,24 +784,38 @@ class VenueReadAdapter:
         self._last_price = None
         self._last_price_at = None
 
-    def _get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _get(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """GET a Lighter REST endpoint, returning the decoded JSON dict.
 
         Raises on transport error, any non-2xx HTTP status, a non-dict body, or a
         Lighter business error (``code != 200``). The caller maps these to the
-        appropriate fail-closed outcome.
+        appropriate fail-closed outcome. A missing/expired/invalid read token — an
+        HTTP ``401``/``403`` or the ``20001`` business error — raises the more
+        specific :class:`_VenueAuthRequired` (a ``ValueError`` subclass) so the
+        authenticated read path can refresh the token and retry once.
         """
         url = self._base_url + path
         with self._http() as client:
-            response = client.get(url, params=params)
-        if response.status_code < 200 or response.status_code >= 300:
-            raise ValueError(f"venue returned status {response.status_code} for {path}")
+            response = client.get(url, params=params, headers=headers)
+        status = response.status_code
+        if status in (401, 403):
+            raise _VenueAuthRequired(f"venue auth rejected for {path}")
+        if status < 200 or status >= 300:
+            raise ValueError(f"venue returned status {status} for {path}")
         body = response.json()
         if not isinstance(body, dict):
             raise ValueError(f"unexpected JSON shape for {path}")
         code = body.get("code")
         if code is not None and int(code) != 200:
             # Lighter wraps AppErr rejections as code != 200 even on HTTP 200.
+            if int(code) in _VENUE_AUTH_ERROR_CODES:
+                raise _VenueAuthRequired(f"venue auth error code={code} for {path}")
             raise ValueError(f"venue business error code={code} for {path}")
         return body
 
@@ -898,20 +1104,53 @@ def build_signer_control(
     )
 
 
+def build_signer_auth_token_provider(
+    *,
+    base_url: str,
+    internal_token: str,
+    account_index: int,
+    api_key_index: int,
+    deadline_seconds: int = 600,
+    refresh_margin_seconds: float = 60.0,
+) -> SignerAuthTokenProvider:
+    """Build the read-token provider (internal token over private networking).
+
+    The controller holds no API private key, so the venue read credential is minted
+    by the isolated signer's ``/v1/auth-token`` — reached exactly like the order
+    dispatch path (shared ``x-internal-token``, Railway private networking).
+    """
+    return SignerAuthTokenProvider(
+        base_url=base_url,
+        internal_token=internal_token,
+        account_index=account_index,
+        api_key_index=api_key_index,
+        client_factory=lambda: httpx.Client(timeout=10.0),
+        deadline_seconds=deadline_seconds,
+        refresh_margin_seconds=refresh_margin_seconds,
+    )
+
+
 def build_venue_reads(
     *,
     base_url: str,
     account_index: int,
     market_index: int,
     book_staleness_seconds: float = 10.0,
+    auth_token_provider: SignerAuthTokenProvider | None = None,
 ) -> VenueReadAdapter:
-    """Build the authoritative venue-read adapter (fail-closed on every error)."""
+    """Build the authoritative venue-read adapter (fail-closed on every error).
+
+    ``auth_token_provider`` is optional: when supplied, account-private reads (e.g.
+    ``accountActiveOrders``) carry the short-lived venue read token; when omitted the
+    adapter behaves exactly as before (unauthenticated reads).
+    """
     return VenueReadAdapter(
         base_url=base_url,
         account_index=account_index,
         market_id=market_index,
         client_factory=lambda: httpx.Client(timeout=10.0),
         book_staleness_seconds=book_staleness_seconds,
+        auth_token_provider=auth_token_provider,
     )
 
 

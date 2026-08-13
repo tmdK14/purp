@@ -106,6 +106,9 @@ def test_main_refuses_on_nonproduction_ports(monkeypatch, capsys):
     fake.quorum_path_groups = lambda monitoring_path="monitor": {
         monitoring_path: "monitor"
     }
+    # The venue reads now take a signer-minted auth token provider; the fake must
+    # offer it or main() fails closed one step earlier and masks this assertion.
+    fake.build_signer_auth_token_provider = lambda **_: object()
     monkeypatch.setitem(sys.modules, "app.adapters", fake)
     # `from app import adapters` reads the attribute off the imported package,
     # so patch that too -- otherwise a sibling test that imported the REAL
