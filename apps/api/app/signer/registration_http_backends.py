@@ -134,6 +134,85 @@ class SignerKeygenHttpBackend:
         return public_key, fingerprint
 
 
+class SignerChangePubKeyHttpBackend:
+    """ChangePubKey payload source calling the signer's ``/v1/change-pub-key-payload``.
+
+    The registration payload MUST be built where the private key lives — inside the
+    isolated signer, bound to the REAL custodied key being registered — because the
+    native ``SignChangePubKey`` signs the L2 ``Sig`` with the bound key. This backend
+    therefore fetches ``(tx_type, tx_info, message_to_sign)`` from the signer (auth:
+    ``X-Internal-Token``) and never builds it locally. It sends NO public key: the
+    signer registers only its OWN custodied key for the slot.
+
+    Bound to a single ``(account_index, api_key_index, nonce)`` at construction so it
+    satisfies the no-arg ``fetch_payload()`` protocol the owner-wallet injects. Errors
+    (non-2xx, malformed, or transport) raise a sanitized :class:`SignerBoundaryError`
+    with NO token or payload material in the message.
+    """
+
+    _PATH = "/v1/change-pub-key-payload"
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        internal_token: str,
+        account_index: int,
+        api_key_index: int,
+        nonce: int,
+        skip_nonce: int = 0,
+        timeout: float = 10.0,
+        http_post: Optional[HttpPost] = None,
+    ) -> None:
+        if not base_url or not internal_token:
+            # Fail closed: without a signer URL or the internal token we cannot (and
+            # must not) attempt to build a registration payload.
+            raise SignerBoundaryError(
+                "signer change-pub-key backend requires base_url and internal token"
+            )
+        self._base_url = base_url.rstrip("/")
+        self._token = internal_token
+        self._account_index = int(account_index)
+        self._api_key_index = int(api_key_index)
+        self._nonce = int(nonce)
+        self._skip_nonce = int(skip_nonce)
+        self._timeout = float(timeout)
+        self._post: HttpPost = http_post or _default_http_post
+
+    def fetch_payload(self) -> "tuple[int, str, str]":
+        url = self._base_url + self._PATH
+        body = {
+            "account_index": self._account_index,
+            "api_key_index": self._api_key_index,
+            "nonce": self._nonce,
+            "skip_nonce": self._skip_nonce,
+        }
+        headers = {"X-Internal-Token": self._token}
+        status, parsed = self._post(url, body, headers, self._timeout)
+        if status != 200 or not isinstance(parsed, dict):
+            raise SignerBoundaryError(
+                f"signer change-pub-key failed (status {status})"
+            )
+        # The response must carry public material only — never a private key.
+        _assert_public_only(parsed, label="signer-change-pub-key-response")
+        tx_type = parsed.get("tx_type")
+        tx_info = parsed.get("tx_info")
+        message_to_sign = parsed.get("message_to_sign")
+        if isinstance(tx_type, bool) or not isinstance(tx_type, int):
+            raise SignerBoundaryError(
+                "signer change-pub-key response missing integer tx_type"
+            )
+        if not isinstance(tx_info, str) or not tx_info:
+            raise SignerBoundaryError(
+                "signer change-pub-key response missing tx_info"
+            )
+        if not isinstance(message_to_sign, str) or not message_to_sign:
+            raise SignerBoundaryError(
+                "signer change-pub-key response missing message_to_sign"
+            )
+        return tx_type, tx_info, message_to_sign
+
+
 class DisabledRegistrationSubmitBackend:
     """Fail-closed submit backend. This increment never submits a real registration.
 
@@ -365,6 +444,7 @@ __all__ = [
     "HttpPost",
     "HttpxClientFactory",
     "SignerKeygenHttpBackend",
+    "SignerChangePubKeyHttpBackend",
     "DisabledRegistrationSubmitBackend",
     "LighterRegistrationSubmitBackend",
 ]

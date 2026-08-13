@@ -31,10 +31,29 @@ from pathlib import Path
 import pytest
 
 from app.signer.lighter_changepubkey import (
-    build_change_pub_key_message,
     eip191_digest,
     external_sign_change_pub_key,
+    inspect_change_pub_key_message,
 )
+
+
+def _payload_source_from_golden(golden):
+    """A payload source mirroring the signer: builds the deterministic native message.
+
+    In production this is the isolated signer's ``/v1/change-pub-key-payload`` endpoint
+    (bound to the real custodied key). Here the KAT uses the offline inspection helper,
+    whose ``message_to_sign`` is identical and key-independent.
+    """
+
+    def _fetch():
+        return inspect_change_pub_key_message(
+            golden["new_public_key"],
+            golden["api_key_index"],
+            golden["account_index"],
+            golden["nonce"],
+        )
+
+    return _fetch
 
 _FIXTURE = (
     Path(__file__).resolve().parents[1]
@@ -121,7 +140,7 @@ def test_eip191_digest_matches_golden_vector():
 @sdk
 def test_native_message_build_is_deterministic_and_matches_golden():
     golden = _load_golden()
-    tx_type, tx_info_str, message = build_change_pub_key_message(
+    tx_type, tx_info_str, message = inspect_change_pub_key_message(
         golden["new_public_key"],
         golden["api_key_index"],
         golden["account_index"],
@@ -150,7 +169,7 @@ def test_external_sign_matches_eth_account_byte_for_byte():
     account = Account.create()
 
     # Build the native message once so both paths sign the identical preimage.
-    _tx_type, _tx_info_str, message = build_change_pub_key_message(
+    _tx_type, _tx_info_str, message = inspect_change_pub_key_message(
         golden["new_public_key"],
         golden["api_key_index"],
         golden["account_index"],
@@ -170,13 +189,10 @@ def test_external_sign_matches_eth_account_byte_for_byte():
 
     assert l1_sig_b == l1_sig_a, "external raw-hash L1Sig must equal the SDK's L1Sig"
 
-    # Path B end-to-end through the public seam (builds its own message internally).
+    # Path B end-to-end through the public seam (payload from the injected source).
     serialized = external_sign_change_pub_key(
-        golden["new_public_key"],
-        golden["api_key_index"],
-        golden["account_index"],
-        golden["nonce"],
-        sign_digest=lambda d: _raw_secp256k1_sign(d, account),
+        _payload_source_from_golden(golden),
+        lambda d: _raw_secp256k1_sign(d, account),
     )
     tx_info = json.loads(serialized)  # valid JSON
     assert tx_info["L1Sig"] == l1_sig_a  # same public key, indices, nonce -> same sig
@@ -192,11 +208,8 @@ def test_external_sign_serialized_tx_is_valid_json_with_l1sig():
     golden = _load_golden()
     account = Account.create()
     serialized = external_sign_change_pub_key(
-        golden["new_public_key"],
-        golden["api_key_index"],
-        golden["account_index"],
-        golden["nonce"],
-        sign_digest=lambda d: _raw_secp256k1_sign(d, account),
+        _payload_source_from_golden(golden),
+        lambda d: _raw_secp256k1_sign(d, account),
     )
     assert isinstance(serialized, str)
     tx_info = json.loads(serialized)
@@ -229,6 +242,28 @@ class _FakePrivyClient:
         self.calls.append((wallet_id, hash_hex, environment))
         digest = bytes.fromhex(hash_hex[2:] if hash_hex.startswith("0x") else hash_hex)
         return "0x" + _raw_secp256k1_sign(digest, self._account).hex()
+
+
+class _FakePayloadBackend:
+    """Stands in for the isolated signer's /v1/change-pub-key-payload endpoint.
+
+    Records that it was called and returns the deterministic native payload — the SAME
+    shape the real signer returns after binding the REAL custodied key. The owner-wallet
+    adapter must obtain the payload from THIS source, never build it locally.
+    """
+
+    def __init__(self, golden):
+        self._golden = golden
+        self.calls = 0
+
+    def fetch_payload(self):
+        self.calls += 1
+        return inspect_change_pub_key_message(
+            self._golden["new_public_key"],
+            self._golden["api_key_index"],
+            self._golden["account_index"],
+            self._golden["nonce"],
+        )
 
 
 def test_privy_owner_wallet_fail_closed_without_config():
@@ -269,6 +304,7 @@ def test_privy_owner_wallet_register_api_key_matches_reference():
         account_index=golden["account_index"],
         api_key_index=golden["api_key_index"],
         nonce=golden["nonce"],
+        payload_backend=_FakePayloadBackend(golden),
     )
     assert wallet.is_available() is True
 
@@ -287,3 +323,158 @@ def test_privy_owner_wallet_register_api_key_matches_reference():
 
     with pytest.raises(SignerBoundaryError):
         wallet.revoke_api_key(agent_id=1, environment="testnet", api_key_index=3)
+
+
+# --------------------------------------------------------------------------- #
+# REGRESSION: the submission payload MUST originate from the signer (custodied
+# key), and NO production path may build it from a locally generated throwaway
+# key. This is the bug that produced ``21120 invalid signature`` on mainnet — the
+# native SignChangePubKey signed the L2 ``Sig`` with a discarded random key.
+# --------------------------------------------------------------------------- #
+def test_external_sign_uses_injected_payload_source_not_a_local_build():
+    """external_sign_change_pub_key must consume the INJECTED payload source.
+
+    A recording source proves the seam never builds the payload itself; the L1Sig is
+    layered onto the payload the signer produced. No native SDK / throwaway key touched.
+    """
+    from app.signer.lighter_changepubkey import external_sign_change_pub_key
+
+    calls = {"n": 0}
+    sentinel_tx_info = '{"AccountIndex": 1221, "ApiKeyIndex": 2, "L1Sig": ""}'
+    sentinel_message = "Register Lighter Account (regression sentinel)"
+
+    def _source():
+        calls["n"] += 1
+        return (8, sentinel_tx_info, sentinel_message)
+
+    # A deterministic 65-byte r||s||v raw signature (v=0 -> normalised to 27).
+    raw_sig = (b"\x11" * 32) + (b"\x22" * 32) + bytes([0])
+    signed_digests: list[bytes] = []
+
+    def _sign(digest: bytes) -> bytes:
+        signed_digests.append(digest)
+        return raw_sig
+
+    serialized = external_sign_change_pub_key(_source, _sign)
+
+    # The payload came from the injected source exactly once (no local build).
+    assert calls["n"] == 1
+    # The digest signed is the EIP-191 digest of the source's message_to_sign.
+    assert signed_digests == [eip191_digest(sentinel_message)]
+    tx_info = json.loads(serialized)
+    # The source's public fields are preserved and only L1Sig is injected.
+    assert tx_info["AccountIndex"] == 1221
+    assert tx_info["ApiKeyIndex"] == 2
+    assert tx_info["L1Sig"].startswith("0x") and tx_info["L1Sig"].endswith("1b")  # v=27
+
+
+def test_owner_wallet_refuses_when_no_payload_source_configured():
+    """The fail-closed DEFAULT refuses rather than building from a throwaway key.
+
+    A production owner-wallet with no injected payload backend must NOT silently
+    fabricate the payload locally (the throwaway-key bug); it fails closed instead.
+    """
+    from app.signer.lighter_boundary import SignerBoundaryError
+    from app.signer.lighter_registration_adapters import PrivyChangePubKeyOwnerWallet
+
+    class _AlwaysAvailablePrivy:
+        def is_available(self):
+            return True
+
+        def sign_hash(self, **_):  # pragma: no cover - must never be reached
+            raise AssertionError("must not sign: payload source is unconfigured")
+
+    wallet = PrivyChangePubKeyOwnerWallet(
+        privy_client=_AlwaysAvailablePrivy(),
+        wallet_id="wallet-abc",
+        owner_address="0xAABBccddEEff0011223344556677889900aabbcc",
+        account_index=1221,
+        api_key_index=2,
+        nonce=0,
+        # payload_backend deliberately omitted -> fail-closed refusing default.
+    )
+    assert wallet.is_available() is True
+    with pytest.raises(SignerBoundaryError):
+        wallet.register_api_key(agent_id=1, environment="testnet", public_key="0xPUB")
+
+
+def test_owner_wallet_payload_comes_from_the_signer_backend():
+    """The owner-wallet must pull the payload from the injected signer backend.
+
+    Proves the tx submitted downstream originates from the (custodied-key) signer: the
+    injected backend is invoked, and the serialized tx carries the backend's tx_info
+    fields with only the owner L1Sig added.
+    """
+    golden = _load_golden()
+
+    class _RecordingBackend:
+        def __init__(self):
+            self.calls = 0
+
+        def fetch_payload(self):
+            self.calls += 1
+            # A canned signer-shaped payload (empty L1Sig, signer-built tx_info).
+            return (
+                8,
+                json.dumps(
+                    {
+                        "AccountIndex": golden["account_index"],
+                        "ApiKeyIndex": golden["api_key_index"],
+                        "L1Sig": "",
+                    }
+                ),
+                golden["message_to_sign"],
+            )
+
+    from app.signer.lighter_registration_adapters import PrivyChangePubKeyOwnerWallet
+
+    class _RawPrivy:
+        """Deterministic raw-hash signer without any native/eth dependency."""
+
+        def is_available(self):
+            return True
+
+        def sign_hash(self, *, wallet_id, hash_hex, environment):
+            # Return a fixed 65-byte r||s||v (v=1 -> normalised to 28).
+            return "0x" + ((b"\xaa" * 32) + (b"\xbb" * 32) + bytes([1])).hex()
+
+    backend = _RecordingBackend()
+    wallet = PrivyChangePubKeyOwnerWallet(
+        privy_client=_RawPrivy(),
+        wallet_id="wallet-abc",
+        owner_address="0xAABBccddEEff0011223344556677889900aabbcc",
+        account_index=golden["account_index"],
+        api_key_index=golden["api_key_index"],
+        nonce=golden["nonce"],
+        payload_backend=backend,
+    )
+    serialized = wallet.register_api_key(
+        agent_id=1, environment="testnet", public_key=golden["new_public_key"]
+    )
+    # The signer backend produced the payload (exactly once); no local build.
+    assert backend.calls == 1
+    tx_info = json.loads(serialized)
+    assert tx_info["AccountIndex"] == golden["account_index"]
+    assert tx_info["ApiKeyIndex"] == golden["api_key_index"]
+    # Only the owner L1Sig was added on top of the signer-built payload.
+    assert tx_info["L1Sig"].startswith("0x") and tx_info["L1Sig"].endswith("1c")  # v=28
+
+
+def test_external_sign_seam_does_not_reference_throwaway_key_builder():
+    """No production seam builds the payload from a throwaway-key FFI helper.
+
+    Guards against regression: ``external_sign_change_pub_key`` must not call the
+    inspection-only ``inspect_change_pub_key_message`` (the throwaway-key builder). We
+    assert the production seam obtains its payload strictly from the injected source.
+    """
+    import inspect as _inspect
+
+    from app.signer import lighter_changepubkey as mod
+
+    src = _inspect.getsource(mod.external_sign_change_pub_key)
+    assert "inspect_change_pub_key_message" not in src
+    assert "create_api_key" not in src
+    assert "CreateClient" not in src
+    # The production seam takes an injected payload_source (no local FFI build).
+    params = list(_inspect.signature(mod.external_sign_change_pub_key).parameters)
+    assert params[0] == "payload_source"

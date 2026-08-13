@@ -28,6 +28,7 @@ materialized on any fail-closed path.
 """
 from __future__ import annotations
 
+import ctypes
 import functools
 import hashlib
 import hmac
@@ -1112,6 +1113,152 @@ def generate_api_key(
         created,
     )
     return body
+
+
+# --------------------------------------------------------------------------- #
+# ChangePubKey PAYLOAD — build the api-key REGISTRATION message INSIDE the signer.
+#
+# The native ``SignChangePubKey`` signs the transaction's L2 ``Sig`` field with the
+# private key the FFI client is bound to. That key MUST therefore be the REAL
+# custodied key being registered — never a throwaway. This endpoint binds the
+# signer's OWN custodied private key for the requested slot, signs, and returns ONLY
+# the public payload (tx_type, tx_info with an EMPTY ``L1Sig``, and the
+# message_to_sign). The API adds the owner's L1 signature (Privy) and submits — so
+# neither side can register a key alone (split custody). Nothing is submitted here.
+#
+# The endpoint does NOT accept a public key: it uses the PUBLIC half of its own
+# custodied key for that slot, so it can never be asked to register someone else's
+# key. The private key is materialized transiently (like ``_submit_via_sdk``) and
+# dropped promptly; it is never returned, logged, or embedded in an error.
+# --------------------------------------------------------------------------- #
+class ChangePubKeyPayloadRequest(BaseModel):
+    account_index: int
+    api_key_index: int
+    nonce: int
+    skip_nonce: int = 0
+
+
+def _build_change_pub_key_payload(req: "ChangePubKeyPayloadRequest") -> dict[str, Any]:
+    """Bind the OWN custodied key and build the native ChangePubKey payload.
+
+    Reached only after every fail-closed gate has passed. Mirrors ``_submit_via_sdk``:
+    the private key is read transiently, passed only into the native ``CreateClient``
+    bind, then dropped; every returned native pointer is ``decode_and_free``'d.
+    """
+    # Endpoint profile + signing-domain chain id from the SINGLE source of truth the
+    # readiness probe and _submit_via_sdk also use (no duplicated chain-id literals).
+    _profile_name, chain_id, api_url = _endpoint_binding(_configured_environment())
+    if not api_url or chain_id is None:
+        raise HTTPException(status_code=503, detail="environment profile unavailable")
+
+    slot = custody.Slot(
+        account_index=req.account_index, api_key_index=req.api_key_index
+    )
+    try:
+        store = custody.build_key_store()
+        material = store.load_public(slot)
+    except custody.CustodyError as exc:
+        raise HTTPException(status_code=503, detail="custody unreadable") from exc
+    if material is None or not material.public_key:
+        # The custody key MUST exist for this slot: the message registers THIS
+        # signer's OWN public key, never one supplied by the caller.
+        raise HTTPException(status_code=503, detail="no custody key for slot")
+    new_public_key = material.public_key
+
+    try:
+        priv = store.load_secret(slot)  # transient; never returned / logged / raised
+    except custody.CustodyError as exc:
+        raise HTTPException(status_code=503, detail="signing key unavailable") from exc
+
+    try:
+        # Lazy import so no fail-closed path depends on the native SDK importing.
+        from lighter.signer_client import decode_and_free, get_signer
+
+        signer = get_signer()
+        # Bind the FFI client to the REAL custodied key: the native SignChangePubKey
+        # signs the L2 Sig with THIS key, proving possession of the key being
+        # registered (the bug was binding a throwaway key here).
+        err_ptr = signer.CreateClient(
+            api_url.encode("utf-8"),
+            priv.encode("utf-8"),
+            int(chain_id),
+            int(req.api_key_index),
+            int(req.account_index),
+        )
+    finally:
+        priv = ""  # drop the private key reference promptly
+
+    bind_err = decode_and_free(err_ptr)
+    if bind_err:
+        raise HTTPException(status_code=502, detail="native CreateClient failed")
+
+    result = signer.SignChangePubKey(
+        ctypes.c_char_p(new_public_key.encode("utf-8")),
+        ctypes.c_uint8(int(req.skip_nonce)),
+        ctypes.c_longlong(int(req.nonce)),
+        ctypes.c_int(int(req.api_key_index)),
+        ctypes.c_longlong(int(req.account_index)),
+    )
+    # Decode + free EVERY pointer (the native runtime owns the memory).
+    err_str = decode_and_free(result.err)
+    tx_info_str = decode_and_free(result.txInfo)
+    _tx_hash = decode_and_free(result.txHash)
+    message_to_sign = decode_and_free(result.messageToSign)
+
+    if err_str:
+        raise HTTPException(status_code=502, detail="native SignChangePubKey failed")
+    if not tx_info_str or not message_to_sign:
+        raise HTTPException(
+            status_code=502, detail="native SignChangePubKey returned no message"
+        )
+
+    body = {
+        "tx_type": int(result.txType),
+        # tx_info carries an EMPTY L1Sig; the API adds the owner's L1 signature.
+        "tx_info": tx_info_str,
+        "message_to_sign": message_to_sign,
+        "account_index": req.account_index,
+        "api_key_index": req.api_key_index,
+    }
+    # Fail-closed secret-hygiene scan on the OUTGOING body (same audit as keygen).
+    _assert_response_public_only(body)
+    return body
+
+
+@app.post("/v1/change-pub-key-payload")
+def change_pub_key_payload(
+    req: ChangePubKeyPayloadRequest, x_internal_token: str | None = Header(default=None)
+) -> dict[str, Any]:
+    """Build the ChangePubKey registration payload for THIS signer's OWN key.
+
+    Fail-closed gate ordering (identical posture to /v1/order + /v1/generate-api-key):
+
+      1. auth                    -> 401 (same internal-token posture)
+      2. index fencing            -> 403 (account/api-key must match this signer's OWN
+                                    configured fence; a misrouted request can never
+                                    build a payload for a different slot)
+      3. environment binding armed -> 503 (unarmed mainnet / invalid binding)
+      4. custody key present       -> 503 (the OWN custodied key for this slot must
+                                    exist; the message registers that public key)
+
+    Returns ONLY the public payload (tx_type, tx_info with an empty L1Sig, and
+    message_to_sign). Never submits anything to the venue.
+    """
+    # (1) auth FIRST — identical posture to /v1/order (missing/wrong token -> 401).
+    _auth(x_internal_token)
+    # (2) index fencing: a misrouted request can never build for another slot.
+    fence = _fence()
+    if fence.account_index is not None and req.account_index != fence.account_index:
+        raise HTTPException(status_code=403, detail="account_index outside signer fence")
+    if fence.api_key_index is not None and req.api_key_index != fence.api_key_index:
+        raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
+    # (3) environment binding must be usable (testnet, or armed mainnet).
+    if not _environment_bound_and_armed():
+        raise HTTPException(status_code=503, detail=ENVIRONMENT_BINDING_UNARMED)
+    # (4) the OWN custodied key for this slot must exist (public + private material).
+    if not _custody_signing_key_present(req.account_index, req.api_key_index):
+        raise HTTPException(status_code=503, detail="no custody key for slot")
+    return _build_change_pub_key_payload(req)
 
 
 # There is deliberately NO /sign_bytes and NO generic SDK endpoint.
