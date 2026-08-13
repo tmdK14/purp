@@ -754,35 +754,71 @@ def _to_int_scaled(raw: Any, decimals: int) -> int:
         raise HTTPException(status_code=400, detail="unparseable numeric field") from exc
 
 
+#: The venue's hard ceiling for ClientOrderIndex (2**48 - 1). Signing fails with
+#: "ClientOrderIndex should not be larger than 281474976710655" above it.
+MAX_CLIENT_ORDER_INDEX = 281474976710655
+
+
 def _client_order_index(payload: dict[str, Any]) -> int:
-    """Deterministic non-negative int64 client-order index.
+    """Deterministic client-order index within the venue's 48-bit ceiling.
 
     Prefers an explicit integer supplied by the caller; otherwise derives a stable
     value from the client order id so a retry maps to the SAME index (idempotent).
+
+    The derivation previously took SEVEN bytes of the digest (up to 2**56-1),
+    which overflows the venue's 2**48-1 limit roughly 99.6% of the time -- every
+    dispatched order failed to sign. Six bytes fit the ceiling exactly while
+    keeping the value deterministic; an explicit caller value is clamped rather
+    than silently rejected downstream.
     """
     explicit = payload.get("client_order_index")
-    if isinstance(explicit, int):
-        return explicit
+    if isinstance(explicit, int) and not isinstance(explicit, bool):
+        return max(0, min(int(explicit), MAX_CLIENT_ORDER_INDEX))
     ref = str(payload.get("client_order_id") or payload.get("correlation_id") or "")
-    digest = hashlib.sha256(ref.encode("utf-8")).digest()[:7]
-    return int.from_bytes(digest, "big")
+    digest = hashlib.sha256(ref.encode("utf-8")).digest()[:6]
+    return int.from_bytes(digest, "big") & MAX_CLIENT_ORDER_INDEX
 
 
-def _order_expiry_ms(payload: dict[str, Any]) -> int:
-    """Order expiry as epoch ms, or the SDK default (-1) when unset/unparseable."""
-    explicit = payload.get("order_expiry")
-    if isinstance(explicit, int):
-        return explicit
-    raw = payload.get("expires_at")
-    if isinstance(raw, str) and raw:
-        try:
-            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return int(dt.timestamp() * 1000)
-        except ValueError:
-            return -1
-    return -1
+#: Every order this signer emits is a marketable limit with IMMEDIATE_OR_CANCEL
+#: time-in-force, and the venue requires IOC orders to carry expiry 0 -- the
+#: SDK's own ``DEFAULT_IOC_EXPIRY``, which it passes for every IOC order it
+#: builds. An epoch-millisecond expiry is rejected outright by the native
+#: signer with "OrderExpiry is invalid", so no order could ever be signed.
+_IOC_ORDER_EXPIRY = 0
+
+
+#: SDK sentinel meaning "resolve the account's current nonce from the venue".
+_AUTO_NONCE = -1
+
+
+def _venue_nonce(payload: dict[str, Any]) -> int:
+    """The nonce to sign with, defaulting to venue auto-resolution.
+
+    A caller-supplied ``0`` is indistinguishable from an unset field, and
+    sending a stale nonce gets the transaction rejected -- which is exactly what
+    happened in production: the venue was at nonce 3 while every dispatch
+    carried 0, so submission failed with a 502 and the order state went UNKNOWN.
+
+    Only a POSITIVE explicit nonce is honoured. Anything else auto-resolves,
+    which is both safe and correct: the signer is the venue-facing component and
+    the only one that can know the current value, and auto-resolution yields 0
+    naturally for a brand-new account.
+    """
+    nonce = payload.get("nonce")
+    if isinstance(nonce, int) and not isinstance(nonce, bool) and nonce > 0:
+        return nonce
+    return _AUTO_NONCE
+
+
+def _order_expiry_for_ioc() -> int:
+    """The venue-required order expiry for an IOC order.
+
+    Deliberately NOT derived from the request's ``expires_at`` / ``order_expiry``:
+    that value bounds how long the SIGNER REQUEST is valid (gate 3), which is a
+    different thing from the venue's order-expiry field. Conflating them is what
+    made every create_order fail to sign.
+    """
+    return _IOC_ORDER_EXPIRY
 
 
 async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
@@ -830,7 +866,7 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
         price = _to_int_scaled(
             payload.get("limit_price", "0"), _scale_decimals("PURP_LIGHTER_PRICE_DECIMALS")
         )
-        nonce = payload.get("nonce")
+        nonce = _venue_nonce(payload)
         signed = client.sign_create_order(
             market_index=resolved.market_index,
             client_order_index=_client_order_index(payload),
@@ -841,8 +877,8 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
             order_type=SignerClient.ORDER_TYPE_LIMIT,
             time_in_force=SignerClient.ORDER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
             reduce_only=bool(payload.get("reduce_only", False)),
-            order_expiry=_order_expiry_ms(payload),
-            nonce=nonce if isinstance(nonce, int) else -1,
+            order_expiry=_order_expiry_for_ioc(),
+            nonce=nonce,
             api_key_index=resolved.api_key_index,
         )
     else:  # cancel_order — allowlist guarantees only create/cancel reach here
@@ -853,11 +889,11 @@ async def _submit_via_sdk(resolved: _ResolvedOrder) -> dict[str, Any]:
             raise HTTPException(
                 status_code=400, detail="cancel requires a numeric venue_order_id"
             ) from exc
-        nonce = payload.get("nonce")
+        nonce = _venue_nonce(payload)
         signed = client.sign_cancel_order(
             market_index=resolved.market_index,
             order_index=order_index,
-            nonce=nonce if isinstance(nonce, int) else -1,
+            nonce=nonce,
             api_key_index=resolved.api_key_index,
         )
 
@@ -1259,6 +1295,150 @@ def change_pub_key_payload(
     if not _custody_signing_key_present(req.account_index, req.api_key_index):
         raise HTTPException(status_code=503, detail="no custody key for slot")
     return _build_change_pub_key_payload(req)
+
+
+# --------------------------------------------------------------------------- #
+# AUTH-TOKEN minting — short-lived READ credential for authenticated venue GETs.
+#
+# The Lighter REST read endpoints that expose account-private data (e.g.
+# ``GET /api/v1/accountActiveOrders``) require an auth token: without it the venue
+# returns ``20001 invalid param : auth query param and Authorization header are
+# empty``. That token is produced ONLY by the SDK's
+# ``SignerClient.create_auth_token_with_expiry``, which needs the API PRIVATE KEY —
+# which lives ONLY in this isolated signer. So a read-only consumer (the emergency
+# controller) asks THIS endpoint to mint a short-lived token; the private key never
+# leaves the signer.
+#
+# The token is a short-lived READ credential, NOT key material, but the same
+# fail-closed posture as ``/v1/change-pub-key-payload`` still applies: internal-token
+# auth, index fencing, environment-binding armed, and a resolvable signing key — and
+# the outgoing body still passes the public-only secret-hygiene audit. The token is
+# never logged. Nothing is submitted to the venue.
+# --------------------------------------------------------------------------- #
+
+#: Default token lifetime (matches the SDK's own DEFAULT_10_MIN_AUTH_EXPIRY intent)
+#: and a sane hard ceiling so a caller can never request a long-lived credential.
+_DEFAULT_AUTH_DEADLINE_SECONDS = 600
+_MAX_AUTH_DEADLINE_SECONDS = 3600
+
+
+class AuthTokenRequest(BaseModel):
+    account_index: int
+    api_key_index: int
+    deadline_seconds: int | None = None
+
+
+def _clamp_auth_deadline(deadline_seconds: int | None) -> int:
+    """Clamp the requested token lifetime into ``[1, _MAX_AUTH_DEADLINE_SECONDS]``.
+
+    ``None`` / non-positive falls back to the default; anything above the ceiling is
+    capped so a caller can never mint a long-lived read credential.
+    """
+    if deadline_seconds is None or deadline_seconds <= 0:
+        return _DEFAULT_AUTH_DEADLINE_SECONDS
+    return min(int(deadline_seconds), _MAX_AUTH_DEADLINE_SECONDS)
+
+
+async def _build_auth_token(req: "AuthTokenRequest") -> dict[str, Any]:
+    """Mint a short-lived Lighter auth token for THIS signer's fenced slot.
+
+    ASYNC because ``SignerClient.__init__`` constructs an aiohttp connector,
+    which requires a RUNNING event loop. A sync FastAPI route is executed in a
+    worker thread with no loop, so constructing the client there raises
+    ``RuntimeError: no running event loop`` -- observed in production as a 500
+    from this endpoint. ``/v1/order`` is async for the same reason.
+
+    Reached only after every fail-closed gate has passed. Mirrors ``_submit_via_sdk``:
+    the private key is read transiently (env key OR durable custody for the slot via
+    :func:`_resolve_signing_key`), passed only into the SDK constructor, then dropped.
+    The returned token is a READ credential only; NOTHING is submitted to the venue.
+    """
+    # Endpoint profile + signing-domain chain id from the SINGLE source of truth the
+    # readiness probe and _submit_via_sdk also use (no duplicated chain-id literals).
+    _profile_name, chain_id, api_url = _endpoint_binding(_configured_environment())
+    if not api_url or chain_id is None:
+        raise HTTPException(status_code=503, detail="environment profile unavailable")
+
+    deadline = _clamp_auth_deadline(req.deadline_seconds)
+    # Reuse the shared resolve path (env key wins, else durable custody for the slot);
+    # a _ResolvedOrder is the shape it expects — only its indices are read.
+    resolved = _ResolvedOrder(
+        operation="auth_token",
+        account_index=req.account_index,
+        api_key_index=req.api_key_index,
+        market_index=0,
+        payload={},
+    )
+    api_key = _resolve_signing_key(resolved)  # transient; never returned / logged
+
+    now_s = int(time.time())
+    try:
+        # Lazy import so no fail-closed path ever depends on the SDK being importable.
+        from lighter.signer_client import SignerClient
+
+        client = SignerClient(
+            url=api_url,
+            account_index=req.account_index,
+            api_private_keys={req.api_key_index: api_key},
+            chain_id=chain_id,
+        )
+    finally:
+        api_key = ""  # drop the private key reference promptly
+
+    auth_token, err = client.create_auth_token_with_expiry(
+        deadline, timestamp=now_s, api_key_index=req.api_key_index
+    )
+    if err or not auth_token or not isinstance(auth_token, str):
+        # A sanitized reason only — never the underlying key/native error detail.
+        raise HTTPException(status_code=502, detail="auth token generation failed")
+
+    body = {
+        # The short-lived READ credential. Never logged; scanned below.
+        "auth_token": auth_token,
+        "expires_at_ms": (now_s + deadline) * 1000,
+        "account_index": req.account_index,
+        "api_key_index": req.api_key_index,
+    }
+    # Fail-closed secret-hygiene scan on the OUTGOING body (same audit as keygen):
+    # the token is a read credential, but no PRIVATE key material may ever escape.
+    _assert_response_public_only(body)
+    return body
+
+
+@app.post("/v1/auth-token")
+async def auth_token(
+    req: AuthTokenRequest, x_internal_token: str | None = Header(default=None)
+) -> dict[str, Any]:
+    """Mint a short-lived Lighter READ auth token for THIS signer's fenced slot.
+
+    Fail-closed gate ordering (identical posture to /v1/change-pub-key-payload):
+
+      1. auth                    -> 401 (same internal-token posture)
+      2. index fencing            -> 403 (account/api-key must match this signer's OWN
+                                    configured fence; a misrouted request can never
+                                    mint a token for a different slot)
+      3. environment binding armed -> 503 (unarmed mainnet / invalid binding)
+      4. signing key resolvable    -> 503 (env key, or a durable custody key for the
+                                    slot; the secret itself is read transiently below)
+
+    Returns ONLY ``{auth_token, expires_at_ms, account_index, api_key_index}``. The
+    token is never logged. Never submits anything to the venue.
+    """
+    # (1) auth FIRST — identical posture to /v1/order (missing/wrong token -> 401).
+    _auth(x_internal_token)
+    # (2) index fencing: a misrouted request can never mint a token for another slot.
+    fence = _fence()
+    if fence.account_index is not None and req.account_index != fence.account_index:
+        raise HTTPException(status_code=403, detail="account_index outside signer fence")
+    if fence.api_key_index is not None and req.api_key_index != fence.api_key_index:
+        raise HTTPException(status_code=403, detail="api_key_index outside signer fence")
+    # (3) environment binding must be usable (testnet, or armed mainnet).
+    if not _environment_bound_and_armed():
+        raise HTTPException(status_code=503, detail=ENVIRONMENT_BINDING_UNARMED)
+    # (4) a signing key must be resolvable for this slot (env key OR durable custody).
+    if not _signing_key_available(req.account_index, req.api_key_index):
+        raise HTTPException(status_code=503, detail="no api key configured")
+    return await _build_auth_token(req)
 
 
 # There is deliberately NO /sign_bytes and NO generic SDK endpoint.

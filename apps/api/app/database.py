@@ -357,6 +357,40 @@ def _existing_objects(inspector) -> set[str]:
     return objects
 
 
+def _model_column_drift(eng) -> bool:
+    """Whether any EXISTING column differs from what today's models declare.
+
+    ``_full_model_schema_present`` only proves every table/column NAME exists,
+    and infers from that a ``create_all`` bootstrap against current models. That
+    inference fails on a long-lived database: the names have existed since the
+    beginning while a column TYPE may still be stale, so a create-less revision
+    that exists precisely to fix that type was judged "already applied" and
+    stamped past without running. Observed in production, where an epoch-ms
+    column stayed INTEGER while Alembic reported the widening at head.
+
+    Autogenerate answers the question the name check cannot: does the live
+    schema actually match the models? Only ``modify_*`` entries matter here --
+    additions belong to ordinary pending revisions, not to a create-less one --
+    so extra tables/indexes never make this noisy. Fails SAFE: if the comparison
+    cannot run, report drift so the migration is executed rather than skipped.
+    """
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+
+    try:
+        with eng.connect() as connection:
+            diffs = compare_metadata(
+                MigrationContext.configure(connection), SQLModel.metadata
+            )
+    except Exception:  # noqa: BLE001 - unprovable match => assume drift
+        return True
+    for diff in diffs:
+        for item in (diff if isinstance(diff, list) else [diff]):
+            if isinstance(item, tuple) and str(item[0]).startswith("modify_"):
+                return True
+    return False
+
+
 def _full_model_schema_present(existing: set[str]) -> bool:
     """Whether every table and column in today's models.py already exists.
 
@@ -454,7 +488,10 @@ def diagnose_migration_state(target_engine=None) -> dict:
                 if entry["fully_applied"]:
                     later_evidence = True
             else:
-                entry["fully_applied"] = later_evidence or _full_model_schema_present(existing)
+                entry["fully_applied"] = later_evidence or (
+                    _full_model_schema_present(existing)
+                    and not _model_column_drift(eng)
+                )
 
     return {
         "current_revision": current,

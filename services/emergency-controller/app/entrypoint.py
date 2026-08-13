@@ -308,10 +308,23 @@ def main() -> int:
             signer_internal_token=config["signer_internal_token"],
             monitoring_path=_MONITORING_PATH,
         )
+        # accountActiveOrders REQUIRES an auth token, which only the signer can
+        # mint (it holds the key). Without it that read fails, so
+        # unknown_order_outstanding fails closed to True and the controller
+        # refuses to flatten -- observed in a live drill, where a real position
+        # stayed open across every step with "unknown order outstanding". This
+        # provider is therefore load-bearing for the whole halt-and-close path,
+        # not an optimisation.
         venue: VenueReadPort = adapters.build_venue_reads(
             base_url=config["venue_base_url"],
             account_index=config["account_index"],
             market_index=config["market_index"],
+            auth_token_provider=adapters.build_signer_auth_token_provider(
+                base_url=config["signer_base_url"],
+                internal_token=config["signer_internal_token"],
+                account_index=config["account_index"],
+                api_key_index=config["api_key_index"],
+            ),
         )
         signer: SignerControlPort = adapters.build_signer_control(
             base_url=config["signer_base_url"],

@@ -205,7 +205,16 @@ def test_single_alembic_head_after_plan7_reconciliation():
     assert len(heads) == 1, f"expected a single head, got {sorted(heads)}"
     assert PRIVY_REVISION not in heads
     assert "live18allocprefs01" not in heads
-    assert repository_alembic_head() == "961b48883a3a"
+    # The merge point must remain in the lineage, but it is no longer the tip:
+    # every later migration moves the head, so pinning the tip here would break
+    # on each one. Assert the property the reconciliation actually guarantees --
+    # a single head, with the merge revision still an ancestor of it.
+    from alembic.script import ScriptDirectory
+    from app.database import _alembic_config
+
+    scripts = ScriptDirectory.from_config(_alembic_config())
+    lineage = {s.revision for s in scripts.iterate_revisions(repository_alembic_head(), "base")}
+    assert "961b48883a3a" in lineage
 
 
 # --- postgres DDL (offline, no server) -------------------------------------

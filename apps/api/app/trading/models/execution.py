@@ -38,6 +38,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     ForeignKeyConstraint,
@@ -142,7 +143,12 @@ class OrderIntent(SQLModel, table=True):
     expected_pre_position: Decimal = decimal_field("0")
     max_post_position: Decimal = decimal_field("0")
     client_order_index: int
-    order_expiry_ms: int
+    # Epoch MILLISECONDS -- exceeds PostgreSQL's 32-bit `integer` (max ~2.1e9)
+    # by three orders of magnitude, so it must be BIGINT. Declared explicitly
+    # because SQLModel maps a bare `int` to INTEGER, which silently worked in
+    # SQLite tests and then rejected every real order with
+    # `NumericValueOutOfRange` against PostgreSQL.
+    order_expiry_ms: int = Field(sa_column=Column(BigInteger, nullable=False))
     idempotency_key: str
     correlation_id: str = ""
     environment: str
