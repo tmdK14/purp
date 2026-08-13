@@ -86,6 +86,10 @@ class LighterReadGateway:
         as 'never sent').
         """
         token = self._auth(account_index)
+        # Amounts/prices are decimal strings, so scaling needs the market's own
+        # decimals -- the same reason fills fetch the snapshot.
+        markets = await self.get_market_snapshot()
+        by_id = {m.market_id: m for m in markets.values()}
         for path in ("accountActiveOrders", "accountInactiveOrders"):
             # These endpoints take account_index, NOT the /account by/value
             # pair; sending by/value returns HTTP 400. accountInactiveOrders
@@ -96,7 +100,14 @@ class LighterReadGateway:
                 params.update({"limit": 100, "ask_filter": -1})
             body = await self._client.get(path, params=params, auth_token=token)
             for row in body.get("orders", []):
-                view = VenueOrderView.from_wire(row)
+                meta = by_id.get(row.get("market_index", row.get("market_id")))
+                if meta is None:
+                    continue  # unknown market -> omit rather than guess precision
+                view = VenueOrderView.from_wire(
+                    row,
+                    price_decimals=meta.price_decimals,
+                    size_decimals=meta.size_decimals,
+                )
                 if view.client_order_index == client_order_index:
                     return view
         return None

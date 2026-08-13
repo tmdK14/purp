@@ -207,10 +207,10 @@ class VenueOrderView:
     price_ticks: int
     initial_base_ticks: int
     remaining_base_ticks: int
-    order_type: int
-    time_in_force: int
+    order_type: str
+    time_in_force: str
     reduce_only: bool
-    status: int
+    status: str
     expiry_ms: int
 
     def __post_init__(self) -> None:
@@ -221,12 +221,14 @@ class VenueOrderView:
             "price_ticks",
             "initial_base_ticks",
             "remaining_base_ticks",
-            "order_type",
-            "time_in_force",
-            "status",
             "expiry_ms",
         ):
             _require_int(name, getattr(self, name))
+        # status / type / time_in_force are venue STRINGS ("filled", "limit",
+        # "immediate-or-cancel"), not enum codes.
+        for name in ("order_type", "time_in_force", "status"):
+            if not isinstance(getattr(self, name), str):
+                raise TypeError(f"{name} must be a string")
         _require_bool("is_ask", self.is_ask)
         _require_bool("reduce_only", self.reduce_only)
         for name in ("price_ticks", "initial_base_ticks", "remaining_base_ticks"):
@@ -241,21 +243,51 @@ class VenueOrderView:
         return self.initial_base_ticks - self.remaining_base_ticks
 
     @classmethod
-    def from_wire(cls, d: Mapping[str, Any]) -> "VenueOrderView":
+    def from_wire(
+        cls,
+        d: Mapping[str, Any],
+        *,
+        price_decimals: int = 0,
+        size_decimals: int = 0,
+    ) -> "VenueOrderView":
+        """Parse one order row from the venue's ACTUAL contract.
+
+        This parser previously assumed an all-integer, enum-coded shape. The
+        venue actually sends:
+
+        * ``market_index`` (not ``market_id``)
+        * ``status`` / ``type`` / ``time_in_force`` as STRINGS
+          ("filled", "limit", "immediate-or-cancel")
+        * ``is_ask`` / ``reduce_only`` as BOOLEANS
+        * ``price`` / ``*_base_amount`` as exact decimal STRINGS, not ticks
+        * ``order_expiry`` (not ``expiry``)
+
+        Every one of those mismatched, so reconciliation could never read venue
+        order state and no local order was ever resolved.
+        """
         err = MalformedVenuePayload
+        market = d.get("market_index", d.get("market_id"))
+        if not isinstance(market, int):
+            raise err("missing required field 'market_index'")
+        price = _wire_decimal(d, "price", err)
+        initial = _wire_decimal(d, "initial_base_amount", err)
+        remaining = _wire_decimal(d, "remaining_base_amount", err)
+        status = d.get("status")
+        if not isinstance(status, str) or not status:
+            raise err("missing required field 'status'")
         return cls(
             order_index=_wire_int(d, "order_index", err),
             client_order_index=_wire_int(d, "client_order_index", err),
-            market_id=_wire_int(d, "market_id", err),
-            is_ask=bool(_wire_int(d, "is_ask", err)),
-            price_ticks=_wire_int(d, "price", err),
-            initial_base_ticks=_wire_int(d, "initial_base_amount", err),
-            remaining_base_ticks=_wire_int(d, "remaining_base_amount", err),
-            order_type=_wire_int(d, "type", err),
-            time_in_force=_wire_int(d, "time_in_force", err),
-            reduce_only=bool(_wire_int(d, "reduce_only", err)),
-            status=_wire_int(d, "status", err),
-            expiry_ms=_wire_int(d, "expiry", err),
+            market_id=market,
+            is_ask=bool(d.get("is_ask")),
+            price_ticks=int(price.scaleb(price_decimals).to_integral_value()),
+            initial_base_ticks=int(initial.scaleb(size_decimals).to_integral_value()),
+            remaining_base_ticks=int(remaining.scaleb(size_decimals).to_integral_value()),
+            order_type=str(d.get("type") or ""),
+            time_in_force=str(d.get("time_in_force") or ""),
+            reduce_only=bool(d.get("reduce_only")),
+            status=status,
+            expiry_ms=_wire_int(d, "order_expiry", err),
         )
 
 

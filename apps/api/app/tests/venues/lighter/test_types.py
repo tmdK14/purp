@@ -109,7 +109,8 @@ def test_market_meta_rejects_empty_symbol():
 
 def test_venue_order_view_from_wire_and_filled():
     orders = _load("account_inactive_orders.json")["orders"]
-    filled = VenueOrderView.from_wire(orders[0])
+    # Amounts arrive as decimal strings; scaling uses the market's decimals.
+    filled = VenueOrderView.from_wire(orders[0], price_decimals=2, size_decimals=4)
     assert filled.order_index == 500002
     assert filled.client_order_index == 100002
     assert filled.is_ask is False
@@ -117,13 +118,13 @@ def test_venue_order_view_from_wire_and_filled():
     assert filled.initial_base_ticks == 5000
     assert filled.remaining_base_ticks == 0
     assert filled.filled_base_ticks == 5000
-    assert filled.status == 3
+    assert filled.status == "filled"
 
-    partial = VenueOrderView.from_wire(orders[1])
+    partial = VenueOrderView.from_wire(orders[1], price_decimals=2, size_decimals=4)
     assert partial.remaining_base_ticks == 2000
     assert partial.filled_base_ticks == 3000
 
-    reduce_only = VenueOrderView.from_wire(orders[2])
+    reduce_only = VenueOrderView.from_wire(orders[2], price_decimals=2, size_decimals=4)
     assert reduce_only.is_ask is True
     assert reduce_only.reduce_only is True
     assert reduce_only.filled_base_ticks == 0
@@ -139,8 +140,8 @@ def test_venue_order_view_rejects_float():
             price_ticks=1.0,  # float
             initial_base_ticks=10,
             remaining_base_ticks=5,
-            order_type=0,
-            time_in_force=0,
+            order_type="limit",
+            time_in_force="immediate-or-cancel",
             reduce_only=False,
             status=2,
             expiry_ms=0,
@@ -157,10 +158,10 @@ def test_venue_order_view_rejects_negative_ticks():
             price_ticks=-1,
             initial_base_ticks=10,
             remaining_base_ticks=5,
-            order_type=0,
-            time_in_force=0,
+            order_type="limit",
+            time_in_force="immediate-or-cancel",
             reduce_only=False,
-            status=2,
+            status="filled",
             expiry_ms=0,
         )
 

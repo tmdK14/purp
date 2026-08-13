@@ -128,7 +128,8 @@ def test_unknown_order_blocks_exposure(session):
 
 
 def test_duplicate_and_reordered_fills_apply_once(session):
-    ctx = seed_live_agent(session)
+    # trades.json is captured from account 900001; seed to match.
+    ctx = seed_live_agent(session, venue_account_index=900001)
     _order(session, ctx, coid=100003, state=OrderState.ACKNOWLEDGED.value)
     session.commit()
     # trades.json has fills 700001, 700002, and a duplicate of 700001 (reordered).
@@ -148,7 +149,8 @@ def test_duplicate_and_reordered_fills_apply_once(session):
 
 
 def test_partial_fill_then_cancel_keeps_filled_quantity(session):
-    ctx = seed_live_agent(session)
+    # trades.json is captured from account 900001; seed to match.
+    ctx = seed_live_agent(session, venue_account_index=900001)
     order = _order(session, ctx, coid=100003, state=OrderState.ACKNOWLEDGED.value)
     session.commit()
     # inactive order 100003 has status 10 (NotEnoughLiquidity cancel) remaining 2000.
@@ -217,10 +219,11 @@ def test_order_mismatch_when_venue_has_untracked_open_order(session):
     session.commit()
     def active(request):
         return httpx.Response(200, json={"code": 200, "orders": [
-            {"order_index": 500099, "client_order_index": 424242, "market_id": 0,
-             "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
-             "remaining_base_amount": 5000, "type": 0, "time_in_force": 0,
-             "reduce_only": 0, "status": 2, "expiry": 1922000000000}]})
+            {"order_index": 500099, "client_order_index": 424242, "market_index": 0,
+             "is_ask": False, "price": "2005.00", "initial_base_amount": "0.5000",
+             "remaining_base_amount": "0.5000", "type": "limit",
+             "time_in_force": "immediate-or-cancel",
+             "reduce_only": False, "status": "open", "order_expiry": 1922000000000}]})
     rec = _reconciler({
         "orderBookDetails": _resp("order_book_details.json"),
         "accountActiveOrders": active,

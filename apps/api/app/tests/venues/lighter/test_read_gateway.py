@@ -105,11 +105,13 @@ def test_fill_side_is_resolved_from_our_account_not_a_flat_field() -> None:
     sold = fills[700001]   # we are ask_account_id
     bought = fills[700002]  # we are bid_account_id
     assert sold.is_ask is True and sold.client_order_index == 100003
-    assert bought.is_ask is False and bought.client_order_index == 100004
+    assert bought.is_ask is False and bought.client_order_index == 100003
 
 
 def test_get_order_finds_by_client_order_index() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        if "orderBookDetails" in request.url.path:
+            return httpx.Response(200, json=_load("order_book_details.json"))
         return httpx.Response(200, json=_load("account_inactive_orders.json"))
 
     order = asyncio.run(
@@ -117,11 +119,13 @@ def test_get_order_finds_by_client_order_index() -> None:
     )
     assert order is not None
     assert order.filled_base_ticks == 3000  # initial 5000 - remaining 2000
-    assert order.status == 10
+    assert order.status == "canceled"
 
 
 def test_get_order_missing_returns_none() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        if "orderBookDetails" in request.url.path:
+            return httpx.Response(200, json=_load("order_book_details.json"))
         return httpx.Response(200, json=_load("account_inactive_orders.json"))
 
     order = asyncio.run(
