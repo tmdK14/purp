@@ -963,7 +963,14 @@ def _build_reads(environment: str) -> HttpRegistrationReadAdapter:
     import httpx  # local: no new dep, and keeps import cost off module load
 
     profile = endpoint_profile(environment)
-    client = LighterReadClient(base_url=profile.api_url, http=httpx.AsyncClient())
+    # Registration/onboarding issues several reads in quick succession and is
+    # painful to restart midway, so it opts into bounded rate-limit retries.
+    # Reads only -- this can never re-send a state-changing request.
+    client = LighterReadClient(
+        base_url=profile.api_url,
+        http=httpx.AsyncClient(),
+        rate_limit_retries=5,
+    )
     return HttpRegistrationReadAdapter(
         client=client, read_api_key_index=_READ_API_KEY_INDEX
     )
