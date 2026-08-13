@@ -2,9 +2,13 @@
 
 ``main`` must fail closed (non-zero, sanitized) rather than silently run the
 safety system on unavailable / in-memory defaults. ``build_controller`` must
-assemble a working controller from injected ports.
+assemble a working controller from injected ports. Every diagnostic names only
+variable NAMES / roles, never configured values.
 """
 from __future__ import annotations
+
+import sys
+import types
 
 from decimal import Decimal
 
@@ -18,6 +22,27 @@ from app.ports import (
     UnavailableVenueReads,
 )
 
+# A real-looking (but non-secret) value for every required variable.
+_PLACEHOLDER = "configured-but-not-a-real-secret"
+_VALUES = {
+    "PURP_EMERGENCY_INCIDENT_DB_DSN": "sqlite://",
+    "PURP_SIGNER_BASE_URL": _PLACEHOLDER,
+    "PURP_SIGNER_INTERNAL_TOKEN": _PLACEHOLDER,
+    "PURP_MAINNET_API_URL": _PLACEHOLDER,
+    "PURP_EMERGENCY_AGENT_IDS": "agent-1,agent-2",
+    "PURP_MAINNET_ACCOUNT_INDEX": "7",
+    "PURP_EMERGENCY_MARKET_INDEX": "3",
+    "PURP_EMERGENCY_NORMAL_SLIPPAGE_BPS": "30",
+    "PURP_EMERGENCY_MAX_SLIPPAGE_BPS": "150",
+    "PURP_EMERGENCY_SIZE_DECIMALS": "4",
+    "PURP_EMERGENCY_PRICE_DECIMALS": "2",
+}
+
+
+def _set_full_env(monkeypatch) -> None:
+    for name, value in _VALUES.items():
+        monkeypatch.setenv(name, value)
+
 
 def test_main_refuses_when_config_missing(monkeypatch, capsys):
     for name in ep._REQUIRED_ENV:
@@ -26,19 +51,64 @@ def test_main_refuses_when_config_missing(monkeypatch, capsys):
     assert rc != 0
     err = capsys.readouterr().err
     assert "refusing to start" in err
-    # Sanitized: only names appear, never secret values.
-    assert "EMERGENCY_SIGNER_MTLS_ENDPOINT" in err
-
-
-def test_main_still_refuses_when_config_present_but_adapters_unwired(monkeypatch, capsys):
+    # Sanitized: only names appear. Every missing required variable is named.
     for name in ep._REQUIRED_ENV:
-        monkeypatch.setenv(name, "configured-but-not-a-real-secret")
+        assert name in err
+
+
+def test_main_refuses_on_invalid_numeric_config(monkeypatch, capsys):
+    _set_full_env(monkeypatch)
+    monkeypatch.setenv("PURP_MAINNET_ACCOUNT_INDEX", "-1")  # unresolved sentinel
+    rc = ep.main()
+    assert rc != 0
+    err = capsys.readouterr().err
+    assert "refusing to start" in err
+    assert "PURP_MAINNET_ACCOUNT_INDEX" in err
+    # The offending value is never echoed back.
+    assert "-1" not in err
+
+
+def test_main_still_refuses_when_config_present_but_adapters_unwired(
+    monkeypatch, capsys
+):
+    _set_full_env(monkeypatch)
+    # Ensure no adapters module is importable in this build.
+    monkeypatch.delitem(sys.modules, "app.adapters", raising=False)
     rc = ep.main()
     assert rc != 0
     err = capsys.readouterr().err
     assert "refusing to start" in err
     # The provided values must never be echoed back.
-    assert "configured-but-not-a-real-secret" not in err
+    assert _PLACEHOLDER not in err
+
+
+def test_main_refuses_on_nonproduction_ports(monkeypatch, capsys):
+    """With durable store + config wired but adapters resolving to the fail-closed
+    defaults, main must still refuse (naming roles, never values)."""
+    _set_full_env(monkeypatch)
+
+    fake = types.ModuleType("app.adapters")
+    fake.build_health_probe = lambda **_: UnavailableHealthProbe()
+    fake.build_venue_reads = lambda **_: UnavailableVenueReads()
+    fake.build_signer_control = lambda **_: UnavailableSigner()
+    monkeypatch.setitem(sys.modules, "app.adapters", fake)
+
+    rc = ep.main()
+    assert rc != 0
+    err = capsys.readouterr().err
+    assert "refusing to start" in err
+    assert "non-production defaults" in err
+    assert _PLACEHOLDER not in err
+
+
+def test_nonproduction_ports_helper_flags_every_default():
+    bad = ep._nonproduction_ports(
+        probe=UnavailableHealthProbe(),
+        venue=UnavailableVenueReads(),
+        signer=UnavailableSigner(),
+        store=InMemoryIncidentStore(),
+    )
+    assert len(bad) == 4
 
 
 def test_build_controller_assembles_from_ports():
