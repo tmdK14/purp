@@ -553,3 +553,23 @@ def test_conforms_to_live_execution_port_shape() -> None:
         assert inspect.iscoroutinefunction(client.cancel)
     finally:
         asyncio.run(http_client.aclose())
+
+
+def test_dispatch_payload_carries_the_allocated_client_order_index():
+    """The venue must record the SAME client_order_index we persisted.
+
+    Reconciliation joins local orders to venue orders on exactly this field.
+    While it was omitted the signer derived its own from a correlation-id hash,
+    so local ids (1, 2, 3...) and venue ids (167314693168120, ...) never
+    overlapped: reconciliation ran to completion and silently matched nothing.
+    """
+    client, _http, _reqs = _make_client(lambda r: httpx.Response(200, json={}))
+    payload = client._order_payload(_intent(client_order_index=4242))
+    assert payload["client_order_index"] == 4242
+
+
+def test_dispatch_payload_omits_client_order_index_when_unallocated():
+    """No index allocated -> send no key, letting the signer derive one, rather
+    than sending a null the venue would reject."""
+    client, _http, _reqs = _make_client(lambda r: httpx.Response(200, json={}))
+    assert "client_order_index" not in client._order_payload(_intent())

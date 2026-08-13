@@ -78,16 +78,40 @@ def test_account_snapshot_returns_balance_and_positions() -> None:
 
 
 def test_list_recent_fills_dedupes_by_trade_id() -> None:
+    """Fills now need market metadata to scale price/size, so route by path."""
+
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=_load("trades.json"))
+        name = "order_book_details.json" if "orderBookDetails" in request.url.path             else "trades.json"
+        return httpx.Response(200, json=_load(name))
 
     fills = asyncio.run(_gateway(handler).list_recent_fills(account_index=900001))
     assert len(fills) == 2
     assert sorted(f.trade_id for f in fills) == [700001, 700002]
 
 
+def test_fill_side_is_resolved_from_our_account_not_a_flat_field() -> None:
+    """A trade has two sides; ours is whichever account id matches.
+
+    Parsing it as a flat single-sided row failed with "missing required field
+    'order_index'" and stopped every fill from being ingested.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = "order_book_details.json" if "orderBookDetails" in request.url.path             else "trades.json"
+        return httpx.Response(200, json=_load(name))
+
+    fills = {f.trade_id: f for f in
+             asyncio.run(_gateway(handler).list_recent_fills(account_index=900001))}
+    sold = fills[700001]   # we are ask_account_id
+    bought = fills[700002]  # we are bid_account_id
+    assert sold.is_ask is True and sold.client_order_index == 100003
+    assert bought.is_ask is False and bought.client_order_index == 100003
+
+
 def test_get_order_finds_by_client_order_index() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        if "orderBookDetails" in request.url.path:
+            return httpx.Response(200, json=_load("order_book_details.json"))
         return httpx.Response(200, json=_load("account_inactive_orders.json"))
 
     order = asyncio.run(
@@ -95,11 +119,13 @@ def test_get_order_finds_by_client_order_index() -> None:
     )
     assert order is not None
     assert order.filled_base_ticks == 3000  # initial 5000 - remaining 2000
-    assert order.status == 10
+    assert order.status == "canceled"
 
 
 def test_get_order_missing_returns_none() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        if "orderBookDetails" in request.url.path:
+            return httpx.Response(200, json=_load("order_book_details.json"))
         return httpx.Response(200, json=_load("account_inactive_orders.json"))
 
     order = asyncio.run(

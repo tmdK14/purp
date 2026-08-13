@@ -578,4 +578,12 @@ class SignerDispatchClient:
             "expires_at": intent.expires_at.isoformat(),
             "client_order_id": intent.idempotency_key,
             "correlation_id": intent.correlation_id,
+            # Authoritative venue-facing order id. Without it the signer derives
+            # its own from a correlation-id hash and the venue ends up labelled
+            # differently from our record, breaking reconciliation's only join key.
+            **(
+                {"client_order_index": int(intent.client_order_index)}
+                if getattr(intent, "client_order_index", None) is not None
+                else {}
+            ),
         }

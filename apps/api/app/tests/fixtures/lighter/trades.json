@@ -1,14 +1,53 @@
 {
   "code": 200,
   "trades": [
-    {"trade_id": 700001, "order_index": 500003, "client_order_index": 100003,
-     "market_id": 0, "is_ask": 0, "price": 200450, "size": 2000,
-     "taker_fee": 100, "maker_fee": 0, "timestamp": 1784301100000},
-    {"trade_id": 700002, "order_index": 500003, "client_order_index": 100003,
-     "market_id": 0, "is_ask": 0, "price": 200480, "size": 1000,
-     "taker_fee": 50, "maker_fee": 0, "timestamp": 1784301101000},
-    {"trade_id": 700001, "order_index": 500003, "client_order_index": 100003,
-     "market_id": 0, "is_ask": 0, "price": 200450, "size": 2000,
-     "taker_fee": 100, "maker_fee": 0, "timestamp": 1784301100000}
+    {
+      "trade_id": 700001,
+      "market_id": 0,
+      "price": "2004.50",
+      "size": "0.2000",
+      "usd_amount": "40.09",
+      "timestamp": 1784301100000,
+      "ask_account_id": 900001,
+      "bid_account_id": 551,
+      "ask_id": 500003,
+      "bid_id": 600001,
+      "ask_client_id": 100003,
+      "bid_client_id": 260642210,
+      "is_maker_ask": false,
+      "type": "trade"
+    },
+    {
+      "trade_id": 700002,
+      "market_id": 0,
+      "price": "2004.80",
+      "size": "0.1000",
+      "usd_amount": "20.05",
+      "timestamp": 1784301101000,
+      "ask_account_id": 551,
+      "bid_account_id": 900001,
+      "ask_id": 600002,
+      "bid_id": 500003,
+      "ask_client_id": 260642211,
+      "bid_client_id": 100003,
+      "is_maker_ask": true,
+      "type": "trade"
+    },
+    {
+      "trade_id": 700001,
+      "market_id": 0,
+      "price": "2004.50",
+      "size": "0.2000",
+      "usd_amount": "40.09",
+      "timestamp": 1784301100000,
+      "ask_account_id": 900001,
+      "bid_account_id": 551,
+      "ask_id": 500003,
+      "bid_id": 600001,
+      "ask_client_id": 100003,
+      "bid_client_id": 260642210,
+      "is_maker_ask": false,
+      "type": "trade"
+    }
   ]
 }

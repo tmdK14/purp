@@ -86,24 +86,86 @@ class LighterReadGateway:
         as 'never sent').
         """
         token = self._auth(account_index)
+        # Amounts/prices are decimal strings, so scaling needs the market's own
+        # decimals -- the same reason fills fetch the snapshot.
+        markets = await self.get_market_snapshot()
+        by_id = {m.market_id: m for m in markets.values()}
         for path in ("accountActiveOrders", "accountInactiveOrders"):
-            body = await self._client.get(
-                path, params={"by": "index", "value": account_index}, auth_token=token
-            )
+            # These endpoints take account_index, NOT the /account by/value
+            # pair; sending by/value returns HTTP 400. accountInactiveOrders
+            # additionally REQUIRES a limit (and a side/market filter) or it
+            # also 400s, while accountActiveOrders does not. Verified live.
+            params: dict[str, object] = {"account_index": account_index}
+            if path == "accountInactiveOrders":
+                params.update({"limit": 100, "ask_filter": -1})
+            body = await self._client.get(path, params=params, auth_token=token)
             for row in body.get("orders", []):
-                view = VenueOrderView.from_wire(row)
+                meta = by_id.get(row.get("market_index", row.get("market_id")))
+                if meta is None:
+                    continue  # unknown market -> omit rather than guess precision
+                view = VenueOrderView.from_wire(
+                    row,
+                    price_decimals=meta.price_decimals,
+                    size_decimals=meta.size_decimals,
+                )
                 if view.client_order_index == client_order_index:
                     return view
         return None
 
+    async def list_open_orders(self, *, account_index: int) -> list[VenueOrderView]:
+        """Authenticated read: the venue's OPEN order set for this account."""
+        token = self._auth(account_index)
+        markets = await self.get_market_snapshot()
+        by_id = {m.market_id: m for m in markets.values()}
+        body = await self._client.get(
+            "accountActiveOrders",
+            params={"account_index": account_index},
+            auth_token=token,
+        )
+        out: list[VenueOrderView] = []
+        for row in body.get("orders", []):
+            meta = by_id.get(row.get("market_index", row.get("market_id")))
+            if meta is None:
+                continue
+            out.append(
+                VenueOrderView.from_wire(
+                    row,
+                    price_decimals=meta.price_decimals,
+                    size_decimals=meta.size_decimals,
+                )
+            )
+        return out
+
     async def list_recent_fills(self, *, account_index: int) -> list[VenueFill]:
         """Authenticated read: recent fills, de-duplicated by venue trade_id."""
         token = self._auth(account_index)
+        # `trades` does NOT take the account endpoint's by/value pair: it needs
+        # account_index plus an explicit sort, and omitting the sort returns
+        # `20001 invalid param`. Verified live against the mainnet venue.
         body = await self._client.get(
-            "trades", params={"by": "index", "value": account_index}, auth_token=token
+            "trades",
+            params={
+                "account_index": account_index,
+                "sort_by": "timestamp",
+                "sort_dir": "desc",
+                "limit": 100,
+            },
+            auth_token=token,
         )
+        # Decimals come from the venue's own market metadata so price/size are
+        # scaled exactly rather than assumed.
+        markets = await self.get_market_snapshot()
+        by_id = {m.market_id: m for m in markets.values()}
         seen: dict[int, VenueFill] = {}
         for row in body.get("trades", []):
-            fill = VenueFill.from_wire(row)
+            meta = by_id.get(row.get("market_id")) if isinstance(row, dict) else None
+            if meta is None:
+                continue  # unknown market -> omit rather than guess its precision
+            fill = VenueFill.from_wire(
+                row,
+                account_index=account_index,
+                price_decimals=meta.price_decimals,
+                size_decimals=meta.size_decimals,
+            )
             seen.setdefault(fill.trade_id, fill)
         return list(seen.values())

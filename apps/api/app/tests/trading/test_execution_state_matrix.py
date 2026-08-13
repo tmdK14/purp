@@ -435,21 +435,16 @@ def test_reconciliation_resolves_unknown_to_filled(rsession):
         "accountActiveOrders": _empty_orders(),
         # venue reports order 100002 fully filled (status 3, remaining 0).
         "accountInactiveOrders": _inactive([
-            {"order_index": 500002, "client_order_index": 100002, "market_id": 0,
-             "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
-             "remaining_base_amount": 0, "type": 0, "time_in_force": 0,
-             "reduce_only": 0, "status": 3, "expiry": 1922000000000}]),
+            {"order_index": 500002, "client_order_index": 100002, "market_index": 0, "market_id": 0, "is_ask": False, "price": "2005.00", "initial_base_amount": "0.5000", "remaining_base_amount": "0.0000", "type": "limit", "time_in_force": "immediate-or-cancel", "reduce_only": False, "status": "filled", "order_expiry": 1922000000000}]),
         "trades": _trades([
-            {"trade_id": 800002, "order_index": 500002, "client_order_index": 100002,
-             "market_id": 0, "is_ask": 0, "price": 200500, "size": 5000,
-             "taker_fee": 50, "maker_fee": 0, "timestamp": 1784301100000}]),
+            {"trade_id": 800002, "market_index": 0, "market_id": 0, "price": "2005.00", "size": "0.5000", "timestamp": 1784301100000, "ask_account_id": 551, "bid_account_id": 42, "ask_id": 600001, "bid_id": 500002, "ask_client_id": 260642210, "bid_client_id": 100002, "is_maker_ask": False, "type": "trade"}]),
         "account": _empty_account(),
     })
     asyncio.run(rec.reconcile_agent(rsession, _agent(rsession, ctx), now=NOW))
     rsession.refresh(order)
     # UNKNOWN was resolved to FILLED by AUTHORITATIVE venue state (not a local 200).
     assert order.state == OrderState.FILLED.value
-    assert order.final_venue_status == 3
+    assert order.final_venue_status == "filled"
     assert order.cumulative_filled_qty == Decimal("0.5")
 
 
@@ -457,7 +452,11 @@ def test_reconciliation_resolves_unknown_to_filled(rsession):
 # 11) Partial fill: authoritative fills accrue while the order stays open.
 # --------------------------------------------------------------------------- #
 def test_partial_fill_accrues_without_terminal(rsession):
-    ctx = seed_live_agent(rsession, venue_account_index=ACCOUNT_INDEX)
+    # trades.json is captured from account 900001, and a trade row identifies our
+    # side by matching account_index against ask_account_id/bid_account_id. Seed
+    # to match the capture (as the reconciliation tests do) rather than the
+    # module-wide ACCOUNT_INDEX, which appears on neither side of those rows.
+    ctx = seed_live_agent(rsession, venue_account_index=900001)
     order = _rorder(rsession, ctx, coid=100003, state=OrderState.ACKNOWLEDGED.value)
     rsession.commit()
     rec = _reconciler({
@@ -489,14 +488,9 @@ def test_full_fill_marks_filled(rsession):
         "orderBookDetails": _obd(),
         "accountActiveOrders": _empty_orders(),
         "accountInactiveOrders": _inactive([
-            {"order_index": 500002, "client_order_index": 100002, "market_id": 0,
-             "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
-             "remaining_base_amount": 0, "type": 0, "time_in_force": 0,
-             "reduce_only": 0, "status": 3, "expiry": 1922000000000}]),
+            {"order_index": 500002, "client_order_index": 100002, "market_index": 0, "market_id": 0, "is_ask": False, "price": "2005.00", "initial_base_amount": "0.5000", "remaining_base_amount": "0.0000", "type": "limit", "time_in_force": "immediate-or-cancel", "reduce_only": False, "status": "filled", "order_expiry": 1922000000000}]),
         "trades": _trades([
-            {"trade_id": 800012, "order_index": 500002, "client_order_index": 100002,
-             "market_id": 0, "is_ask": 0, "price": 200500, "size": 5000,
-             "taker_fee": 50, "maker_fee": 0, "timestamp": 1784301100000}]),
+            {"trade_id": 800012, "market_index": 0, "market_id": 0, "price": "2005.00", "size": "0.5000", "timestamp": 1784301100000, "ask_account_id": 551, "bid_account_id": 42, "ask_id": 600001, "bid_id": 500002, "ask_client_id": 260642210, "bid_client_id": 100002, "is_maker_ask": False, "type": "trade"}]),
         "account": _empty_account(),
     })
     asyncio.run(rec.reconcile_agent(rsession, _agent(rsession, ctx), now=NOW))
@@ -517,10 +511,7 @@ def test_cancellation_no_fills(rsession):
         "accountActiveOrders": _empty_orders(),
         # status 4 == cancelled; remaining unfilled.
         "accountInactiveOrders": _inactive([
-            {"order_index": 500005, "client_order_index": 100005, "market_id": 0,
-             "is_ask": 0, "price": 200500, "initial_base_amount": 5000,
-             "remaining_base_amount": 5000, "type": 0, "time_in_force": 0,
-             "reduce_only": 0, "status": 4, "expiry": 1922000000000}]),
+            {"order_index": 500005, "client_order_index": 100005, "market_index": 0, "market_id": 0, "is_ask": False, "price": "2005.00", "initial_base_amount": "0.5000", "remaining_base_amount": "0.5000", "type": "limit", "time_in_force": "immediate-or-cancel", "reduce_only": False, "status": "canceled", "order_expiry": 1922000000000}]),
         "trades": _empty_trades(),
         "account": _empty_account(),
     })
@@ -548,14 +539,9 @@ def test_reduce_only_close_nets_position_flat(rsession):
         "orderBookDetails": _obd(),
         "accountActiveOrders": _empty_orders(),
         "accountInactiveOrders": _inactive([
-            {"order_index": 500011, "client_order_index": 100011, "market_id": 0,
-             "is_ask": 1, "price": 200500, "initial_base_amount": 5000,
-             "remaining_base_amount": 0, "type": 0, "time_in_force": 0,
-             "reduce_only": 1, "status": 3, "expiry": 1922000000000}]),
+            {"order_index": 500011, "client_order_index": 100011, "market_index": 0, "market_id": 0, "is_ask": True, "price": "2005.00", "initial_base_amount": "0.5000", "remaining_base_amount": "0.0000", "type": "limit", "time_in_force": "immediate-or-cancel", "reduce_only": True, "status": "filled", "order_expiry": 1922000000000}]),
         "trades": _trades([
-            {"trade_id": 800021, "order_index": 500011, "client_order_index": 100011,
-             "market_id": 0, "is_ask": 1, "price": 200500, "size": 5000,
-             "taker_fee": 50, "maker_fee": 0, "timestamp": 1784301100000}]),
+            {"trade_id": 800021, "market_index": 0, "market_id": 0, "price": "2005.00", "size": "0.5000", "timestamp": 1784301100000, "ask_account_id": 42, "bid_account_id": 551, "ask_id": 500011, "bid_id": 600001, "ask_client_id": 100011, "bid_client_id": 260642210, "is_maker_ask": False, "type": "trade"}]),
         "account": _empty_account(),  # venue reports flat -> must agree with local
     })
     result = asyncio.run(rec.reconcile_agent(rsession, _agent(rsession, ctx), now=NOW))

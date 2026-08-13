@@ -113,6 +113,13 @@ class OrderIntent:
     expires_at: datetime
     idempotency_key: str
     correlation_id: str
+    #: The venue-facing order id allocated at preparation time. It MUST travel
+    #: to the signer: the signer otherwise derives its own from a hash of the
+    #: correlation id, so the venue records a different id than we stored and
+    #: reconciliation -- which matches on exactly this field -- can never link a
+    #: local order to its venue counterpart. Optional only so existing callers
+    #: and tests keep working; production always supplies it.
+    client_order_index: int | None = None
 
     def __post_init__(self) -> None:
         # --- Decimal-only enforcement (float rejected before any coercion) ---

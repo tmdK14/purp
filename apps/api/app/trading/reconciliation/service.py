@@ -42,8 +42,14 @@ from app.venues.lighter.types import MarketMeta
 from . import diff
 
 # Venue order status codes (contract §6) that mean the order is done.
-_VENUE_FILLED = 3
-_VENUE_CANCELLED_CODES = frozenset({4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+# The venue reports order status as a STRING, not an enum code.
+_VENUE_FILLED = "filled"
+_VENUE_REJECTED_STATUSES = frozenset(
+    {"rejected", "reduce-only-rejected", "margin-rejected", "position-rejected"}
+)
+_VENUE_CANCELLED_STATUSES = frozenset(
+    {"canceled", "cancelled", "expired", "canceled-post-only", "canceled-reduce-only"}
+)
 
 # Local states that count as an open order (venue should agree they are open).
 _LOCAL_OPEN_STATES = frozenset(
@@ -238,14 +244,18 @@ class Reconciler:
         session.flush()
 
     @staticmethod
-    def _target_state(venue_status: int, remaining_ticks: int) -> OrderState | None:
-        if venue_status == _VENUE_FILLED:
+    def _target_state(venue_status: str, remaining_ticks: int) -> OrderState | None:
+        """Map the venue's STRING status onto our order state machine.
+
+        An unrecognised status returns None so the order is left alone and
+        surfaces as an incident, rather than being forced into a wrong state.
+        """
+        status = (venue_status or "").strip().lower()
+        if status == _VENUE_FILLED:
             return OrderState.FILLED
-        if venue_status in _VENUE_CANCELLED_CODES:
-            # Reduce-only / margin / position rejections are rejections; the
-            # rest are cancellations (which may carry a nonzero filled amount).
-            if venue_status in (6, 7, 8, 16):
-                return OrderState.REJECTED
+        if status in _VENUE_REJECTED_STATUSES:
+            return OrderState.REJECTED
+        if status in _VENUE_CANCELLED_STATUSES:
             return OrderState.CANCELLED
         return None
 
@@ -296,15 +306,13 @@ class Reconciler:
         return set(rows)
 
     async def _venue_open_orders(self, account_index):
-        # Active orders are the venue's open set.
-        body = await self._reads._client.get(  # noqa: SLF001 (gateway internal reuse)
-            "accountActiveOrders",
-            params={"by": "index", "value": account_index},
-            auth_token=self._reads._auth(account_index),  # noqa: SLF001
-        )
-        from app.venues.lighter.types import VenueOrderView
+        """The venue's open order set.
 
-        return [VenueOrderView.from_wire(o) for o in body.get("orders", [])]
+        Delegates to the gateway rather than reaching into its client/auth
+        internals: the inlined version used the /account by/value parameter pair
+        (HTTP 400 here) and skipped the decimal scaling that price/size need.
+        """
+        return await self._reads.list_open_orders(account_index=account_index)
 
     # -- persistence ------------------------------------------------------ #
 
