@@ -38,7 +38,12 @@ from app.v1.money import mul, q
 from app.tests.conftest import count_queries
 
 
-FIXED_NOW = datetime(2026, 7, 24, 12, 0, tzinfo=timezone.utc)
+# Anchored to the current hour (not a hardcoded calendar date) so the fixtures
+# always sit inside the endpoint's real-time query window. The endpoint uses
+# datetime.now(timezone.utc); a fixed past date made these tests fail once wall
+# clock advanced past the range (a time-bomb). Hour-aligned to keep bucketing
+# deterministic.
+FIXED_NOW = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
 _counter = count(1)
 
 
